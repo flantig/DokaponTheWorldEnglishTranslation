@@ -1888,6 +1888,20 @@ requests:
 							acceptedPartialCheck = true
 						}
 					}
+					// Archive event220 is a non-choice Checking screen; the frozen title
+					// handler acknowledges Ready1. Keep its lone skipped-pointer warning.
+					if request.Operation == "load-saved" && effect == "select-continue" && len(ui.Unsupported) == 1 && ui.Unsupported[0] == "widget2 glyph pointer unsupported" {
+						checking := reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{
+							{Index: 0, Flags: 21, Kind: 14},
+							{Index: 1, Flags: 1, Source: scenarioData.Reload.BootMessageSource, Text: "NODATANODATA"},
+							{Index: 2, Flags: 17, Kind: 4, Ready: 1, Text: scenarioData.StartupMessages["0x4889d0"], Unsupported: true},
+							{Index: 3, Flags: 17, Kind: 4, Source: 0x40424a0, Text: "MemoryCardSlot1"},
+						}) && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil
+						for name, expected := range map[string]uint64{"mode": scenarioData.Reload.BootMode, "save_kind": 0, "mc_dialog": 1, "mc_phase": 0, "message_widget": 2, "file_widget": 0xffffffff, "yesno": 0, "current": 0, "story": 0, "week": 0, "day": 0, "area": 0, "board_options": 0, "board_handle": 0, "board_cursor": 0, "data_context": 0, "data_focus": 0} {
+							checking = checking && ui.Headers[name] == expected
+						}
+						acceptedPartialCheck = checking
+					}
 					startup := bootMessage || (ui.Headers["mode"] == scenarioData.Reload.BootMode || ui.Headers["mode"] == scenarioData.Reload.MovieMode) && ui.Headers["save_kind"] == 0 && ui.Headers["mc_dialog"] == 1
 					target := scenarioData.Reload.ContinueTarget
 					if effect == "select-newgame" {

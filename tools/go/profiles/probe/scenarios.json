@@ -35,6 +35,7 @@
     "Loadcomplete."
   ],
   "startup_messages": {
+    "0x4889d0": "Checkingthememorycard(PS2).Donotremovethememorycard(PS2).",
     "0x488780": "Checkingthememorycard(PS2)inslot1.Donotremovethememorycard(PS2)."
   },
   "takeover": {
