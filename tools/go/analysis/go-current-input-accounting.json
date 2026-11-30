@@ -2679,14 +2679,14 @@
     "qualification": "Minimum version/configuration alignment, no migration/criterion/native/reuse-reduction credit; existing broad accounting groups remain historical"
   },
   "current_go_inputs": {
-    "at": "2026-11-30T00:21:46.866Z",
+    "at": "2026-11-30T00:54:12.642Z",
     "scope": "PUBLIC current Go/test/module only; imports/types/adapters included. Recipe/profile/asset data are separate; older group/runtime totals remain dated unreconciled history.",
-    "production_files": 82,
-    "production_bytes": 1232354,
-    "named_function_declarations": 80,
-    "function_scope": "78 named functions plus2methods across all source build variants; the2new declarations are build variants of1justified no-replace operation. Anonymous function literals excluded, not a count of all functions",
+    "production_files": 83,
+    "production_bytes": 1237606,
+    "named_function_declarations": 82,
+    "function_scope": "78 named functions and 4 methods across all source build variants. Anonymous function literals are excluded.",
     "test_files": 3,
-    "test_bytes": 1388677,
+    "test_bytes": 1392450,
     "module_files": 1,
     "module_bytes": 30,
     "module_minimum": "go1.26"
