@@ -244,6 +244,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 	tutorialFlag := byte(1)
 	yesNoCursor := uint32(0)
 	introSamples := 0
+	postCheckingTitle := slices.Contains(os.Args, "saved-post-checking-title") || slices.Contains(os.Args, "saved-post-checking-title-repeat") || slices.Contains(os.Args, "saved-post-checking-title-mixed")
+	postCheckingRepeat := slices.Contains(os.Args, "saved-post-checking-title-repeat")
+	titleFirstCheckingRepeat := slices.Contains(os.Args, "saved-title-first-checking-repeat")
 	passiveCheckingSamples := 0
 	emptyCheckingSamples := 0
 	skeletonCheckingSamples := 0
@@ -710,10 +713,22 @@ func TestProbeLifecycleChild(t *testing.T) {
 									}
 								}
 							case 9:
-								if savedResume && introSamples == 3 && slices.Contains(os.Args, "saved-post-checking-title") {
+								if savedResume && introSamples == 1 && titleFirstCheckingRepeat {
+									_ = os.WriteFile(filepath.Join(root, "saved-title-first-repeat-circle.txt"), []byte("unexpected"), 0600)
+									introSamples++
+									break
+								}
+								if savedResume && introSamples == 3 && postCheckingTitle {
 									countData, _ := os.ReadFile(filepath.Join(root, "saved-post-checking-title-circle.txt"))
 									count, _ := strconv.Atoi(string(countData))
 									_ = os.WriteFile(filepath.Join(root, "saved-post-checking-title-circle.txt"), []byte(strconv.Itoa(count+1)), 0600)
+									introSamples++
+									break
+								}
+								if savedResume && introSamples == 4 && postCheckingTitle {
+									countData, _ := os.ReadFile(filepath.Join(root, "saved-post-title-checking-circle.txt"))
+									count, _ := strconv.Atoi(string(countData))
+									_ = os.WriteFile(filepath.Join(root, "saved-post-title-checking-circle.txt"), []byte(strconv.Itoa(count+1)), 0600)
 									introSamples++
 									break
 								}
@@ -1210,7 +1225,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						memory[0x570114] = 1
 					}
 				}
-				if savedResume && scenarioStage == 9 && (introSamples == 0 || introSamples == 2) {
+				if savedResume && scenarioStage == 9 && (introSamples == 0 || introSamples == 1 && titleFirstCheckingRepeat || introSamples == 2 || introSamples == 4 && postCheckingTitle || introSamples == 5 && postCheckingRepeat) {
 					// Source event220: Ready checking is a non-choice dialog, not a File menu.
 					texts = map[int]string{0: "", 1: "NODATANODATA", 2: "Checkingthememorycard(PS2).Donotremovethememorycard(PS2).", 3: "MemoryCardSlot1"}
 					selections = map[int]int{}
@@ -1227,6 +1242,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 						for b := uint32(0); b < 4; b++ {
 							memory[address+b] = byte(value >> (8 * b))
 						}
+					}
+					if introSamples == 4 && slices.Contains(os.Args, "saved-post-checking-title-mixed") {
+						memory[0x56b598] = 1
 					}
 				}
 				if savedResume && scenarioStage == 9 && introSamples == 0 && slices.Contains(os.Args, "saved-partial-checking") {
@@ -1301,7 +1319,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 				}
-				if savedResume && scenarioStage == 9 && introSamples >= 3 && !prematureQuestion {
+				if savedResume && scenarioStage == 9 && introSamples >= 3 && !prematureQuestion && !(introSamples == 4 && postCheckingTitle || introSamples == 5 && postCheckingRepeat) {
 					previewPending := false
 					if slices.Contains(os.Args, "saved-premature") || slices.Contains(os.Args, "saved-preview-dialog") || slices.Contains(os.Args, "saved-preview-foreign") {
 						entries, _ := os.ReadDir(filepath.Join(root, "receipts"))
@@ -1313,7 +1331,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					selections = map[int]int{2: fileCursor}
 					sources = map[int]uint32{1: 0x5358a0, 2: 0x1024ed0}
 					ready = map[int]byte{}
-					for address, value := range map[uint32]uint32{0x56b598: 0, 0x56b18c: 0, 0x56b18e: 0, 0x56b192: 0, 0x56a800: 0, 0x56a804: 0, 0x56a808: 0, 0x539dec: 0, 0x539df0: 0, 0x57011c: 2} {
+					for address, value := range map[uint32]uint32{0x56b598: 0, 0x56b18c: 0, 0x56b18e: 0, 0x56b192: 0, 0x56a800: 0, 0x56a804: 0, 0x56a808: 0, 0x539dec: 0, 0x539df0: 0, 0x570108: 0, 0x57010c: 0, 0x57011c: 2} {
 						for b := uint32(0); b < 4; b++ {
 							memory[address+b] = byte(value >> (8 * b))
 						}
@@ -1363,7 +1381,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 				}
-				if savedResume && scenarioStage == 9 && introSamples == 3 && (slices.Contains(os.Args, "saved-post-checking-title") || slices.Contains(os.Args, "saved-post-checking-title-near") || slices.Contains(os.Args, "saved-post-checking-title-wrong-mode")) {
+				if savedResume && scenarioStage == 9 && introSamples == 3 && (postCheckingTitle || slices.Contains(os.Args, "saved-post-checking-title-near") || slices.Contains(os.Args, "saved-post-checking-title-wrong-mode")) {
 					texts = map[int]string{0: "", 1: "NewGameFreeBattleContinueSettings"}
 					if slices.Contains(os.Args, "saved-post-checking-title-near") {
 						texts[1] = "NewGameFreeBattleUnknownSettings"
@@ -1434,13 +1452,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 							memory[node+0x10+uint32(b)] = value
 						}
 					}
-					if savedResume && scenarioStage == 9 && (introSamples == 0 || introSamples == 2 || introSamples >= 3 && !prematureQuestion) && !(introSamples == 0 && slices.Contains(os.Args, "saved-partial-checking")) {
+					if savedResume && scenarioStage == 9 && (introSamples == 0 || introSamples == 1 && titleFirstCheckingRepeat || introSamples == 2 || introSamples >= 3 && !prematureQuestion) && !(introSamples == 0 && slices.Contains(os.Args, "saved-partial-checking")) {
 						if widget == 0 {
 							memory[base], memory[base+4] = 21, 14
-						} else if (introSamples == 0 || introSamples == 2) && (widget == 2 || widget == 3) {
+						} else if (introSamples == 0 || introSamples == 1 && titleFirstCheckingRepeat || introSamples == 2 || introSamples == 4 && postCheckingTitle || introSamples == 5 && postCheckingRepeat) && (widget == 2 || widget == 3) {
 							memory[base], memory[base+4] = 17, 4
 						}
-						if widget == 2 && (introSamples == 0 || introSamples == 2) {
+						if widget == 2 && (introSamples == 0 || introSamples == 1 && titleFirstCheckingRepeat || introSamples == 2 || introSamples == 4 && postCheckingTitle || introSamples == 5 && postCheckingRepeat) {
 							memory[base+0x58] = byte(len(text) + 1) // one skipped pointer, as the actual Go warning
 							_ = os.WriteFile(filepath.Join(root, "saved-checking-shape.txt"), []byte("source220 sole widget2 pointer warning"), 0600)
 						}
@@ -1455,14 +1473,14 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if savedResume && scenarioStage == 9 && introSamples == 3 && titleSkeletonSamples <= 1 && widget == 0 && slices.Contains(os.Args, "saved-title-skeleton") {
 						memory[base], memory[base+4] = 21, 14
 					}
-					if savedResume && scenarioStage == 9 && introSamples == 3 && widget == 1 && (slices.Contains(os.Args, "saved-post-checking-title") || slices.Contains(os.Args, "saved-post-checking-title-near") || slices.Contains(os.Args, "saved-post-checking-title-wrong-mode")) {
+					if savedResume && scenarioStage == 9 && introSamples == 3 && widget == 1 && (postCheckingTitle || slices.Contains(os.Args, "saved-post-checking-title-near") || slices.Contains(os.Args, "saved-post-checking-title-wrong-mode")) {
 						memory[base], memory[base+4] = 21, 14
 					}
 					if savedResume && scenarioStage == 9 && introSamples >= 3 && !prematureQuestion {
 						if widget == 3 && slices.Contains(os.Args, "saved-handoff-choice") {
 							memory[base], memory[base+4] = 17, 10
 						}
-						if (widget == 1 || widget == 2 && slices.Contains(os.Args, "saved-handoff-file-warning")) && !slices.Contains(os.Args, "saved-post-checking-title") && !slices.Contains(os.Args, "saved-post-checking-title-near") && !slices.Contains(os.Args, "saved-post-checking-title-wrong-mode") {
+						if (widget == 1 || widget == 2 && slices.Contains(os.Args, "saved-handoff-file-warning")) && !postCheckingTitle && !slices.Contains(os.Args, "saved-post-checking-title-near") && !slices.Contains(os.Args, "saved-post-checking-title-wrong-mode") {
 							count := len(text)
 							memory[base+0x58] = byte(count + 1)
 							node := nodes + uint32(count)*32
@@ -3307,7 +3325,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(resumeRaw, &resumeNames) != nil {
 		t.Fatal("resume fixture")
 	}
-	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-post-checking-title", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -3480,7 +3498,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if variant != "boot" && !strings.HasPrefix(variant, "direct-human") {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-"+strings.TrimPrefix(variant, "boot-"))
 				}
-				if variant == "boot" || variant == "boot-post-checking-title" || variant == "boot-post-checking-title-near" || variant == "boot-post-checking-title-wrong-mode" || variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" || variant == "boot-skeleton-checking-source" || variant == "boot-partial-checking-source" || variant == "boot-empty-checking-story" {
+				if variant == "boot" || variant == "boot-post-checking-title" || variant == "boot-post-checking-title-repeat" || variant == "boot-post-checking-title-mixed" || variant == "boot-post-checking-title-near" || variant == "boot-post-checking-title-wrong-mode" || variant == "boot-title-first-checking-repeat" || variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" || variant == "boot-skeleton-checking-source" || variant == "boot-partial-checking-source" || variant == "boot-empty-checking-story" {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-partial-checking", "saved-passive-checking", "saved-empty-checking", "saved-skeleton-checking", "saved-title-skeleton")
 				}
 				glyphs := map[string]string{}
@@ -3560,18 +3578,58 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				return
 			}
+			if variant == "boot-post-checking-title-repeat" || variant == "boot-post-checking-title-mixed" {
+				failure := outcome.Steps[len(outcome.Steps)-2]
+				events, eventErr := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
+				confirmations := 0
+				for offset := 0; offset+24 <= len(events); offset += 24 {
+					if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 305 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+						confirmations++
+					}
+				}
+				expectedReason, expectedCircles := "source scenario deadline expired", 4
+				if variant == "boot-post-checking-title-mixed" {
+					expectedReason, expectedCircles = "unrecognized startup card prompt", 3
+				}
+				postTitleCheckingCircles, circleErr := os.ReadFile(filepath.Join(candidate.Root, "saved-post-title-checking-circle.txt"))
+				expectedPostTitle := ""
+				if variant == "boot-post-checking-title-repeat" {
+					expectedPostTitle = "1"
+					circleErr = nil
+				}
+				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != "load-saved" || failure.Status == "COMPLETED" || failure.Reason != expectedReason || eventErr != nil || confirmations != expectedCircles || string(postTitleCheckingCircles) != expectedPostTitle || circleErr != nil && !os.IsNotExist(circleErr) || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" {
+					t.Fatalf("%s admitted an extra post-title Checking CIRCLE: outcome=%s failure=%s reason=%q CIRCLE=%d stop=%s event=%v run=%v", variant, outcome.Status, failure.Status, failure.Reason, confirmations, outcome.Steps[len(outcome.Steps)-1].Status, eventErr, runErr)
+				}
+				return
+			}
+			if variant == "boot-title-first-checking-repeat" {
+				failure := outcome.Steps[len(outcome.Steps)-2]
+				events, eventErr := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
+				confirmations := 0
+				for offset := 0; offset+24 <= len(events); offset += 24 {
+					if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 305 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+						confirmations++
+					}
+				}
+				_, checkingErr := os.Stat(filepath.Join(candidate.Root, "saved-checking-ack.txt"))
+				_, repeatErr := os.Stat(filepath.Join(candidate.Root, "saved-title-first-repeat-circle.txt"))
+				if runErr != nil || outcome.Status != "INCOMPLETE" || failure.Request.Operation != "load-saved" || failure.Status != "UNKNOWN" || failure.Reason != "unrecognized startup card prompt" || eventErr != nil || checkingErr != nil || !os.IsNotExist(repeatErr) || confirmations != 2 || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" {
+					t.Fatalf("title-first Checking repeat consumed stale continuation: outcome=%s failure=%s reason=%q CIRCLE=%d initial-checking=%v repeat-circle=%v stop=%s event=%v run=%v", outcome.Status, failure.Status, failure.Reason, confirmations, checkingErr, repeatErr, outcome.Steps[len(outcome.Steps)-1].Status, eventErr, runErr)
+				}
+				return
+			}
 			if variant == "boot-post-checking-title" {
 				if runErr != nil || outcome.Status != "COMPLETED" || len(outcome.Steps) != len(candidate.Requests) || outcome.Steps[3].Status != "COMPLETED" || outcome.Steps[4].UI == nil {
-					full, _ := json.Marshal(outcome)
-					t.Fatalf("post-Checking title did not complete saved lifecycle: %s %v", full, runErr)
+					t.Fatalf("post-Checking title did not complete saved lifecycle: outcome=%s load=%s reason=%q stop=%s run=%v", outcome.Status, outcome.Steps[3].Status, outcome.Steps[3].Reason, outcome.Steps[len(outcome.Steps)-1].Status, runErr)
 				}
 				titleCircles, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-post-checking-title-circle.txt"))
+				postTitleCheckingCircles, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-post-title-checking-circle.txt"))
 				file1 := false
 				for _, widget := range outcome.Steps[4].UI.Widgets {
 					file1 = file1 || widget.Text == "File1File2" && widget.Selection != nil && *widget.Selection == 0
 				}
-				if string(titleCircles) != "3" || !file1 {
-					t.Fatal("post-Checking title did not CIRCLE into existing File1 path", titleCircles, file1)
+				if string(titleCircles) != "3" || string(postTitleCheckingCircles) != "3" || !file1 {
+					t.Fatal("post-Checking title did not CIRCLE through second Checking into existing File1 path", titleCircles, postTitleCheckingCircles, file1)
 				}
 				return
 			}

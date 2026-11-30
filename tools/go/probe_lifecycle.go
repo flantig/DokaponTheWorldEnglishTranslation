@@ -802,6 +802,7 @@ requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts}
 		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
+		titleContinuationAcknowledged := false
 		startInputOrdinal := 0
 		var checkingAcknowledgedAt time.Time
 		artifactClass = probeArtifactNormal
@@ -2001,6 +2002,8 @@ requests:
 				selectingFile := false
 				confirmingLoad := false
 				acknowledgingChecking := false
+				acknowledgingTitleContinuation := false
+				acknowledgingPostTitleChecking := false
 				switch effect {
 				case "wait-terminal":
 					if profile.Scenario.Recipe == "" || acceptedCheckpoint < 1 {
@@ -2194,6 +2197,7 @@ requests:
 					if menu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && !startup {
 						if *menu.Selection == target {
 							command = "CIRCLE"
+							acknowledgingTitleContinuation = request.Operation == "load-saved" && checkingAcknowledged
 						} else if *menu.Selection > target {
 							command = "UP"
 						} else {
@@ -2220,7 +2224,10 @@ requests:
 									}
 									if request.Operation == "load-saved" && checkingScreen {
 										if checkingAcknowledged {
-											continue
+											if !titleContinuationAcknowledged {
+												continue
+											}
+											acknowledgingPostTitleChecking = true
 										}
 										acknowledgingChecking = true
 									}
@@ -2628,6 +2635,12 @@ requests:
 						if acknowledgingChecking {
 							checkingAcknowledged = true
 							checkingAcknowledgedAt = ackEnded
+						}
+						if acknowledgingTitleContinuation {
+							titleContinuationAcknowledged = true
+						}
+						if acknowledgingPostTitleChecking {
+							titleContinuationAcknowledged = false
 						}
 						if acknowledgingChecking || button == "START" {
 							acknowledgement := map[string]any{
