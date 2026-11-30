@@ -62,7 +62,7 @@ type ProbeFrameRun struct {
 	Admission json.RawMessage
 	CardPath  string
 	Ready     bool
-	// Owned pause/toggle inhibits ordinary F8 only, not epoch health or deadlines.
+	// Unresolved owned renderer/control transitions inhibit ordinary F8 only, not epoch health or deadlines.
 	OrdinaryCaptureInhibited bool
 	Finalizing               bool
 	Started                  time.Time

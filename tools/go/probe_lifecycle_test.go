@@ -5347,3 +5347,26 @@ func TestProbeRendererTransitionGatesOrdinaryCapture(t *testing.T) {
 		t.Fatal("verified warm transition did not resume overdue ordinary capture", err, state.Summary)
 	}
 }
+
+func TestProbeRestoreSettleWait(t *testing.T) {
+	var data struct {
+		Rows map[string]struct {
+			IdlePollMS int `json:"idle_poll_ms"`
+		} `json:"rows"`
+	}
+	if err := json.Unmarshal(probeScenarioData, &data); err != nil {
+		t.Fatal(err)
+	}
+	dwell := data.Rows["first-save-nondefault"].IdlePollMS
+	now := time.Now()
+	frames := ProbeFrameRun{Policy: ProbeFramePolicy{MaxRunSeconds: 90}, Ready: true, OrdinaryCaptureInhibited: true, Started: now, EpochStarted: now, NextAttempt: now.Add(-time.Second), NextHealth: now.Add(time.Second), NextStorage: now.Add(time.Second)}
+	profile := ProbeLifecycleProfile{Frames: &frames.Policy}
+	started := time.Now()
+	if err := waitProbeFrame(profile, nil, &frames, time.Duration(dwell)*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	elapsed := time.Since(started)
+	if dwell < 1 || dwell > 1000 || elapsed < time.Duration(dwell)*time.Millisecond || elapsed > time.Duration(dwell+1000)*time.Millisecond || frames.Summary.Attempts != 0 || !frames.OrdinaryCaptureInhibited {
+		t.Fatal("restore settle wait escaped its existing bounded no-capture recipe", dwell, elapsed, frames.Summary)
+	}
+}

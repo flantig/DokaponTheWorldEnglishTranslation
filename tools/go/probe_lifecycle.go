@@ -1696,6 +1696,9 @@ requests:
 					fileDialogSeen, fileSelectionRetries = false, 0
 				}
 				address := scenarioData.ControlBase + uint32(scenarioActor)*scenarioData.Stride
+				if effect == "restore-control" && frameRun != nil {
+					frameRun.OrdinaryCaptureInhibited = true
+				}
 				packet := []byte{10, 0, 0, 0, 4, 0, 0, 0, 0, 0}
 				binary.LittleEndian.PutUint32(packet[5:], address)
 				packet[9] = writeControl
@@ -1720,6 +1723,17 @@ requests:
 					}
 					break
 				}
+				if effect == "restore-control" {
+					remaining := time.Until(scenarioDeadline)
+					if remaining <= 0 {
+						step.Reason = "source scenario deadline expired"
+						break actions
+					}
+					if err := waitProbeFrame(profile, &journal, frameRun, min(time.Duration(scenarioData.Rows[profile.Scenario.ID].IdlePollMS)*time.Millisecond, remaining)); err != nil {
+						step.Reason = err.Error()
+						break actions
+					}
+				}
 				fresh, err = readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads}, scenarioRuntime)
 				if err != nil {
 					step.Reason = err.Error()
@@ -1741,6 +1755,9 @@ requests:
 				}
 				step.UI = &fresh
 				if effect == "restore-control" {
+					if frameRun != nil {
+						frameRun.OrdinaryCaptureInhibited = false
+					}
 					restored = true
 				}
 			case "verify-human", "select-data", "select-save", "select-file", "card-save", "select-continue", "select-newgame", "front-end", "card-preview", "card-load", "card-prepare-load", "card-load-prepared", "ack-preparation-image", "wait-advance", "wait-terminal":
