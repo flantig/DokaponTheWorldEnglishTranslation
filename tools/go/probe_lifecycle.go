@@ -1560,6 +1560,8 @@ requests:
 						break actions
 					}
 					scenarioUI = fresh
+					before := fresh
+					step.ControlUIBefore = &before
 				}
 				if effect == "boot-handoff" {
 					humans := 0
@@ -1791,6 +1793,10 @@ requests:
 						step.Reason = err.Error()
 						break actions
 					}
+				}
+				if effect == "restore-control" {
+					after := fresh
+					step.ControlUIAfter = &after
 				}
 				for player := range fresh.PlayerRecords {
 					expected := bytes.Clone(scenarioUI.PlayerRecords[player])

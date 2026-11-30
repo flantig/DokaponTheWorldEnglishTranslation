@@ -154,6 +154,8 @@ type ProbeLifecycleStep struct {
 	ScheduledIntervals      []int                 `json:"scheduled_intervals,omitempty"`
 	ResumeEvidenceSHA256    string                `json:"resume_evidence_sha256,omitempty"`
 	UI                      *ProbeUIState         `json:"ui,omitempty"`
+	ControlUIBefore         *ProbeUIState         `json:"control_ui_before,omitempty"`
+	ControlUIAfter          *ProbeUIState         `json:"control_ui_after,omitempty"`
 	UIAttempts              []ProbeUIAttempt      `json:"ui_attempts,omitempty"`
 	ControlWrites           int                   `json:"control_writes,omitempty"`
 	ControlReadback         bool                  `json:"control_readback,omitempty"`

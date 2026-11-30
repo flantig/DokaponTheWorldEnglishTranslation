@@ -5099,8 +5099,26 @@ func TestProbeLifecycle(t *testing.T) {
 					if step.Request.Operation != "restore" {
 						continue
 					}
-					if step.ControlWrites != 1 || !step.ControlReadback || step.OrdinaryCaptureAttempts == nil || *step.OrdinaryCaptureAttempts != 0 || len(step.UIAttempts) != 1 || step.UIAttempts[0].Reason != "" || step.UIAttempts[0].Reads < 1 || step.UIAttempts[0].RemainingReads+step.UIAttempts[0].Reads != pairedProfile.Scenario.MaxUIReads || step.UIAttempts[0].TimeoutMS > step.UIAttempts[0].ScenarioRemainingMS {
+					if step.ControlWrites != 1 || !step.ControlReadback || step.ControlUIBefore == nil || step.ControlUIAfter == nil || step.ControlUIBefore.Session != step.ControlUIAfter.Session || step.ControlUIBefore.Epoch != step.ControlUIAfter.Epoch || step.ControlUIBefore.PID != step.ControlUIAfter.PID || step.ControlUIBefore.AdmissionSHA256 != step.ControlUIAfter.AdmissionSHA256 || step.ControlUIBefore.Headers["mode"] != 0x2e0 || step.OrdinaryCaptureAttempts == nil || *step.OrdinaryCaptureAttempts != 0 || len(step.UIAttempts) != 1 || step.UIAttempts[0].Reason != "" || step.UIAttempts[0].Reads < 1 || step.UIAttempts[0].RemainingReads+step.UIAttempts[0].Reads != pairedProfile.Scenario.MaxUIReads || step.UIAttempts[0].TimeoutMS > step.UIAttempts[0].ScenarioRemainingMS {
 						t.Fatalf("paired restore receipt evidence: %+v", step)
+					}
+					differences := 0
+					for player := range step.ControlUIBefore.PlayerRecords {
+						before, after := step.ControlUIBefore.PlayerRecords[player], step.ControlUIAfter.PlayerRecords[player]
+						if len(before) != len(after) {
+							t.Fatal("paired restore player record length differs")
+						}
+						for offset := range before {
+							if before[offset] != after[offset] {
+								if offset != 241 {
+									t.Fatal("paired restore changed a non-control player byte")
+								}
+								differences++
+							}
+						}
+					}
+					if differences != 1 {
+						t.Fatalf("paired restore control byte differences: %d", differences)
 					}
 				}
 				finalStep := pairedResult.Steps[finalIndex]
