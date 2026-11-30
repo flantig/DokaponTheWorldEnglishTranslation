@@ -785,6 +785,7 @@ requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts}
 		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
+		var checkingAcknowledgedAt time.Time
 		artifactClass = probeArtifactNormal
 		journal.Finalizing = false
 		if request.Operation == "stop" {
@@ -1025,6 +1026,14 @@ requests:
 			}
 			repeatEffect := false
 			pendingRow := ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "pending"}
+			if checkingAcknowledged && effect == "select-file" {
+				started := time.Now()
+				pendingRow.Details, _ = json.Marshal(map[string]any{"ui_acquisition": map[string]any{
+					"started_at":         started.UTC().Format(time.RFC3339Nano),
+					"after_input_ack_ns": started.UTC().Sub(checkingAcknowledgedAt.UTC()).Nanoseconds(),
+					"scope":              "durable effect start before the next UI read",
+				}})
+			}
 			pendingData, _ := json.Marshal(pendingRow)
 			effectBase := fmt.Sprintf("%s-%02d-%s", request.Nonce, index, effect)
 			visit := effectVisits[index]
@@ -1051,6 +1060,7 @@ requests:
 				}
 				stopPublicationErr = errors.Join(stopPublicationErr, err)
 			}
+			receiptSyncReturnedAt := time.Now()
 			// Prompt observations share the same serialized journal publisher. The
 			// admitted planned effect remains card-save, including across repeats.
 			plannedEffect := effect
@@ -1746,10 +1756,35 @@ requests:
 					step.Reason = "source scenario deadline expired"
 					break actions
 				}
+				var uiReadScheduledAt time.Time
+				if checkingAcknowledged && effect == "select-file" {
+					uiReadScheduledAt = time.Now()
+					acquiringRow := ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "acquiring"}
+					acquiringRow.Details, _ = json.Marshal(map[string]any{
+						"receipt_sync_returned_at": receiptSyncReturnedAt.UTC().Format(time.RFC3339Nano),
+						"ui_read_scheduled_at":     uiReadScheduledAt.UTC().Format(time.RFC3339Nano),
+						"scope":                    "durable marker publication immediately precedes the next UI read call",
+					})
+					acquiringData, _ := json.Marshal(acquiringRow)
+					if err := writeProbeArtifact(artifactBudget, artifactClass, filepath.Join(receiptDir, effectBase+".acquiring.json"), bytes.NewReader(acquiringData), int64(len(acquiringData)), fmt.Sprintf("%x", sha256.Sum256(acquiringData)), 0600); err != nil {
+						step.Reason = "UI acquisition marker publication failed"
+						break actions
+					}
+				}
+				uiReadStartedAt := time.Now()
 				ui, err := readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads}, scenarioRuntime)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
+				}
+				if !uiReadScheduledAt.IsZero() {
+					returned := time.Now()
+					pendingRow.Details, _ = json.Marshal(map[string]any{"ui_acquisition": map[string]any{
+						"scheduled_at":     uiReadScheduledAt.UTC().Format(time.RFC3339Nano),
+						"read_started_at":  uiReadStartedAt.UTC().Format(time.RFC3339Nano),
+						"returned_at":      returned.UTC().Format(time.RFC3339Nano),
+						"read_duration_ns": returned.UTC().Sub(uiReadStartedAt.UTC()).Nanoseconds(),
+					}})
 				}
 				step.UI = &ui
 				selection, rows := uint64(4), uint64(0)
@@ -2387,11 +2422,14 @@ requests:
 							break actions
 						}
 						_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
+						submitStarted := time.Now()
 						_, err = io.Copy(connection, strings.NewReader("tap "+button+" 0.1"))
 						if err == nil {
 							err = connection.(*net.UnixConn).CloseWrite()
 						}
+						submitEnded := time.Now()
 						ack, ackErr := io.ReadAll(io.LimitReader(connection, 257))
+						ackEnded := time.Now()
 						_ = connection.Close()
 						if err != nil || ackErr != nil || string(ack) != "ok\n" {
 							step.Reason = "source input acknowledgement unknown"
@@ -2399,6 +2437,15 @@ requests:
 						}
 						if acknowledgingChecking {
 							checkingAcknowledged = true
+							checkingAcknowledgedAt = ackEnded
+							pendingRow.Details, _ = json.Marshal(map[string]any{"input_acknowledgement": map[string]any{
+								"button":             button,
+								"submit_started_at":  submitStarted.UTC().Format(time.RFC3339Nano),
+								"submit_duration_ns": submitEnded.Sub(submitStarted).Nanoseconds(),
+								"ack_ended_at":       ackEnded.UTC().Format(time.RFC3339Nano),
+								"ack_wait_ns":        ackEnded.Sub(submitEnded).Nanoseconds(),
+								"scope":              "private input-server submission and ACK only; game consumption is not implied",
+							}})
 						}
 						if selectingFile {
 							fileSelected = true

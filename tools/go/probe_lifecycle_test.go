@@ -3300,17 +3300,90 @@ func TestProbeLifecycle(t *testing.T) {
 					}
 					t.Fatalf("saved lifecycle boot/full transition: %s %v", full, runErr)
 				}
-				selectedRaw, selectedErr := os.ReadFile(filepath.Join(candidate.Root, "receipts", "5-select-saved-file-03-select-file.complete.json"))
-				var selectedReceipt ProbeLifecycleEffect
+				selectReceipts, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", "*-select-saved-file-*-select-file*.complete.json"))
+				type inputTiming struct {
+					Button           string `json:"button"`
+					SubmitStartedAt  string `json:"submit_started_at"`
+					SubmitDurationNS int64  `json:"submit_duration_ns"`
+					AckEndedAt       string `json:"ack_ended_at"`
+					AckWaitNS        int64  `json:"ack_wait_ns"`
+					Scope            string `json:"scope"`
+				}
+				type acquisitionTiming struct {
+					StartedAt       string `json:"started_at"`
+					AfterInputAckNS int64  `json:"after_input_ack_ns"`
+					SyncReturnedAt  string `json:"receipt_sync_returned_at"`
+					ScheduledAt     string `json:"ui_read_scheduled_at"`
+					ReadStartedAt   string `json:"read_started_at"`
+					ReturnedAt      string `json:"returned_at"`
+					ReadDurationNS  int64  `json:"read_duration_ns"`
+				}
+				ackCount := 0
+				var ackEnded time.Time
 				var selectedState ProbeLifecycleStep
-				if selectedErr != nil || json.Unmarshal(selectedRaw, &selectedReceipt) != nil || selectedReceipt.Phase != "complete" || selectedReceipt.Action != "select-file" || json.Unmarshal(selectedReceipt.Details, &selectedState) != nil || selectedState.UI == nil {
-					t.Fatal("saved File receipt", selectedErr)
+				for _, path := range selectReceipts {
+					raw, _ := os.ReadFile(path)
+					var effect ProbeLifecycleEffect
+					var details map[string]json.RawMessage
+					_ = json.Unmarshal(raw, &effect)
+					_ = json.Unmarshal(effect.Details, &details)
+					if rawTiming := details["input_acknowledgement"]; len(rawTiming) != 0 {
+						var timing inputTiming
+						_ = json.Unmarshal(rawTiming, &timing)
+						started, startErr := time.Parse(time.RFC3339Nano, timing.SubmitStartedAt)
+						ended, endErr := time.Parse(time.RFC3339Nano, timing.AckEndedAt)
+						if startErr != nil || endErr != nil || timing.Button != "CIRCLE" || timing.SubmitDurationNS < 0 || timing.AckWaitNS < 0 || ended.Before(started) || timing.Scope != "private input-server submission and ACK only; game consumption is not implied" {
+							t.Fatal("invalid Checking input ACK timing", timing)
+						}
+						ackCount++
+						ackEnded = ended
+					}
+					var candidateState ProbeLifecycleStep
+					_ = json.Unmarshal(effect.Details, &candidateState)
+					if candidateState.UI != nil {
+						for _, widget := range candidateState.UI.Widgets {
+							if uint64(widget.Index) == candidateState.UI.Headers["file_widget"] && widget.Text == "File1File2" && widget.Rows != nil && *widget.Rows == 0 && widget.Selection != nil && *widget.Selection == 0 {
+								selectedState = candidateState
+							}
+						}
+					}
 				}
-				zeroRows := false
-				for _, widget := range selectedState.UI.Widgets {
-					zeroRows = zeroRows || uint64(widget.Index) == selectedState.UI.Headers["file_widget"] && widget.Text == "File1File2" && widget.Rows != nil && *widget.Rows == 0 && widget.Selection != nil && *widget.Selection == 0
+				if ackCount != 1 {
+					t.Fatal("Checking handoff must carry exactly one input ACK timing", ackCount)
 				}
-				if !zeroRows || !reflect.DeepEqual(selectedState.UI, outcome.Steps[4].UI) {
+				acquiringReceipts, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", "*-select-saved-file-*-select-file*.acquiring.json"))
+				if len(acquiringReceipts) == 0 {
+					t.Fatal("Checking handoff lacks a durable post-fence UI acquisition marker")
+				}
+				for _, path := range acquiringReceipts {
+					base := strings.TrimSuffix(path, ".acquiring.json")
+					var pending, acquiring, complete ProbeLifecycleEffect
+					for target, destination := range map[string]*ProbeLifecycleEffect{base + ".pending.json": &pending, path: &acquiring, base + ".complete.json": &complete} {
+						raw, err := os.ReadFile(target)
+						if err != nil || json.Unmarshal(raw, destination) != nil {
+							t.Fatal("Checking timing visit lacks matching receipt", target, err)
+						}
+					}
+					if pending.Phase != "pending" || acquiring.Phase != "acquiring" || complete.Phase != "complete" || pending.Action != "select-file" || acquiring.Action != pending.Action || complete.Action != pending.Action || acquiring.Session != pending.Session || complete.Session != pending.Session || acquiring.Nonce != pending.Nonce || complete.Nonce != pending.Nonce || acquiring.RequestSHA256 != pending.RequestSHA256 || complete.RequestSHA256 != pending.RequestSHA256 {
+						t.Fatal("Checking timing visit receipt identity differs", base)
+					}
+					var pendingDetails, completeDetails map[string]json.RawMessage
+					_ = json.Unmarshal(pending.Details, &pendingDetails)
+					_ = json.Unmarshal(complete.Details, &completeDetails)
+					var pendingTiming, markerTiming, completeTiming acquisitionTiming
+					_ = json.Unmarshal(pendingDetails["ui_acquisition"], &pendingTiming)
+					_ = json.Unmarshal(acquiring.Details, &markerTiming)
+					_ = json.Unmarshal(completeDetails["ui_acquisition"], &completeTiming)
+					pendingAt, pendingErr := time.Parse(time.RFC3339Nano, pendingTiming.StartedAt)
+					syncAt, syncErr := time.Parse(time.RFC3339Nano, markerTiming.SyncReturnedAt)
+					scheduledAt, scheduledErr := time.Parse(time.RFC3339Nano, markerTiming.ScheduledAt)
+					readAt, readErr := time.Parse(time.RFC3339Nano, completeTiming.ReadStartedAt)
+					returnedAt, returnedErr := time.Parse(time.RFC3339Nano, completeTiming.ReturnedAt)
+					if pendingErr != nil || syncErr != nil || scheduledErr != nil || readErr != nil || returnedErr != nil || pendingTiming.AfterInputAckNS < 0 || pendingTiming.AfterInputAckNS != pendingAt.Sub(ackEnded).Nanoseconds() || pendingAt.Before(ackEnded) || syncAt.Before(pendingAt) || scheduledAt.Before(syncAt) || readAt.Before(scheduledAt) || returnedAt.Before(readAt) || completeTiming.ReadDurationNS != returnedAt.Sub(readAt).Nanoseconds() {
+						t.Fatal("Checking UI acquisition timing is unordered", base, pendingTiming, markerTiming, completeTiming)
+					}
+				}
+				if selectedState.UI == nil || !reflect.DeepEqual(selectedState.UI, outcome.Steps[4].UI) {
 					t.Fatal("actual saved File1 receipt must retain rows0/selection0", selectedState.UI)
 				}
 				t.Log("actual select-file complete receipt: native File1 selection0 rows0, no Save confirmation")
