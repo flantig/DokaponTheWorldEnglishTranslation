@@ -95,6 +95,12 @@ type ProbeProcessRecord struct {
 	PINESocket        string   `json:"pine_socket,omitempty"`
 	PINESlot          int      `json:"pine_slot,omitempty"`
 	EnvironmentSHA256 string   `json:"environment_sha256,omitempty"`
+	ExecutableSHA256  string   `json:"executable_sha256,omitempty"`
+	ExecutableDevice  uint64   `json:"executable_device,omitempty"`
+	ExecutableInode   uint64   `json:"executable_inode,omitempty"`
+	ExecutableSize    int64    `json:"executable_size,omitempty"`
+	ExecutableMtimeNS int64    `json:"executable_mtime_ns,omitempty"`
+	ExecutableCtimeNS int64    `json:"executable_ctime_ns,omitempty"`
 }
 
 type ProbeHandshakeRecord struct {

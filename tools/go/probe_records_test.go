@@ -1402,6 +1402,39 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatalf("%s process-exit classification: %v", row.Name, err)
 		}
 	}
+	identityRoot := t.TempDir()
+	identityProcessRoot := filepath.Join(identityRoot, "proc", "421")
+	if err := os.MkdirAll(identityProcessRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	identityStat := fmt.Sprintf("421 (probe peer) S %s123 0\n", strings.Repeat("0 ", 18))
+	for name, data := range map[string]string{"stat": identityStat, "cmdline": "fixture-program\x00", "exe": "fixture-build"} {
+		if err := os.WriteFile(filepath.Join(identityProcessRoot, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	identityRuntime := ProbeMemoryRuntime{Provenance: "synthetic_peer", Root: identityRoot}
+	identityBuild := fmt.Sprintf("%x", sha256.Sum256([]byte("fixture-build")))
+	pinned, err := observeProbeProcess(identityRuntime, 421, nil, identityBuild)
+	if err != nil || pinned.ExecutableSHA256 != identityBuild || pinned.ExecutableDevice == 0 || pinned.ExecutableInode == 0 || pinned.ExecutableSize == 0 || pinned.ExecutableMtimeNS == 0 || pinned.ExecutableCtimeNS == 0 {
+		t.Fatal("initial process observation did not create a complete executable pin", err)
+	}
+	if _, err := observeProbeProcess(identityRuntime, 421, &pinned, identityBuild); err != nil {
+		t.Fatal("complete executable pin was not accepted", err)
+	}
+	if _, err := observeProbeProcess(identityRuntime, 421, &pinned, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("complete executable pin accepted the wrong build")
+	}
+	replacement := filepath.Join(identityProcessRoot, "replacement")
+	if err := os.WriteFile(replacement, []byte("fixture-build"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(replacement, filepath.Join(identityProcessRoot, "exe")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := observeProbeProcess(identityRuntime, 421, &pinned, identityBuild); err == nil {
+		t.Fatal("replaced executable retained process authority")
+	}
 	// Flatpak contracts are literal offline facts, never permission to enumerate host processes.
 	flatpakData, err := os.ReadFile("testdata/probe-flatpak.json")
 	if err != nil {

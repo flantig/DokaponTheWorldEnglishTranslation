@@ -129,12 +129,47 @@ func observeProbeProcess(runtime ProbeMemoryRuntime, pid int, expected *ProbePro
 		return observed, fmt.Errorf("probe runtime executable unavailable")
 	}
 	before, exeErr := executable.Stat()
+	if exeErr != nil {
+		_ = executable.Close()
+		return observed, fmt.Errorf("probe runtime executable build differs")
+	}
+	stat, statOK := before.Sys().(*syscall.Stat_t)
+	if !statOK || !before.Mode().IsRegular() || before.Size() < 1 || before.Size() > 256<<20 {
+		_ = executable.Close()
+		return observed, fmt.Errorf("probe runtime executable build differs")
+	}
+	observed.ExecutableDevice = uint64(stat.Dev)
+	observed.ExecutableInode = stat.Ino
+	observed.ExecutableSize = before.Size()
+	observed.ExecutableMtimeNS = before.ModTime().UnixNano()
+	observed.ExecutableCtimeNS = stat.Ctim.Sec*1e9 + stat.Ctim.Nsec
+	completePin := expected != nil && expected.ExecutableSHA256 != "" && expected.ExecutableDevice != 0 && expected.ExecutableInode != 0 && expected.ExecutableSize > 0 && expected.ExecutableMtimeNS != 0 && expected.ExecutableCtimeNS != 0
+	if completePin && runtime.Provenance != "owned_launcher" && expected.ExecutableSHA256 != build {
+		_ = executable.Close()
+		return observed, fmt.Errorf("probe runtime executable build differs")
+	}
+	if completePin && (expected.ExecutableDevice != observed.ExecutableDevice || expected.ExecutableInode != observed.ExecutableInode || expected.ExecutableSize != observed.ExecutableSize || expected.ExecutableMtimeNS != observed.ExecutableMtimeNS || expected.ExecutableCtimeNS != observed.ExecutableCtimeNS) {
+		_ = executable.Close()
+		return observed, fmt.Errorf("probe runtime executable build differs")
+	}
 	hasher := sha256.New()
-	count, hashErr := io.Copy(hasher, io.LimitReader(executable, (256<<20)+1))
+	count, hashErr := int64(0), error(nil)
+	if !completePin {
+		count, hashErr = io.Copy(hasher, io.LimitReader(executable, (256<<20)+1))
+	}
 	after, afterErr := executable.Stat()
 	_ = executable.Close()
-	if exeErr != nil || hashErr != nil || afterErr != nil || !before.Mode().IsRegular() || count < 1 || count > 256<<20 || count != before.Size() || before.Size() != after.Size() || before.ModTime() != after.ModTime() || runtime.Provenance != "owned_launcher" && fmt.Sprintf("%x", hasher.Sum(nil)) != build {
+	if afterErr != nil {
 		return observed, fmt.Errorf("probe runtime executable build differs")
+	}
+	afterStat, afterStatOK := after.Sys().(*syscall.Stat_t)
+	if hashErr != nil || !afterStatOK || before.Size() != after.Size() || before.ModTime() != after.ModTime() || stat.Dev != afterStat.Dev || stat.Ino != afterStat.Ino || stat.Ctim != afterStat.Ctim || !completePin && (count < 1 || count > 256<<20 || count != before.Size() || runtime.Provenance != "owned_launcher" && fmt.Sprintf("%x", hasher.Sum(nil)) != build) {
+		return observed, fmt.Errorf("probe runtime executable build differs")
+	}
+	if completePin {
+		observed.ExecutableSHA256 = expected.ExecutableSHA256
+	} else {
+		observed.ExecutableSHA256 = fmt.Sprintf("%x", hasher.Sum(nil))
 	}
 	if namespace {
 		environment, err := os.Open(filepath.Join(processRoot, "environ"))
