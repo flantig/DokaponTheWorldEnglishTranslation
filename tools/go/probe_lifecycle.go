@@ -4126,7 +4126,7 @@ requests:
 			completeData, _ := json.Marshal(pendingRow)
 			if err := writeProbeArtifact(artifactBudget, artifactClass, filepath.Join(receiptDir, effectBase+".complete.json"), bytes.NewReader(completeData), int64(len(completeData)), fmt.Sprintf("%x", sha256.Sum256(completeData)), 0600); err != nil {
 				if request.Operation != "stop" || frameRun == nil {
-					step.Reason = "effect completion publication failed"
+					step.Reason = fmt.Sprintf("effect completion publication failed: %v", err)
 					break
 				}
 				stopPublicationErr = errors.Join(stopPublicationErr, err)

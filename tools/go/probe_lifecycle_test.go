@@ -1843,6 +1843,8 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 		} else if err != nil || len(result.Steps) != 2 || !strings.HasPrefix(result.Steps[0].Reason, row.Reason) {
 			t.Fatalf("%s preparation: %+v %v", row.Name, result, err)
+		} else if prelaunchCap && result.Steps[0].Reason == row.Reason {
+			t.Fatalf("%s masked the artifact publication cause", row.Name)
 		}
 		for _, name := range []string{"pad.sock", "pad-events.bin", "pad-device.json", "child-epoch-0.log", "owned.json"} {
 			if row.PrivateSettings && (name == "pad-events.bin" || name == "pad-device.json") {
