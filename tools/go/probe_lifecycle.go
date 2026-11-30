@@ -1975,7 +1975,7 @@ requests:
 							summaryWarnings = len(widget.UnsupportedGlyphLabelHex)
 							complete = complete && widget.Unsupported && summaryWarnings > 0 && widget.Flags == 1 && widget.Kind == 0 && widget.Source == scenarioData.Reload.BootMessageSource && widget.Ready == 0 && widget.Page == 0 && widget.Text != "" && widget.Selection == nil && widget.Rows == nil
 						case 7:
-							complete = complete && !widget.Unsupported && widget.Flags == 1 && widget.Kind == 0 && widget.Source == row.SaveFileSource && widget.Ready == 0 && widget.Page == 0 && strings.HasPrefix(widget.Text, "File") && widget.Selection != nil && *widget.Selection == uint64(scenarioFileIndex) && widget.Rows != nil && *widget.Rows == 0
+							complete = complete && !widget.Unsupported && widget.Flags == 1 && widget.Kind == 0 && widget.Source == row.SaveFileSource && widget.Ready == 0 && widget.Page == 0 && strings.HasPrefix(widget.Text, "File") && widget.Selection != nil && *widget.Selection == 0 && widget.Rows != nil && *widget.Rows == 0
 						case 8:
 							canonical := false
 							for _, prefix := range scenarioData.Prompts {
