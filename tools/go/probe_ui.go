@@ -21,6 +21,9 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 	if admission.SourceSchema != "go-probe-records-v1" || runtime.Provenance != "owned_go" || plan.TimeoutMS < 1 || plan.TimeoutMS > 10000 || plan.MaxReads < 1 || plan.MaxReads > 32768 {
 		return state, fmt.Errorf("UI acquisition requires bounded owned Go context")
 	}
+	if plan.RemainingReads != nil && (*plan.RemainingReads < 0 || *plan.RemainingReads > plan.MaxReads) {
+		return state, fmt.Errorf("UI acquisition requires bounded owned Go context")
+	}
 	if !plan.HeadersOnly {
 		if _, _, err := glyphMaps(plan.Glyphmap, true); err != nil {
 			return state, err
@@ -207,7 +210,7 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 		if len(specifications) == 0 {
 			continue
 		}
-		if len(specifications) > 512 || state.Reads+len(specifications) > plan.MaxReads || !time.Now().Before(deadline) {
+		if len(specifications) > 512 || state.Reads+len(specifications) > plan.MaxReads || plan.RemainingReads != nil && *plan.RemainingReads < len(specifications) || !time.Now().Before(deadline) {
 			return ProbeUIState{}, fmt.Errorf("UI acquisition read/deadline budget exhausted")
 		}
 		for _, specification := range specifications {
@@ -230,6 +233,9 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 		memoryPlan := ProbeMemoryBundle{Version: 1, SourceSHA256: source.SHA, Admission: plan.Admission, BuildSHA256: plan.BuildSHA256, Requests: reads, Decoders: decoders}
 		requestRaw, _ := json.Marshal(memoryPlan)
 		runtimeRaw, _ := json.Marshal(runtime)
+		if plan.RemainingReads != nil {
+			*plan.RemainingReads -= len(specifications)
+		}
 		acquired, err := readProbeMemory(requestRaw, runtimeRaw)
 		if err != nil {
 			return ProbeUIState{}, err

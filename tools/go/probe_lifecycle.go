@@ -1696,12 +1696,21 @@ requests:
 					fileDialogSeen, fileSelectionRetries = false, 0
 				}
 				address := scenarioData.ControlBase + uint32(scenarioActor)*scenarioData.Stride
-				if effect == "restore-control" && frameRun != nil {
-					frameRun.OrdinaryCaptureInhibited = true
+				ordinaryAttempts := uint64(0)
+				if effect == "restore-control" {
+					zero := 0
+					step.OrdinaryCaptureAttempts = &zero
+					if frameRun != nil {
+						frameRun.OrdinaryCaptureInhibited = true
+						ordinaryAttempts = frameRun.Summary.Attempts
+					}
 				}
 				packet := []byte{10, 0, 0, 0, 4, 0, 0, 0, 0, 0}
 				binary.LittleEndian.PutUint32(packet[5:], address)
 				packet[9] = writeControl
+				if effect == "restore-control" {
+					step.ControlWrites++
+				}
 				_, err = exchangeProbeFrame(connection, packet, 5)
 				if err != nil {
 					_ = connection.Close()
@@ -1715,6 +1724,9 @@ requests:
 				if err != nil || value[5] != writeControl {
 					step.Reason = "named takeover readback differs"
 					break actions
+				}
+				if effect == "restore-control" {
+					step.ControlReadback = true
 				}
 				if effect == "boot-handoff" {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, processes.Native.PID, processes.Native, profile.Program.SHA256); err != nil {
@@ -1734,10 +1746,51 @@ requests:
 						break actions
 					}
 				}
-				fresh, err = readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads}, scenarioRuntime)
-				if err != nil {
-					step.Reason = err.Error()
-					break actions
+				attempts := 1
+				if effect == "restore-control" && profile.Scenario.MaxUIReads > 1 {
+					attempts = 2
+				}
+				remainingReads := profile.Scenario.MaxUIReads
+				for attempt := 0; attempt < attempts; attempt++ {
+					remaining := time.Until(scenarioDeadline)
+					if remaining <= 0 {
+						step.Reason = "source scenario deadline expired"
+						break actions
+					}
+					timeoutMS := min(10000, int((remaining+time.Millisecond-1)/time.Millisecond))
+					plan := ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: timeoutMS, MaxReads: profile.Scenario.MaxUIReads}
+					if effect == "restore-control" {
+						plan.RemainingReads = &remainingReads
+					}
+					beforeReads := remainingReads
+					fresh, err = readProbeUI(plan, scenarioRuntime)
+					if effect == "restore-control" {
+						attemptEvidence := ProbeUIAttempt{Reads: beforeReads - remainingReads, RemainingReads: remainingReads, TimeoutMS: timeoutMS, ScenarioRemainingMS: int((remaining + time.Millisecond - 1) / time.Millisecond)}
+						if err != nil {
+							attemptEvidence.Reason = err.Error()
+						}
+						step.UIAttempts = append(step.UIAttempts, attemptEvidence)
+						if frameRun != nil {
+							captures := int(frameRun.Summary.Attempts - ordinaryAttempts)
+							step.OrdinaryCaptureAttempts = &captures
+						}
+					}
+					if err == nil {
+						break
+					}
+					if effect != "restore-control" || err.Error() != "glyph node source layout differs" || attempt+1 == attempts {
+						step.Reason = err.Error()
+						break actions
+					}
+					remaining = time.Until(scenarioDeadline)
+					if remaining <= 0 {
+						step.Reason = "source scenario deadline expired"
+						break actions
+					}
+					if err := waitProbeFrame(profile, &journal, frameRun, min(time.Duration(scenarioData.Rows[profile.Scenario.ID].IdlePollMS)*time.Millisecond, remaining)); err != nil {
+						step.Reason = err.Error()
+						break actions
+					}
 				}
 				for player := range fresh.PlayerRecords {
 					expected := bytes.Clone(scenarioUI.PlayerRecords[player])

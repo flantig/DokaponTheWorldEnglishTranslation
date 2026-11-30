@@ -16,6 +16,8 @@ type ProbeUIPlan struct {
 	TimeoutMS   int             `json:"timeout_ms"`
 	MaxReads    int             `json:"max_reads"`
 	HeadersOnly bool            `json:"-"`
+	// RemainingReads is a caller-owned cumulative cap across serialized UI reads.
+	RemainingReads *int `json:"-"`
 }
 
 type ProbeUIWidget struct {

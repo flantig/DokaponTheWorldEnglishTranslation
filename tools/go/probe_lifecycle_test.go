@@ -1395,6 +1395,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					width := 1 << payload[0]
 					address := binary.LittleEndian.Uint32(payload[1:])
+					if slices.Contains(os.Args, "restore-header-race") && scenarioWrites == 1 && address == 0x56581c {
+						memory[address]++
+					}
 					if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 0 && acquisitionPauses == 0 && len(firstFrame) == 1 && firstFrame[0] == 15 && address == 0x56a800 {
 						memory[address] = 0
 					}
@@ -1446,6 +1449,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					binary.LittleEndian.PutUint32(reply, uint32(len(reply)))
 					for b := 0; b < width; b++ {
 						reply[5+b] = memory[address+uint32(b)]
+					}
+					if slices.Contains(os.Args, "restore-read-error") && scenarioWrites == 1 && address == 0x56581c {
+						reply[0]--
 					}
 				}
 			}
@@ -4225,11 +4231,29 @@ func TestProbeLifecycle(t *testing.T) {
 		if _, err := readProbeUI(ProbeUIPlan{Admission: admissionRaw, BuildSHA256: profile.Program.SHA256, Glyphmap: glyphRaw, TimeoutMS: 1000, MaxReads: 1}, ProbeMemoryRuntime{Provenance: "owned_go"}); err == nil || !strings.Contains(err.Error(), "budget") {
 			t.Errorf("UI explicit budget refusal: %v", err)
 		}
+		remainingReads := 0
+		if _, err := readProbeUI(ProbeUIPlan{Admission: admissionRaw, BuildSHA256: profile.Program.SHA256, Glyphmap: glyphRaw, TimeoutMS: 1000, MaxReads: 4096, RemainingReads: &remainingReads}, ProbeMemoryRuntime{Provenance: "owned_go"}); err == nil || !strings.Contains(err.Error(), "budget") || remainingReads != 0 {
+			t.Errorf("UI shared budget pre-submission refusal: remaining=%d err=%v", remainingReads, err)
+		}
+		remainingReads = 4096
+		if _, err := readProbeUI(ProbeUIPlan{Admission: admissionRaw, BuildSHA256: profile.Program.SHA256, Glyphmap: glyphRaw, TimeoutMS: 1000, MaxReads: 4096, RemainingReads: &remainingReads}, ProbeMemoryRuntime{Provenance: "owned_go"}); err == nil || remainingReads >= 4096 || remainingReads <= 0 {
+			t.Errorf("UI shared budget did not consume its submitted failed phase: remaining=%d err=%v", remainingReads, err)
+		}
 		var inputOrder []string
 		inputTrace, _ := os.ReadFile(filepath.Join(scenarioProfile.Root, "scenario-inputs.json"))
 		_ = json.Unmarshal(inputTrace, &inputOrder)
 		if !reflect.DeepEqual(inputOrder, scenarioFixture.InputOrder) {
 			t.Errorf("source input order: %v", inputOrder)
+		}
+		written, _ := os.ReadFile(filepath.Join(scenarioProfile.Root, "scenario-write-count.txt"))
+		guides := 0
+		for _, input := range inputOrder {
+			if input == "GUIDE" {
+				guides++
+			}
+		}
+		if string(written) != "1" || guides != 1 {
+			t.Errorf("restore repeated its write or GUIDE: writes=%q inputs=%v", written, inputOrder)
 		}
 		writePacket, _ := os.ReadFile(filepath.Join(scenarioProfile.Root, "scenario-write.bin"))
 		if hex.EncodeToString(writePacket) != "0a00000004c1bf560000" {
@@ -4824,6 +4848,14 @@ func TestProbeLifecycle(t *testing.T) {
 			if count != refusal.Writes {
 				t.Errorf("%s transaction repeated or omitted: %d", refusal.ID, count)
 			}
+			if slices.Contains([]string{"owner-race", "restore-header-race", "restore-read-error", "move-after-resume"}, refusal.ID) {
+				var inputs []string
+				trace, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-inputs.json"))
+				_ = json.Unmarshal(trace, &inputs)
+				if slices.Contains(inputs, "GUIDE") {
+					t.Errorf("%s emitted GUIDE during terminal restore refusal: inputs=%v", refusal.ID, inputs)
+				}
+			}
 			for _, source := range candidate.Inputs {
 				data, err := os.ReadFile(source.Path)
 				if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != source.SHA256 {
@@ -5061,6 +5093,14 @@ func TestProbeLifecycle(t *testing.T) {
 						if (step.Request.Operation == "load" || step.Request.Operation == "prepare-load") && step.PreviewSamples != 40 {
 							t.Fatal("sequence Load without40samples")
 						}
+					}
+				}
+				for _, step := range pairedResult.Steps {
+					if step.Request.Operation != "restore" {
+						continue
+					}
+					if step.ControlWrites != 1 || !step.ControlReadback || step.OrdinaryCaptureAttempts == nil || *step.OrdinaryCaptureAttempts != 0 || len(step.UIAttempts) != 1 || step.UIAttempts[0].Reason != "" || step.UIAttempts[0].Reads < 1 || step.UIAttempts[0].RemainingReads+step.UIAttempts[0].Reads != pairedProfile.Scenario.MaxUIReads || step.UIAttempts[0].TimeoutMS > step.UIAttempts[0].ScenarioRemainingMS {
+						t.Fatalf("paired restore receipt evidence: %+v", step)
 					}
 				}
 				finalStep := pairedResult.Steps[finalIndex]

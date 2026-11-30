@@ -117,39 +117,51 @@ type ProbeLifecycleRequest struct {
 	Nonce     string `json:"nonce"`
 }
 
+type ProbeUIAttempt struct {
+	Reason              string `json:"reason,omitempty"`
+	Reads               int    `json:"reads"`
+	RemainingReads      int    `json:"remaining_reads"`
+	TimeoutMS           int    `json:"timeout_ms"`
+	ScenarioRemainingMS int    `json:"scenario_remaining_ms"`
+}
+
 type ProbeLifecycleStep struct {
-	Frames               *ProbeFrameSummary    `json:"frame_sampling,omitempty"`
-	ProfileSHA256        string                `json:"profile_sha256"`
-	Request              ProbeLifecycleRequest `json:"request"`
-	Status               string                `json:"status"`
-	Reason               string                `json:"reason,omitempty"`
-	Replayed             bool                  `json:"replayed,omitempty"`
-	Epoch                int                   `json:"epoch"`
-	Owned                *ProbeProcessRecord   `json:"owned,omitempty"`
-	Launcher             *ProbeProcessRecord   `json:"launcher,omitempty"`
-	Startup              *RegistryInput        `json:"startup,omitempty"`
-	CardBefore           string                `json:"card_sha256_before,omitempty"`
-	CardAfter            string                `json:"card_sha256_after,omitempty"`
-	WidthBefore          *uint64               `json:"window_width_before,omitempty"`
-	WidthAfter           *uint64               `json:"window_width_after,omitempty"`
-	Effects              []string              `json:"effects"`
-	VMStatusBefore       *uint32               `json:"vm_status_before,omitempty"`
-	VMStatusAfter        *uint32               `json:"vm_status_after,omitempty"`
-	Memory               *ProbeMemoryReport    `json:"memory,omitempty"`
-	Samples              int                   `json:"samples,omitempty"`
-	Repeated             int                   `json:"repeated,omitempty"`
-	Warning              bool                  `json:"warning,omitempty"`
-	Skips                []string              `json:"reported_skips,omitempty"`
-	WatchOutcome         string                `json:"watch_outcome,omitempty"`
-	RecoveryAttempts     int                   `json:"recovery_attempts,omitempty"`
-	ExitedBeforeStop     bool                  `json:"exited_before_stop,omitempty"`
-	ScheduledIntervals   []int                 `json:"scheduled_intervals,omitempty"`
-	ResumeEvidenceSHA256 string                `json:"resume_evidence_sha256,omitempty"`
-	UI                   *ProbeUIState         `json:"ui,omitempty"`
-	Capture              *ProbeCaptureReceipt  `json:"capture,omitempty"`
-	Checkpoint           *ProbeEvidenceReport  `json:"checkpoint,omitempty"`
-	PreviewSamples       int                   `json:"preview_samples,omitempty"`
-	Evidence             *RegistryInput        `json:"evidence,omitempty"`
+	Frames                  *ProbeFrameSummary    `json:"frame_sampling,omitempty"`
+	ProfileSHA256           string                `json:"profile_sha256"`
+	Request                 ProbeLifecycleRequest `json:"request"`
+	Status                  string                `json:"status"`
+	Reason                  string                `json:"reason,omitempty"`
+	Replayed                bool                  `json:"replayed,omitempty"`
+	Epoch                   int                   `json:"epoch"`
+	Owned                   *ProbeProcessRecord   `json:"owned,omitempty"`
+	Launcher                *ProbeProcessRecord   `json:"launcher,omitempty"`
+	Startup                 *RegistryInput        `json:"startup,omitempty"`
+	CardBefore              string                `json:"card_sha256_before,omitempty"`
+	CardAfter               string                `json:"card_sha256_after,omitempty"`
+	WidthBefore             *uint64               `json:"window_width_before,omitempty"`
+	WidthAfter              *uint64               `json:"window_width_after,omitempty"`
+	Effects                 []string              `json:"effects"`
+	VMStatusBefore          *uint32               `json:"vm_status_before,omitempty"`
+	VMStatusAfter           *uint32               `json:"vm_status_after,omitempty"`
+	Memory                  *ProbeMemoryReport    `json:"memory,omitempty"`
+	Samples                 int                   `json:"samples,omitempty"`
+	Repeated                int                   `json:"repeated,omitempty"`
+	Warning                 bool                  `json:"warning,omitempty"`
+	Skips                   []string              `json:"reported_skips,omitempty"`
+	WatchOutcome            string                `json:"watch_outcome,omitempty"`
+	RecoveryAttempts        int                   `json:"recovery_attempts,omitempty"`
+	ExitedBeforeStop        bool                  `json:"exited_before_stop,omitempty"`
+	ScheduledIntervals      []int                 `json:"scheduled_intervals,omitempty"`
+	ResumeEvidenceSHA256    string                `json:"resume_evidence_sha256,omitempty"`
+	UI                      *ProbeUIState         `json:"ui,omitempty"`
+	UIAttempts              []ProbeUIAttempt      `json:"ui_attempts,omitempty"`
+	ControlWrites           int                   `json:"control_writes,omitempty"`
+	ControlReadback         bool                  `json:"control_readback,omitempty"`
+	OrdinaryCaptureAttempts *int                  `json:"ordinary_capture_attempts_during_control,omitempty"`
+	Capture                 *ProbeCaptureReceipt  `json:"capture,omitempty"`
+	Checkpoint              *ProbeEvidenceReport  `json:"checkpoint,omitempty"`
+	PreviewSamples          int                   `json:"preview_samples,omitempty"`
+	Evidence                *RegistryInput        `json:"evidence,omitempty"`
 }
 
 type ProbeLifecycleReport struct {

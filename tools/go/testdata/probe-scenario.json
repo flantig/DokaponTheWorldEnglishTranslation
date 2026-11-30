@@ -421,6 +421,16 @@
       "writes": 1
     },
     {
+      "id": "restore-header-race",
+      "reason_prefix": "source context changed during takeover",
+      "writes": 1
+    },
+    {
+      "id": "restore-read-error",
+      "reason_prefix": "unexpected probe packet length",
+      "writes": 1
+    },
+    {
       "id": "lost-ack",
       "reason_prefix": "named takeover acknowledgement unknown:",
       "writes": 1
