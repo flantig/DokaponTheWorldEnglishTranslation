@@ -2157,13 +2157,13 @@ requests:
 						}) && ui.YesNo == nil
 						passiveCheckingTransition := checkingTransition && passiveCheckingSpan
 						advancingCheckingTransition := checkingTransition && advancingCheckingWidgets
-						titleSkeletonTransition := checkingAcknowledged && reflect.DeepEqual(ui.Headers, map[string]uint64{
+						titleTransition := checkingAcknowledged && reflect.DeepEqual(ui.Headers, map[string]uint64{
 							"area": 0, "board_cursor": 0, "board_handle": 0, "board_options": 0, "current": 0,
 							"data_context": 0, "data_focus": 0, "day": 0, "file_widget": 0, "mc_dialog": 0,
 							"mc_phase": 0, "message_widget": 0, "mode": scenarioData.Reload.BootMode, "save_kind": 0,
 							"story": 0, "week": 0, "yesno": 0,
-						}) && reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{Index: 0, Flags: 21, Kind: 14}}) && len(ui.Unsupported) == 0 && ui.YesNo == nil
-						if passiveCheckingTransition || titleSkeletonTransition {
+						}) && (len(ui.Widgets) == 0 || reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{Index: 0, Flags: 21, Kind: 14}})) && len(ui.Unsupported) == 0 && ui.YesNo == nil
+						if passiveCheckingTransition || titleTransition {
 							repeatEffect = true
 							if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
 								step.Reason = err.Error()
