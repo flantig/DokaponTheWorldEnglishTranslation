@@ -96,10 +96,25 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 	}
 	file := os.NewFile(uintptr(fd), path)
 	before, beforeErr := file.Stat()
-	if beforeErr != nil || !before.Mode().IsRegular() || before.Mode().Perm() != 0600 || before.Size() < 0 || before.Size() > 1<<20 || expected == nil || !os.SameFile(expected, before) {
+	boundedReason := ""
+	switch {
+	case beforeErr != nil:
+		boundedReason = "opened file stat failed"
+	case !before.Mode().IsRegular():
+		boundedReason = "opened file is not regular"
+	case before.Mode().Perm() != 0600:
+		boundedReason = fmt.Sprintf("opened file mode is %04o", before.Mode().Perm())
+	case before.Size() < 0 || before.Size() > 1<<20:
+		boundedReason = fmt.Sprintf("opened file size is %d", before.Size())
+	case expected == nil:
+		boundedReason = "inventory proof is absent"
+	case !os.SameFile(expected, before):
+		boundedReason = "inventory and opened file identities differ"
+	}
+	if boundedReason != "" {
 		file.Close()
 		directory.Close()
-		return nil, fmt.Errorf("native settings are not their bounded exclusive file")
+		return nil, fmt.Errorf("native settings are not their bounded exclusive file: %s", boundedReason)
 	}
 	stat, ok := before.Sys().(*syscall.Stat_t)
 	if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 {

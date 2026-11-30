@@ -188,7 +188,7 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatal("archived epoch log remained mutable")
 		}
 	}
-	for _, fault := range []string{"overlap", "append-shrink", "commit-no-proof", "commit-hash", "commit-inode", "release-present", "release-absent", "ordinary-files", "ordinary-bytes", "finalizer-files", "finalizer-bytes", "finalizer-reserved", "native-growth", "native-overflow", "native-settings", "symlink", "hardlink", "snapshot-release", "snapshot-commit", "snapshot-extra", "snapshot-baseline", "snapshot-unremoved", "finalizer-after-overage", "finalizer-after-files", "native-socket", "foreign-socket", "retire-no-proof", "retire-wrong-inode", "retire-replaced", "retire-overage", "retire-overage-ordinary", "retire-before-launch", "directory-bound", "large-maxfiles", "settings-rename", "settings-temp", "settings-key", "settings-missing", "settings-extra", "settings-alias", "settings-parent", "settings-symlink", "settings-hardlink", "settings-size", "settings-rollback", "settings-temp-cap", "settings-pad-retire", "settings-prelaunch-temp", "settings-temp-dir", "vulkan-growth", "vulkan-replace", "vulkan-directory", "vulkan-socket", "vulkan-sibling", "vulkan-parent", "playtime-replace", "playtime-directory", "playtime-socket", "playtime-sibling", "playtime-parent", "playtime-oversize", "playtime-symlink", "playtime-hardlink"} {
+	for _, fault := range []string{"overlap", "append-shrink", "commit-no-proof", "commit-hash", "commit-inode", "release-present", "release-absent", "ordinary-files", "ordinary-bytes", "finalizer-files", "finalizer-bytes", "finalizer-reserved", "native-growth", "native-overflow", "native-settings", "symlink", "hardlink", "snapshot-release", "snapshot-commit", "snapshot-extra", "snapshot-baseline", "snapshot-unremoved", "finalizer-after-overage", "finalizer-after-files", "native-socket", "foreign-socket", "retire-no-proof", "retire-wrong-inode", "retire-replaced", "retire-overage", "retire-overage-ordinary", "retire-before-launch", "directory-bound", "large-maxfiles", "settings-open-identity", "settings-rename", "settings-temp", "settings-key", "settings-missing", "settings-extra", "settings-alias", "settings-parent", "settings-symlink", "settings-hardlink", "settings-size", "settings-rollback", "settings-temp-cap", "settings-pad-retire", "settings-prelaunch-temp", "settings-temp-dir", "vulkan-growth", "vulkan-replace", "vulkan-directory", "vulkan-socket", "vulkan-sibling", "vulkan-parent", "playtime-replace", "playtime-directory", "playtime-socket", "playtime-sibling", "playtime-parent", "playtime-oversize", "playtime-symlink", "playtime-hardlink"} {
 		root := t.TempDir()
 		if err := os.Chmod(root, 0700); err != nil {
 			t.Fatal(err)
@@ -227,6 +227,18 @@ func TestProbeRecords(t *testing.T) {
 			budget.NativeSettings = policy
 			if _, err := validateProbeNativeSettings(policy, policy.Prepared.ExpectedInfo); err != nil {
 				t.Fatal("initial settings handoff", err)
+			}
+			if fault == "settings-open-identity" {
+				if err := os.Rename(config, config+"-old"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(config, initial, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := validateProbeNativeSettings(policy, policy.Prepared.ExpectedInfo); err == nil || !strings.Contains(err.Error(), "inventory and opened file identities differ") {
+					t.Fatal("settings identity diagnostic", err)
+				}
+				continue
 			}
 			reservation := policy.Prepared
 			reservation.MaxFinalBytes = 1 << 20
