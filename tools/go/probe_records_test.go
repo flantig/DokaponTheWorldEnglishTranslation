@@ -30,6 +30,20 @@ import (
 )
 
 func TestProbeRecords(t *testing.T) {
+	t.Run("unsupported glyph label remains lossless and widget-owned", func(t *testing.T) {
+		op2, op3 := uint8(2), uint8(3)
+		node, labelA, labelB := uint32(0x100000), uint32(0x100010), uint32(0x100018)
+		requests := map[string]ProbeMemoryRequest{
+			"g":  {ID: "g", Opcode: &op2, Address: &node},
+			"ga": {ID: "ga", Opcode: &op3, Address: &labelA},
+			"gb": {ID: "gb", Opcode: &op3, Address: &labelB},
+		}
+		payloads := map[string][]byte{"ga": {'i', 'c', 'o', 'n', 0xff, 0}, "gb": make([]byte, 8)}
+		decoded, err := decodeProbeMemory(requests, payloads, map[string]uint64{"g": uint64(node)}, []ProbeMemoryDecoder{{ID: "g", Kind: "char", Requests: []string{"g", "ga", "gb"}}})
+		if err != nil || len(decoded) != 1 || decoded[0].Reason != "native glyph label is not charN" || decoded[0].LabelHex != "69636f6eff" {
+			t.Fatal("unsupported glyph label diagnostic differs", decoded, err)
+		}
+	})
 	_, jpegInstallErr := os.Stat(probeJPEGDeployment + "bin/cjpeg")
 	testLinuxJPEG := jpegInstallErr == nil
 	if jpegInstallErr != nil && !os.IsNotExist(jpegInstallErr) {

@@ -53,6 +53,7 @@ type ProbeMemoryDecoded struct {
 	Reason    string            `json:"reason,omitempty"`
 	Value     *uint64           `json:"value,omitempty"`
 	Text      *string           `json:"text,omitempty"`
+	LabelHex  string            `json:"label_hex,omitempty"`
 	Player    *ProbeSavedPlayer `json:"player,omitempty"`
 	Cursor    *uint64           `json:"cursor,omitempty"`
 	FrameTags []uint64          `json:"frame_tags,omitempty"`

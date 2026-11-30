@@ -334,6 +334,9 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 				if decoded.Status != "KNOWN" || decoded.Text == nil {
 					state.Widgets[phase.Index].Unsupported = true
 					state.Unsupported = append(state.Unsupported, decoded.Reason)
+					if decoded.LabelHex != "" {
+						state.Widgets[phase.Index].UnsupportedGlyphLabelHex = append(state.Widgets[phase.Index].UnsupportedGlyphLabelHex, decoded.LabelHex)
+					}
 				} else {
 					state.Widgets[phase.Index].Text += *decoded.Text
 				}

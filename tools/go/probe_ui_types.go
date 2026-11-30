@@ -21,11 +21,12 @@ type ProbeUIPlan struct {
 type ProbeUIWidget struct {
 	Index                            int `json:"index"`
 	Flags, Kind, Source, Ready, Page uint64
-	Text                             string  `json:"text,omitempty"`
-	Selection                        *uint64 `json:"selection,omitempty"`
-	Rows                             *uint64 `json:"rows,omitempty"`
-	ImageTexture                     string  `json:"image_texture,omitempty"`
-	Unsupported                      bool    `json:"unsupported,omitempty"`
+	Text                             string   `json:"text,omitempty"`
+	Selection                        *uint64  `json:"selection,omitempty"`
+	Rows                             *uint64  `json:"rows,omitempty"`
+	ImageTexture                     string   `json:"image_texture,omitempty"`
+	Unsupported                      bool     `json:"unsupported,omitempty"`
+	UnsupportedGlyphLabelHex         []string `json:"unsupported_glyph_label_hex,omitempty"`
 }
 
 // ProbeUIChoice preserves the effective choice and its same-read source. Headers

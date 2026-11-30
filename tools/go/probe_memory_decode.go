@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -214,6 +215,7 @@ func decodeProbeMemory(requests map[string]ProbeMemoryRequest, payloads map[stri
 			}
 			if len(label) <= 4 || !bytes.HasPrefix(label, []byte("char")) {
 				result.Status, result.Reason = "UNSUPPORTED", "native glyph label is not charN"
+				result.LabelHex = hex.EncodeToString(label)
 				break
 			}
 			digits := true
