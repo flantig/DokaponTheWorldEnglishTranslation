@@ -2141,20 +2141,22 @@ requests:
 						target = scenarioData.NewGame.TitleTarget
 					}
 					if request.Operation == "load-saved" {
-						// Header acquisition precedes widgets. A post-ACK transition is
-						// only a reason to reread, never another confirmation or preview.
+						// Header acquisition precedes widgets. Only the exact post-ACK
+						// empty/skeleton movie transition advances; it never confirms or previews.
 						headerOnlyChoice := ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Widget == nil && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0
-						passiveCheckingWidgets := reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{
+						passiveCheckingSpan := reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{
 							Index: 0, Flags: 1, Kind: 0, Source: scenarioData.Reload.BootMessageSource, Page: 0, Unsupported: true,
-						}}) && reflect.DeepEqual(ui.Unsupported, []string{"widget0 glyph span unsupported"}) ||
-							len(ui.Widgets) == 0 && len(ui.Unsupported) == 0 ||
+						}}) && reflect.DeepEqual(ui.Unsupported, []string{"widget0 glyph span unsupported"})
+						advancingCheckingWidgets := len(ui.Widgets) == 0 && len(ui.Unsupported) == 0 ||
 							reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{Index: 0, Flags: 21, Kind: 14}}) && len(ui.Unsupported) == 0
-						passiveCheckingTransition := checkingAcknowledged && reflect.DeepEqual(ui.Headers, map[string]uint64{
+						checkingTransition := checkingAcknowledged && reflect.DeepEqual(ui.Headers, map[string]uint64{
 							"area": 0, "board_cursor": 0, "board_handle": 0, "board_options": 0, "current": 0,
 							"data_context": 0, "data_focus": 0, "day": 0, "file_widget": 0, "mc_dialog": 0,
 							"mc_phase": 0, "message_widget": 0, "mode": scenarioData.Reload.MovieMode, "save_kind": 0,
 							"story": 0, "week": 0, "yesno": 0,
-						}) && passiveCheckingWidgets && ui.YesNo == nil
+						}) && ui.YesNo == nil
+						passiveCheckingTransition := checkingTransition && passiveCheckingSpan
+						advancingCheckingTransition := checkingTransition && advancingCheckingWidgets
 						titleSkeletonTransition := checkingAcknowledged && reflect.DeepEqual(ui.Headers, map[string]uint64{
 							"area": 0, "board_cursor": 0, "board_handle": 0, "board_options": 0, "current": 0,
 							"data_context": 0, "data_focus": 0, "day": 0, "file_widget": 0, "mc_dialog": 0,
@@ -2169,6 +2171,9 @@ requests:
 							}
 							break
 						}
+						if advancingCheckingTransition {
+							command = "START"
+						}
 						if quietLoadFileScreen {
 							break
 						}
@@ -2181,7 +2186,7 @@ requests:
 							break
 						}
 					}
-					if request.Operation == "load-saved" && (checkingAcknowledged && !checkingScreen || !startup && menu == nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["file_widget"] != 0) {
+					if request.Operation == "load-saved" && (checkingAcknowledged && !checkingScreen && command == "" || !startup && menu == nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["file_widget"] != 0) {
 						step.Reason = "unrecognized startup card prompt"
 						break actions
 					}
@@ -2224,7 +2229,7 @@ requests:
 						}
 					} else if ui.Headers["mode"] == scenarioData.Reload.BootMode {
 						command = "CROSS,START"
-					} else if ui.Headers["mode"] == scenarioData.Reload.MovieMode {
+					} else if command == "" && ui.Headers["mode"] == scenarioData.Reload.MovieMode {
 						command = "START"
 					}
 					if request.Operation != "load-saved" && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] != 0 && menu == nil {

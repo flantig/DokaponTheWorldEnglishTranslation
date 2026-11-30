@@ -567,6 +567,16 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					if kind == 1 && value == 1 {
 						switch code {
+						case 315:
+							name = "START"
+							if savedResume && scenarioStage == 9 && introSamples == 2 {
+								if emptyCheckingSamples < 4 {
+									emptyCheckingSamples++
+								} else if skeletonCheckingSamples == 0 {
+									skeletonCheckingSamples++
+									introSamples = 3
+								}
+							}
 						case 317:
 							name = "L3"
 						case 318:
@@ -791,10 +801,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if savedResume && scenarioStage == 9 && introSamples > 0 && introSamples < 4 && len(payload) == 5 && payload[0] == 0 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
 					if introSamples == 1 && passiveCheckingSamples == 0 && slices.Contains(os.Args, "saved-passive-checking") {
 						passiveCheckingSamples++
-					} else if introSamples == 2 && emptyCheckingSamples < 2 && slices.Contains(os.Args, "saved-empty-checking") {
-						emptyCheckingSamples++
-					} else if introSamples == 2 && skeletonCheckingSamples == 0 && slices.Contains(os.Args, "saved-skeleton-checking") {
-						skeletonCheckingSamples++
+					} else if introSamples == 2 && slices.Contains(os.Args, "saved-empty-checking") {
 					} else if introSamples == 3 && titleSkeletonSamples == 0 && slices.Contains(os.Args, "saved-title-skeleton") {
 						titleSkeletonSamples++
 					} else {
@@ -1256,7 +1263,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					selections = map[int]int{}
 					sources = map[int]uint32{}
 					ready = map[int]byte{}
-					if emptyCheckingSamples >= 2 && slices.Contains(os.Args, "saved-skeleton-checking") {
+					if emptyCheckingSamples >= 4 && slices.Contains(os.Args, "saved-skeleton-checking") {
 						texts[0] = ""
 						if slices.Contains(os.Args, "saved-skeleton-checking-source") {
 							sources[0] = 4
@@ -1405,7 +1412,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						memory[base+0x58] = byte(len(text) + 1)
 						_ = os.WriteFile(filepath.Join(root, "saved-checking-shape.txt"), []byte("partial Checking sole widget0 pointer warning"), 0600)
 					}
-					if savedResume && scenarioStage == 9 && introSamples == 2 && emptyCheckingSamples >= 2 && widget == 0 && slices.Contains(os.Args, "saved-skeleton-checking") {
+					if savedResume && scenarioStage == 9 && introSamples == 2 && emptyCheckingSamples >= 4 && widget == 0 && slices.Contains(os.Args, "saved-skeleton-checking") {
 						memory[base], memory[base+4] = 21, 14
 					}
 					if savedResume && scenarioStage == 9 && introSamples == 3 && widget == 0 && slices.Contains(os.Args, "saved-title-skeleton") {
@@ -3527,17 +3534,23 @@ func TestProbeLifecycle(t *testing.T) {
 				_, forbidden := os.Lstat(filepath.Join(candidate.Root, "saved-forbidden-confirm.txt"))
 				events, eventErr := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
 				confirmations := 0
+				starts := 0
 				for offset := 0; offset+24 <= len(events); offset += 24 {
 					if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 305 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
 						confirmations++
 					}
+					if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 315 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+						starts++
+					}
 				}
 				if variant == "boot-skeleton-checking-source" || variant == "boot-title-skeleton-source" {
-					if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != "load-saved" || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != 1 || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != 2 || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
-						full, _ := json.Marshal(outcome)
-						t.Fatalf("%s did not refuse before control writes with owned stop: %s %v", variant, full, runErr)
+					if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != "load-saved" || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != 1 || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != 2 || starts != map[string]int{"boot-skeleton-checking-source": 4, "boot-title-skeleton-source": 5}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
+						t.Fatalf("%s refusal boundary differs: status=%s operation=%s failure=%s reason=%q effects=%v forbidden=%v event=%v CIRCLE=%d START=%d stop=%s writes=%q run=%v", variant, outcome.Status, failure.Request.Operation, failure.Status, failure.Reason, failure.Effects, forbidden, eventErr, confirmations, starts, outcome.Steps[len(outcome.Steps)-1].Status, written, runErr)
 					}
 					return
+				}
+				if variant == "boot-empty-checking-story" && starts != 0 {
+					t.Fatal("invalid empty-transition header emitted START", starts)
 				}
 				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != expectedOperation || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != map[string]int{"boot-empty-checking-story": 1, "boot-partial-checking-source": 1, "boot-handoff-text": 1, "boot-handoff-choice": 1, "boot-handoff-file-warning": 1, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-transition-choice": 4, "boot-transition-ready": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 4, "boot-save-prompt": 4, "boot-creating": 4, "boot-premature": 2, "boot-early-board": 4, "boot-fingerprint": 4, "boot-navigation-stale": 0, "boot-select-dialog": 3}[variant] || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != map[string]int{"boot-empty-checking-story": 2, "boot-partial-checking-source": 1, "boot-handoff-text": 2, "boot-handoff-choice": 2, "boot-handoff-file-warning": 2, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-transition-choice": 4, "boot-transition-ready": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 3, "boot-save-prompt": 3, "boot-creating": 3, "boot-premature": 2, "boot-early-board": 2, "boot-fingerprint": 4, "boot-navigation-stale": 4, "boot-select-dialog": 6}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
 					full, _ := json.Marshal(outcome)
@@ -3567,6 +3580,16 @@ func TestProbeLifecycle(t *testing.T) {
 						}
 					}
 					t.Fatalf("saved lifecycle boot/full transition: %s %v", full, runErr)
+				}
+				events, eventErr := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
+				starts := 0
+				for offset := 0; offset+24 <= len(events); offset += 24 {
+					if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 315 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+						starts++
+					}
+				}
+				if eventErr != nil || starts != 15 {
+					t.Fatal("each exact empty/skeleton transition must receive one checked START", starts, eventErr)
 				}
 				selectReceipts, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", "*-select-saved-file-*-select-file*.complete.json"))
 				type inputTiming struct {
@@ -3668,7 +3691,7 @@ func TestProbeLifecycle(t *testing.T) {
 				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
 				checking, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-checking-ack.txt"))
 				handoff, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-handoff-observations.txt"))
-				if string(handoff) != "4:1\n4:2\n4:2\n4:2\n4:2\n4:3\n4:3\n4:4\n7:1\n7:2\n7:2\n7:2\n7:2\n7:3\n7:3\n7:4\n9:1\n9:2\n9:2\n9:2\n9:2\n9:3\n9:3\n9:4\n" {
+				if string(handoff) != "4:1\n4:2\n4:2\n4:2\n4:2\n4:2\n4:3\n4:4\n7:1\n7:2\n7:2\n7:2\n7:2\n7:2\n7:3\n7:4\n9:1\n9:2\n9:2\n9:2\n9:2\n9:2\n9:3\n9:4\n" {
 					t.Fatal("each load must reread repeated Checking and mixed header before coherent File", string(handoff))
 				}
 				shape, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-checking-shape.txt"))
