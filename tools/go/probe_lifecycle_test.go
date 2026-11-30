@@ -668,6 +668,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 									}
 								}
 							case 3:
+								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
 								if choiceVariant == "header-yes-widget-no" && yesNoCursor != 0 {
 									t.Fatal("card confirmation ignored visible No cursor")
 								}
@@ -1161,14 +1162,23 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if scenarioStage != 9 {
 						memory[0x570104] = 1
 					}
+					if scenarioStage == 2 {
+						sources[1] = 0x184f560
+					}
 					for b := 0; b < 4; b++ {
 						memory[0x57011c+uint32(b)] = byte(uint32(1) >> (8 * b))
 					}
 				}
-				if scenarioStage == 3 || scenarioStage == 5 || scenarioStage == 10 || scenarioStage == 26 || scenarioStage == 27 || savedResume && (scenarioStage == 9 && (introSamples == 0 || prematureQuestion) || scenarioStage == 2 && slices.Contains(os.Args, "saved-select-dialog")) {
-					texts[2] = "Savetoanewfile"
+				if scenarioStage == 3 || scenarioStage == 5 || scenarioStage == 10 || scenarioStage == 26 || scenarioStage == 27 || scenarioStage == 2 && choiceVariant == "target-flags-false" || savedResume && (scenarioStage == 9 && (introSamples == 0 || prematureQuestion) || scenarioStage == 2 && slices.Contains(os.Args, "saved-select-dialog")) {
+					texts[2] = "OverwriteFile2andsave?"
+					if choiceVariant == "target-wrong-file" {
+						texts[2] = "OverwriteFile1andsave?"
+					}
+					if choiceVariant == "target-save-new" {
+						texts[2] = "Savetoanewfile2?"
+					}
 					if sequenceRun > 0 && scenarioStage == 3 && overwriting {
-						texts[2] = "OverwriteFile1"
+						texts[2] = "OverwriteFile" + strconv.Itoa(fileCursor+1) + "andsave?"
 					}
 					if scenarioStage == 26 {
 						texts[2] = "Createnewdata"
@@ -1340,7 +1350,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 				}
-				showSaveChecking := scenarioStage == 2 && !slices.Contains(os.Args, "saved-select-dialog") && (savedResume && !saveCheckingAcknowledged || cardSaveChecking && (!saveCheckingAcknowledged || choiceVariant == "card-checking-repeat"))
+				showSaveChecking := scenarioStage == 2 && choiceVariant != "target-flags-false" && !slices.Contains(os.Args, "saved-select-dialog") && (savedResume && !saveCheckingAcknowledged || cardSaveChecking && (!saveCheckingAcknowledged || choiceVariant == "card-checking-repeat"))
 				if showSaveChecking {
 					texts = map[int]string{0: "InfoListHelpOptsSave", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "NODATANODATA", 7: "Checkingthememorycard(PS2).Donotremovethememorycard(PS2).", 8: "MemoryCardSlot1"}
 					selections = map[int]int{0: 4}
@@ -3437,7 +3447,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(resumeRaw, &resumeNames) != nil {
 		t.Fatal("resume fixture")
 	}
-	resumeNames.Refusals = append([]string{"direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
+	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
 	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
@@ -3677,6 +3687,15 @@ func TestProbeLifecycle(t *testing.T) {
 				_, handoffErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
 				_, takeoverErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
 				scenario := outcome.Steps[len(outcome.Steps)-2]
+				if strings.HasPrefix(variant, "direct-human-save-dialog-target-") {
+					_, confirmationErr := os.Lstat(filepath.Join(candidate.Root, "destructive-confirmation-circle.txt"))
+					stopped := outcome.Steps[len(outcome.Steps)-1]
+					if runErr != nil || outcome.Status != "INCOMPLETE" || scenario.Status != "UNKNOWN" || scenario.Reason != "source card mutation prompt target is unproved" || !os.IsNotExist(confirmationErr) || stopped.Status != "COMPLETED" {
+						full, _ := json.Marshal(outcome)
+						t.Fatalf("unproved Save target crossed the destructive boundary: %s marker=%v run=%v", full, confirmationErr, runErr)
+					}
+					return
+				}
 				if strings.HasPrefix(variant, "direct-human-save-dialog-terminal-") {
 					circle, circleErr := os.ReadFile(filepath.Join(candidate.Root, "terminal-savecomplete-circle.txt"))
 					positive := variant == "direct-human-save-dialog-terminal-a" || variant == "direct-human-save-dialog-terminal-b"
@@ -3724,7 +3743,8 @@ func TestProbeLifecycle(t *testing.T) {
 					}
 					return
 				}
-				if runErr != nil || outcome.Status != "COMPLETED" || scenario.Request.Operation != "scenario" || scenario.Status != "COMPLETED" || scenario.Checkpoint == nil || scenario.Checkpoint.Status != "UNKNOWN" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || !os.IsNotExist(handoffErr) || !os.IsNotExist(takeoverErr) || !slices.Equal(scenario.Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "admit-human", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"}) {
+				confirmation, confirmationErr := os.ReadFile(filepath.Join(candidate.Root, "destructive-confirmation-circle.txt"))
+				if runErr != nil || outcome.Status != "COMPLETED" || scenario.Request.Operation != "scenario" || scenario.Status != "COMPLETED" || scenario.Checkpoint == nil || scenario.Checkpoint.Status != "UNKNOWN" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(confirmation) != "CIRCLE" || confirmationErr != nil || !os.IsNotExist(handoffErr) || !os.IsNotExist(takeoverErr) || !slices.Equal(scenario.Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "admit-human", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"}) {
 					full, _ := json.Marshal(outcome)
 					t.Fatalf("direct human Save did not preserve its zero-write provenance and stop: %s %v", full, runErr)
 				}

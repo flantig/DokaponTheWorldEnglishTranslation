@@ -782,6 +782,7 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	fileSelected, saveCompleted := false, false
 	saveCompletionAcknowledged := false
 	fileDialogSeen, fileSelectionRetries := false, 0
+	var stableFileMenu *ProbeUIState
 	boardIdentityFields := [...]string{"mode", "story", "week", "day", "current", "area", "board_handle", "board_options", "board_cursor"}
 	var scenarioDeadline time.Time
 	checkpointNumber, acceptedCheckpoint := 0, 0
@@ -2543,7 +2544,8 @@ requests:
 						break actions
 					}
 					if ui.Headers["mc_dialog"] != 0 {
-						if fileSelected && request.Operation != "load-saved" {
+						stableFileMenu = nil
+						if fileSelected && request.Operation != "load-saved" && effect != "card-save" {
 							fileDialogSeen = true
 						}
 						var prompt *ProbeUIWidget
@@ -2574,9 +2576,19 @@ requests:
 								break actions
 							}
 						}
+						fileMutationQuestion := effect == "card-save" && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
+						exactFileDialog := prompt.Text == "OverwriteFile"+strconv.Itoa(row.DisplayFile)+"andsave?"
+						if exactFileDialog && request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) {
+							fileDialogSeen = true
+						}
+						provedFileTarget := request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && fileSelected && fileDialogSeen && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && exactFileDialog
+						if fileMutationQuestion && !provedFileTarget {
+							step.Reason = "source card mutation prompt target is unproved"
+							break actions
+						}
 						if profile.Scenario.Recipe != "" {
 							kind := ""
-							if effect == "card-save" && strings.HasPrefix(prompt.Text, "OverwriteFile") && ui.YesNo != nil && *ui.YesNo.Selection == 0 {
+							if provedFileTarget && strings.HasPrefix(prompt.Text, "OverwriteFile") && ui.YesNo != nil && *ui.YesNo.Selection == 0 {
 								kind = "overwrite-confirmed"
 							}
 							if effect == "card-save" && strings.HasPrefix(prompt.Text, "Newdatawascreated") && prompt.Ready == 1 {
@@ -2632,6 +2644,33 @@ requests:
 						if menu == nil || menu.Selection == nil {
 							step.Reason = "source file menu unavailable"
 							break actions
+						}
+						if request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save" && checkingAcknowledged {
+							menuOwner := ui.Headers["mode"] == 0x2e0 && ui.Headers["save_kind"] == 1 && ui.Headers["mc_dialog"] == 0 && ui.Headers["mc_phase"] == 0 && ui.Headers["file_widget"] == uint64(menu.Index) && ui.Headers["yesno"] == 0 && ui.YesNo == nil && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && menu.Flags == 1 && menu.Kind == 0 && menu.Source == row.SaveFileSource && menu.Ready == 0 && menu.Page == 0 && menu.Rows != nil && *menu.Rows == 0
+							if !menuOwner {
+								step.Reason = "source file menu owner changed"
+								break actions
+							}
+							stable := stableFileMenu != nil && reflect.DeepEqual(stableFileMenu.Headers, ui.Headers) && reflect.DeepEqual(stableFileMenu.Saved, ui.Saved)
+							if stable {
+								var previous *ProbeUIWidget
+								for index := range stableFileMenu.Widgets {
+									if stableFileMenu.Widgets[index].Index == menu.Index {
+										previous = &stableFileMenu.Widgets[index]
+									}
+								}
+								stable = previous != nil && previous.Selection != nil && menu.Selection != nil && previous.Rows != nil && menu.Rows != nil && previous.Source == menu.Source && *previous.Selection == *menu.Selection && *previous.Rows == *menu.Rows
+							}
+							if !stable {
+								observed := ui
+								stableFileMenu = &observed
+								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+									step.Reason = err.Error()
+									break actions
+								}
+								repeatEffect = true
+								break
+							}
 						}
 						if fileSelected {
 							if effect != "card-save" || !saveCompleted {
@@ -2725,8 +2764,10 @@ requests:
 						}
 						if selectingFile {
 							fileSelected = true
-							fileDialogSeen, fileSelectionRetries = false, 0
+							fileDialogSeen = false
+							fileSelectionRetries = 0
 						}
+						stableFileMenu = nil
 						if confirmingLoad && button == "CIRCLE" {
 							fileDialogSeen = true
 						}
