@@ -985,6 +985,12 @@ func TestProbeLifecycleChild(t *testing.T) {
 						delete(texts, 0)
 						delete(sources, 0)
 					}
+					if savedResume && scenarioStage == 12 && introSamples <= 2 {
+						texts[0], sources[0] = "", 0x4794a0
+						if slices.Contains(os.Args, "saved-load-transition-widget") {
+							texts[0] = "X"
+						}
+					}
 					if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && acquisitionPauses == 1 {
 						// R7: cursor0 candidacy drifted to3 with an unsupported canonical Move.
 						memory[0x56a808] = 3
@@ -1175,6 +1181,18 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					memory[base+0x58] = byte(len(text))
 					memory[base+0x59] = byte(len(text) >> 8)
+					if savedResume && scenarioStage == 12 && introSamples <= 2 {
+						memory[base], memory[base+4] = 17, 6
+						count := len(text)
+						memory[base+0x58] = byte(count + 1)
+						node := nodes + uint32(count)*32
+						for b := uint32(0); b < 4; b++ {
+							memory[glyphs+uint32(count)*96+0x18+b] = byte(node >> (8 * b))
+						}
+						for b, value := range []byte("icon50") {
+							memory[node+0x10+uint32(b)] = value
+						}
+					}
 					if savedResume && scenarioStage == 9 && (introSamples == 0 || introSamples == 2 || introSamples >= 3 && !prematureQuestion) {
 						if widget == 0 {
 							memory[base], memory[base+4] = 21, 14

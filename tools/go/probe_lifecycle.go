@@ -2204,7 +2204,8 @@ requests:
 						}
 						break
 					}
-					if request.Operation == "load-saved" && effect == "card-load" && fileSelected && fileDialogSeen && expectedLoad != nil && reflect.DeepEqual(ui.Saved, *expectedLoad) && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.YesNo == nil && len(ui.Widgets) == 0 && len(ui.Unsupported) == 0 {
+					decorativeLoadTransition := len(ui.Widgets) == 0 && len(ui.Unsupported) == 0 || len(ui.Widgets) == 1 && ui.Widgets[0].Index == 0 && ui.Widgets[0].Flags == 17 && ui.Widgets[0].Kind == 6 && ui.Widgets[0].Source == 0x4794a0 && ui.Widgets[0].Ready == 0 && ui.Widgets[0].Text == "" && ui.Widgets[0].Selection == nil && ui.Widgets[0].Rows == nil && ui.Widgets[0].ImageTexture == "" && ui.Widgets[0].Unsupported && reflect.DeepEqual(ui.Widgets[0].UnsupportedGlyphLabelHex, []string{"69636f6e3530"}) && reflect.DeepEqual(ui.Unsupported, []string{"native glyph label is not charN"})
+					if request.Operation == "load-saved" && effect == "card-load" && fileSelected && fileDialogSeen && expectedLoad != nil && reflect.DeepEqual(ui.Saved, *expectedLoad) && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.YesNo == nil && decorativeLoadTransition {
 						if repeats >= row.CardAttempts {
 							step.Reason = "source card UI unavailable or timed out"
 							break actions
