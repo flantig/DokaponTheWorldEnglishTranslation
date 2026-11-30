@@ -1998,7 +1998,7 @@ requests:
 							complete = complete && warning == "widget8 glyph pointer unsupported"
 						}
 					}
-					for name, expected := range map[string]uint64{"mode": 0x2e0, "save_kind": 1, "mc_dialog": 1, "mc_phase": 0, "message_widget": 8, "file_widget": 7, "yesno": 0, "data_context": 0, "data_focus": 0} {
+					for name, expected := range map[string]uint64{"mode": 0x2e0, "save_kind": 1, "mc_dialog": 1, "mc_phase": 0, "message_widget": 8, "file_widget": 7, "yesno": 0, "data_context": 0, "data_focus": 1} {
 						complete = complete && ui.Headers[name] == expected
 					}
 					if !complete {
