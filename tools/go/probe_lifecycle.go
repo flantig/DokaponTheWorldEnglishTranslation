@@ -2200,6 +2200,9 @@ requests:
 									break actions
 								}
 								if widget.Ready == 1 && widget.Text != "" {
+									if request.Operation == "load-saved" && acceptedPartialCheck {
+										acknowledgingChecking = true
+									}
 									if request.Operation == "load-saved" && checkingScreen {
 										if checkingAcknowledged {
 											continue
