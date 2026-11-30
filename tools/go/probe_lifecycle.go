@@ -2187,7 +2187,7 @@ requests:
 							break
 						}
 					}
-					if request.Operation == "load-saved" && (checkingAcknowledged && !checkingScreen && command == "" || !startup && menu == nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["file_widget"] != 0) {
+					if request.Operation == "load-saved" && (checkingAcknowledged && !checkingScreen && !(menu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && !startup) && command == "" || !startup && menu == nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["file_widget"] != 0) {
 						step.Reason = "unrecognized startup card prompt"
 						break actions
 					}
