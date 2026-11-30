@@ -2146,7 +2146,9 @@ requests:
 						headerOnlyChoice := ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Widget == nil && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0
 						passiveCheckingWidgets := reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{
 							Index: 0, Flags: 1, Kind: 0, Source: scenarioData.Reload.BootMessageSource, Page: 0, Unsupported: true,
-						}}) && reflect.DeepEqual(ui.Unsupported, []string{"widget0 glyph span unsupported"}) || len(ui.Widgets) == 0 && len(ui.Unsupported) == 0
+						}}) && reflect.DeepEqual(ui.Unsupported, []string{"widget0 glyph span unsupported"}) ||
+							len(ui.Widgets) == 0 && len(ui.Unsupported) == 0 ||
+							reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{Index: 0, Flags: 21, Kind: 14}}) && len(ui.Unsupported) == 0
 						passiveCheckingTransition := checkingAcknowledged && reflect.DeepEqual(ui.Headers, map[string]uint64{
 							"area": 0, "board_cursor": 0, "board_handle": 0, "board_options": 0, "current": 0,
 							"data_context": 0, "data_focus": 0, "day": 0, "file_widget": 0, "mc_dialog": 0,
