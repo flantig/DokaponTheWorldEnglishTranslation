@@ -136,7 +136,7 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatal("archived epoch log remained mutable")
 		}
 	}
-	for _, fault := range []string{"overlap", "append-shrink", "commit-no-proof", "commit-hash", "commit-inode", "release-present", "release-absent", "ordinary-files", "ordinary-bytes", "finalizer-files", "finalizer-bytes", "finalizer-reserved", "native-growth", "native-overflow", "native-settings", "symlink", "hardlink", "snapshot-release", "snapshot-commit", "snapshot-extra", "snapshot-baseline", "snapshot-unremoved", "finalizer-after-overage", "finalizer-after-files", "native-socket", "foreign-socket", "retire-no-proof", "retire-wrong-inode", "retire-replaced", "retire-overage", "retire-overage-ordinary", "retire-before-launch", "directory-bound", "large-maxfiles", "settings-rename", "settings-temp", "settings-key", "settings-missing", "settings-extra", "settings-alias", "settings-parent", "settings-symlink", "settings-hardlink", "settings-size", "settings-rollback", "settings-temp-cap", "settings-pad-retire", "settings-prelaunch-temp", "settings-temp-dir", "vulkan-growth", "vulkan-replace", "vulkan-directory", "vulkan-socket", "vulkan-sibling", "vulkan-parent"} {
+	for _, fault := range []string{"overlap", "append-shrink", "commit-no-proof", "commit-hash", "commit-inode", "release-present", "release-absent", "ordinary-files", "ordinary-bytes", "finalizer-files", "finalizer-bytes", "finalizer-reserved", "native-growth", "native-overflow", "native-settings", "symlink", "hardlink", "snapshot-release", "snapshot-commit", "snapshot-extra", "snapshot-baseline", "snapshot-unremoved", "finalizer-after-overage", "finalizer-after-files", "native-socket", "foreign-socket", "retire-no-proof", "retire-wrong-inode", "retire-replaced", "retire-overage", "retire-overage-ordinary", "retire-before-launch", "directory-bound", "large-maxfiles", "settings-rename", "settings-temp", "settings-key", "settings-missing", "settings-extra", "settings-alias", "settings-parent", "settings-symlink", "settings-hardlink", "settings-size", "settings-rollback", "settings-temp-cap", "settings-pad-retire", "settings-prelaunch-temp", "settings-temp-dir", "vulkan-growth", "vulkan-replace", "vulkan-directory", "vulkan-socket", "vulkan-sibling", "vulkan-parent", "playtime-replace", "playtime-directory", "playtime-socket", "playtime-sibling", "playtime-parent", "playtime-oversize", "playtime-symlink", "playtime-hardlink"} {
 		root := t.TempDir()
 		if err := os.Chmod(root, 0700); err != nil {
 			t.Fatal(err)
@@ -341,33 +341,43 @@ func TestProbeRecords(t *testing.T) {
 			}
 			continue
 		}
-		if strings.HasPrefix(fault, "vulkan-") {
+		group, variant, _ := strings.Cut(fault, "-")
+		if group == "vulkan" || group == "playtime" {
 			if !slices.Equal(probeVulkanCacheFiles[:], []string{"vulkan_shaders.bin", "vulkan_shaders.idx", "vulkan_pipelines.bin"}) {
 				t.Fatal("source Vulkan cache names differ")
 			}
 			budget.MaxFiles, budget.MaxBytes, budget.FinalizerFiles, budget.FinalizerBytes = 16, 128<<20, 2, 1<<20
-			cache := filepath.Join(root, "cache")
-			if err := os.Mkdir(cache, 0700); err != nil {
+			names, dirName, reserve := probeVulkanCacheFiles[:], "cache", uint64(16<<20)
+			if group == "playtime" {
+				names, dirName, reserve = []string{"playtime.dat"}, "inis", 75
+			}
+			directory := filepath.Join(root, dirName)
+			if err := os.Mkdir(directory, 0700); err != nil {
 				t.Fatal(err)
 			}
-			parent, err := os.Lstat(cache)
+			parent, err := os.Lstat(directory)
 			if err != nil {
 				t.Fatal(err)
 			}
-			budget.Roots[cache] = parent
-			for _, name := range probeVulkanCacheFiles {
-				path := filepath.Join(cache, name)
+			budget.Roots[directory] = parent
+			for _, name := range names {
+				path := filepath.Join(directory, name)
 				budget.NativeFiles[path] = nil
-				if err := accountProbeArtifacts(&budget, probeArtifactReserve, []ProbeArtifactClaim{{ID: "native:" + path, Path: path, Class: probeArtifactNative, MaxFinalBytes: 16 << 20}}); err != nil {
+				if err := accountProbeArtifacts(&budget, probeArtifactReserve, []ProbeArtifactClaim{{ID: "native:" + path, Path: path, Class: probeArtifactNative, MaxFinalBytes: reserve}}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			target := filepath.Join(cache, "vulkan_shaders.bin")
-			if fault == "vulkan-directory" || fault == "vulkan-socket" {
+			target := filepath.Join(directory, names[0])
+			if variant == "directory" || variant == "socket" || variant == "symlink" || variant == "hardlink" {
 				var listener *net.UnixListener
-				if fault == "vulkan-directory" {
+				switch variant {
+				case "directory":
 					err = os.Mkdir(target, 0700)
-				} else {
+				case "symlink":
+					err = os.Symlink(path, target)
+				case "hardlink":
+					err = os.Link(path, target)
+				case "socket":
 					listener, err = net.ListenUnix("unix", &net.UnixAddr{Name: target, Net: "unix"})
 				}
 				if err != nil {
@@ -380,29 +390,35 @@ func TestProbeRecords(t *testing.T) {
 					}
 				}
 				if accountErr == nil || budget.NativeFiles[target] != nil {
-					t.Fatal("nonregular native cache was admitted", fault, accountErr)
+					t.Fatal("nonregular native file was admitted", fault, accountErr)
 				}
 				continue
 			}
-			for _, name := range probeVulkanCacheFiles {
-				if err := os.WriteFile(filepath.Join(cache, name), []byte("seed"), 0644); err != nil {
+			for _, name := range names {
+				seed := "seed"
+				if group == "playtime" {
+					seed = fmt.Sprintf("%-32s %-20d %-20d\n", "SLPM-65750", 37, 1)
+				}
+				if err := os.WriteFile(filepath.Join(directory, name), []byte(seed), 0644); err != nil {
 					t.Fatal(err)
 				}
 			}
-			sibling := filepath.Join(cache, "unrelated.bin")
+			sibling := filepath.Join(directory, "unrelated.bin")
 			if err := os.WriteFile(sibling, []byte("immutable"), 0644); err != nil {
 				t.Fatal(err)
 			}
 			if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err != nil {
-				t.Fatal("cache first births", err)
+				t.Fatal("native file births", err)
 			}
 			pins := maps.Clone(budget.NativeFiles)
-			for _, name := range probeVulkanCacheFiles {
+			for _, name := range names {
 				flags, data := os.O_WRONLY|os.O_APPEND, "append"
-				if name == "vulkan_pipelines.bin" {
+				if group == "playtime" {
+					flags, data = os.O_WRONLY, fmt.Sprintf("%-32s %-20d %-20d\n", "SLPM-65750", 74, 2)
+				} else if name == "vulkan_pipelines.bin" {
 					flags, data = os.O_WRONLY|os.O_TRUNC, "p"
 				}
-				file, err := os.OpenFile(filepath.Join(cache, name), flags, 0)
+				file, err := os.OpenFile(filepath.Join(directory, name), flags, 0)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -412,44 +428,48 @@ func TestProbeRecords(t *testing.T) {
 				}
 			}
 			if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err != nil {
-				t.Fatal("source append/truncate cache writes", err)
+				t.Fatal("in-place native file writes", err)
 			}
-			for _, name := range probeVulkanCacheFiles {
-				path := filepath.Join(cache, name)
+			for _, name := range names {
+				path := filepath.Join(directory, name)
 				want := uint64(len("seedappend"))
-				if name == "vulkan_pipelines.bin" {
+				if group == "playtime" {
+					want = 75
+				} else if name == "vulkan_pipelines.bin" {
 					want = uint64(len("seed"))
 				}
 				if !os.SameFile(pins[path], budget.NativeFiles[path]) || budget.held[path] != want {
-					t.Fatal("cache mutation lost inode/high-water", name)
+					t.Fatal("native mutation lost inode/high-water", name)
 				}
 			}
-			switch fault {
-			case "vulkan-replace":
+			switch variant {
+			case "oversize":
+				err = os.Truncate(target, 76)
+			case "replace":
 				if err := os.Rename(target, target+".old"); err != nil {
 					t.Fatal(err)
 				}
 				err = os.WriteFile(target, []byte("foreign"), 0644)
-			case "vulkan-sibling":
+			case "sibling":
 				err = os.WriteFile(sibling, []byte("changed"), 0644)
-			case "vulkan-parent":
-				if err := os.Rename(cache, cache+"-old"); err != nil {
+			case "parent":
+				if err := os.Rename(directory, directory+"-old"); err != nil {
 					t.Fatal(err)
 				}
-				err = os.Mkdir(cache, 0700)
+				err = os.Mkdir(directory, 0700)
 			}
 			if err != nil {
 				t.Fatal(err)
 			}
-			if fault != "vulkan-growth" {
+			if variant != "growth" {
 				held := maps.Clone(budget.held)
 				if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err == nil || !reflect.DeepEqual(pins, budget.NativeFiles) || !reflect.DeepEqual(held, budget.held) {
-					t.Fatal("foreign cache mutation changed authority/exposure", fault, err)
+					t.Fatal("foreign native file mutation changed authority/exposure", fault, err)
 				}
-				if fault == "vulkan-replace" {
+				if variant == "replace" {
 					actual, err := os.ReadFile(target)
 					if err != nil || string(actual) != "foreign" {
-						t.Fatal("foreign cache replacement changed", err)
+						t.Fatal("foreign native file replacement changed", err)
 					}
 				}
 				continue

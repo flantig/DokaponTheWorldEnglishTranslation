@@ -3014,17 +3014,23 @@ requests:
 						break actions
 					}
 					nativePaths := []string{filepath.Join(profile.Root, "peer.sock"), filepath.Join(profile.Root, fmt.Sprintf("child-epoch-%d.log", epoch)), filepath.Join(profileDir, "emulog.txt")}
+					playtime := filepath.Join(dataRoot, "inis", probePlaytimeFile)
 					if profile.Flatpak != nil {
 						for _, name := range probeVulkanCacheFiles {
 							nativePaths = append(nativePaths, filepath.Join(dataRoot, "cache", name))
 						}
+						nativePaths = append(nativePaths, playtime)
 					}
 					for _, path := range nativePaths {
 						if prior := artifactBudget.NativeFiles[path]; prior != nil {
 							continue
 						}
 						artifactBudget.NativeFiles[path] = nil
-						if err := accountProbeArtifacts(artifactBudget, probeArtifactReserve, []ProbeArtifactClaim{{ID: "native:" + path, Path: path, Class: probeArtifactNative, MaxFinalBytes: 16 << 20}}); err != nil {
+						reserveBytes := uint64(16 << 20)
+						if path == playtime {
+							reserveBytes = probePlaytimeRowBytes
+						}
+						if err := accountProbeArtifacts(artifactBudget, probeArtifactReserve, []ProbeArtifactClaim{{ID: "native:" + path, Path: path, Class: probeArtifactNative, MaxFinalBytes: reserveBytes}}); err != nil {
 							step.Reason = err.Error()
 							break actions
 						}

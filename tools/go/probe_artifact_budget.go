@@ -220,6 +220,12 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				return fmt.Errorf("native settings staging file is not admitted: %s", path)
 			}
 			if _, native := budget.NativeFiles[path]; native {
+				if entry.Name() == probePlaytimeFile {
+					parent := budget.Roots[directory]
+					if !info.Mode().IsRegular() || info.Size() > probePlaytimeRowBytes || parent == nil || !os.SameFile(parent, visited[directory]) {
+						return fmt.Errorf("native playtime exceeds its single-row or private regular-file contract: %s", path)
+					}
+				}
 				for _, name := range probeVulkanCacheFiles {
 					if entry.Name() == name {
 						parent := budget.Roots[directory]
