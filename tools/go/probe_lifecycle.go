@@ -1941,7 +1941,8 @@ requests:
 				}
 				step.UI = &ui
 				selection, rows := uint64(4), uint64(0)
-				saveCheckingScreen := request.Operation == "select-saved-file" && effect == "select-file" &&
+				saveCheckingOwner := request.Operation == "select-saved-file" && effect == "select-file" || request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save"
+				saveCheckingScreen := saveCheckingOwner &&
 					reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{
 						{Index: 0, Flags: 17, Kind: 6, Source: 0x4070ac0, Text: scenarioData.DataText, Selection: &selection, Rows: &rows},
 						{Index: 1, Flags: 1}, {Index: 2, Flags: 1}, {Index: 3, Flags: 1}, {Index: 4, Flags: 1}, {Index: 5, Flags: 1},

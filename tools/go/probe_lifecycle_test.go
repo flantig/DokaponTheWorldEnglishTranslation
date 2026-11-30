@@ -237,6 +237,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 			choiceVariant = strings.TrimPrefix(argument, "save-dialog-")
 		}
 	}
+	cardSaveChecking := strings.HasPrefix(choiceVariant, "card-checking")
 	fileSelectionAttempts := 0
 	fileLoadAttempts := 0
 	ackInjected := false
@@ -633,9 +634,14 @@ func TestProbeLifecycleChild(t *testing.T) {
 									}
 								}
 							case 2:
-								if savedResume && !saveCheckingAcknowledged {
+								if (savedResume || cardSaveChecking) && !saveCheckingAcknowledged {
 									saveCheckingAcknowledged = true
+									_ = os.WriteFile(filepath.Join(root, "save-checking-ack.txt"), []byte("CIRCLE"), 0600)
 									break
+								}
+								if choiceVariant == "card-checking-repeat" {
+									_ = os.WriteFile(filepath.Join(root, "save-checking-second-circle.txt"), []byte("CIRCLE"), 0600)
+									t.Fatal("repeated save Checking received a second CIRCLE")
 								}
 								if fileCursor == expectedFile {
 									fileSelectionAttempts++
@@ -1323,7 +1329,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 				}
-				if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && !slices.Contains(os.Args, "saved-select-dialog") {
+				showSaveChecking := scenarioStage == 2 && !slices.Contains(os.Args, "saved-select-dialog") && (savedResume && !saveCheckingAcknowledged || cardSaveChecking && (!saveCheckingAcknowledged || choiceVariant == "card-checking-repeat"))
+				if showSaveChecking {
 					texts = map[int]string{0: "InfoListHelpOptsSave", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "NODATANODATA", 7: "Checkingthememorycard(PS2).Donotremovethememorycard(PS2).", 8: "MemoryCardSlot1"}
 					selections = map[int]int{0: 4}
 					sources = map[int]uint32{0: 0x4070ac0, 6: 0x5358a0, 8: 0x40424a0}
@@ -1423,7 +1430,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					base := uint32(0x5657a0 + 196*widget)
 					glyphs := uint32(0x300000 + widget*0x10000)
 					nodes := uint32(0x500000 + widget*0x10000)
-					if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && widget == 7 && !slices.Contains(os.Args, "saved-select-dialog") {
+					if showSaveChecking && widget == 7 {
 						nodes = 0x780000
 					}
 					memory[base] = 1
@@ -1431,7 +1438,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						memory[base] = 3
 					}
 					memory[base+0x48] = ready[widget]
-					if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && !slices.Contains(os.Args, "saved-select-dialog") {
+					if showSaveChecking {
 						memory[base], memory[base+4] = 1, 0
 						if widget == 0 {
 							memory[base], memory[base+4] = 17, 6
@@ -1452,7 +1459,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 							memory[base+0x94+b] = 0
 						}
 					}
-					if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && widget == 7 && !slices.Contains(os.Args, "saved-select-dialog") {
+					if showSaveChecking && widget == 7 {
+						memory[base+0x58] = byte(len(text) + 1)
+					}
+					if showSaveChecking && widget == 6 && choiceVariant == "card-checking-warning" {
 						memory[base+0x58] = byte(len(text) + 1)
 					}
 					if savedResume && scenarioStage == 12 && introSamples <= 2 && (!populatedLoadTransition || widget == 0) {
@@ -1514,7 +1524,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						memory[cursor] = 1
 						memory[cursor+4] = 8
-						if savedResume && (text == "File1File2" || scenarioStage == 2 && !saveCheckingAcknowledged) {
+						if savedResume && text == "File1File2" || showSaveChecking {
 							memory[cursor+4] = 0
 						}
 						memory[cursor+0x18] = byte(selection)
@@ -3347,6 +3357,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(resumeRaw, &resumeNames) != nil {
 		t.Fatal("resume fixture")
 	}
+	resumeNames.Refusals = append([]string{"direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
 	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
@@ -3539,6 +3550,9 @@ func TestProbeLifecycle(t *testing.T) {
 					candidate.Scenario.Route = "direct-human-save"
 					candidate.CheckingTapMS = 500
 					candidate.Frames = nil
+					if variant == "direct-human-save-dialog-card-checking-repeat" {
+						candidate.Scenario.TimeoutMS = 15000
+					}
 				}
 				if variant == "boot" {
 					candidate.CheckingTapMS = 500
@@ -3583,6 +3597,25 @@ func TestProbeLifecycle(t *testing.T) {
 				_, handoffErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
 				_, takeoverErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
 				scenario := outcome.Steps[len(outcome.Steps)-2]
+				if strings.HasPrefix(variant, "direct-human-save-dialog-card-checking") {
+					ack, ackErr := os.ReadFile(filepath.Join(candidate.Root, "save-checking-ack.txt"))
+					_, secondErr := os.Lstat(filepath.Join(candidate.Root, "save-checking-second-circle.txt"))
+					attempts, attemptsErr := os.ReadFile(filepath.Join(candidate.Root, "file-selection-attempts.txt"))
+					expectedStatus, expectedReason, expectedAck, expectedAttempts := "COMPLETED", "", "CIRCLE", "1"
+					if variant == "direct-human-save-dialog-card-checking-repeat" {
+						expectedStatus, expectedReason, expectedAttempts = "INCOMPLETE", "source scenario deadline expired", ""
+					}
+					if variant == "direct-human-save-dialog-card-checking-warning" {
+						expectedStatus, expectedReason, expectedAck, expectedAttempts = "INCOMPLETE", "unrecognized source card prompt", "", ""
+					}
+					ackMatches := expectedAck == "" && os.IsNotExist(ackErr) || string(ack) == expectedAck && ackErr == nil
+					attemptsMatch := expectedAttempts == "" && os.IsNotExist(attemptsErr) || string(attempts) == expectedAttempts && attemptsErr == nil
+					if runErr != nil || outcome.Status != expectedStatus || scenario.Status == "COMPLETED" != (expectedStatus == "COMPLETED") || scenario.Reason != expectedReason || !ackMatches || !attemptsMatch || !os.IsNotExist(secondErr) || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || !os.IsNotExist(handoffErr) || !os.IsNotExist(takeoverErr) {
+						full, _ := json.Marshal(outcome)
+						t.Fatalf("direct-human card-save Checking contract differs: %s ack=%q/%v attempts=%q/%v second=%v run=%v", full, ack, ackErr, attempts, attemptsErr, secondErr, runErr)
+					}
+					return
+				}
 				if variant != "direct-human" {
 					reason := "held board handoff owner changed"
 					if variant == "direct-human-move-after-resume" {
