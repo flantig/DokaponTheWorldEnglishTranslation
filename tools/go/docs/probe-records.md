@@ -94,7 +94,7 @@ An owned pause toggle inhibits ordinary F8 until fresh owned RUNNING status is v
 
 Final completion also requires a successful capture in the final owned epoch. Lifetime captures from an earlier epoch cannot satisfy that condition. The same tick owner checks the final120-second capture gap after stop/flush and before saving the completed stop's frame facts. Its `final_capture_gap_seconds` observation is preserved for replay; a saved summary without that observation cannot establish final capture health. A health failure preserves the original failure reason and permits guarded owned cleanup. This does not change early missing-PNG, decode or lock failures into retryable observations: a GUIDE acknowledgement does not establish screenshot completion or rule out a late native file.
 
-The shared managed capture owner normalizes a verified transient input to RGB640x480 and a64x48 comparison sample. Ordinary change metrics compare with the last successfully committed selected frame: mean channel change at least1 updates visual health and at least2 selects a retained frame; an absent predecessor has the explicit999 sentinel. Selected timeline output is nominal JPEG quality82 with `frames.csv`. Checkpoints bypass ordinary filtering and use nominal quality75 under `checkpoint-frames/`, with unique parent event/capture linkage, without changing the ordinary comparison or CSV baseline. Both use Go `image/jpeg` and report `go-image-jpeg-unqualified`. Matching nominal settings does not establish Pillow byte, pixel or native parity; no equivalence tolerance has been accepted.
+The shared managed capture owner normalizes a verified transient input to RGB640x480 and a64x48 comparison sample. Ordinary change metrics compare with the last successfully committed selected frame: mean channel change at least1 updates visual health and at least2 selects a retained frame; an absent predecessor has the explicit999 sentinel. Selected timeline output is nominal JPEG quality82 with `frames.csv`. Checkpoints bypass ordinary filtering and use nominal quality75 under `checkpoint-frames/`, with unique parent event/capture linkage, without changing the ordinary comparison or CSV baseline. The default encoder uses Go `image/jpeg` and reports `go-image-jpeg-unqualified`. The optional [Linux retained JPEG encoder](#linux-retained-jpeg-encoder) selects a pinned libjpeg-turbo deployment. Native acceptance compares exact JPEG bytes from the same source frame.
 
 The existing exclusive writer now returns verified file facts and can use a caller-owned directory descriptor. The lifecycle wrapper owns reservation, parent-directory sync and budget commit. Journal creation uses the generic writer and one journal commit. Selected-frame state advances only after JPEG, CSV and event-journal acknowledgements. Failed or uncertain writes retain reservations and pending facts; no retry may silently replace a partial transaction. Verified observation failures can retain an accounted native input, while authority/resource failures remain fatal to the sampler. Managed success unlinks only its verified native input; the public raw capture operation retains its original PNG contract.
 
@@ -347,8 +347,38 @@ observations, source and selected events, PNG and actual Q82 JPEG must agree.
 The selected acknowledgement must immediately follow the exact parent log line
 in both event ID and byte offset. The saved memory owner revalidates the actual
 u16/u16/u8 source request/reply packets against the admitted executable build.
-The verifier normalizes that PNG and reproduces the exact Go quality82 bytes;
-this proves saved lineage, not independent Pillow codec parity or live ownership.
+The verifier normalizes that PNG and reproduces the exact Q82 JPEG using the
+encoder in the admitted profile. It checks the event codec before encoding and
+compares the full JPEG bytes. Existing profiles without a JPEG selector replay
+through Go `image/jpeg` on machines without the Linux encoder.
 The existing4MiB total saved-bundle limit still applies and may refuse a large
 witness payload. No UI from a different image is attached; positive CAPTURED
 save receipts retain their own typed UI/log/outcome requirements.
+
+### Linux retained JPEG encoder
+
+On Linux amd64, set `frame_sampling.jpeg_encoder` to the following object to
+publish ordinary Q82 and checkpoint Q75 JPEGs with the verified host encoder.
+The three values are recorded in the hashed profile. Each retained event
+records the preset, quality and final JPEG digest.
+
+```json
+{
+  "preset": "libjpeg-turbo-3.1.4.1-linux-amd64-rgb420-islow-v1",
+  "executable_sha256": "de1adff48542ced283eb494824f7c7e616b7bb39b2272f7aca4244b185c5ca7a",
+  "library_sha256": "0421434efe730cbb8fda42085ca8f30f2d57e6c0e7e2421706836c6c4425ebad"
+}
+```
+
+Both live publication and saved replay use the system KDE Platform 6.10
+deployment `d0d8f7888350e93c0e6d009d79c5b143f6f6dde09de28ff93a7dc8a14a848c16`.
+Go verifies the installed cjpeg and libjpeg artifacts before passing a 640×480 RGB
+raster to cjpeg with 4:2:0 sampling and integer slow DCT. An unavailable package
+or unrecognized identity returns an error. The historical Go profile is selected
+by omitting `jpeg_encoder`.
+
+For Windows packaging, ship and pin the Windows cjpeg executable and its actual
+libjpeg dependency in a trusted release location. Bind those identities to a
+distinct supported preset, preserve legacy replay, and verify identical Pillow
+Q82 and Q75 bytes on a Windows machine before enabling it. A real Save checkpoint
+must still bind its own native source PNG and retained JPEG.

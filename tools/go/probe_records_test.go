@@ -30,6 +30,33 @@ import (
 )
 
 func TestProbeRecords(t *testing.T) {
+	_, jpegInstallErr := os.Stat(probeJPEGDeployment + "bin/cjpeg")
+	testLinuxJPEG := jpegInstallErr == nil
+	if jpegInstallErr != nil && !os.IsNotExist(jpegInstallErr) {
+		t.Fatal(jpegInstallErr)
+	}
+	// The private A3 image stays outside git. Both expected JPEGs came independently from Pillow.
+	if path := os.Getenv("DOKAPON_TEST_A3_FRAME"); path != "" {
+		input, err := readInput(path, 4<<20)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(input)) != "ed23bd15eda0c892e8f8f2fc0f79550cfda1d83ba713a0bf89b1d8888da1a572" {
+			t.Fatal("A3 native original differs", err)
+		}
+		raster, _, err := decodePNG(input, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		normalized, _, facts, err := normalizeProbeFrame(raster)
+		if err != nil || facts.NormalizedRGBSHA256 != "eec6c8a47b34d83c24a34fbeb498c6812532ba88e75999803aed5763911f8b9f" {
+			t.Fatal("A3 normalized RGB differs", err)
+		}
+		for quality, expected := range map[int]string{82: "ede793bc89c7c3053cd7f45958b6c6c755f54e26c6ccffac807e017a43c0f08f", 75: "7393b4e9a3ccd113796b8ee34d48cd077272b5aacc8791f38b2466fe3a3bcf6d"} {
+			encoded, label, err := probeLinuxJPEG.encode(normalized, quality)
+			if err != nil || label != probeLinuxJPEG.Preset || fmt.Sprintf("%x", sha256.Sum256(encoded)) != expected {
+				t.Fatalf("A3 independent Pillow Q%d mismatch: %v", quality, err)
+			}
+		}
+		t.Log("A3 native source reproduced both independent Pillow JPEGs")
+	}
 	for _, fault := range []string{"", "occupied", "wrong-inode", "digest", "overage", "parent", "basename", "closed-parent"} {
 		root := t.TempDir()
 		_ = os.Chmod(root, 0700)
@@ -1639,7 +1666,10 @@ func TestProbeRecords(t *testing.T) {
 	// Shared publication/accounting fixtures need no child process or lifecycle run.
 	{
 		profile := flatpakFixture.Profile
-		for _, row := range []struct{ LateFailure, Witness bool }{{}, {LateFailure: true}, {Witness: true}, {LateFailure: true, Witness: true}} {
+		for _, row := range []struct{ LateFailure, Witness, LinuxJPEG, BadEncoder bool }{{}, {LateFailure: true}, {Witness: true}, {LateFailure: true, Witness: true}, {LinuxJPEG: true}, {BadEncoder: true}} {
+			if row.LinuxJPEG && !testLinuxJPEG {
+				continue
+			}
 			lateFailure := row.LateFailure
 			candidate := profile
 			candidate.Root = t.TempDir()
@@ -1648,6 +1678,13 @@ func TestProbeRecords(t *testing.T) {
 			}
 			policy := ProbeFramePolicy{MaxRunSeconds: 60, MaxRetainedFrames: 4, MaxManagedFiles: 64, MaxManagedBytes: 8 << 20, MaxJournalBytes: 8 << 20}
 			policy.RetainFirstRawWitness = row.Witness
+			if row.LinuxJPEG || row.BadEncoder {
+				codec := probeLinuxJPEG
+				if row.BadEncoder {
+					codec.LibrarySHA256 = strings.Repeat("0", 64)
+				}
+				policy.JPEGEncoder = &codec
+			}
 			if lateFailure {
 				policy.MaxJournalBytes = 256
 			}
@@ -1695,6 +1732,13 @@ func TestProbeRecords(t *testing.T) {
 				receipt.ImageSHA256, receipt.ImageBytes = fmt.Sprintf("%x", sha256.Sum256(sample.OriginalPNG)), int64(len(sample.OriginalPNG))
 			}
 			err = publishProbeFrame(candidate, &journal, &state, sample, receipt, started.Add(time.Second))
+			if row.BadEncoder {
+				_, statErr := os.Lstat(filepath.Join(candidate.Root, "f0001.jpg"))
+				if err == nil || !os.IsNotExist(statErr) || state.Summary.SelectedCommits != 0 || state.Summary.PendingJPEG != "" || !bytes.Equal(state.CSV, csv) || len(journal.Events) != 1 {
+					t.Fatal("bad codec advanced frame publication", err, statErr)
+				}
+				continue
+			}
 			witnessBefore := map[string][]byte{}
 			for _, name := range []string{"f0001.source.png", "f0001.source.json"} {
 				data, readErr := os.ReadFile(filepath.Join(candidate.Root, name))
@@ -1740,6 +1784,26 @@ func TestProbeRecords(t *testing.T) {
 			receipt.LogOffset, receipt.LogHex, receipt.LogSHA256 = published.Offset, hex.EncodeToString(published.Data), fmt.Sprintf("%x", sha256.Sum256(published.Data))
 			if err := publishProbeFrame(candidate, &journal, &state, sample, receipt, started.Add(2*time.Second)); err != nil || state.Summary.CheckpointCommits != 1 || state.Summary.SelectedCommits != 1 || !bytes.Equal(state.Previous, sample.Sample) || !state.LastSelected.Equal(selectedAt) || !bytes.Equal(state.CSV, selectedCSV) {
 				t.Fatal("identical checkpoint did not bypass filtering without changing ordinary baseline", state.Summary, err)
+			}
+			if row.LinuxJPEG {
+				// Pillow 12.3.0 independently encoded the solid RGB(3,0,0) fixture at both qualities.
+				for _, output := range []struct {
+					path, sha      string
+					event, quality int
+				}{
+					{"f0001.jpg", "52ac54d754a668172d71ca624c81ab0e56635905ef21e9bcff076958038bf686", 1, 82},
+					{"checkpoint-frames/publisher-fixture.jpg", "50c6300cd1ccaa9bb56f6e861d17c91d513b2090d635d8336e68327be652000e", 3, 75},
+				} {
+					var ack struct {
+						Codec   string `json:"codec_qualification"`
+						Quality int    `json:"jpeg_quality"`
+						SHA     string `json:"jpeg_sha256"`
+					}
+					jpg, err := os.ReadFile(filepath.Join(candidate.Root, output.path))
+					if err != nil || json.Unmarshal(journal.Events[output.event].Data, &ack) != nil || ack.Codec != probeLinuxJPEG.Preset || ack.Quality != output.quality || ack.SHA != output.sha || fmt.Sprintf("%x", sha256.Sum256(jpg)) != output.sha {
+						t.Fatal("published JPEG differs from Pillow fixture", output.path, ack, err)
+					}
+				}
 			}
 			if row.Witness {
 				// The single run-wide selection count survives an epoch change.
@@ -3583,7 +3647,7 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatal("saved private F8 linkage", fault, err)
 		}
 	}
-	for _, fault := range []string{"", "second-ordinal", "raw-byte", "jpeg-byte", "capture", "epoch", "parent", "tags", "receipt", "normalization", "preserved", "extra-UI", "disabled", "gapped-id", "gapped-offset", "parent-raw", "build", "width-u16", "width-u8", "request", "reply", "comparison-history"} {
+	for _, fault := range []string{"", "linux-codec", "missing-codec", "foreign-codec", "second-ordinal", "raw-byte", "jpeg-byte", "capture", "epoch", "parent", "tags", "receipt", "normalization", "preserved", "extra-UI", "disabled", "gapped-id", "gapped-offset", "parent-raw", "build", "width-u16", "width-u8", "request", "reply", "comparison-history"} {
 		var bundle ProbeEvidenceBundle
 		_ = json.Unmarshal(ordinaryRaw, &bundle)
 		bundle.Captures, bundle.Events = bundle.Captures[:1], bundle.Events[:1]
@@ -3591,6 +3655,12 @@ func TestProbeRecords(t *testing.T) {
 		var records ProbeRecordBundle
 		_ = json.Unmarshal(bundle.Admission, &records)
 		records.GoOwner.Profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 60, MaxRetainedFrames: 4, MaxManagedFiles: 64, MaxManagedBytes: 128 << 20, MaxJournalBytes: 8 << 20, RetainFirstRawWitness: fault != "disabled"}
+		if fault == "linux-codec" {
+			if !testLinuxJPEG {
+				continue
+			}
+			records.GoOwner.Profile.Frames.JPEGEncoder = &probeLinuxJPEG
+		}
 		facts := records.GoOwner.Profile
 		facts.Requests = nil
 		factsBytes, _ := json.Marshal(facts)
@@ -3667,6 +3737,17 @@ func TestProbeRecords(t *testing.T) {
 		finished, _ := time.Parse(time.RFC3339Nano, receipt.FinishedAt)
 		selected := map[string]any{"event": "go-frame-retained", "event_id": receipt.EventID + 1, "parent_event_id": receipt.EventID, "capture_id": receipt.CaptureID, "checkpoint": 0, "epoch": receipt.Epoch, "session": receipt.Session, "time": finished.Add(time.Second).Format(time.RFC3339Nano), "t": 1, "jpeg": "f0001.jpg", "jpeg_sha256": fmt.Sprintf("%x", sha256.Sum256(jpegBytes.Bytes())), "jpeg_quality": 82, "codec_qualification": "go-image-jpeg-unqualified", "source_png": "f0001.source.png", "source_png_sha256": receipt.ImageSHA256, "source_png_bytes": receipt.ImageBytes, "source_receipt": "f0001.source.json", "source_receipt_sha256": fmt.Sprintf("%x", sha256.Sum256(canonical)), "source_receipt_bytes": len(canonical), "mode": tags[0], "story": tags[1], "week": tags[2] + 1, "comparison": comparison}
 		switch fault {
+		case "linux-codec":
+			encoded, label, err := probeLinuxJPEG.encode(normalized, 82)
+			if err != nil {
+				t.Fatal(err)
+			}
+			capture.WitnessJPEGHex = hex.EncodeToString(encoded)
+			selected["codec_qualification"], selected["jpeg_sha256"] = label, fmt.Sprintf("%x", sha256.Sum256(encoded))
+		case "foreign-codec":
+			selected["codec_qualification"] = probeLinuxJPEG.Preset
+		case "missing-codec":
+			delete(selected, "codec_qualification")
 		case "second-ordinal":
 			selected["jpeg"] = "f0002.jpg"
 		case "raw-byte":
@@ -3705,7 +3786,7 @@ func TestProbeRecords(t *testing.T) {
 		}
 		raw, _ := json.Marshal(bundle)
 		got, err := reportProbeEvidence(raw)
-		if (err != nil) != (fault != "") || fault == "" && (got.Status != "PASS" || got.LiveOwnership || len(got.Checkpoints) != 0 || len(got.Captures) != 1 || got.Captures[0].ImagePath != "f0001.source.png") {
+		if (err != nil) != (fault != "" && fault != "linux-codec") || (fault == "" || fault == "linux-codec") && (got.Status != "PASS" || got.LiveOwnership || len(got.Checkpoints) != 0 || len(got.Captures) != 1 || got.Captures[0].ImagePath != "f0001.source.png") {
 			t.Fatal("saved same ordinary PNG/Q82 witness", fault, err)
 		}
 	}

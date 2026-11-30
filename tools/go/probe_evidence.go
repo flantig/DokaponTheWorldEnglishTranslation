@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"image/jpeg"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -990,9 +989,17 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 						return report, fmt.Errorf("sampled witness conflicts with actual saved source bytes")
 					}
 				}
+				encoder := captureOwner.Profile.Frames.JPEGEncoder
+				expectedCodec := probeLegacyJPEG
+				if encoder != nil {
+					expectedCodec = encoder.Preset
+				}
+				if selected.Codec != expectedCodec {
+					return report, fmt.Errorf("sampled witness codec differs from the admitted profile")
+				}
 				finished, finishErr := time.Parse(time.RFC3339Nano, receipt.FinishedAt)
 				selectedAt, timeErr := time.Parse(time.RFC3339Nano, selected.Time)
-				if finishErr != nil || timeErr != nil || selectedAt.Before(finished) || selected.JPEG != "f0001.jpg" || selected.SourcePNG != "f0001.source.png" || selected.SourceReceipt != "f0001.source.json" || selected.SourcePNGSHA != receipt.ImageSHA256 || selected.SourcePNGBytes != receipt.ImageBytes || selected.SourceReceiptSHA != fmt.Sprintf("%x", sha256.Sum256(encoded)) || selected.SourceReceiptBytes != int64(len(encoded)) || selected.Quality != 82 || selected.Codec != "go-image-jpeg-unqualified" {
+				if finishErr != nil || timeErr != nil || selectedAt.Before(finished) || selected.JPEG != "f0001.jpg" || selected.SourcePNG != "f0001.source.png" || selected.SourceReceipt != "f0001.source.json" || selected.SourcePNGSHA != receipt.ImageSHA256 || selected.SourcePNGBytes != receipt.ImageBytes || selected.SourceReceiptSHA != fmt.Sprintf("%x", sha256.Sum256(encoded)) || selected.SourceReceiptBytes != int64(len(encoded)) || selected.Quality != 82 {
 					return report, fmt.Errorf("sampled witness artifact or completion facts differ")
 				}
 				for index, observation := range before.Observations {
@@ -1009,8 +1016,14 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 					return report, fmt.Errorf("sampled witness normalization lineage differs")
 				}
 				jpegBytes, jpegErr := hex.DecodeString(capture.WitnessJPEGHex)
-				var reproduced bytes.Buffer
-				if jpegErr != nil || len(jpegBytes) > 4<<20 || fmt.Sprintf("%x", sha256.Sum256(jpegBytes)) != selected.JPEGSHA || jpeg.Encode(&reproduced, normalized, &jpeg.Options{Quality: 82}) != nil || !bytes.Equal(jpegBytes, reproduced.Bytes()) {
+				if jpegErr != nil || len(jpegBytes) > 4<<20 || fmt.Sprintf("%x", sha256.Sum256(jpegBytes)) != selected.JPEGSHA {
+					return report, fmt.Errorf("sampled witness JPEG identity differs")
+				}
+				reproduced, _, encodeErr := encoder.encode(normalized, selected.Quality)
+				if encodeErr != nil {
+					return report, fmt.Errorf("sampled witness JPEG reproduction: %w", encodeErr)
+				}
+				if !bytes.Equal(jpegBytes, reproduced) {
 					return report, fmt.Errorf("sampled witness Q82 JPEG bytes do not derive from the same PNG")
 				}
 				if frameReferences[receipt.CaptureID] {

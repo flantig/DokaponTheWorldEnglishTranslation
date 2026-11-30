@@ -172,6 +172,13 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	if profile.Version != 1 || profile.SourceFormat != "go-owned-lifecycle-v1" || len(profile.Requests) < 1 || len(profile.Requests) > 32 || len(profile.Session) < 1 || len(profile.Session) > 128 || strings.TrimSpace(profile.Session) != profile.Session || len(profile.ProgramArgs) > 16 {
 		return report, fmt.Errorf("unsupported lifecycle version or bounded session/request contract")
 	}
+	codec := probeLegacyJPEG
+	if frames := profile.Frames; frames != nil && frames.JPEGEncoder != nil {
+		if *frames.JPEGEncoder != probeLinuxJPEG {
+			return report, fmt.Errorf("unsupported retained JPEG encoder identity")
+		}
+		codec = frames.JPEGEncoder.Preset
+	}
 	padBackend := profile.PadBackend
 	switch padBackend {
 	case "":
@@ -729,7 +736,7 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 		artifactBudget = &ProbeArtifactBudget{MaxFiles: profile.Frames.MaxManagedFiles, MaxBytes: profile.Frames.MaxManagedBytes, FinalizerFiles: finalizerFiles, FinalizerBytes: finalizerBytes, Roots: map[string]os.FileInfo{profile.Root: rootInfo}, NativeFiles: map[string]os.FileInfo{}, SnapshotRoots: map[string]os.FileInfo{}}
 		processes.Budget = artifactBudget
 		journal.Budget, journal.MaxBytes = artifactBudget, profile.Frames.MaxJournalBytes
-		frameRun = &ProbeFrameRun{Policy: *profile.Frames, Budget: artifactBudget, CardPath: cardPath, Summary: ProbeFrameSummary{Status: "ACTIVE", CodecQualification: "go-image-jpeg-unqualified", Policy: *profile.Frames, Limits: "Cooperative owned-artifact accounting; native growth is observed, not a kernel quota. Go JPEG nominal quality82 timeline/75 checkpoint is not qualified as Pillow equivalent. Frame integrity does not establish gameplay/native coverage."}}
+		frameRun = &ProbeFrameRun{Policy: *profile.Frames, Budget: artifactBudget, CardPath: cardPath, Summary: ProbeFrameSummary{Status: "ACTIVE", CodecQualification: codec, Policy: *profile.Frames, Limits: "Cooperative owned-artifact accounting; native growth is observed, not a kernel quota. Retained JPEG quality is 82 for ordinary frames and 75 for checkpoints. Codec identity alone does not establish independent Pillow parity. Frame integrity does not establish gameplay/native coverage."}}
 		if err := accountProbeArtifacts(artifactBudget, probeArtifactReserve, nil); err != nil {
 			return report, err
 		}

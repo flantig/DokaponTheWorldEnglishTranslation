@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"image"
-	"image/jpeg"
 	"io"
 	"os"
 	"path/filepath"
@@ -22,7 +20,6 @@ import (
 // Before JPEG acknowledgment, the shared writer may clean only its own failed
 // inode. Durable partial JPEG/CSV facts survive later failures. Selection state advances
 // only after the journal acknowledgment, and a partial transaction cannot retry.
-// Go JPEG output is explicitly unqualified against the historical Pillow codec.
 func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal, state *ProbeFrameRun, sample ProbeFrameSample, receipt ProbeCaptureReceipt, completed time.Time) error {
 	if state == nil || state.Budget == nil || journal == nil || journal.Budget != state.Budget || state.Finalizing || journal.Finalizing || state.Summary.PendingJPEG != "" || state.Summary.PendingCSV {
 		return fmt.Errorf("frame publication requires its active serialized budget/journal and no partial transaction")
@@ -67,15 +64,8 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	} else if source.Event == probeOrdinaryFrameEventKind {
 		return fmt.Errorf("frame publication checkpoint source kind/capture ID differs")
 	}
-	if sample.Normalized == nil || sample.Normalized.Rect != image.Rect(0, 0, 640, 480) || sample.Normalized.Stride < 640*4 || len(sample.Normalized.Pix) < 640*4 || sample.Normalized.Stride > (len(sample.Normalized.Pix)-640*4)/479 || len(sample.Sample) != 64*48*3 || sample.Facts.Status != "AVAILABLE" || sample.Facts.ComparisonRGBSHA256 != fmt.Sprintf("%x", sha256.Sum256(sample.Sample)) {
-		return fmt.Errorf("frame publication requires its normalized640x480 image and64x48 comparison facts")
-	}
-	for y := 0; y < 480; y++ {
-		for x := 0; x < 640; x++ {
-			if sample.Normalized.Pix[y*sample.Normalized.Stride+x*4+3] != 255 {
-				return fmt.Errorf("frame publication requires opaque normalized pixels")
-			}
-		}
+	if len(sample.Sample) != 64*48*3 || sample.Facts.Status != "AVAILABLE" || sample.Facts.ComparisonRGBSHA256 != fmt.Sprintf("%x", sha256.Sum256(sample.Sample)) {
+		return fmt.Errorf("frame publication requires its 64x48 comparison facts")
 	}
 	rootInfo, err := os.Lstat(profile.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(profile.Root)
@@ -114,6 +104,12 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	if checkpoint {
 		quality, kind = 75, "go-checkpoint-jpeg"
 		relative = filepath.Join("checkpoint-frames", receipt.CaptureID+".jpg")
+	}
+	jpegBytes, codec, err := state.Policy.JPEGEncoder.encode(sample.Normalized, quality)
+	if err != nil {
+		return err
+	}
+	if checkpoint {
 		directory := filepath.Join(profile.Root, "checkpoint-frames")
 		createErr := syscall.Mkdirat(int(rootDirectory.Fd()), "checkpoint-frames", 0700)
 		info, statErr := os.Lstat(directory)
@@ -133,11 +129,6 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 			}
 		}
 	}
-	var encoded bytes.Buffer
-	if err := jpeg.Encode(&encoded, sample.Normalized, &jpeg.Options{Quality: quality}); err != nil {
-		return err
-	}
-	jpegBytes := encoded.Bytes()
 	jpegSHA := fmt.Sprintf("%x", sha256.Sum256(jpegBytes))
 	jpegPath := filepath.Join(profile.Root, relative)
 	jpegClaim := ProbeArtifactClaim{ID: "frame-jpeg:" + relative, Path: jpegPath, MaxFinalBytes: uint64(len(jpegBytes)), Class: probeArtifactNormal}
@@ -266,7 +257,7 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 			return fmt.Errorf("frame CSV commit: %w", err)
 		}
 	}
-	event := map[string]any{"event": kind, "event_id": len(journal.Events) + 1, "parent_event_id": receipt.EventID, "capture_id": receipt.CaptureID, "checkpoint": receipt.Checkpoint, "epoch": receipt.Epoch, "session": receipt.Session, "time": completed.UTC().Format(time.RFC3339Nano), "t": elapsed, "jpeg": relative, "jpeg_sha256": jpegSHA, "jpeg_quality": quality, "codec_qualification": "go-image-jpeg-unqualified", "comparison": sample.Facts}
+	event := map[string]any{"event": kind, "event_id": len(journal.Events) + 1, "parent_event_id": receipt.EventID, "capture_id": receipt.CaptureID, "checkpoint": receipt.Checkpoint, "epoch": receipt.Epoch, "session": receipt.Session, "time": completed.UTC().Format(time.RFC3339Nano), "t": elapsed, "jpeg": relative, "jpeg_sha256": jpegSHA, "jpeg_quality": quality, "codec_qualification": codec, "comparison": sample.Facts}
 	if !checkpoint {
 		event["mode"], event["story"], event["week"] = mode, story, week
 	}
@@ -281,7 +272,7 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	if _, err := publishProbeEvent(profile.Root, journal, eventBytes); err != nil {
 		return fmt.Errorf("frame journal acknowledgment: %w", err)
 	}
-	state.Summary.CodecQualification = "go-image-jpeg-unqualified"
+	state.Summary.CodecQualification = codec
 	state.Summary.PendingJPEG, state.Summary.PendingJPEGSHA256, state.Summary.PendingCSV = "", "", false
 	if checkpoint {
 		state.Summary.CheckpointCommits++
