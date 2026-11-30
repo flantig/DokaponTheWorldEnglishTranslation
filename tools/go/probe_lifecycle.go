@@ -299,17 +299,18 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	}
 	var scenarioData struct {
 		Rows map[string]struct {
-			FileIndex    int    `json:"file_index"`
-			DisplayFile  int    `json:"display_file"`
-			CardSlot     int    `json:"hardware_card_slot"`
-			DataCursor   uint64 `json:"data_cursor"`
-			DataAttempts int    `json:"data_attempts"`
-			SaveTab      uint64 `json:"save_tab"`
-			SaveAttempts int    `json:"save_attempts"`
-			CardAttempts int    `json:"card_attempts"`
-			PollMS       int    `json:"poll_ms"`
-			IdlePollMS   int    `json:"idle_poll_ms"`
-			SettleMS     int    `json:"settle_ms"`
+			FileIndex      int    `json:"file_index"`
+			DisplayFile    int    `json:"display_file"`
+			SaveFileSource uint64 `json:"save_file_source"`
+			CardSlot       int    `json:"hardware_card_slot"`
+			DataCursor     uint64 `json:"data_cursor"`
+			DataAttempts   int    `json:"data_attempts"`
+			SaveTab        uint64 `json:"save_tab"`
+			SaveAttempts   int    `json:"save_attempts"`
+			CardAttempts   int    `json:"card_attempts"`
+			PollMS         int    `json:"poll_ms"`
+			IdlePollMS     int    `json:"idle_poll_ms"`
+			SettleMS       int    `json:"settle_ms"`
 		}
 		MoveSource  uint64 `json:"move_source"`
 		ControlBase uint32 `json:"control_base"`
@@ -1954,6 +1955,7 @@ requests:
 				for name, expected := range map[string]uint64{"mode": 0x2e0, "save_kind": 1, "mc_dialog": 1, "mc_phase": 0, "message_widget": 7, "file_widget": 0xffffffff, "yesno": 0, "data_context": 0, "data_focus": 1} {
 					saveCheckingScreen = saveCheckingScreen && ui.Headers[name] == expected
 				}
+				row := scenarioData.Rows[profile.Scenario.ID]
 				var directSaveComplete *ProbeUIWidget
 				if request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save" && fileSelected && fileDialogSeen && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && len(ui.Widgets) == 10 && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil {
 					complete, seen, summaryWarnings := true, [10]bool{}, 0
@@ -1966,14 +1968,14 @@ requests:
 						seen[widget.Index] = true
 						switch widget.Index {
 						case 0:
-							complete = complete && !widget.Unsupported && widget.Flags == 17 && widget.Kind == 6 && widget.Source == 0x4070ac0 && widget.Ready == 0 && widget.Page == 0 && widget.Text == scenarioData.DataText && widget.Selection != nil && *widget.Selection == 4 && widget.Rows != nil && *widget.Rows == 8
+							complete = complete && !widget.Unsupported && widget.Flags == 17 && widget.Kind == 6 && widget.Source == 0x4070ac0 && widget.Ready == 0 && widget.Page == 0 && widget.Text == scenarioData.DataText && widget.Selection != nil && *widget.Selection == 4 && widget.Rows != nil && *widget.Rows == 0
 						case 1, 2, 3, 4, 5:
 							complete = complete && !widget.Unsupported && widget.Flags == 1 && widget.Kind == 0 && widget.Source == 0 && widget.Ready == 0 && widget.Page == 0 && widget.Text == "" && widget.Selection == nil && widget.Rows == nil
 						case 6:
 							summaryWarnings = len(widget.UnsupportedGlyphLabelHex)
 							complete = complete && widget.Unsupported && summaryWarnings > 0 && widget.Flags == 1 && widget.Kind == 0 && widget.Source == scenarioData.Reload.BootMessageSource && widget.Ready == 0 && widget.Page == 0 && widget.Text != "" && widget.Selection == nil && widget.Rows == nil
 						case 7:
-							complete = complete && !widget.Unsupported && widget.Flags == 1 && widget.Kind == 0 && widget.Source == 0x18501e0 && widget.Ready == 0 && widget.Page == 0 && strings.HasPrefix(widget.Text, "File") && widget.Selection != nil && *widget.Selection == uint64(scenarioFileIndex) && widget.Rows != nil && *widget.Rows == 8
+							complete = complete && !widget.Unsupported && widget.Flags == 1 && widget.Kind == 0 && widget.Source == row.SaveFileSource && widget.Ready == 0 && widget.Page == 0 && strings.HasPrefix(widget.Text, "File") && widget.Selection != nil && *widget.Selection == uint64(scenarioFileIndex) && widget.Rows != nil && *widget.Rows == 0
 						case 8:
 							canonical := false
 							for _, prefix := range scenarioData.Prompts {
@@ -2047,7 +2049,6 @@ requests:
 						break actions
 					}
 				}
-				row := scenarioData.Rows[profile.Scenario.ID]
 				row.FileIndex, row.DisplayFile = scenarioFileIndex, scenarioFileIndex+1
 				command := ""
 				selectingFile := false
