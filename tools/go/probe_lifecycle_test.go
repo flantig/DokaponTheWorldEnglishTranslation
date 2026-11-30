@@ -2345,11 +2345,20 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 	})
 	t.Run("save-dialog", func(t *testing.T) {
+		for _, tapMS := range []int{9, 1001} {
+			candidate := profile
+			candidate.CheckingTapMS = tapMS
+			input, _ := json.Marshal(candidate)
+			if _, err := runProbeLifecycle(input); err == nil || err.Error() != "Checking tap duration is outside 10..1000ms" {
+				t.Fatal("invalid Checking tap duration admitted", tapMS, err)
+			}
+		}
 		for index, row := range []struct {
-			Name, Reason, Source string
-			Attempts             int
-			Header, Selection    uint64
-			Load                 bool
+			Name, Variant, Reason, Source string
+			Attempts                      int
+			TapMS                         int
+			Header, Selection             uint64
+			Load                          bool
 		}{
 			{Name: "header-yes-widget-no", Source: "visible_widget", Attempts: 1, Selection: 1},
 			{Name: "header-no-widget-yes", Source: "visible_widget", Attempts: 1, Header: 1},
@@ -2360,7 +2369,8 @@ func TestProbeLifecycle(t *testing.T) {
 			{Name: "shifted-cursor", Attempts: 1, Reason: "source file selection returned without Save completion"},
 			{Name: "retry-bound", Attempts: 6, Reason: "source file selection returned without Save completion"},
 			{Name: "dialog-return", Attempts: 1, Reason: "source file selection returned without Save completion"},
-			{Name: "unknown-ack", Reason: "source input acknowledgement unknown"},
+			{Name: "unknown-ack-default", Variant: "unknown-ack", Reason: "source input acknowledgement unknown"},
+			{Name: "unknown-ack-override", Variant: "unknown-ack", Reason: "source input acknowledgement unknown", TapMS: 500},
 		} {
 			t.Run(row.Name, func(t *testing.T) {
 				candidate := profile
@@ -2368,7 +2378,12 @@ func TestProbeLifecycle(t *testing.T) {
 				if err := os.Mkdir(candidate.Root, 0700); err != nil {
 					t.Fatal(err)
 				}
-				candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "save-dialog-"+row.Name)
+				variant := row.Name
+				if row.Variant != "" {
+					variant = row.Variant
+				}
+				candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "save-dialog-"+variant)
+				candidate.CheckingTapMS = row.TapMS
 				candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
 				operations := []string{"initial", "scenario", "stop"}
 				countFile := "file-selection-attempts.txt"
@@ -2399,7 +2414,8 @@ func TestProbeLifecycle(t *testing.T) {
 						t.Fatal("unknown acknowledgement was retried", string(attempts), readErr)
 					}
 					command, err := os.ReadFile(filepath.Join(candidate.Root, "unknown-ack-command.txt"))
-					if err != nil || string(command) != "tap CIRCLE 0.1" {
+					expectedCommand := "tap CIRCLE 0.1"
+					if err != nil || string(command) != expectedCommand {
 						t.Fatal("uncertain selection did not reach the controlled peer once", string(command), err)
 					}
 				} else if readErr != nil || string(attempts) != strconv.Itoa(row.Attempts) {
@@ -3225,6 +3241,9 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.ReadyTimeoutMS = 10000
 				candidate.QuietMS = 20
 				candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
+				if variant == "boot" {
+					candidate.CheckingTapMS = 500
+				}
 				if variant == "boot" || variant == "boot-populated-load-transition" {
 					// Match the real saved-load allowance; independent refusal clocks stay shorter.
 					candidate.Scenario.TimeoutMS = 180000
@@ -3303,6 +3322,7 @@ func TestProbeLifecycle(t *testing.T) {
 				selectReceipts, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", "*-select-saved-file-*-select-file*.complete.json"))
 				type inputTiming struct {
 					Button           string `json:"button"`
+					TapDurationMS    int    `json:"tap_duration_ms"`
 					SubmitStartedAt  string `json:"submit_started_at"`
 					SubmitDurationNS int64  `json:"submit_duration_ns"`
 					AckEndedAt       string `json:"ack_ended_at"`
@@ -3332,7 +3352,7 @@ func TestProbeLifecycle(t *testing.T) {
 						_ = json.Unmarshal(rawTiming, &timing)
 						started, startErr := time.Parse(time.RFC3339Nano, timing.SubmitStartedAt)
 						ended, endErr := time.Parse(time.RFC3339Nano, timing.AckEndedAt)
-						if startErr != nil || endErr != nil || timing.Button != "CIRCLE" || timing.SubmitDurationNS < 0 || timing.AckWaitNS < 0 || ended.Before(started) || timing.Scope != "private input-server submission and ACK only; game consumption is not implied" {
+						if startErr != nil || endErr != nil || timing.Button != "CIRCLE" || timing.TapDurationMS != 500 || timing.SubmitDurationNS < 0 || timing.AckWaitNS < int64(500*time.Millisecond) || timing.AckWaitNS >= int64(2*time.Second) || ended.Before(started) || timing.Scope != "private input-server submission and ACK only; game consumption is not implied" {
 							t.Fatal("invalid Checking input ACK timing", timing)
 						}
 						ackCount++

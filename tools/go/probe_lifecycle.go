@@ -197,6 +197,11 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2) {
 		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
 	}
+	if profile.CheckingTapMS == 0 {
+		profile.CheckingTapMS = 100
+	} else if profile.CheckingTapMS < 10 || profile.CheckingTapMS > 1000 {
+		return report, fmt.Errorf("Checking tap duration is outside 10..1000ms")
+	}
 	if profile.ReadyTimeoutMS == 0 {
 		profile.ReadyTimeoutMS = 10000
 	}
@@ -2423,7 +2428,12 @@ requests:
 						}
 						_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
 						submitStarted := time.Now()
-						_, err = io.Copy(connection, strings.NewReader("tap "+button+" 0.1"))
+						tapMS := 100
+						if acknowledgingChecking {
+							tapMS = profile.CheckingTapMS
+						}
+						seconds := strconv.FormatFloat(float64(tapMS)/1000, 'f', -1, 64)
+						_, err = io.Copy(connection, strings.NewReader("tap "+button+" "+seconds))
 						if err == nil {
 							err = connection.(*net.UnixConn).CloseWrite()
 						}
@@ -2440,6 +2450,7 @@ requests:
 							checkingAcknowledgedAt = ackEnded
 							pendingRow.Details, _ = json.Marshal(map[string]any{"input_acknowledgement": map[string]any{
 								"button":             button,
+								"tap_duration_ms":    tapMS,
 								"submit_started_at":  submitStarted.UTC().Format(time.RFC3339Nano),
 								"submit_duration_ns": submitEnded.Sub(submitStarted).Nanoseconds(),
 								"ack_ended_at":       ackEnded.UTC().Format(time.RFC3339Nano),

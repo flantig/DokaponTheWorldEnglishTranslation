@@ -52,6 +52,7 @@ type ProbeLifecycleProfile struct {
 	ReadyTimeoutMS int                      `json:"ready_timeout_ms"`
 	StopTimeoutMS  int                      `json:"stop_timeout_ms"`
 	QuietMS        int                      `json:"quiet_ms"`
+	CheckingTapMS  int                      `json:"checking_tap_ms,omitempty"`
 	Policy         *ProbeLifecyclePolicy    `json:"go_policy,omitempty"`
 	Frames         *ProbeFramePolicy        `json:"frame_sampling,omitempty"`
 	Seed           *uint64                  `json:"checkpoint_seed,omitempty"`
