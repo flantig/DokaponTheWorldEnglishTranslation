@@ -143,6 +143,21 @@
       "last_stop_replay": true,
       "recovery_attempts": 2,
       "l3_taps": 0
+    },
+    {
+      "id": "process-exit-recovery-budget",
+      "child": "watch-exit",
+      "operations": ["initial", "watch", "stop", "recover", "stop"],
+      "statuses": ["COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED"],
+      "recovery_attempts": 1,
+      "l3_taps": 0
+    },
+    {
+      "id": "peer-socket-substitution",
+      "child": "replace-peer",
+      "operations": ["initial", "stop"],
+      "statuses": ["COMPLETED", "UNKNOWN"],
+      "l3_taps": 0
     }
   ],
   "facts": {

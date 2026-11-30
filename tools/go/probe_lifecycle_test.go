@@ -134,6 +134,14 @@ func TestProbeLifecycleChild(t *testing.T) {
 	watchAdvance := slices.Contains(os.Args, "watch-advance")
 	watchStall := slices.Contains(os.Args, "watch-stall")
 	watchCrash := slices.Contains(os.Args, "watch-crash")
+	exitMarker := ""
+	for _, argument := range os.Args {
+		if strings.HasPrefix(argument, "watch-exit=") {
+			exitMarker = strings.TrimPrefix(argument, "watch-exit=")
+		}
+	}
+	watchExit := exitMarker != ""
+	replacePeer := slices.Contains(os.Args, "replace-peer")
 	toggleTimeout := slices.Contains(os.Args, "toggle-timeout")
 	watchSample, modeReads, seenPause := 0, 0, 0
 	vmStatus := uint32(0)
@@ -465,6 +473,16 @@ func TestProbeLifecycleChild(t *testing.T) {
 			if _, err := io.ReadFull(connection, payload); err != nil {
 				t.Error(err)
 				break
+			}
+			if replacePeer {
+				replacePeer = false
+				listener.SetUnlinkOnClose(false)
+				if err := os.Remove(socketPath); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(socketPath, []byte("foreign replacement"), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if frameIndex == 0 {
 				firstFrame = bytes.Clone(payload)
@@ -1454,8 +1472,18 @@ func TestProbeLifecycleChild(t *testing.T) {
 					binary.LittleEndian.PutUint32(reply[5:], vmStatus)
 				case bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}):
 					modeReads++
-					if (watchAdvance || watchStall || watchCrash) && modeReads > 1 {
+					if (watchAdvance || watchStall || watchCrash || watchExit) && modeReads > 1 {
 						watchSample++
+						if watchExit {
+							watchExit = false
+							marker, err := os.OpenFile(exitMarker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+							if err == nil {
+								_ = marker.Close()
+								time.AfterFunc(10*time.Millisecond, func() { os.Exit(23) })
+							} else if !os.IsExist(err) {
+								t.Fatal(err)
+							}
+						}
 						if watchCrash {
 							// Unlink only the listener; accepted-peer EOF must follow the actual crash.
 							if err := listener.Close(); err != nil {
@@ -3883,7 +3911,11 @@ func TestProbeLifecycle(t *testing.T) {
 				policy.MaxRecoveries = sample.MaxRecoveries
 			}
 			candidate.Policy = &policy
-			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), sample.Child)
+			childArg := sample.Child
+			if childArg == "watch-exit" {
+				childArg += "=" + filepath.Join(t.TempDir(), "exited")
+			}
+			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), childArg)
 			candidate.Requests = nil
 			lastStop := ""
 			for index, operation := range sample.Operations {
@@ -3937,7 +3969,7 @@ func TestProbeLifecycle(t *testing.T) {
 					t.Error("guarded same-owner pause/unpause")
 				}
 			}
-			if sample.Recoveries > 0 {
+			if sample.Recoveries > 0 && sample.ID != "process-exit-recovery-budget" {
 				if !outcome.Steps[2].ExitedBeforeStop || !outcome.Steps[5].ExitedBeforeStop || outcome.Steps[3].RecoveryAttempts != 1 || outcome.Steps[3].Epoch != 1 {
 					t.Errorf("crash disposal/recovery budget: %+v", outcome)
 				}
@@ -3946,6 +3978,16 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				if sample.ID == "per-epoch-recovery" && (outcome.Steps[6].RecoveryAttempts != 2 || outcome.Steps[6].Epoch != 2 || outcome.Steps[8].Reason != "recovery requires proved disposal after a read-only failure") {
 					t.Errorf("prior failure reused by later epoch: %+v", outcome)
+				}
+			}
+			if sample.ID == "process-exit-recovery-budget" {
+				if !outcome.Steps[2].ExitedBeforeStop || outcome.Steps[3].RecoveryAttempts != 1 || outcome.Steps[3].Epoch != 1 || outcome.Steps[0].Owned.PID == outcome.Steps[3].Owned.PID {
+					t.Errorf("process-exit disposal/recovery budget: %+v", outcome)
+				}
+			}
+			if sample.ID == "peer-socket-substitution" {
+				if data, err := os.ReadFile(filepath.Join(candidate.Root, "peer.sock")); err != nil || string(data) != "foreign replacement" {
+					t.Errorf("replacement peer socket was not preserved: %q %v", data, err)
 				}
 			}
 			events, err := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))

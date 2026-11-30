@@ -3416,6 +3416,17 @@ requests:
 					if processes.Native.PINESocket != "" {
 						pinePath = filepath.Join("/proc", strconv.Itoa(processes.Native.PID), "root", strings.TrimPrefix(processes.Native.PINESocket, "/"))
 					}
+					var peerSocket os.FileInfo
+					if pinePath == filepath.Join(profile.Root, "peer.sock") {
+						peerSocket, err = os.Lstat(pinePath)
+						if err != nil || peerSocket.Mode()&os.ModeSocket == 0 {
+							if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {
+								step.Reason = err.Error()
+								break actions
+							}
+							continue
+						}
+					}
 					connection, err := net.DialTimeout("unix", pinePath, 100*time.Millisecond)
 					if err != nil {
 						if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {
@@ -3437,6 +3448,15 @@ requests:
 						_ = connection.Close()
 						step.Reason = "PINE peer is not the owned child"
 						break actions
+					}
+					if peerSocket != nil {
+						current, statErr := os.Lstat(pinePath)
+						if statErr != nil || !os.SameFile(peerSocket, current) {
+							_ = connection.Close()
+							step.Reason = "PINE socket identity changed during owned peer admission"
+							break actions
+						}
+						processes.PeerSocket = peerSocket
 					}
 					status, err := exchangeProbeFrame(connection, []byte{5, 0, 0, 0, 15}, 9)
 					readSet := table.WatchReads[:1]

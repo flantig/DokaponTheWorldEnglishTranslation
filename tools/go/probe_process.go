@@ -39,6 +39,7 @@ type ProbeLifecycleProcesses struct {
 	CleanupAttempts  int
 	Startup          *RegistryInput
 	BootstrapPending bool
+	PeerSocket       os.FileInfo
 }
 
 // observeProbeProcess is the shared kernel-observation contract. A nil expected
@@ -364,6 +365,21 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 	}
 	if !state.NativeExited || !state.LauncherReaped || len(state.Unqualified) != 0 {
 		result = errors.Join(result, fmt.Errorf("native exit and launcher disposal are not both proven"))
+	}
+	if state.NativeExited && state.LauncherReaped && state.PeerSocket != nil {
+		peer := filepath.Join(runtime.Root, "peer.sock")
+		current, err := os.Lstat(peer)
+		if os.IsNotExist(err) {
+			state.PeerSocket = nil
+		} else if err != nil {
+			result = errors.Join(result, fmt.Errorf("owned PINE socket identity unavailable: %w", err))
+		} else if current.Mode()&os.ModeSocket == 0 || !os.SameFile(state.PeerSocket, current) {
+			result = errors.Join(result, fmt.Errorf("owned PINE socket identity changed before cleanup"))
+		} else if err := os.Remove(peer); err != nil {
+			result = errors.Join(result, fmt.Errorf("owned PINE socket cleanup failed: %w", err))
+		} else {
+			state.PeerSocket = nil
+		}
 	}
 	detail, _ := json.Marshal(map[string]any{"native_exited": state.NativeExited, "launcher_reaped": state.LauncherReaped, "remaining_owned": state.Candidates, "unqualified": state.Unqualified, "post_signal_observation_errors": observationErrors, "error": fmt.Sprint(result)})
 	if state.Budget != nil && state.NativeExited && state.LauncherReaped {
