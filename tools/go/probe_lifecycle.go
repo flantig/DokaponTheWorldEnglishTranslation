@@ -326,6 +326,8 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 			TitleTimeoutMS    int    `json:"title_timeout_ms"`
 			AdvanceTimeoutMS  int    `json:"advance_timeout_ms"`
 			BootMessageSource uint64 `json:"boot_message_source"`
+			FileMenuSource    uint64 `json:"file_menu_source"`
+			PreviewPrefix     string `json:"preview_prefix"`
 		} `json:"reload"`
 	}
 	if json.Unmarshal(probeScenarioData, &scenarioData) != nil {
@@ -775,6 +777,7 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts}
+		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
 		artifactClass = probeArtifactNormal
 		journal.Finalizing = false
 		if request.Operation == "stop" {
@@ -1769,6 +1772,7 @@ requests:
 				command := ""
 				selectingFile := false
 				confirmingLoad := false
+				acknowledgingChecking := false
 				switch effect {
 				case "wait-terminal":
 					if profile.Scenario.Recipe == "" || acceptedCheckpoint < 1 {
@@ -1890,22 +1894,63 @@ requests:
 					}
 					// Archive event220 is a non-choice Checking screen; the frozen title
 					// handler acknowledges Ready1. Keep its lone skipped-pointer warning.
-					if request.Operation == "load-saved" && effect == "select-continue" && len(ui.Unsupported) == 1 && ui.Unsupported[0] == "widget2 glyph pointer unsupported" {
+					checkingScreen := false
+					if request.Operation == "load-saved" && effect == "select-continue" && (len(ui.Unsupported) == 0 || len(ui.Unsupported) == 1 && ui.Unsupported[0] == "widget2 glyph pointer unsupported") {
 						checking := reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{
 							{Index: 0, Flags: 21, Kind: 14},
 							{Index: 1, Flags: 1, Source: scenarioData.Reload.BootMessageSource, Text: "NODATANODATA"},
-							{Index: 2, Flags: 17, Kind: 4, Ready: 1, Text: scenarioData.StartupMessages["0x4889d0"], Unsupported: true},
+							{Index: 2, Flags: 17, Kind: 4, Ready: 1, Text: scenarioData.StartupMessages["0x4889d0"], Unsupported: len(ui.Unsupported) != 0},
 							{Index: 3, Flags: 17, Kind: 4, Source: 0x40424a0, Text: "MemoryCardSlot1"},
 						}) && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil
 						for name, expected := range map[string]uint64{"mode": scenarioData.Reload.BootMode, "save_kind": 0, "mc_dialog": 1, "mc_phase": 0, "message_widget": 2, "file_widget": 0xffffffff, "yesno": 0, "current": 0, "story": 0, "week": 0, "day": 0, "area": 0, "board_options": 0, "board_handle": 0, "board_cursor": 0, "data_context": 0, "data_focus": 0} {
 							checking = checking && ui.Headers[name] == expected
 						}
+						checkingScreen = checking
 						acceptedPartialCheck = checking
 					}
 					startup := bootMessage || (ui.Headers["mode"] == scenarioData.Reload.BootMode || ui.Headers["mode"] == scenarioData.Reload.MovieMode) && ui.Headers["save_kind"] == 0 && ui.Headers["mc_dialog"] == 1
 					target := scenarioData.Reload.ContinueTarget
 					if effect == "select-newgame" {
 						target = scenarioData.NewGame.TitleTarget
+					}
+					if request.Operation == "load-saved" {
+						// Header acquisition precedes widgets. A post-ACK transition is
+						// only a reason to reread, never another confirmation or preview.
+						var fileMenu *ProbeUIWidget
+						quietFileScreen := true
+						headerOnlyChoice := ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Widget == nil && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0
+						for index := range ui.Widgets {
+							widget := &ui.Widgets[index]
+							switch {
+							case widget.Source == scenarioData.Reload.FileMenuSource:
+								if fileMenu != nil || widget.Index <= 0 || widget.Unsupported || widget.Flags != 1 || widget.Kind != 0 || widget.Ready != 0 || widget.Selection == nil || *widget.Selection > 2 || !strings.HasPrefix(widget.Text, "File") {
+									quietFileScreen = false
+								}
+								fileMenu = widget
+							case !widget.Unsupported && widget.Index == 0 && widget.Flags == 21 && widget.Kind == 14 && widget.Source == 0 && widget.Ready == 0 && widget.Text == "" && widget.Selection == nil:
+							case widget.Source == scenarioData.Reload.BootMessageSource && widget.Flags == 1 && widget.Kind == 0 && widget.Ready == 0 && widget.Selection == nil && strings.HasPrefix(widget.Text, scenarioData.Reload.PreviewPrefix):
+								// Decorative saved summary may contain source glyph labels.
+							default:
+								quietFileScreen = false
+							}
+						}
+						if quietFileScreen && fileMenu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["save_kind"] == 0 && ui.Headers["mc_phase"] == 0 {
+							if ui.YesNo == nil && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == uint64(fileMenu.Index) {
+								break
+							}
+							if checkingAcknowledged && headerOnlyChoice && ui.Headers["mc_dialog"] == 1 && ui.Headers["file_widget"] == 0xffffffff && ui.Headers["message_widget"] == uint64(fileMenu.Index) {
+								repeatEffect = true
+								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+									step.Reason = err.Error()
+									break actions
+								}
+								break
+							}
+						}
+					}
+					if request.Operation == "load-saved" && (checkingAcknowledged && !checkingScreen || !startup && menu == nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["file_widget"] != 0) {
+						step.Reason = "unrecognized startup card prompt"
+						break actions
 					}
 					if menu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && !startup {
 						if *menu.Selection == target {
@@ -1931,6 +1976,12 @@ requests:
 									break actions
 								}
 								if widget.Ready == 1 && widget.Text != "" {
+									if request.Operation == "load-saved" && checkingScreen {
+										if checkingAcknowledged {
+											continue
+										}
+										acknowledgingChecking = true
+									}
 									command = "CIRCLE"
 								}
 							}
@@ -1940,7 +1991,7 @@ requests:
 					} else if ui.Headers["mode"] == scenarioData.Reload.MovieMode {
 						command = "START"
 					}
-					if ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] != 0 && menu == nil {
+					if request.Operation != "load-saved" && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] != 0 && menu == nil {
 						break
 					}
 					if effect == "select-newgame" && (ui.Headers["mode"] == scenarioData.NewGame.NarrationMode || ui.Headers["mode"] == scenarioData.NewGame.YesNoMode || ui.Headers["mode"] == scenarioData.NewGame.IntroMode) {
@@ -2279,6 +2330,9 @@ requests:
 						if err != nil || ackErr != nil || string(ack) != "ok\n" {
 							step.Reason = "source input acknowledgement unknown"
 							break actions
+						}
+						if acknowledgingChecking {
+							checkingAcknowledged = true
 						}
 						if selectingFile {
 							fileSelected = true

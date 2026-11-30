@@ -659,6 +659,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 									}
 								}
 							case 9:
+								if savedResume && introSamples > 0 && introSamples < 4 {
+									t.Fatal("second Checking or mixed-header CIRCLE", introSamples)
+								}
 								if savedResume && introSamples == 0 {
 									introSamples++
 									_ = os.WriteFile(filepath.Join(root, "saved-checking-ack.txt"), []byte("Checking before preview, no file selected"), 0600)
@@ -743,6 +746,25 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if !slices.Contains(os.Args, "frame-no-trace") {
 					trace, _ := json.Marshal(scenarioTrace)
 					_ = os.WriteFile(filepath.Join(root, "scenario-inputs.json"), trace, 0600)
+				}
+				if savedResume && scenarioStage == 9 && introSamples > 0 && introSamples < 4 && len(payload) == 5 && payload[0] == 0 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
+					introSamples++
+					entries, _ := os.ReadDir(filepath.Join(root, "receipts"))
+					currentLoad := 0
+					for _, entry := range entries {
+						if strings.HasSuffix(entry.Name(), "-load-saved-00-qualify-load.complete.json") {
+							ordinal, _ := strconv.Atoi(strings.Split(entry.Name(), "-")[0])
+							currentLoad = max(currentLoad, ordinal)
+						}
+					}
+					if introSamples < 4 {
+						if _, err := os.Stat(filepath.Join(root, "receipts", fmt.Sprintf("%d-load-saved-02-card-preview.pending.json", currentLoad))); !os.IsNotExist(err) {
+							t.Fatal("preview before coherent file header", currentLoad, introSamples)
+						}
+					}
+					trace, _ := os.ReadFile(filepath.Join(root, "saved-handoff-observations.txt"))
+					trace = append(trace, []byte(fmt.Sprintf("%d:%d\n", currentLoad, introSamples))...)
+					_ = os.WriteFile(filepath.Join(root, "saved-handoff-observations.txt"), trace, 0600)
 				}
 				if startupVariant != "" && !startupAcknowledged && len(payload) == 5 && payload[0] <= 3 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
 					startupReads++
@@ -1077,22 +1099,43 @@ func TestProbeLifecycleChild(t *testing.T) {
 						memory[0x570114] = 1
 					}
 				}
-				if savedResume && scenarioStage == 9 && introSamples == 0 {
+				if savedResume && scenarioStage == 9 && (introSamples == 0 || introSamples == 2) {
 					// Source event220: Ready checking is a non-choice dialog, not a File menu.
 					texts = map[int]string{0: "", 1: "NODATANODATA", 2: "Checkingthememorycard(PS2).Donotremovethememorycard(PS2).", 3: "MemoryCardSlot1"}
 					selections = map[int]int{}
 					sources = map[int]uint32{1: 0x5358a0, 3: 0x40424a0}
 					ready = map[int]byte{2: 1}
-					if slices.Contains(os.Args, "saved-checking-text") {
+					if introSamples == 0 && slices.Contains(os.Args, "saved-checking-text") || introSamples == 2 && slices.Contains(os.Args, "saved-handoff-text") {
 						texts[2] = "Formatthememorycard?"
 					}
-					if slices.Contains(os.Args, "saved-checking-extra") {
+					if introSamples == 0 && slices.Contains(os.Args, "saved-checking-extra") {
 						texts[4] = "YesNo"
 						selections[4] = 0
 					}
-					for address, value := range map[uint32]uint32{0x56b598: 0, 0x56b18c: 0, 0x56b18e: 0, 0x56b192: 0, 0x56a800: 0, 0x56a804: 0, 0x56a808: 0, 0x539dec: 0, 0x539df0: 0, 0x57011c: 0xffffffff} {
+					for address, value := range map[uint32]uint32{0x56b598: 0, 0x56b18c: 0, 0x56b18e: 0, 0x56b192: 0, 0x56a800: 0, 0x56a804: 0, 0x56a808: 0, 0x539dec: 0, 0x539df0: 0, 0x57011c: 0xffffffff, 0x570108: 1, 0x57010c: 2, 0x570114: 0} {
 						for b := uint32(0); b < 4; b++ {
 							memory[address+b] = byte(value >> (8 * b))
+						}
+					}
+				}
+				if savedResume && scenarioStage == 9 && introSamples >= 3 && !prematureQuestion {
+					texts = map[int]string{0: "", 1: "StoryAnyRegionWeek38 Players", 2: "File1File2"}
+					selections = map[int]int{2: fileCursor}
+					sources = map[int]uint32{1: 0x5358a0, 2: 0x1024ed0}
+					ready = map[int]byte{}
+					for address, value := range map[uint32]uint32{0x56b598: 0, 0x56b18c: 0, 0x56b18e: 0, 0x56b192: 0, 0x56a800: 0, 0x56a804: 0, 0x56a808: 0, 0x539dec: 0, 0x539df0: 0, 0x57011c: 2} {
+						for b := uint32(0); b < 4; b++ {
+							memory[address+b] = byte(value >> (8 * b))
+						}
+					}
+					if introSamples == 3 {
+						memory[0x570108] = 1
+						memory[0x57010c] = 2
+						for b := uint32(0); b < 4; b++ {
+							memory[0x57011c+b] = 0xff
+						}
+						if slices.Contains(os.Args, "saved-handoff-choice") {
+							texts[3], selections[3], sources[3] = "YesNo", 0, 0x535908
 						}
 					}
 				}
@@ -1112,15 +1155,31 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					memory[base+0x58] = byte(len(text))
 					memory[base+0x59] = byte(len(text) >> 8)
-					if savedResume && scenarioStage == 9 && introSamples == 0 {
+					if savedResume && scenarioStage == 9 && (introSamples == 0 || introSamples == 2 || introSamples >= 3 && !prematureQuestion) {
 						if widget == 0 {
 							memory[base], memory[base+4] = 21, 14
-						} else if widget == 2 || widget == 3 {
+						} else if (introSamples == 0 || introSamples == 2) && (widget == 2 || widget == 3) {
 							memory[base], memory[base+4] = 17, 4
 						}
-						if widget == 2 {
+						if widget == 2 && (introSamples == 0 || introSamples == 2) {
 							memory[base+0x58] = byte(len(text) + 1) // one skipped pointer, as the actual Go warning
 							_ = os.WriteFile(filepath.Join(root, "saved-checking-shape.txt"), []byte("source220 sole widget2 pointer warning"), 0600)
+						}
+					}
+					if savedResume && scenarioStage == 9 && introSamples >= 3 && !prematureQuestion {
+						if widget == 3 && slices.Contains(os.Args, "saved-handoff-choice") {
+							memory[base], memory[base+4] = 17, 10
+						}
+						if widget == 1 || widget == 2 && slices.Contains(os.Args, "saved-handoff-file-warning") {
+							count := len(text)
+							memory[base+0x58] = byte(count + 1)
+							node := nodes + uint32(count)*32
+							for b := uint32(0); b < 4; b++ {
+								memory[glyphs+uint32(count)*96+0x18+b] = byte(node >> (8 * b))
+							}
+							for b, value := range []byte("not-a-char") {
+								memory[node+0x10+uint32(b)] = value
+							}
 						}
 					}
 					if selection, ok := selections[widget]; ok {
@@ -2875,7 +2934,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(resumeRaw, &resumeNames) != nil {
 		t.Fatal("resume fixture")
 	}
-	for _, variant := range append([]string{"valid", "boot", "boot-checking-text", "boot-checking-extra", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "boot", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -3054,6 +3113,10 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.ReadyTimeoutMS = 10000
 				candidate.QuietMS = 20
 				candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
+				if variant == "boot" {
+					// Match the real saved-load allowance; independent refusal clocks stay shorter.
+					candidate.Scenario.TimeoutMS = 180000
+				}
 				candidate.Requests = nil
 				for ordinal, operation := range []string{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"} {
 					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
@@ -3080,7 +3143,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if strings.HasPrefix(variant, "boot-") {
 				failure := outcome.Steps[len(outcome.Steps)-2]
 				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
-				expectedReason := map[string]string{"boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "Load refuses nonmatching or mutating card prompt", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
+				expectedReason := map[string]string{"boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "Load refuses nonmatching or mutating card prompt", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
 				expectedOperation := "load-saved"
 				if variant == "boot-navigation-stale" || variant == "boot-select-dialog" {
 					expectedOperation = "select-saved-file"
@@ -3093,7 +3156,7 @@ func TestProbeLifecycle(t *testing.T) {
 						confirmations++
 					}
 				}
-				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != expectedOperation || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != map[string]int{"boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 4, "boot-save-prompt": 4, "boot-creating": 4, "boot-premature": 2, "boot-early-board": 4, "boot-fingerprint": 4, "boot-navigation-stale": 0, "boot-select-dialog": 3}[variant] || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != map[string]int{"boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 3, "boot-save-prompt": 3, "boot-creating": 3, "boot-premature": 2, "boot-early-board": 2, "boot-fingerprint": 4, "boot-navigation-stale": 4, "boot-select-dialog": 6}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
+				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != expectedOperation || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != map[string]int{"boot-handoff-text": 1, "boot-handoff-choice": 1, "boot-handoff-file-warning": 1, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 4, "boot-save-prompt": 4, "boot-creating": 4, "boot-premature": 2, "boot-early-board": 4, "boot-fingerprint": 4, "boot-navigation-stale": 0, "boot-select-dialog": 3}[variant] || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != map[string]int{"boot-handoff-text": 2, "boot-handoff-choice": 2, "boot-handoff-file-warning": 2, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 3, "boot-save-prompt": 3, "boot-creating": 3, "boot-premature": 2, "boot-early-board": 2, "boot-fingerprint": 4, "boot-navigation-stale": 4, "boot-select-dialog": 6}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
 					full, _ := json.Marshal(outcome)
 					t.Fatalf("%s did not refuse before control writes with owned stop: %s %v", variant, full, runErr)
 				}
@@ -3134,6 +3197,10 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
 				checking, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-checking-ack.txt"))
+				handoff, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-handoff-observations.txt"))
+				if string(handoff) != "4:2\n4:3\n4:4\n7:2\n7:3\n7:4\n9:2\n9:3\n9:4\n" {
+					t.Fatal("each load must reread repeated Checking and mixed header before coherent File", string(handoff))
+				}
 				shape, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-checking-shape.txt"))
 				loaded, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-loaded-slot.txt"))
 				if len(checking) == 0 || len(shape) == 0 || string(written) != "1" || string(loaded) != "0" || outcome.Steps[9].UI == nil || *outcome.Steps[9].UI.Saved.Players[0].Control != 3 {

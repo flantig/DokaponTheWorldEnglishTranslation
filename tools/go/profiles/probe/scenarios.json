@@ -62,7 +62,9 @@
     "preview_poll_ms": 250,
     "title_timeout_ms": 150000,
     "advance_timeout_ms": 120000,
-    "boot_message_source": 5462176
+    "boot_message_source": 5462176,
+    "file_menu_source": 16928464,
+    "preview_prefix": "Story"
   },
   "quiescence_policy": {
     "kind": "explicit-Go-profile",
