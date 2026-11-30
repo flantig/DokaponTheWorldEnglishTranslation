@@ -19,6 +19,17 @@
   "move_source": 5458880,
   "control_base": 5685185,
   "player_stride": 508,
+  "handoff": {
+    "mode": 432,
+    "story": 26,
+    "week": 37,
+    "day": 1,
+    "current": 0,
+    "area": 5,
+    "move_index": 5,
+    "move_kind": 0,
+    "controls": [0, 1, 3, 3]
+  },
   "data_text": "InfoListHelpOptsSave",
   "prompts": [
     "Checkingthememorycard",

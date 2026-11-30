@@ -311,9 +311,15 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 			IdlePollMS   int    `json:"idle_poll_ms"`
 			SettleMS     int    `json:"settle_ms"`
 		}
-		MoveSource      uint64 `json:"move_source"`
-		ControlBase     uint32 `json:"control_base"`
-		Stride          uint32 `json:"player_stride"`
+		MoveSource  uint64 `json:"move_source"`
+		ControlBase uint32 `json:"control_base"`
+		Stride      uint32 `json:"player_stride"`
+		Handoff     struct {
+			Mode, Story, Week, Day, Current, Area uint64
+			MoveIndex                             int    `json:"move_index"`
+			MoveKind                              uint64 `json:"move_kind"`
+			Controls                              []byte `json:"controls"`
+		} `json:"handoff"`
 		DataText        string `json:"data_text"`
 		Prompts         []string
 		StartupMessages map[string]string           `json:"startup_messages"`
@@ -1543,8 +1549,8 @@ requests:
 					step.ScheduledIntervals = slices.Clone(intervals)
 				}
 				step.UI = &scenarioUI
-			case "takeover-control", "restore-control", "boot-handoff":
-				if processes.Native == nil || scenarioActor < 0 || scenarioActor >= 4 || len(scenarioAdmission) == 0 {
+			case "takeover-control", "restore-control", "boot-handoff", "handoff-human":
+				if processes.Native == nil || effect != "handoff-human" && (scenarioActor < 0 || scenarioActor >= 4) || len(scenarioAdmission) == 0 {
 					step.Reason = "named control transaction has no qualified owner"
 					break actions
 				}
@@ -1580,6 +1586,27 @@ requests:
 						break actions
 					}
 					scenarioUI = fresh
+				}
+				if effect == "handoff-human" {
+					move := false
+					controls := make([]byte, len(fresh.Saved.Players))
+					for player, record := range fresh.Saved.Players {
+						if record.Control == nil {
+							step.Reason = "held board handoff lacks exact controllers"
+							break actions
+						}
+						controls[player] = byte(*record.Control)
+					}
+					for _, widget := range fresh.Widgets {
+						move = move || !widget.Unsupported && widget.Index == scenarioData.Handoff.MoveIndex && widget.Kind == scenarioData.Handoff.MoveKind && widget.Source == scenarioData.MoveSource && widget.Text == "Move" && widget.Ready == 0 && widget.Flags == 1
+					}
+					if fresh.Headers["mode"] != scenarioData.Handoff.Mode || fresh.Headers["story"] != scenarioData.Handoff.Story || fresh.Headers["week"] != scenarioData.Handoff.Week || fresh.Headers["day"] != scenarioData.Handoff.Day || fresh.Headers["current"] != scenarioData.Handoff.Current || fresh.Headers["area"] != scenarioData.Handoff.Area || fresh.Headers["board_options"] != 5 || fresh.Headers["board_handle"] != 1 || fresh.Headers["board_cursor"] != 0 || !move || !slices.Equal(controls, scenarioData.Handoff.Controls) {
+						step.Reason = "held board handoff owner changed"
+						break actions
+					}
+					scenarioActor = int(scenarioData.Handoff.Current)
+					scenarioUI = fresh
+					scenarioDeadline = time.Now().Add(time.Duration(profile.Scenario.TimeoutMS) * time.Millisecond)
 				}
 				ownerChanged := false
 				for _, key := range boardIdentityFields {
@@ -1681,6 +1708,9 @@ requests:
 				}
 				if effect == "boot-handoff" {
 					wantedStatus = 0
+					writeControl = 1
+				}
+				if effect == "handoff-human" {
 					writeControl = 1
 				}
 				if err != nil || binary.LittleEndian.Uint32(status[5:]) != wantedStatus {
@@ -3472,7 +3502,11 @@ requests:
 				}
 				statusOnly := effect == "status-running" || effect == "status-paused"
 				afterToggle := index > 0 && action.Effects[index-1] == "toggle-pause"
-				wait, takeover := slices.Index(action.Effects, "wait-board"), slices.Index(action.Effects, "takeover-control")
+				acquire, takeover := slices.Index(action.Effects, "acquire-board"), slices.Index(action.Effects, "takeover-control")
+				wait := acquire - 4
+				if wait < 0 || !slices.Equal(action.Effects[wait:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
+					wait = -1
+				}
 				acquisitionObservation := statusOnly && !retryAcquisition && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover
 				watch := effect == "watch-progress"
 				pollLimit := int(^uint(0) >> 1)
@@ -3874,7 +3908,11 @@ requests:
 					break actions
 				}
 				if effect == "toggle-pause" && !retryAcquisition && index+1 < len(action.Effects) && action.Effects[index+1] == "status-paused" {
-					wait := slices.Index(action.Effects, "wait-board")
+					acquire := slices.Index(action.Effects, "acquire-board")
+					wait := acquire - 4
+					if wait < 0 || !slices.Equal(action.Effects[wait:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
+						wait = -1
+					}
 					takeover := slices.Index(action.Effects, "takeover-control")
 					if wait >= 0 && takeover > index {
 						// A real candidate can consume durable receipts; idle polls
@@ -3932,7 +3970,11 @@ requests:
 					step.Reason = "warm reset effect is ambiguous"
 					break actions
 				}
-				wait, takeover := slices.Index(action.Effects, "wait-board"), slices.Index(action.Effects, "takeover-control")
+				acquire, takeover := slices.Index(action.Effects, "acquire-board"), slices.Index(action.Effects, "takeover-control")
+				wait := acquire - 4
+				if wait < 0 || !slices.Equal(action.Effects[wait:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
+					wait = -1
+				}
 				if effect == "toggle-pause" && !retryAcquisition && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover {
 					origin := acquisitionDeadline.Add(-time.Duration(profile.Scenario.WaitTimeoutMS) * time.Millisecond)
 					pendingRow.Details, _ = json.Marshal(map[string]any{"acquisition_handoff": map[string]any{
@@ -4149,7 +4191,10 @@ requests:
 				case "acquire-board", "takeover-control":
 					// Both known misses recheck the same owner and PAUSED status
 					// before choosing the existing checked resume pair.
-					next = slices.Index(action.Effects, "status-paused")
+					next = slices.Index(action.Effects, "acquire-board") - 1
+					if next < 0 || action.Effects[next] != "status-paused" {
+						next = -1
+					}
 				case "status-paused":
 					next = slices.Index(action.Effects, "takeover-control") + 1
 					if next < 1 || next+1 >= len(action.Effects) || action.Effects[next] != "toggle-pause" || action.Effects[next+1] != "status-running" {
@@ -4161,10 +4206,13 @@ requests:
 						next = -1
 					}
 				case "status-running":
-					next = slices.Index(action.Effects, "wait-board")
-					if next >= 0 {
+					acquire := slices.Index(action.Effects, "acquire-board")
+					next = acquire - 4
+					if next >= 0 && slices.Equal(action.Effects[next:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
 						step.Effects = step.Effects[:next]
 						retryAcquisition = false
+					} else {
+						next = -1
 					}
 				}
 				if next < 0 {

@@ -167,7 +167,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 		uiHeaderRequest = []byte{byte(first[0]), 0, 0, 0, 0}
 		binary.LittleEndian.PutUint32(uiHeaderRequest[1:], first[1])
 	}
-	acquisitionPolls, acquisitionPauses, delayedResume, heldHeaderReads := 0, 0, 0, 0
+	acquisitionPolls, acquisitionPauses, delayedResume, heldHeaderReads, humanHandoffWrites := 0, 0, 0, 0, 0
 	pausedGuides, resumedGuides, pausedHealth, heldHealthBefore := 0, 0, 0, 0
 	lastOrdinaryAttempt, anchorAttempt, armedAttempt, prePauseGuides := 0, 0, 0, 0
 	var ordinaryReturnedAt time.Time
@@ -233,7 +233,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 	fileLoadAttempts := 0
 	ackInjected := false
 	scenarioControl := byte(1)
+	if slices.Contains(os.Args, "scenario-first-save") {
+		scenarioControl = 0
+	}
 	activeActor := 0
+	if slices.Contains(os.Args, "handoff-wrong-current") {
+		activeActor = 1
+	}
 	frameCurrentReads := 0
 	tutorialFlag := byte(1)
 	yesNoCursor := uint32(0)
@@ -352,7 +358,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 							if acquisitionPauses > 0 {
 								suffix = "-repeat" + strconv.Itoa(acquisitionPauses)
 							}
-							_, candidateErr := os.Stat(filepath.Join(root, "receipts", "2-scenario-00-wait-board"+suffix+".complete.json"))
+							candidateEffect := "2-scenario-00-wait-board"
+							if humanHandoffWrites > 0 {
+								candidateEffect = "2-scenario-07-wait-board"
+							}
+							_, candidateErr := os.Stat(filepath.Join(root, "receipts", candidateEffect+suffix+".complete.json"))
 							if candidateErr == nil {
 								prePauseGuides++
 							}
@@ -506,7 +516,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 				if len(payload) == 5 && payload[0] <= 3 && slices.Contains(os.Args, "pre-acquisition-delay") {
 					_, started := os.Stat(filepath.Join(root, "go-records-2-scenario.json"))
-					_, completed := os.Stat(filepath.Join(root, "receipts", "2-scenario-04-acquire-board.complete.json"))
+					_, completed := os.Stat(filepath.Join(root, "receipts", "2-scenario-11-acquire-board.complete.json"))
 					if started == nil && os.IsNotExist(completed) {
 						time.Sleep(700 * time.Millisecond)
 					}
@@ -864,7 +874,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 				for player := 0; player < 4; player++ {
 					base := uint32(0x56bed0 + 508*player)
 					memory[base] = 1
-					memory[base+241] = []byte{scenarioControl, 2, 3, 1}[player]
+					memory[base+241] = []byte{scenarioControl, 1, 3, 3}[player]
+					if slices.Contains(os.Args, "handoff-wrong-peer") && player == 1 {
+						memory[base+241] = 2
+					}
 					memory[base+250] = byte(12 + player)
 					if newGame {
 						memory[base+241] = []byte{1, 2, scenarioControl, 1}[player]
@@ -887,7 +900,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					for b := 0; b < 4; b++ {
 						memory[base+304+uint32(b)] = byte(uint32(100*(player+1)) >> (8 * b))
 					}
-					if acquisitionUnexplained && player == 0 && vmStatus == 1 && heldHeaderReads >= 2 {
+					if acquisitionUnexplained && scenarioControl != 0 && acquisitionPauses > 0 && player == 0 && vmStatus == 1 && heldHeaderReads >= 2 {
 						memory[base+304]++
 					}
 				}
@@ -941,7 +954,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 				}
 				queueFlags := uint32(5)
-				if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && acquisitionPauses == 4 {
+				if acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && acquisitionPauses == 4 {
 					// Stable headers and valid controls, but no eligible native task yet.
 					queueFlags = 0
 				}
@@ -960,7 +973,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						memory[0x56a800] = 0
 					}
 				}
-				if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 2) {
+				if acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 2) {
 					// The first candidate was already lost before submission;
 					// the second loses its handle across the owned pause.
 					memory[0x56a800] = 0
@@ -978,6 +991,14 @@ func TestProbeLifecycleChild(t *testing.T) {
 						for b := 0; b < width; b++ {
 							memory[address+uint32(b)] = loadedHeaders[index*4+b]
 						}
+					}
+				}
+				if slices.Contains(os.Args, "scenario-first-save") {
+					for address, value := range map[uint32]uint32{0x56b598: 26, 0x56b18c: 37, 0x56b18e: 1, 0x56b192: 5} {
+						memory[address], memory[address+1] = byte(value), byte(value>>8)
+					}
+					if slices.Contains(os.Args, "handoff-wrong-area") {
+						memory[0x56b192] = 6
 					}
 				}
 				if sequenceRun > 0 {
@@ -1005,6 +1026,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if scenarioStage == 0 || scenarioStage == 12 {
 					texts[0] = "Move"
 					sources[0] = 0x534bc0
+					if slices.Contains(os.Args, "scenario-first-save") {
+						delete(texts, 0)
+						delete(sources, 0)
+						texts[5], sources[5], selections[5] = "Move", 0x534bc0, 0
+					}
 					if populatedLoadTransition {
 						for widget, text := range []string{"Cologne9,360", "", "AAAAAAAA", "Pudding", "T-Bomb", "Move", "", "", "", ""} {
 							texts[widget] = text
@@ -1030,7 +1056,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 							ready[0] = 1
 						}
 					}
-					if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && acquisitionPauses == 1 {
+					if acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && acquisitionPauses == 1 {
 						// R7: cursor0 candidacy drifted to3 with an unsupported canonical Move.
 						memory[0x56a808] = 3
 					}
@@ -1328,7 +1354,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						for b, value := range []byte("char" + strconv.Itoa(int(character))) {
 							memory[node+0x10+uint32(b)] = value
 						}
-						if widget == 0 && index == 0 && (slices.Contains(os.Args, "unsupported-ui") || acquisitionUnsupported || acquisitionRetry && !acquisitionUnexplained && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 4)) {
+						if (widget == 0 && !slices.Contains(os.Args, "scenario-first-save") || widget == 5 && slices.Contains(os.Args, "scenario-first-save")) && index == 0 && (slices.Contains(os.Args, "unsupported-ui") || acquisitionUnsupported && scenarioControl != 0 && acquisitionPauses > 0 || acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 4)) {
 							for b, value := range []byte("char2047\x00") {
 								memory[node+0x10+uint32(b)] = value
 							}
@@ -1358,11 +1384,21 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					restore := paired && (payload[5] == 1 && !savedResume || payload[5] == 3 && savedResume) && scenarioStage == 1 && vmStatus == 0 && scenarioControl == 0
 					bootHandoff := newGame && payload[5] == 1 && scenarioStage == 24 && vmStatus == 0 && scenarioControl == 0
-					if binary.LittleEndian.Uint32(payload[1:]) != uint32(0x56bfc1+activeActor*508) || !restore && !bootHandoff && (payload[5] != 0 || vmStatus != 1) {
+					humanHandoff := !paired && scenario && payload[5] == 1 && vmStatus == 1 && scenarioControl == 0
+					if binary.LittleEndian.Uint32(payload[1:]) != uint32(0x56bfc1+activeActor*508) || !restore && !bootHandoff && !humanHandoff && (payload[5] != 0 || vmStatus != 1) {
 						t.Fatal("unqualified Write8", fmt.Sprintf("%x", payload))
 					}
-					_ = os.WriteFile(filepath.Join(root, "scenario-write.bin"), append(header, payload...), 0600)
+					writeName := "scenario-write.bin"
+					if humanHandoff {
+						writeName = "human-handoff-write.bin"
+					}
+					_ = os.WriteFile(filepath.Join(root, writeName), append(header, payload...), 0600)
 					scenarioControl = payload[5]
+					if humanHandoff {
+						acquisitionPauses = 0
+						humanHandoffWrites++
+						_ = os.WriteFile(filepath.Join(root, "human-handoff-write-count.txt"), []byte(strconv.Itoa(humanHandoffWrites)), 0600)
+					}
 					if len(loadedRecords) == 2032 {
 						loadedRecords[activeActor*508+241] = payload[5]
 					}
@@ -2105,7 +2141,7 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal(row.Name, "held tick lost pending capture, spun on its wake, or acquired", state)
 			}
 		}
-		for _, variant := range []string{"retry", "unsupported-move", "receipt-bound", "unexplained-byte"} {
+		for _, variant := range []string{"retry", "handoff-wrong-peer", "handoff-wrong-current", "handoff-wrong-area", "unsupported-move", "receipt-bound", "unexplained-byte"} {
 			candidate := profile
 			candidate.Root = t.TempDir()
 			if err := os.Chmod(candidate.Root, 0700); err != nil {
@@ -2128,6 +2164,11 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.ProgramArgs = append(candidate.ProgramArgs, "acquisition-unsupported")
 				candidate.Scenario.WaitTimeoutMS = 5000
 			}
+			if variant == "handoff-wrong-peer" || variant == "handoff-wrong-current" || variant == "handoff-wrong-area" {
+				candidate.Frames = nil
+				candidate.ProgramArgs = append(candidate.ProgramArgs, variant)
+				candidate.Scenario.WaitTimeoutMS = 5000
+			}
 			if variant == "unexplained-byte" {
 				candidate.Frames = nil
 				candidate.ProgramArgs = append(candidate.ProgramArgs, "acquisition-unexplained")
@@ -2139,6 +2180,13 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			input, _ := json.Marshal(candidate)
 			result, err := runProbeLifecycle(input)
+			if variant == "handoff-wrong-peer" || variant == "handoff-wrong-current" || variant == "handoff-wrong-area" {
+				_, writeErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
+				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "held board handoff owner changed" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) {
+					t.Fatal("non-A27 peer controls must refuse without a write and retain stop", result, err, writeErr)
+				}
+				continue
+			}
 			if variant == "unsupported-move" {
 				_, writeErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
 				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "source board/Move/task context is not eligible" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) || len(result.Steps[1].Skips) != 0 {
@@ -2157,7 +2205,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if variant == "receipt-bound" {
 				entries, readErr := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
-				if err != nil || readErr != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "board acquisition receipt reserve exhausted" || result.Steps[2].Status != "COMPLETED" || len(entries) > 512 || slices.Contains(result.Steps[1].Effects, "toggle-pause") {
+				if err != nil || readErr != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "board acquisition receipt reserve exhausted" || result.Steps[2].Status != "COMPLETED" || len(entries) > 512 || !slices.Equal(result.Steps[1].Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running", "wait-board", "status-running"}) {
 					t.Fatal("receipt exhaustion must refuse before pausing and retain owned stop", result, len(entries), err, readErr)
 				}
 				t.Logf("receipt reserve refused acquisition before input; owned stop completed with %d files", len(entries))
@@ -2183,6 +2231,10 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				t.Logf("controlled child stderr tail (at most8192 bytes, read error=%v): %s", logErr, tail)
 				t.Fatalf("bounded held acquisition: %+v %v", result, err)
+			}
+			handoffWrites, handoffErr := os.ReadFile(filepath.Join(candidate.Root, "human-handoff-write-count.txt"))
+			if handoffErr != nil || string(handoffWrites) != "1" {
+				t.Fatal("forced acquisition retry repeated the human handoff Write8", string(handoffWrites), handoffErr)
 			}
 			if result.Steps[1].Capture.Checkpoint != 1 || result.Steps[1].Checkpoint == nil || len(result.Steps[1].Checkpoint.Checkpoints) != 1 || result.Steps[1].Checkpoint.Checkpoints[0].Checkpoint != 1 {
 				t.Fatal("rejected candidates consumed a checkpoint ordinal", result.Steps[1].Checkpoint)
@@ -2217,6 +2269,9 @@ func TestProbeLifecycle(t *testing.T) {
 				if len(details["acquisition_handoff"]) == 0 {
 					continue
 				}
+				if slices.Contains([]string{"2-scenario-00-wait-board.complete.json", "2-scenario-01-status-running.complete.json", "2-scenario-02-toggle-pause.complete.json", "2-scenario-03-status-paused.complete.json", "2-scenario-05-toggle-pause.complete.json", "2-scenario-06-status-running.complete.json"}, entry.Name()) {
+					continue
+				}
 				if json.Unmarshal(details["acquisition_handoff"], &handoff) != nil {
 					t.Fatal("unreadable handoff", entry.Name())
 				}
@@ -2238,12 +2293,12 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				names := []string{"read_start_ns", "read_end_ns"}
 				if phase == "pause-client" {
-					if !strings.Contains(entry.Name(), "-02-toggle-pause") || !strings.Contains(scope, "no XTEST dispatch timestamp") || !strings.Contains(scope, "gap is unobserved") {
+					if !strings.Contains(entry.Name(), "-09-toggle-pause") || !strings.Contains(scope, "no XTEST dispatch timestamp") || !strings.Contains(scope, "gap is unobserved") {
 						t.Fatal("client interval claims dispatch or wrong scope", entry.Name(), scope)
 					}
 					names = []string{"submit_start_ns", "submit_end_ns", "ack_start_ns", "ack_end_ns"}
 				} else {
-					if phase != "status-running" && phase != "status-paused" || phase == "status-running" && !strings.Contains(entry.Name(), "-01-status-running") || phase == "status-paused" && !strings.Contains(entry.Name(), "-03-status-paused") || !strings.Contains(scope, "not whole UI") {
+					if phase != "status-running" && phase != "status-paused" || phase == "status-running" && !strings.Contains(entry.Name(), "-08-status-running") || phase == "status-paused" && !strings.Contains(entry.Name(), "-10-status-paused") || !strings.Contains(scope, "not whole UI") {
 						t.Fatal("header read leaked outside acquisition", entry.Name(), phase, scope)
 					}
 					var memory ProbeMemoryReport
@@ -2292,7 +2347,7 @@ func TestProbeLifecycle(t *testing.T) {
 			driftWithUnsupportedMove := false
 			taskMissWithUnsupportedMove := false
 			for _, entry := range entries {
-				if strings.HasPrefix(entry.Name(), "2-scenario-00-wait-board") {
+				if strings.HasPrefix(entry.Name(), "2-scenario-07-wait-board") {
 					waitReceipts++
 					if strings.HasSuffix(entry.Name(), ".complete.json") {
 						data, _ := os.ReadFile(filepath.Join(candidate.Root, "receipts", entry.Name()))
@@ -2308,7 +2363,7 @@ func TestProbeLifecycle(t *testing.T) {
 						}
 					}
 				}
-				if strings.HasPrefix(entry.Name(), "2-scenario-04-acquire-board") {
+				if strings.HasPrefix(entry.Name(), "2-scenario-11-acquire-board") {
 					heldReceipts++
 					if strings.HasSuffix(entry.Name(), ".complete.json") {
 						data, _ := os.ReadFile(filepath.Join(candidate.Root, "receipts", entry.Name()))
@@ -2320,7 +2375,7 @@ func TestProbeLifecycle(t *testing.T) {
 						for _, widget := range held.UI.Widgets {
 							driftWithUnsupportedMove = driftWithUnsupportedMove || held.UI.Headers["board_cursor"] == 3 && widget.Source == 0x534bc0 && widget.Unsupported
 							if !held.UI.BoardAIReady && widget.Source == 0x534bc0 && widget.Unsupported {
-								compactPath := strings.Replace(entry.Name(), "04-acquire-board", "00-wait-board", 1)
+								compactPath := strings.Replace(entry.Name(), "11-acquire-board", "07-wait-board", 1)
 								compactRaw, err := os.ReadFile(filepath.Join(candidate.Root, "receipts", compactPath))
 								var compactEffect ProbeLifecycleEffect
 								var compact ProbeLifecycleStep
@@ -2337,7 +2392,7 @@ func TestProbeLifecycle(t *testing.T) {
 						}
 					}
 				}
-				if strings.HasPrefix(entry.Name(), "2-scenario-07-status-running") {
+				if strings.HasPrefix(entry.Name(), "2-scenario-14-status-running") {
 					resumeReceipts++
 				}
 			}
@@ -4837,7 +4892,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if refusal.Continues {
 				before, _ := os.Stat(filepath.Join(candidate.Root, "receipts", "2-scenario-00-wait-board.pending.json"))
-				after, _ := os.Stat(filepath.Join(candidate.Root, "receipts", "2-scenario-04-acquire-board.complete.json"))
+				after, _ := os.Stat(filepath.Join(candidate.Root, "receipts", "2-scenario-11-acquire-board.complete.json"))
 				if before == nil || after == nil || after.ModTime().Sub(before.ModTime()) <= time.Duration(candidate.Scenario.TimeoutMS)*time.Millisecond {
 					t.Fatal("witness did not expire pre-acquisition budget")
 				}
