@@ -779,6 +779,7 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	var scenarioUI ProbeUIState
 	scenarioActor, originalControl := -1, uint32(0)
 	fileSelected, saveCompleted := false, false
+	saveCompletionAcknowledged := false
 	fileDialogSeen, fileSelectionRetries := false, 0
 	boardIdentityFields := [...]string{"mode", "story", "week", "day", "current", "area", "board_handle", "board_options", "board_cursor"}
 	var scenarioDeadline time.Time
@@ -1503,7 +1504,7 @@ requests:
 					fileSelected = false
 					fileDialogSeen, fileSelectionRetries = false, 0
 					if effect == "qualify-resave" {
-						saveCompleted = false
+						saveCompleted, saveCompletionAcknowledged = false, false
 					}
 					previewSamples = 0
 					step.UI = &scenarioUI
@@ -1628,7 +1629,7 @@ requests:
 					warmVerified, coldVerified, restored = false, false, false
 					preparedState = nil
 					preparationAcknowledged = false
-					fileSelected, saveCompleted = false, false
+					fileSelected, saveCompleted, saveCompletionAcknowledged = false, false, false
 					fileDialogSeen, fileSelectionRetries = false, 0
 					if profile.Seed != nil && !gameplayStarted {
 						intervals, err := probeCheckpointIntervals(*profile.Seed, 1, profile.Scenario.Calibration)
@@ -1762,7 +1763,7 @@ requests:
 					warmVerified, coldVerified, restored = false, false, false
 					preparedState, scenarioSaved = nil, nil
 					preparationAcknowledged = false
-					fileSelected, saveCompleted = false, false
+					fileSelected, saveCompleted, saveCompletionAcknowledged = false, false, false
 					fileDialogSeen, fileSelectionRetries = false, 0
 				}
 				address := scenarioData.ControlBase + uint32(scenarioActor)*scenarioData.Stride
@@ -1953,6 +1954,55 @@ requests:
 				for name, expected := range map[string]uint64{"mode": 0x2e0, "save_kind": 1, "mc_dialog": 1, "mc_phase": 0, "message_widget": 7, "file_widget": 0xffffffff, "yesno": 0, "data_context": 0, "data_focus": 1} {
 					saveCheckingScreen = saveCheckingScreen && ui.Headers[name] == expected
 				}
+				var directSaveComplete *ProbeUIWidget
+				if request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save" && fileSelected && fileDialogSeen && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && len(ui.Widgets) == 10 && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil {
+					complete, seen, summaryWarnings := true, [10]bool{}, 0
+					for index := range ui.Widgets {
+						widget := &ui.Widgets[index]
+						if widget.Index < 0 || widget.Index >= len(seen) || seen[widget.Index] {
+							complete = false
+							continue
+						}
+						seen[widget.Index] = true
+						switch widget.Index {
+						case 0:
+							complete = complete && !widget.Unsupported && widget.Flags == 17 && widget.Kind == 6 && widget.Source == 0x4070ac0 && widget.Ready == 0 && widget.Page == 0 && widget.Text == scenarioData.DataText && widget.Selection != nil && *widget.Selection == 4 && widget.Rows != nil && *widget.Rows == 8
+						case 1, 2, 3, 4, 5:
+							complete = complete && !widget.Unsupported && widget.Flags == 1 && widget.Kind == 0 && widget.Source == 0 && widget.Ready == 0 && widget.Page == 0 && widget.Text == "" && widget.Selection == nil && widget.Rows == nil
+						case 6:
+							summaryWarnings = len(widget.UnsupportedGlyphLabelHex)
+							complete = complete && widget.Unsupported && summaryWarnings > 0 && widget.Flags == 1 && widget.Kind == 0 && widget.Source == scenarioData.Reload.BootMessageSource && widget.Ready == 0 && widget.Page == 0 && widget.Text != "" && widget.Selection == nil && widget.Rows == nil
+						case 7:
+							complete = complete && !widget.Unsupported && widget.Flags == 1 && widget.Kind == 0 && widget.Source == 0x18501e0 && widget.Ready == 0 && widget.Page == 0 && strings.HasPrefix(widget.Text, "File") && widget.Selection != nil && *widget.Selection == uint64(scenarioFileIndex) && widget.Rows != nil && *widget.Rows == 8
+						case 8:
+							canonical := false
+							for _, prefix := range scenarioData.Prompts {
+								canonical = canonical || prefix == "Savecomplete." && strings.HasPrefix(widget.Text, prefix)
+							}
+							complete = complete && canonical && widget.Unsupported && widget.Flags == 17 && widget.Kind == 4 && widget.Source == 0 && widget.Ready == 1 && widget.Page == 0 && widget.Selection == nil && widget.Rows == nil
+							directSaveComplete = widget
+						case 9:
+							complete = complete && !widget.Unsupported && widget.Flags == 17 && widget.Kind == 4 && widget.Source == 0x40424a0 && widget.Ready == 0 && widget.Page == 0 && widget.Text == "MemoryCardSlot1" && widget.Selection == nil && widget.Rows == nil
+						}
+					}
+					for index := range seen {
+						complete = complete && seen[index]
+					}
+					complete = complete && len(ui.Unsupported) == summaryWarnings+2
+					for index, warning := range ui.Unsupported {
+						if index < summaryWarnings {
+							complete = complete && warning == "native glyph label is not charN"
+						} else {
+							complete = complete && warning == "widget8 glyph pointer unsupported"
+						}
+					}
+					for name, expected := range map[string]uint64{"mode": 0x2e0, "save_kind": 1, "mc_dialog": 1, "mc_phase": 0, "message_widget": 8, "file_widget": 7, "yesno": 0, "data_context": 0, "data_focus": 0} {
+						complete = complete && ui.Headers[name] == expected
+					}
+					if !complete {
+						directSaveComplete = nil
+					}
+				}
 				if request.Operation == "select-saved-file" && (scenarioSaved == nil || !reflect.DeepEqual(ui.Saved, *scenarioSaved)) {
 					step.Reason = "saved file navigation payload changed before input"
 					break actions
@@ -2003,6 +2053,7 @@ requests:
 				selectingFile := false
 				confirmingLoad := false
 				acknowledgingChecking := false
+				acknowledgingSaveCompletion := false
 				acknowledgingTitleContinuation := false
 				acknowledgingPostTitleChecking := false
 				switch effect {
@@ -2496,7 +2547,7 @@ requests:
 						}
 						var prompt *ProbeUIWidget
 						for index := range ui.Widgets {
-							if uint64(ui.Widgets[index].Index) == ui.Headers["message_widget"] && !ui.Widgets[index].Unsupported {
+							if uint64(ui.Widgets[index].Index) == ui.Headers["message_widget"] && (!ui.Widgets[index].Unsupported || directSaveComplete == &ui.Widgets[index]) {
 								prompt = &ui.Widgets[index]
 							}
 						}
@@ -2549,6 +2600,15 @@ requests:
 							}
 						} else if question && ui.YesNo != nil && *ui.YesNo.Selection != 0 {
 							command = "UP"
+						} else if directSaveComplete != nil {
+							if saveCompletionAcknowledged {
+								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+									step.Reason = err.Error()
+									break actions
+								}
+							} else {
+								command, acknowledgingSaveCompletion = "CIRCLE", true
+							}
 						} else if question || prompt.Ready == 1 {
 							if strings.HasPrefix(prompt.Text, "Savecomplete.") {
 								saveCompleted = true
@@ -2636,6 +2696,9 @@ requests:
 						if acknowledgingChecking {
 							checkingAcknowledged = true
 							checkingAcknowledgedAt = ackEnded
+						}
+						if acknowledgingSaveCompletion {
+							saveCompletionAcknowledged, saveCompleted = true, true
 						}
 						if acknowledgingTitleContinuation {
 							titleContinuationAcknowledged = true
