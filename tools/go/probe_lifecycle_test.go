@@ -3601,12 +3601,37 @@ func TestProbeLifecycle(t *testing.T) {
 				selectReceipts, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", "*-select-saved-file-*-select-file*.complete.json"))
 				type inputTiming struct {
 					Button           string `json:"button"`
+					Ordinal          int    `json:"ordinal"`
 					TapDurationMS    int    `json:"tap_duration_ms"`
 					SubmitStartedAt  string `json:"submit_started_at"`
 					SubmitDurationNS int64  `json:"submit_duration_ns"`
 					AckEndedAt       string `json:"ack_ended_at"`
 					AckWaitNS        int64  `json:"ack_wait_ns"`
 					Scope            string `json:"scope"`
+				}
+				startReceipts, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", "*-load-saved-*-select-continue*.complete.json"))
+				startOrdinals := map[string]int{}
+				startAcknowledgedAt := map[string]time.Time{}
+				for _, path := range startReceipts {
+					raw, _ := os.ReadFile(path)
+					var receipt ProbeLifecycleEffect
+					var details map[string]json.RawMessage
+					_ = json.Unmarshal(raw, &receipt)
+					_ = json.Unmarshal(receipt.Details, &details)
+					var timing inputTiming
+					if json.Unmarshal(details["input_acknowledgement"], &timing) != nil || timing.Button != "START" {
+						continue
+					}
+					started, startErr := time.Parse(time.RFC3339Nano, timing.SubmitStartedAt)
+					ended, endErr := time.Parse(time.RFC3339Nano, timing.AckEndedAt)
+					startOrdinals[receipt.Nonce]++
+					if startErr != nil || endErr != nil || timing.Ordinal != startOrdinals[receipt.Nonce] || timing.TapDurationMS != 100 || timing.SubmitDurationNS < 0 || timing.AckWaitNS < int64(100*time.Millisecond) || timing.AckWaitNS >= int64(2*time.Second) || started.Before(startAcknowledgedAt[receipt.Nonce]) || ended.Before(started) || timing.Scope != "private input-server submission and ACK only; game consumption is not implied" {
+						t.Fatal("invalid ordered START acknowledgement", receipt.Nonce, timing)
+					}
+					startAcknowledgedAt[receipt.Nonce] = ended
+				}
+				if !reflect.DeepEqual(startOrdinals, map[string]int{"4-load-saved": 5, "7-load-saved": 5, "9-load-saved": 5}) {
+					t.Fatal("START acknowledgements do not preserve each load ordinal", startOrdinals)
 				}
 				type acquisitionTiming struct {
 					StartedAt       string `json:"started_at"`

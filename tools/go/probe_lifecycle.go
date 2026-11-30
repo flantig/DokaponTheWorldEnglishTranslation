@@ -802,6 +802,7 @@ requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts}
 		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
+		startInputOrdinal := 0
 		var checkingAcknowledgedAt time.Time
 		artifactClass = probeArtifactNormal
 		journal.Finalizing = false
@@ -2627,7 +2628,9 @@ requests:
 						if acknowledgingChecking {
 							checkingAcknowledged = true
 							checkingAcknowledgedAt = ackEnded
-							pendingRow.Details, _ = json.Marshal(map[string]any{"input_acknowledgement": map[string]any{
+						}
+						if acknowledgingChecking || button == "START" {
+							acknowledgement := map[string]any{
 								"button":             button,
 								"tap_duration_ms":    tapMS,
 								"submit_started_at":  submitStarted.UTC().Format(time.RFC3339Nano),
@@ -2635,7 +2638,12 @@ requests:
 								"ack_ended_at":       ackEnded.UTC().Format(time.RFC3339Nano),
 								"ack_wait_ns":        ackEnded.Sub(submitEnded).Nanoseconds(),
 								"scope":              "private input-server submission and ACK only; game consumption is not implied",
-							}})
+							}
+							if button == "START" {
+								startInputOrdinal++
+								acknowledgement["ordinal"] = startInputOrdinal
+							}
+							pendingRow.Details, _ = json.Marshal(map[string]any{"input_acknowledgement": acknowledgement})
 						}
 						if selectingFile {
 							fileSelected = true
