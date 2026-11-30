@@ -49,7 +49,21 @@
     "width": 1,
     "require_paired_reload": true,
     "required_data_context": 0,
-    "required_data_focus": 0
+    "required_data_focus": 0,
+    "context_transition": {
+      "before_mode": 736,
+      "before_cursor": 4,
+      "after_mode": 518,
+      "after_cursor": 1,
+      "before_widgets": [
+        {"index": 0, "Flags": 17, "Kind": 6, "Source": 67570368, "Ready": 0, "Page": 0, "text": "InfoListHelpOptsSave", "selection": 0, "rows": 0},
+        {"index": 1, "Flags": 17, "Kind": 6, "Source": 67570448, "Ready": 0, "Page": 0, "text": "StatsEquipItemsGoldTownsRank"},
+        {"index": 2, "Flags": 17, "Kind": 6, "Source": 0, "Ready": 0, "Page": 0},
+        {"index": 3, "Flags": 17, "Kind": 6, "Source": 67570544, "Ready": 0, "Page": 0, "text": "EXP:407,375EXP35,139EXPWarrior1,400『"},
+        {"index": 4, "Flags": 17, "Kind": 6, "Source": 4694352, "Ready": 0, "Page": 0, "text": "Cologne", "unsupported": true, "unsupported_glyph_label_hex": ["69636f6e3530"]},
+        {"index": 5, "Flags": 17, "Kind": 6, "Source": 0, "Ready": 0, "Page": 0}
+      ]
+    }
   },
   "limits": "First source-controlled fake-VM Save producer only. File index1/displayFile2/hardwarecardSlot1 are distinct. No native or restored-gameplay acceptance.",
   "reload": {

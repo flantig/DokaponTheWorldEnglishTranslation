@@ -341,6 +341,9 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 			FileMenuSource    uint64 `json:"file_menu_source"`
 			PreviewPrefix     string `json:"preview_prefix"`
 		} `json:"reload"`
+		Restore struct {
+			Context ProbeRestoreContextTransition `json:"context_transition"`
+		} `json:"restore"`
 	}
 	if json.Unmarshal(probeScenarioData, &scenarioData) != nil {
 		return report, fmt.Errorf("invalid built-in scenario facts")
@@ -1808,7 +1811,11 @@ requests:
 						break actions
 					}
 				}
-				if !reflect.DeepEqual(fresh.Headers, scenarioUI.Headers) || !reflect.DeepEqual(fresh.Widgets, scenarioUI.Widgets) {
+				sameContext := reflect.DeepEqual(fresh.Headers, scenarioUI.Headers) && reflect.DeepEqual(fresh.Widgets, scenarioUI.Widgets)
+				if effect == "restore-control" && !sameContext {
+					sameContext = scenarioData.Restore.Context.Matches(scenarioUI, fresh)
+				}
+				if !sameContext {
 					step.Reason = "source context changed during takeover"
 					break actions
 				}

@@ -5428,3 +5428,61 @@ func TestProbeRestoreSettleWait(t *testing.T) {
 		t.Fatal("restore settle wait escaped its existing bounded no-capture recipe", dwell, elapsed, frames.Summary)
 	}
 }
+
+func TestProbeRestoreContextTransition(t *testing.T) {
+	var data struct {
+		Restore struct {
+			Context ProbeRestoreContextTransition `json:"context_transition"`
+		} `json:"restore"`
+	}
+	if err := json.Unmarshal(probeScenarioData, &data); err != nil {
+		t.Fatal(err)
+	}
+	facts := data.Restore.Context
+	if len(facts.BeforeWidgets) != 6 || !slices.Equal(facts.BeforeWidgets[4].UnsupportedGlyphLabelHex, []string{"69636f6e3530"}) {
+		t.Fatal("restore transition recipe differs from the native unsupported glyph label")
+	}
+	before := ProbeUIState{Headers: map[string]uint64{"area": 5, "board_cursor": 4, "board_handle": 0, "board_options": 5, "current": 0, "data_context": 0, "data_focus": 0, "day": 1, "file_widget": 0xffffffff, "mc_dialog": 0, "mc_phase": 0, "message_widget": 3, "mode": 0x2e0, "save_kind": 0, "story": 26, "week": 37, "yesno": 0}, Widgets: slices.Clone(facts.BeforeWidgets)}
+	after := ProbeUIState{Headers: maps.Clone(before.Headers), Widgets: []ProbeUIWidget{}}
+	after.Headers["mode"], after.Headers["board_cursor"] = 0x206, 1
+
+	for _, test := range []struct {
+		name, change string
+		want         bool
+	}{
+		{"native transition", "", true},
+		{"legacy exact context", "exact", true},
+		{"unrelated header drift", "header", false},
+		{"post choice", "choice", false},
+		{"wrong pre widget", "widget", false},
+		{"wrong pre label", "label", false},
+		{"wrong mode cursor", "mode", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			candidateBefore := before
+			candidateBefore.Headers, candidateBefore.Widgets = maps.Clone(before.Headers), slices.Clone(before.Widgets)
+			candidateBefore.Widgets[4].UnsupportedGlyphLabelHex = slices.Clone(before.Widgets[4].UnsupportedGlyphLabelHex)
+			candidateAfter := after
+			candidateAfter.Headers, candidateAfter.Widgets = maps.Clone(after.Headers), slices.Clone(after.Widgets)
+			switch test.change {
+			case "exact":
+				candidateAfter = candidateBefore
+			case "header":
+				candidateAfter.Headers["area"]++
+			case "choice":
+				selection := uint64(0)
+				candidateAfter.Widgets = []ProbeUIWidget{{Text: "Move", Selection: &selection}}
+			case "widget":
+				candidateBefore.Widgets = candidateBefore.Widgets[:5]
+			case "label":
+				candidateBefore.Widgets[4].UnsupportedGlyphLabelHex[0] = "69636f6e3531"
+			case "mode":
+				candidateAfter.Headers["board_cursor"] = 2
+			}
+			got := reflect.DeepEqual(candidateBefore.Headers, candidateAfter.Headers) && reflect.DeepEqual(candidateBefore.Widgets, candidateAfter.Widgets) || facts.Matches(candidateBefore, candidateAfter)
+			if got != test.want {
+				t.Fatalf("context match = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
