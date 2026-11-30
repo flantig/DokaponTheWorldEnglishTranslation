@@ -1061,7 +1061,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 						memory[0x56a808] = 3
 					}
 					if vmStatus == 0 && scenarioControl == 0 && slices.Contains(os.Args, "move-after-resume") {
-						sources[0] = 0x534bc4
+						moveWidget := 0
+						if slices.Contains(os.Args, "scenario-first-save") {
+							moveWidget = 5
+						}
+						sources[moveWidget] = 0x534bc4
 					}
 				}
 				if scenarioStage == 1 {
@@ -3143,7 +3147,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(resumeRaw, &resumeNames) != nil {
 		t.Fatal("resume fixture")
 	}
-	for _, variant := range append([]string{"valid", "boot", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -3305,9 +3309,15 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.Resume.Evidence.SHA256 = strings.Repeat("0", 64)
 			}
 			candidate.Requests = []ProbeLifecycleRequest{{Session: candidate.Session, Operation: "resume", Phase: "requested", Nonce: "1-resume"}, {Session: candidate.Session, Operation: "watch", Phase: "requested", Nonce: "2-watch"}, {Session: candidate.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
-			if strings.HasPrefix(variant, "boot") {
+			if strings.HasPrefix(variant, "boot") || strings.HasPrefix(variant, "direct-human") {
 				candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-saved-resume")
-				if variant != "boot" {
+				if strings.HasPrefix(variant, "direct-human") {
+					candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "frame-no-trace")
+					if flag := strings.TrimPrefix(variant, "direct-human-"); flag != "direct-human" {
+						candidate.ProgramArgs = append(candidate.ProgramArgs, flag)
+					}
+				}
+				if variant != "boot" && !strings.HasPrefix(variant, "direct-human") {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-"+strings.TrimPrefix(variant, "boot-"))
 				}
 				glyphs := map[string]string{}
@@ -3322,6 +3332,11 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.ReadyTimeoutMS = 10000
 				candidate.QuietMS = 20
 				candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
+				if strings.HasPrefix(variant, "direct-human") {
+					candidate.Scenario.Route = "direct-human-save"
+					candidate.CheckingTapMS = 500
+					candidate.Frames = nil
+				}
 				if variant == "boot" {
 					candidate.CheckingTapMS = 500
 				}
@@ -3331,7 +3346,13 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				candidate.Requests = nil
 				for ordinal, operation := range []string{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"} {
+					if strings.HasPrefix(variant, "direct-human") && operation == "restore-saved" {
+						operation = "scenario"
+					}
 					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
+				}
+				if strings.HasPrefix(variant, "direct-human") {
+					candidate.Requests = []ProbeLifecycleRequest{{Session: candidate.Session, Operation: "resume", Phase: "requested", Nonce: "1-resume"}, {Session: candidate.Session, Operation: "scenario", Phase: "requested", Nonce: "2-scenario"}, {Session: candidate.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
 				}
 			}
 			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" {
@@ -3354,6 +3375,27 @@ func TestProbeLifecycle(t *testing.T) {
 						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
 					}
 				}
+			}
+			if strings.HasPrefix(variant, "direct-human") {
+				_, handoffErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
+				_, takeoverErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
+				scenario := outcome.Steps[len(outcome.Steps)-2]
+				if variant != "direct-human" {
+					reason := "held board handoff owner changed"
+					if variant == "direct-human-move-after-resume" {
+						reason = "source Move owner changed after resume"
+					}
+					if runErr != nil || outcome.Status != "INCOMPLETE" || scenario.Request.Operation != "scenario" || scenario.Status != "UNKNOWN" || scenario.Reason != reason || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || !os.IsNotExist(handoffErr) || !os.IsNotExist(takeoverErr) || slices.Contains(scenario.Effects, "select-data") || slices.Contains(scenario.Effects, "card-save") || slices.Contains(scenario.Effects, "capture-save") || slices.Contains(scenario.Effects, "report-save") {
+						full, _ := json.Marshal(outcome)
+						t.Fatalf("direct human refusal lost its zero-write pre-Save boundary: %s %v", full, runErr)
+					}
+					return
+				}
+				if runErr != nil || outcome.Status != "COMPLETED" || scenario.Request.Operation != "scenario" || scenario.Status != "COMPLETED" || scenario.Checkpoint == nil || scenario.Checkpoint.Status != "UNKNOWN" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || !os.IsNotExist(handoffErr) || !os.IsNotExist(takeoverErr) || !slices.Equal(scenario.Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "admit-human", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"}) {
+					full, _ := json.Marshal(outcome)
+					t.Fatalf("direct human Save did not preserve its zero-write provenance and stop: %s %v", full, runErr)
+				}
+				return
 			}
 			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" {
 				failure := outcome.Steps[len(outcome.Steps)-2]

@@ -405,6 +405,9 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 		if _, ok := scenarioData.Rows[profile.Scenario.ID]; !ok || profile.Scenario.TimeoutMS < 1 || profile.Scenario.TimeoutMS > 180000 || profile.Scenario.MaxUIReads < 1 || profile.Scenario.MaxUIReads > 32768 {
 			return report, fmt.Errorf("unsupported bounded scenario")
 		}
+		if profile.Scenario.Route != "" && (profile.Scenario.Route != "direct-human-save" || profile.Scenario.ID != "first-save-nondefault" || profile.Scenario.Recipe != "" || profile.Resume == nil) {
+			return report, fmt.Errorf("unsupported bounded scenario route")
+		}
 		if profile.Scenario.Recipe != "" {
 			if _, ok := scenarioData.Recipes[profile.Scenario.Recipe]; !ok || profile.Seed == nil || profile.Scenario.WaitTimeoutMS < 1 || profile.Scenario.WaitTimeoutMS > 86400000 || profile.Resume != nil {
 				return report, fmt.Errorf("unsupported bounded story recipe or resume")
@@ -949,7 +952,11 @@ requests:
 			report.Steps = append(report.Steps, step)
 			continue
 		}
-		action, ok := table.Actions[request.Operation]
+		actionName := request.Operation
+		if request.Operation == "scenario" && profile.Scenario != nil && profile.Scenario.Route == "direct-human-save" {
+			actionName = "scenario-direct-human"
+		}
+		action, ok := table.Actions[actionName]
 		if !ok || !slices.Contains(action.From, phase) {
 			step.Reason = "lifecycle operation not valid in current state"
 			report.Status = "INCOMPLETE"
@@ -1549,8 +1556,8 @@ requests:
 					step.ScheduledIntervals = slices.Clone(intervals)
 				}
 				step.UI = &scenarioUI
-			case "takeover-control", "restore-control", "boot-handoff", "handoff-human":
-				if processes.Native == nil || effect != "handoff-human" && (scenarioActor < 0 || scenarioActor >= 4) || len(scenarioAdmission) == 0 {
+			case "takeover-control", "restore-control", "boot-handoff", "handoff-human", "admit-human":
+				if processes.Native == nil || effect != "handoff-human" && effect != "admit-human" && (scenarioActor < 0 || scenarioActor >= 4) || len(scenarioAdmission) == 0 {
 					step.Reason = "named control transaction has no qualified owner"
 					break actions
 				}
@@ -1587,7 +1594,7 @@ requests:
 					}
 					scenarioUI = fresh
 				}
-				if effect == "handoff-human" {
+				if effect == "handoff-human" || effect == "admit-human" {
 					move := false
 					controls := make([]byte, len(fresh.Saved.Players))
 					for player, record := range fresh.Saved.Players {
@@ -1607,6 +1614,32 @@ requests:
 					scenarioActor = int(scenarioData.Handoff.Current)
 					scenarioUI = fresh
 					scenarioDeadline = time.Now().Add(time.Duration(profile.Scenario.TimeoutMS) * time.Millisecond)
+				}
+				if effect == "admit-human" {
+					if profile.Scenario.Route != "direct-human-save" || resumeFacts == nil || resumeFacts.Actor == nil || resumeFacts.OriginalControl == nil || int(*resumeFacts.Actor) != scenarioActor || uint64(scenarioActor) != scenarioData.Handoff.Current || *resumeFacts.OriginalControl < 1 || *resumeFacts.OriginalControl > 3 {
+						step.Reason = "direct human admission lacks its qualified source owner"
+						break actions
+					}
+					originalControl = *resumeFacts.OriginalControl
+					checkpointNumber++
+					checkpointFileIndex = scenarioFileIndex
+					warmVerified, coldVerified, restored = false, false, false
+					preparedState = nil
+					preparationAcknowledged = false
+					fileSelected, saveCompleted = false, false
+					fileDialogSeen, fileSelectionRetries = false, 0
+					if profile.Seed != nil && !gameplayStarted {
+						intervals, err := probeCheckpointIntervals(*profile.Seed, 1, profile.Scenario.Calibration)
+						if err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						scheduledIntervals, gameplayStarted = intervals, true
+						checkpointDue = time.Now().Add(time.Duration(intervals[0]) * time.Second)
+						step.ScheduledIntervals = slices.Clone(intervals)
+					}
+					step.UI = &scenarioUI
+					break
 				}
 				ownerChanged := false
 				for _, key := range boardIdentityFields {

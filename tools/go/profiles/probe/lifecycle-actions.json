@@ -133,6 +133,27 @@
       ],
       "to": "ready"
     },
+    "scenario-direct-human": {
+      "from": [
+        "ready"
+      ],
+      "effects": [
+        "wait-board",
+        "status-running",
+        "toggle-pause",
+        "status-paused",
+        "admit-human",
+        "toggle-pause",
+        "status-running",
+        "verify-human",
+        "select-data",
+        "select-save",
+        "card-save",
+        "capture-save",
+        "report-save"
+      ],
+      "to": "ready"
+    },
     "load": {
       "from": [
         "ready"

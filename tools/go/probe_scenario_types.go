@@ -46,6 +46,7 @@ type ProbeScenarioSpec struct {
 	NoTutorial        bool          `json:"no_tutorial,omitempty"`
 	FrontEndTimeoutMS int           `json:"front_end_timeout_ms,omitempty"`
 	Recipe            string        `json:"recipe,omitempty"`
+	Route             string        `json:"route,omitempty"`
 	Calibration       bool          `json:"calibration,omitempty"`
 	WaitTimeoutMS     int           `json:"wait_timeout_ms,omitempty"`
 }
