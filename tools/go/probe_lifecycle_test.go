@@ -230,6 +230,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	tutorialFlag := byte(1)
 	yesNoCursor := uint32(0)
 	introSamples := 0
+	saveCheckingAcknowledged := false
 	preparationAcks := 0
 	preparationImageSamples := 0
 	baseSquare := byte(9)
@@ -554,7 +555,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 							}
 						case 305:
 							name = "CIRCLE"
-							if savedResume && (scenarioStage == 2 || scenarioStage == 10 && (slices.Contains(os.Args, "saved-wrong-file") || slices.Contains(os.Args, "saved-save-prompt") || slices.Contains(os.Args, "saved-creating")) || scenarioStage == 9 && introSamples > 0 && slices.Contains(os.Args, "saved-premature")) {
+							if savedResume && (scenarioStage == 2 && (saveCheckingAcknowledged || slices.Contains(os.Args, "saved-select-dialog")) || scenarioStage == 10 && (slices.Contains(os.Args, "saved-wrong-file") || slices.Contains(os.Args, "saved-save-prompt") || slices.Contains(os.Args, "saved-creating")) || scenarioStage == 9 && introSamples > 0 && slices.Contains(os.Args, "saved-premature")) {
 								_ = os.WriteFile(filepath.Join(root, "saved-forbidden-confirm.txt"), []byte(strconv.Itoa(scenarioStage)), 0600)
 								t.Fatal("forbidden saved-route confirmation", scenarioStage)
 							}
@@ -572,6 +573,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 									}
 								}
 							case 2:
+								if savedResume && !saveCheckingAcknowledged {
+									saveCheckingAcknowledged = true
+									break
+								}
 								if fileCursor == expectedFile {
 									fileSelectionAttempts++
 									_ = os.WriteFile(filepath.Join(root, "file-selection-attempts.txt"), []byte(strconv.Itoa(fileSelectionAttempts)), 0600)
@@ -1052,7 +1057,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 							texts[2] = "Checkingthememorycard(PS2).Donotremovethememorycard(PS2)."
 						}
 					}
-					if savedResume && scenarioStage == 2 {
+					if savedResume && scenarioStage == 2 && slices.Contains(os.Args, "saved-select-dialog") {
 						texts[2] = "OverwriteFile1?"
 					}
 					ready[2] = 1
@@ -1128,6 +1133,17 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 				}
+				if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && !slices.Contains(os.Args, "saved-select-dialog") {
+					texts = map[int]string{0: "InfoListHelpOptsSave", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "NODATANODATA", 7: "Checkingthememorycard(PS2).Donotremovethememorycard(PS2).", 8: "MemoryCardSlot1"}
+					selections = map[int]int{0: 4}
+					sources = map[int]uint32{0: 0x4070ac0, 6: 0x5358a0, 8: 0x40424a0}
+					ready = map[int]byte{7: 1}
+					for address, value := range map[uint32]uint32{0x56a800: 0, 0x56a804: 5, 0x56a808: 4, 0x539dec: 0, 0x539df0: 1, 0x570104: 1, 0x570108: 1, 0x57010c: 7, 0x570114: 0, 0x57011c: 0xffffffff} {
+						for b := uint32(0); b < 4; b++ {
+							memory[address+b] = byte(value >> (8 * b))
+						}
+					}
+				}
 				if savedResume && scenarioStage == 9 && introSamples >= 3 && !prematureQuestion {
 					previewPending := false
 					if slices.Contains(os.Args, "saved-premature") || slices.Contains(os.Args, "saved-preview-dialog") || slices.Contains(os.Args, "saved-preview-foreign") {
@@ -1169,11 +1185,22 @@ func TestProbeLifecycleChild(t *testing.T) {
 					base := uint32(0x5657a0 + 196*widget)
 					glyphs := uint32(0x300000 + widget*0x10000)
 					nodes := uint32(0x500000 + widget*0x10000)
+					if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && widget == 7 && !slices.Contains(os.Args, "saved-select-dialog") {
+						nodes = 0x780000
+					}
 					memory[base] = 1
 					if widget == 3 && choiceVariant == "hidden-widget" {
 						memory[base] = 3
 					}
 					memory[base+0x48] = ready[widget]
+					if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && !slices.Contains(os.Args, "saved-select-dialog") {
+						memory[base], memory[base+4] = 1, 0
+						if widget == 0 {
+							memory[base], memory[base+4] = 17, 6
+						} else if widget >= 7 {
+							memory[base], memory[base+4] = 17, 4
+						}
+					}
 					for address, word := range map[uint32]uint32{base + 0x70: sources[widget], base + 0x94: glyphs} {
 						for b := 0; b < 4; b++ {
 							memory[address+uint32(b)] = byte(word >> (8 * b))
@@ -1181,6 +1208,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					memory[base+0x58] = byte(len(text))
 					memory[base+0x59] = byte(len(text) >> 8)
+					if savedResume && scenarioStage == 2 && !saveCheckingAcknowledged && widget == 7 && !slices.Contains(os.Args, "saved-select-dialog") {
+						memory[base+0x58] = byte(len(text) + 1)
+					}
 					if savedResume && scenarioStage == 12 && introSamples <= 2 {
 						memory[base], memory[base+4] = 17, 6
 						count := len(text)
@@ -1227,7 +1257,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						memory[cursor] = 1
 						memory[cursor+4] = 8
-						if savedResume && text == "File1File2" {
+						if savedResume && (text == "File1File2" || scenarioStage == 2 && !saveCheckingAcknowledged) {
 							memory[cursor+4] = 0
 						}
 						memory[cursor+0x18] = byte(selection)

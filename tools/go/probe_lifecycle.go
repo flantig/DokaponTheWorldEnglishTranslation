@@ -1752,11 +1752,23 @@ requests:
 					break actions
 				}
 				step.UI = &ui
+				selection, rows := uint64(4), uint64(0)
+				saveCheckingScreen := request.Operation == "select-saved-file" && effect == "select-file" &&
+					reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{
+						{Index: 0, Flags: 17, Kind: 6, Source: 0x4070ac0, Text: scenarioData.DataText, Selection: &selection, Rows: &rows},
+						{Index: 1, Flags: 1}, {Index: 2, Flags: 1}, {Index: 3, Flags: 1}, {Index: 4, Flags: 1}, {Index: 5, Flags: 1},
+						{Index: 6, Flags: 1, Source: scenarioData.Reload.BootMessageSource, Text: "NODATANODATA"},
+						{Index: 7, Flags: 17, Kind: 4, Ready: 1, Text: scenarioData.StartupMessages["0x4889d0"], Unsupported: true},
+						{Index: 8, Flags: 17, Kind: 4, Source: 0x40424a0, Text: "MemoryCardSlot1"},
+					}) && reflect.DeepEqual(ui.Unsupported, []string{"widget7 glyph pointer unsupported"}) && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil
+				for name, expected := range map[string]uint64{"mode": 0x2e0, "save_kind": 1, "mc_dialog": 1, "mc_phase": 0, "message_widget": 7, "file_widget": 0xffffffff, "yesno": 0, "data_context": 0, "data_focus": 1} {
+					saveCheckingScreen = saveCheckingScreen && ui.Headers[name] == expected
+				}
 				if request.Operation == "select-saved-file" && (scenarioSaved == nil || !reflect.DeepEqual(ui.Saved, *scenarioSaved)) {
 					step.Reason = "saved file navigation payload changed before input"
 					break actions
 				}
-				if request.Operation == "select-saved-file" && ui.Headers["mc_dialog"] != 0 {
+				if request.Operation == "select-saved-file" && ui.Headers["mc_dialog"] != 0 && !saveCheckingScreen {
 					step.Reason = "saved file navigation refuses card dialogs"
 					break actions
 				}
@@ -2106,6 +2118,16 @@ requests:
 							step.Reason = "source file menu unavailable"
 							break actions
 						}
+					}
+					if saveCheckingScreen {
+						if !checkingAcknowledged {
+							command, acknowledgingChecking = "CIRCLE", true
+						} else if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						repeatEffect = true
+						break
 					}
 					if effect == "select-file" && (ui.Headers["mc_dialog"] != 0 || ui.Headers["save_kind"] != 1 || scenarioSaved == nil || !reflect.DeepEqual(ui.Saved, *scenarioSaved)) {
 						step.Reason = "saved file selection requires unchanged owned payload and a non-dialog Save FILE menu"
