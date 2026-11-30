@@ -757,7 +757,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 							currentLoad = max(currentLoad, ordinal)
 						}
 					}
-					if introSamples < 4 {
+					if introSamples <= 4 {
 						if _, err := os.Stat(filepath.Join(root, "receipts", fmt.Sprintf("%d-load-saved-02-card-preview.pending.json", currentLoad))); !os.IsNotExist(err) {
 							t.Fatal("preview before coherent file header", currentLoad, introSamples)
 						}
