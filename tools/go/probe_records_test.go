@@ -43,6 +43,17 @@ func TestProbeRecords(t *testing.T) {
 		if err != nil || len(decoded) != 1 || decoded[0].Reason != "native glyph label is not charN" || decoded[0].LabelHex != "69636f6eff" {
 			t.Fatal("unsupported glyph label diagnostic differs", decoded, err)
 		}
+		asset := []byte(`Y:\Graphic\SYSTE`)
+		payloads["ga"], payloads["gb"] = asset[:8], asset[8:]
+		decoded, err = decodeProbeMemory(requests, payloads, map[string]uint64{"g": uint64(node)}, []ProbeMemoryDecoder{{ID: "g", Kind: "char", Requests: []string{"g", "ga", "gb"}}})
+		if err != nil || len(decoded) != 1 || decoded[0].Status != "KNOWN" || decoded[0].Text == nil || *decoded[0].Text != "" || decoded[0].LabelHex != "" {
+			t.Fatal("asset label is not a typed non-text decoration", decoded, err)
+		}
+		payloads["gb"] = []byte(`c\SYSTEM`)
+		decoded, err = decodeProbeMemory(requests, payloads, map[string]uint64{"g": uint64(node)}, []ProbeMemoryDecoder{{ID: "g", Kind: "char", Requests: []string{"g", "ga", "gb"}}})
+		if err != nil || len(decoded) != 1 || decoded[0].Status != "UNSUPPORTED" {
+			t.Fatal("nearby asset label was admitted", decoded, err)
+		}
 	})
 	_, jpegInstallErr := os.Stat(probeJPEGDeployment + "bin/cjpeg")
 	testLinuxJPEG := jpegInstallErr == nil

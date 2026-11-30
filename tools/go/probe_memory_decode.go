@@ -213,6 +213,11 @@ func decodeProbeMemory(requests map[string]ProbeMemoryRequest, payloads map[stri
 			if end := bytes.IndexByte(label, 0); end >= 0 {
 				label = label[:end]
 			}
+			if bytes.Equal(label, []byte(`Y:\Graphic\SYSTE`)) {
+				empty := ""
+				result.Text = &empty
+				break
+			}
 			if len(label) <= 4 || !bytes.HasPrefix(label, []byte("char")) {
 				result.Status, result.Reason = "UNSUPPORTED", "native glyph label is not charN"
 				result.LabelHex = hex.EncodeToString(label)
