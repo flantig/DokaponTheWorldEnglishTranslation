@@ -929,6 +929,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 				if savedResume && scenarioStage == 12 && scenarioControl == 0 && introSamples < 2 {
 					// The original boot reload can reach board RAM before its Move menu.
+					for b := uint32(0); b < 4; b++ {
+						memory[0x56581c+b] = byte(uint32(0x260) >> (8 * b))
+						memory[0x57011c+b] = 0xff
+					}
 					if introSamples < 2 {
 						memory[0x56a800] = 0
 					}
@@ -977,7 +981,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if scenarioStage == 0 || scenarioStage == 12 {
 					texts[0] = "Move"
 					sources[0] = 0x534bc0
-					if savedResume && scenarioStage == 12 && introSamples < 2 {
+					if savedResume && scenarioStage == 12 && introSamples <= 2 && !slices.Contains(os.Args, "saved-load-transition-widget") {
 						delete(texts, 0)
 						delete(sources, 0)
 					}
@@ -2950,7 +2954,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(resumeRaw, &resumeNames) != nil {
 		t.Fatal("resume fixture")
 	}
-	for _, variant := range append([]string{"valid", "boot", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "boot", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -3159,7 +3163,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if strings.HasPrefix(variant, "boot-") {
 				failure := outcome.Steps[len(outcome.Steps)-2]
 				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
-				expectedReason := map[string]string{"boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-preview-dialog": "source file menu unavailable", "boot-preview-foreign": "source file menu unavailable", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "source file menu unavailable", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
+				expectedReason := map[string]string{"boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-preview-dialog": "source file menu unavailable", "boot-preview-foreign": "source file menu unavailable", "boot-load-transition-widget": "source file menu unavailable", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "source file menu unavailable", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
 				expectedOperation := "load-saved"
 				if variant == "boot-navigation-stale" || variant == "boot-select-dialog" {
 					expectedOperation = "select-saved-file"
@@ -3172,7 +3176,7 @@ func TestProbeLifecycle(t *testing.T) {
 						confirmations++
 					}
 				}
-				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != expectedOperation || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != map[string]int{"boot-handoff-text": 1, "boot-handoff-choice": 1, "boot-handoff-file-warning": 1, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 4, "boot-save-prompt": 4, "boot-creating": 4, "boot-premature": 2, "boot-early-board": 4, "boot-fingerprint": 4, "boot-navigation-stale": 0, "boot-select-dialog": 3}[variant] || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != map[string]int{"boot-handoff-text": 2, "boot-handoff-choice": 2, "boot-handoff-file-warning": 2, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 3, "boot-save-prompt": 3, "boot-creating": 3, "boot-premature": 2, "boot-early-board": 2, "boot-fingerprint": 4, "boot-navigation-stale": 4, "boot-select-dialog": 6}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
+				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != expectedOperation || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != map[string]int{"boot-handoff-text": 1, "boot-handoff-choice": 1, "boot-handoff-file-warning": 1, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 4, "boot-save-prompt": 4, "boot-creating": 4, "boot-premature": 2, "boot-early-board": 4, "boot-fingerprint": 4, "boot-navigation-stale": 0, "boot-select-dialog": 3}[variant] || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != map[string]int{"boot-handoff-text": 2, "boot-handoff-choice": 2, "boot-handoff-file-warning": 2, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 3, "boot-save-prompt": 3, "boot-creating": 3, "boot-premature": 2, "boot-early-board": 2, "boot-fingerprint": 4, "boot-navigation-stale": 4, "boot-select-dialog": 6}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
 					full, _ := json.Marshal(outcome)
 					t.Fatalf("%s did not refuse before control writes with owned stop: %s %v", variant, full, runErr)
 				}

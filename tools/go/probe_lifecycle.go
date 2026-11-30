@@ -2094,6 +2094,13 @@ requests:
 					// The acknowledged Save-tab Circle enters card(), which can
 					// begin with creation I/O/dialogs before any file menu exists.
 				case "card-save", "card-preview", "card-load", "card-prepare-load", "card-load-prepared", "select-file":
+					expectedLoad := scenarioSaved
+					if request.Operation == "load-saved" && loadMethod == "boot" {
+						expectedLoad = resumeFacts.Expected
+					}
+					if effect == "card-load-prepared" {
+						expectedLoad = preparedState
+					}
 					if request.Operation == "load-saved" && effect == "card-preview" {
 						if !quietLoadFileScreen {
 							step.Reason = "source file menu unavailable"
@@ -2138,14 +2145,7 @@ requests:
 							step.Reason = "saved Load lacks its acknowledged file selection and confirmation"
 							break actions
 						}
-						expected := scenarioSaved
-						if request.Operation == "load-saved" && loadMethod == "boot" {
-							expected = resumeFacts.Expected
-						}
-						if effect == "card-load-prepared" {
-							expected = preparedState
-						}
-						if previewSamples != 40 || expected == nil || effect == "card-load-prepared" && !preparationAcknowledged || !reflect.DeepEqual(ui.Saved, *expected) {
+						if previewSamples != 40 || expectedLoad == nil || effect == "card-load-prepared" && !preparationAcknowledged || !reflect.DeepEqual(ui.Saved, *expectedLoad) {
 							step.Reason = "loaded source fingerprint or complete preview dwell differs"
 							break actions
 						}
@@ -2202,6 +2202,18 @@ requests:
 							step.Reason = "invalid paired reload order"
 							break actions
 						}
+						break
+					}
+					if request.Operation == "load-saved" && effect == "card-load" && fileSelected && fileDialogSeen && expectedLoad != nil && reflect.DeepEqual(ui.Saved, *expectedLoad) && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.YesNo == nil && len(ui.Widgets) == 0 && len(ui.Unsupported) == 0 {
+						if repeats >= row.CardAttempts {
+							step.Reason = "source card UI unavailable or timed out"
+							break actions
+						}
+						if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						repeatEffect = true
 						break
 					}
 					wantedMode := uint64(0x2e0)
