@@ -2226,8 +2226,20 @@ requests:
 						}
 						break
 					}
-					decorativeLoadTransition := len(ui.Widgets) == 0 && len(ui.Unsupported) == 0 || len(ui.Widgets) == 1 && ui.Widgets[0].Index == 0 && ui.Widgets[0].Flags == 17 && ui.Widgets[0].Kind == 6 && ui.Widgets[0].Source == 0x4794a0 && ui.Widgets[0].Ready == 0 && ui.Widgets[0].Text == "" && ui.Widgets[0].Selection == nil && ui.Widgets[0].Rows == nil && ui.Widgets[0].ImageTexture == "" && ui.Widgets[0].Unsupported && reflect.DeepEqual(ui.Widgets[0].UnsupportedGlyphLabelHex, []string{"69636f6e3530"}) && reflect.DeepEqual(ui.Unsupported, []string{"native glyph label is not charN"})
-					if request.Operation == "load-saved" && effect == "card-load" && fileSelected && fileDialogSeen && expectedLoad != nil && reflect.DeepEqual(ui.Saved, *expectedLoad) && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.YesNo == nil && decorativeLoadTransition {
+					passiveLoadWidgets := true
+					for _, widget := range ui.Widgets {
+						moveRow := !widget.Unsupported && widget.Source == scenarioData.MoveSource && widget.Flags&3 == 1 && widget.Kind == 0
+						if widget.Ready != 0 || (widget.Selection != nil || widget.Rows != nil) && !moveRow || widget.Unsupported && (widget.Selection != nil || widget.Rows != nil) {
+							passiveLoadWidgets = false
+						}
+						for _, prefix := range scenarioData.Prompts {
+							passiveLoadWidgets = passiveLoadWidgets && !strings.HasPrefix(widget.Text, prefix)
+						}
+					}
+					passiveLoadTransition := passiveLoadWidgets && request.Operation == "load-saved" && effect == "card-load" && fileSelected && fileDialogSeen && expectedLoad != nil && reflect.DeepEqual(ui.Saved, *expectedLoad) &&
+						(ui.Headers["mode"] == scenarioData.Reload.BootMode || ui.Headers["mode"] == 0x260) && ui.Headers["save_kind"] == 0 && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.YesNo == nil &&
+						(ui.Headers["board_options"] == 0 || ui.Headers["board_options"] == 5) && ui.Headers["board_handle"] == 0
+					if passiveLoadTransition {
 						if repeats >= row.CardAttempts {
 							step.Reason = "source card UI unavailable or timed out"
 							break actions
