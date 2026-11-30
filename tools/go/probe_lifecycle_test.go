@@ -1767,7 +1767,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(fields["native_settings"], &nativeSettings) != nil || json.Unmarshal(fields["native_settings_cases"], &nativeCases) != nil || len(nativeCases) != 30 {
 		t.Fatal("literal native settings oracle")
 	}
-	for _, version := range []string{"missing", "1", "blank", "0", "2", "case", "duplicate", "repeat-ui", "crlf", "prelaunch-cap", "cache-grants"} {
+	for _, version := range []string{"missing", "1", "blank", "0", "2", "case", "duplicate", "repeat-ui", "crlf", "prelaunch-cap", "prelaunch-pending-cap", "cache-grants"} {
 		row := nativeCases[0]
 		row.Name, row.Backend, row.From, row.To, row.Error = "flatpak-version-"+version, "event-sink", "", "", ""
 		row.Flatpak, row.PrivateSettings = true, version == "missing" || version == "1" || version == "repeat-ui" || version == "crlf"
@@ -1791,6 +1791,8 @@ func TestProbeLifecycle(t *testing.T) {
 			row.From, row.To, row.Reason = "[UI]\n", "[UI]\nSettingsVersion=1\n[UI]\n", "pad service failed: "
 		case "prelaunch-cap":
 			row.PrivateSettings, row.Reason = true, "effect completion publication failed"
+		case "prelaunch-pending-cap":
+			row.PrivateSettings, row.Reason = true, "pending effect publication failed: artifact ordinary capacity exceeded; only reserved finalization remains available"
 		case "cache-grants":
 			row.PrivateSettings, row.Reason = true, "artifact ordinary capacity exceeded"
 		}
@@ -1798,6 +1800,7 @@ func TestProbeLifecycle(t *testing.T) {
 	}
 	for _, row := range nativeCases {
 		prelaunchCap := row.Name == "flatpak-version-prelaunch-cap"
+		prelaunchPendingCap := row.Name == "flatpak-version-prelaunch-pending-cap"
 		cacheGrants := row.Name == "flatpak-version-cache-grants"
 		candidate := profile
 		candidate.PadBackend = row.Backend
@@ -1836,18 +1839,22 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			candidate.Root = filepath.Join(project, "generated", strings.Repeat("r", 96))
-			if prelaunchCap || cacheGrants {
+			if prelaunchCap || prelaunchPendingCap || cacheGrants {
 				candidate.Root = filepath.Join(project, "generated", "cap")
 			}
-			if !prelaunchCap && !cacheGrants && len(filepath.Join(candidate.Root, "pad.sock")) <= 107 {
+			if !prelaunchCap && !prelaunchPendingCap && !cacheGrants && len(filepath.Join(candidate.Root, "pad.sock")) <= 107 {
 				t.Fatal("preparation test must refuse before any launcher through the Unix pathname bound")
 			}
 			if err := os.Mkdir(candidate.Root, 0700); err != nil {
 				t.Fatal(err)
 			}
-			if prelaunchCap {
+			if prelaunchCap || prelaunchPendingCap {
 				candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 60, MaxRetainedFrames: 16, MaxManagedFiles: 64, MaxManagedBytes: 256 << 20, MaxJournalBytes: 1 << 20}
-				for index := 0; index < 45; index++ {
+				ownedFiles := 45
+				if prelaunchPendingCap {
+					ownedFiles--
+				}
+				for index := 0; index < ownedFiles; index++ {
 					if err := os.WriteFile(filepath.Join(candidate.Root, fmt.Sprintf("owned-%02d", index)), []byte("x"), 0600); err != nil {
 						t.Fatal(err)
 					}
@@ -1881,6 +1888,8 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Fatalf("%s preparation: %+v %v", row.Name, result, err)
 		} else if prelaunchCap && result.Steps[0].Reason == row.Reason {
 			t.Fatalf("%s masked the artifact publication cause", row.Name)
+		} else if prelaunchPendingCap && result.Steps[0].Reason != row.Reason {
+			t.Fatalf("%s pending publication cause differs: %s", row.Name, result.Steps[0].Reason)
 		}
 		for _, name := range []string{"pad.sock", "pad-events.bin", "pad-device.json", "child-epoch-0.log", "owned.json"} {
 			if row.PrivateSettings && (name == "pad-events.bin" || name == "pad-device.json") {
@@ -1901,7 +1910,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			actual, err := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "inis", "PCSX2.ini"))
 			expectedEffects := []string{"prepare"}
-			if prelaunchCap || cacheGrants {
+			if prelaunchCap || prelaunchPendingCap || cacheGrants {
 				expectedEffects = append(expectedEffects, "pad")
 			}
 			proof := result.Steps[0].Evidence
@@ -1911,9 +1920,18 @@ func TestProbeLifecycle(t *testing.T) {
 			if err != nil || string(actual) != expected || !slices.Equal(result.Steps[0].Effects, expectedEffects) {
 				t.Fatal(row.Name, "private Flatpak version output differs or reached launch", err, result.Steps[0])
 			}
-			if prelaunchCap {
+			if prelaunchCap || prelaunchPendingCap {
 				if result.Steps[1].Reason != "safe stop requires an established owned child" || result.Status != "INCOMPLETE" {
 					t.Fatal("actual prelaunch failure changed its stop refusal", result.Steps[1])
+				}
+				if prelaunchPendingCap {
+					padComplete := filepath.Join(candidate.Root, "receipts", candidate.Requests[0].Nonce+"-01-pad.complete.json")
+					launchPending := filepath.Join(candidate.Root, "receipts", candidate.Requests[0].Nonce+"-02-launch.pending.json")
+					_, padErr := os.Lstat(padComplete)
+					_, launchErr := os.Lstat(launchPending)
+					if padErr != nil || !os.IsNotExist(launchErr) {
+						t.Fatal("pending capacity fault did not follow durable pad completion", padErr, launchErr)
+					}
 				}
 			}
 		} else if row.Flatpak {

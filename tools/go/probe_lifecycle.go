@@ -1057,7 +1057,7 @@ requests:
 			}
 			if err := writeProbeArtifact(artifactBudget, artifactClass, filepath.Join(receiptDir, effectBase+".pending.json"), bytes.NewReader(pendingData), int64(len(pendingData)), fmt.Sprintf("%x", sha256.Sum256(pendingData)), 0600); err != nil {
 				if request.Operation != "stop" || frameRun == nil {
-					step.Reason = "pending effect publication failed"
+					step.Reason = fmt.Sprintf("pending effect publication failed: %v", err)
 					break
 				}
 				stopPublicationErr = errors.Join(stopPublicationErr, err)
