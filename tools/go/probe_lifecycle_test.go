@@ -5321,3 +5321,29 @@ func TestProbeLifecycle(t *testing.T) {
 		})
 	}
 }
+
+func TestProbeRendererTransitionGatesOrdinaryCapture(t *testing.T) {
+	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	policy := ProbeFramePolicy{MaxRunSeconds: 90}
+	profile := ProbeLifecycleProfile{Frames: &policy}
+	state := ProbeFrameRun{
+		Policy:       policy,
+		Ready:        true,
+		Started:      now.Add(-time.Second),
+		EpochStarted: now.Add(-time.Second),
+		NextAttempt:  now.Add(-time.Millisecond),
+		NextHealth:   now.Add(time.Second),
+		NextStorage:  now.Add(time.Second),
+	}
+
+	state.OrdinaryCaptureInhibited = true
+	if err := sampleProbeFrame(profile, nil, &state, now); err != nil || !state.OrdinaryCaptureInhibited || state.Summary.Attempts != 0 {
+		t.Fatal("reset transition admitted ordinary capture", err, state.Summary)
+	}
+
+	state.OrdinaryCaptureInhibited = false
+	err := sampleProbeFrame(profile, nil, &state, now)
+	if err == nil || err.Error() != "frame sampler lacks its admitted accounting/journal owner" || state.OrdinaryCaptureInhibited {
+		t.Fatal("verified warm transition did not resume overdue ordinary capture", err, state.Summary)
+	}
+}

@@ -3766,6 +3766,9 @@ requests:
 					} else if slices.Contains(table.WarmWidths, width) {
 						value := width
 						step.WidthAfter = &value
+						if effect == "verify-warm" && frameRun != nil {
+							frameRun.OrdinaryCaptureInhibited = false
+						}
 						verified = true
 						break
 					}
@@ -3827,12 +3830,12 @@ requests:
 				}
 				_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
 				command, settle := table.WarmCommand, table.WarmSettleMS
+				if frameRun != nil {
+					// Renderer transitions must not race the ordinary F8 sampler.
+					frameRun.OrdinaryCaptureInhibited = true
+				}
 				if effect == "toggle-pause" {
 					command, settle = table.PauseCommand, table.PauseSettleMS
-					if frameRun != nil {
-						// ACK proves input, not renderer progress. Resume needs owned RUNNING.
-						frameRun.OrdinaryCaptureInhibited = true
-					}
 				}
 				submitStarted := time.Now()
 				_, sendErr := io.Copy(connection, strings.NewReader(command))
