@@ -62,6 +62,8 @@ type ProbeArtifactBudget struct {
 	finalizing                                         bool
 }
 
+var probeArtifactFinalSettingsAckHook func()
+
 // accountProbeArtifacts inventories only pinned private roots and exact native
 // files. Exposure is the per-path maximum of observed bytes and reserved final
 // bytes, including files whose disappearance has not been acknowledged. Commit
@@ -640,15 +642,26 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		}
 	}
 	if settingsPath != "" {
-		prior := current[settingsPath]
-		info, err := os.Lstat(settingsPath)
-		if err != nil || !os.SameFile(prior, info) || prior.Size() != info.Size() || prior.ModTime() != info.ModTime() || prior.Mode() != info.Mode() {
-			return fmt.Errorf("native settings changed before accounting acknowledgment")
+		if probeArtifactFinalSettingsAckHook != nil {
+			probeArtifactFinalSettingsAckHook()
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 {
-			return fmt.Errorf("native settings ownership changed before acknowledgment")
+		var info os.FileInfo
+		for attempt := 0; attempt < 2; attempt++ {
+			fresh, err := os.Lstat(settingsPath)
+			if err != nil {
+				return fmt.Errorf("native settings changed before accounting acknowledgment")
+			}
+			info, err = validateProbeNativeSettings(budget.NativeSettings, fresh)
+			if err == nil {
+				break
+			}
+			if attempt != 0 || !strings.Contains(err.Error(), "identities differ") && !strings.Contains(err.Error(), "stable readback differs") {
+				return err
+			}
 		}
+		current[settingsPath] = info
+		observed[settingsPath] = info
+		held[settingsPath] = max(held[settingsPath], uint64(info.Size()))
 		if settingsTemp != "" {
 			info, err := os.Lstat(settingsTemp)
 			if err != nil || !os.SameFile(current[settingsTemp], info) || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() < 0 || info.Size() > 1<<20 {

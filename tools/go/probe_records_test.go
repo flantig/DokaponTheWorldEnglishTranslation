@@ -188,7 +188,7 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatal("archived epoch log remained mutable")
 		}
 	}
-	for _, fault := range []string{"overlap", "append-shrink", "commit-no-proof", "commit-hash", "commit-inode", "release-present", "release-absent", "ordinary-files", "ordinary-bytes", "finalizer-files", "finalizer-bytes", "finalizer-reserved", "native-growth", "native-overflow", "native-settings", "symlink", "hardlink", "snapshot-release", "snapshot-commit", "snapshot-extra", "snapshot-baseline", "snapshot-unremoved", "finalizer-after-overage", "finalizer-after-files", "native-socket", "foreign-socket", "retire-no-proof", "retire-wrong-inode", "retire-replaced", "retire-overage", "retire-overage-ordinary", "retire-before-launch", "directory-bound", "large-maxfiles", "settings-open-identity", "settings-rename", "settings-temp", "settings-key", "settings-missing", "settings-extra", "settings-alias", "settings-parent", "settings-symlink", "settings-hardlink", "settings-size", "settings-rollback", "settings-temp-cap", "settings-pad-retire", "settings-prelaunch-temp", "settings-temp-dir", "vulkan-growth", "vulkan-replace", "vulkan-directory", "vulkan-socket", "vulkan-sibling", "vulkan-parent", "playtime-replace", "playtime-directory", "playtime-socket", "playtime-sibling", "playtime-parent", "playtime-oversize", "playtime-symlink", "playtime-hardlink"} {
+	for _, fault := range []string{"overlap", "append-shrink", "commit-no-proof", "commit-hash", "commit-inode", "release-present", "release-absent", "ordinary-files", "ordinary-bytes", "finalizer-files", "finalizer-bytes", "finalizer-reserved", "native-growth", "native-overflow", "native-settings", "symlink", "hardlink", "snapshot-release", "snapshot-commit", "snapshot-extra", "snapshot-baseline", "snapshot-unremoved", "finalizer-after-overage", "finalizer-after-files", "native-socket", "foreign-socket", "retire-no-proof", "retire-wrong-inode", "retire-replaced", "retire-overage", "retire-overage-ordinary", "retire-before-launch", "directory-bound", "large-maxfiles", "settings-open-identity", "settings-rename", "settings-temp", "settings-key", "settings-missing", "settings-extra", "settings-alias", "settings-parent", "settings-symlink", "settings-hardlink", "settings-size", "settings-rollback", "settings-temp-cap", "settings-pad-retire", "settings-prelaunch-temp", "settings-temp-dir", "settings-ack-rename", "settings-ack-key", "settings-ack-mode", "vulkan-growth", "vulkan-replace", "vulkan-directory", "vulkan-socket", "vulkan-sibling", "vulkan-parent", "playtime-replace", "playtime-directory", "playtime-socket", "playtime-sibling", "playtime-parent", "playtime-oversize", "playtime-symlink", "playtime-hardlink"} {
 		root := t.TempDir()
 		if err := os.Chmod(root, 0700); err != nil {
 			t.Fatal(err)
@@ -339,12 +339,39 @@ func TestProbeRecords(t *testing.T) {
 				}
 			}
 			claimsBefore, activeBefore, nativeBefore := maps.Clone(budget.claims), maps.Clone(budget.active), maps.Clone(budget.NativeFiles)
+			var ackReplacement os.FileInfo
+			if strings.HasPrefix(fault, "settings-ack-") {
+				probeArtifactFinalSettingsAckHook = func() {
+					replacement := normalized
+					mode := os.FileMode(0600)
+					if fault == "settings-ack-key" {
+						replacement = strings.Replace(replacement, "PINESlot = 28094", "PINESlot = 28011", 1)
+					} else if fault == "settings-ack-mode" {
+						mode = 0644
+					}
+					fresh := config + ".FINAL1"
+					if err := os.WriteFile(fresh, []byte(replacement), mode); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Chmod(fresh, mode); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Rename(fresh, config); err != nil {
+						t.Fatal(err)
+					}
+					ackReplacement, err = os.Lstat(config)
+					if err != nil {
+						t.Fatal(err)
+					}
+					probeArtifactFinalSettingsAckHook = nil
+				}
+			}
 			requested := []ProbeArtifactClaim(nil)
 			if fault == "settings-rollback" {
 				requested = []ProbeArtifactClaim{{ID: "", Path: config}}
 			}
 			err = accountProbeArtifacts(&budget, probeArtifactReserve, requested)
-			refused := fault != "settings-rename" && fault != "settings-temp" && fault != "settings-pad-retire"
+			refused := fault != "settings-rename" && fault != "settings-temp" && fault != "settings-pad-retire" && fault != "settings-ack-rename"
 			if (err != nil) != refused {
 				t.Fatal(fault, "settings replacement admission", err)
 			}
@@ -360,8 +387,11 @@ func TestProbeRecords(t *testing.T) {
 				}
 				continue
 			}
-			if os.SameFile(before, budget.observed[config]) || policy.Prepared.ExpectedSHA256 != fmt.Sprintf("%x", sha256.Sum256(initial)) || budget.claims[reservation.ID].MaxFinalBytes != 1<<20 {
+			if os.SameFile(before, budget.observed[config]) || !os.SameFile(policy.Prepared.ExpectedInfo, before) || policy.Prepared.ExpectedSHA256 != fmt.Sprintf("%x", sha256.Sum256(initial)) || budget.claims[reservation.ID].MaxFinalBytes != 1<<20 {
 				t.Fatal("normalized replacement lost original proof or destination capacity")
+			}
+			if fault == "settings-ack-rename" && !os.SameFile(ackReplacement, budget.observed[config]) {
+				t.Fatal("final acknowledged replacement identity was not published")
 			}
 			if fault == "settings-temp" && budget.held[temporary] != uint64(len("partial save")) {
 				t.Fatal("renamed temporary exposure was silently retired")
