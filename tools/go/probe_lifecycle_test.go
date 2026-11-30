@@ -142,9 +142,17 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 	watchExit := exitMarker != ""
 	replacePeer := slices.Contains(os.Args, "replace-peer")
+	removePeer := slices.Contains(os.Args, "remove-peer")
 	toggleTimeout := slices.Contains(os.Args, "toggle-timeout")
 	watchSample, modeReads, seenPause := 0, 0, 0
 	vmStatus := uint32(0)
+	verifyStatusDelay := slices.Contains(os.Args, "verify-status-delay")
+	verifyStatusStuck := slices.Contains(os.Args, "verify-status-stuck")
+	verifyStatusExit := slices.Contains(os.Args, "verify-status-exit")
+	verifyStatusReads := 0
+	if verifyStatusDelay || verifyStatusStuck || verifyStatusExit {
+		vmStatus = 1
+	}
 	acquisitionRetry := slices.Contains(os.Args, "acquisition-retry")
 	acquisitionReceiptBound := slices.Contains(os.Args, "acquisition-receipt-bound")
 	acquisitionUnexplained := slices.Contains(os.Args, "acquisition-unexplained")
@@ -498,6 +506,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := os.WriteFile(socketPath, []byte("foreign replacement"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if removePeer {
+				removePeer = false
+				listener.SetUnlinkOnClose(false)
+				if err := os.Remove(socketPath); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1676,6 +1691,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 			if reply == nil {
 				switch {
 				case bytes.Equal(payload, []byte{15}):
+					verifyStatusReads++
+					if verifyStatusDelay && verifyStatusReads >= 3 {
+						vmStatus = 0
+					}
+					if verifyStatusExit && verifyStatusReads == 1 {
+						time.AfterFunc(5*time.Millisecond, func() { os.Exit(23) })
+					}
 					events, _ := os.ReadFile(filepath.Join(root, "pad-events.bin"))
 					pauses := 0
 					for offset := 0; offset+24 <= len(events); offset += 24 {
@@ -3871,6 +3893,47 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 		})
 	}
+	t.Run("launch-verify", func(t *testing.T) {
+		for _, row := range []struct {
+			name      string
+			timeoutMS int
+			args      []string
+		}{{"delay", 1000, []string{"verify-status-delay"}}, {"stuck", 250, []string{"verify-status-stuck"}}, {"exit", 1000, []string{"verify-status-exit"}}, {"pine-disappear", 1000, []string{"verify-status-stuck", "remove-peer"}}} {
+			candidate := profile
+			candidate.Root = t.TempDir()
+			_ = os.Chmod(candidate.Root, 0700)
+			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), row.args...)
+			candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
+			candidate.ReadyTimeoutMS = row.timeoutMS
+			input, _ := json.Marshal(candidate)
+			result, runErr := runProbeLifecycle(input)
+			if runErr != nil || len(result.Steps) != 2 {
+				t.Fatalf("launch verify %s lifecycle: %+v %v", row.name, result, runErr)
+			}
+			initial, stop := result.Steps[0], result.Steps[1]
+			if stop.Status != "COMPLETED" {
+				t.Fatalf("launch verify %s lost owned stop: %+v", row.name, stop)
+			}
+			switch row.name {
+			case "delay":
+				if initial.Status != "COMPLETED" || initial.LaunchVerifyAttempts != 3 || initial.LaunchVerifyStatus == nil || *initial.LaunchVerifyStatus != 0 || initial.LaunchVerifyElapsedMS < 2*50 {
+					t.Fatalf("launch verify did not poll nonzero status into running: %+v", initial)
+				}
+			case "stuck":
+				if initial.Status != "UNKNOWN" || initial.Reason != "owned VM status did not reach running before launch ready deadline" || initial.LaunchVerifyAttempts < 2 || initial.LaunchVerifyStatus == nil || *initial.LaunchVerifyStatus != 1 || initial.LaunchVerifyElapsedMS < 50 || initial.LaunchVerifyElapsedMS >= int64(row.timeoutMS) {
+					t.Fatalf("launch verify nonzero timeout differs: %+v", initial)
+				}
+			case "exit":
+				if initial.Status != "UNKNOWN" || initial.Reason == "owned VM status did not reach running before launch ready deadline" || initial.LaunchVerifyAttempts != 1 || initial.LaunchVerifyStatus == nil || *initial.LaunchVerifyStatus != 1 || initial.LaunchVerifyElapsedMS >= int64(row.timeoutMS) {
+					t.Fatalf("launch verify identity drift was not immediate: %+v", initial)
+				}
+			case "pine-disappear":
+				if initial.Status != "UNKNOWN" || initial.Reason != "owned PINE endpoint identity unavailable after launch status" || initial.LaunchVerifyAttempts != 1 || initial.LaunchVerifyStatus == nil || *initial.LaunchVerifyStatus != 1 || initial.LaunchVerifyElapsedMS >= int64(row.timeoutMS) {
+					t.Fatalf("launch verify PINE disappearance was not immediate: %+v", initial)
+				}
+			}
+		}
+	})
 	t.Run("baseline", func(t *testing.T) {
 		// Exercise split ownership with only our known fixture PID, never host enumeration.
 		for _, controllerLoss := range []bool{false, true} {

@@ -3610,6 +3610,8 @@ requests:
 				}
 				var previousProgress []uint64
 				verified := false
+				verifyStarted := time.Now()
+				launchStatusReady := false
 				for polls := 0; polls < pollLimit && time.Now().Before(deadline); polls++ {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_child", Root: profile.Root}, processes.Native.PID, processes.Native, profile.Program.SHA256); err != nil {
 						step.Reason = err.Error()
@@ -3694,6 +3696,10 @@ requests:
 					if pinePath == filepath.Join(profile.Root, "peer.sock") {
 						peerSocket, err = os.Lstat(pinePath)
 						if err != nil || peerSocket.Mode()&os.ModeSocket == 0 {
+							if effect == "verify" && step.LaunchVerifyAttempts > 0 {
+								step.Reason = "owned PINE endpoint identity unavailable after launch status"
+								break actions
+							}
 							if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {
 								step.Reason = err.Error()
 								break actions
@@ -3703,6 +3709,10 @@ requests:
 					}
 					connection, err := net.DialTimeout("unix", pinePath, 100*time.Millisecond)
 					if err != nil {
+						if effect == "verify" && step.LaunchVerifyAttempts > 0 {
+							step.Reason = "owned PINE endpoint dial failed after launch status"
+							break actions
+						}
 						if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {
 							step.Reason = err.Error()
 							break actions
@@ -3733,6 +3743,25 @@ requests:
 						processes.PeerSocket = peerSocket
 					}
 					status, err := exchangeProbeFrame(connection, []byte{5, 0, 0, 0, 15}, 9)
+					if err == nil && effect == "verify" {
+						vmStatus := binary.LittleEndian.Uint32(status[5:])
+						step.LaunchVerifyAttempts++
+						value := vmStatus
+						step.LaunchVerifyStatus = &value
+						step.LaunchVerifyElapsedMS = time.Since(verifyStarted).Milliseconds()
+						launchStatusReady = vmStatus == 0
+						if vmStatus != 0 {
+							_ = connection.Close()
+							wait := min(time.Duration(table.StatusPollMS)*time.Millisecond, time.Until(deadline))
+							if wait > 0 {
+								if err := waitProbeFrame(profile, &journal, frameRun, wait); err != nil {
+									step.Reason = err.Error()
+									break actions
+								}
+							}
+							continue
+						}
+					}
 					readSet := table.WatchReads[:1]
 					if watch {
 						readSet = table.WatchReads
@@ -3780,7 +3809,7 @@ requests:
 					readEnded := time.Now()
 					_ = connection.Close()
 					if err != nil {
-						if watch || statusOnly {
+						if watch || statusOnly || effect == "verify" {
 							step.Reason = "owned observation failed: " + err.Error()
 							break actions
 						}
@@ -3982,7 +4011,12 @@ requests:
 					}
 				}
 				if !verified {
-					step.Reason = "owned boot/quiescence observation timed out"
+					if effect == "verify" && !launchStatusReady && step.LaunchVerifyAttempts > 0 {
+						step.LaunchVerifyElapsedMS = time.Since(verifyStarted).Milliseconds()
+						step.Reason = "owned VM status did not reach running before launch ready deadline"
+					} else {
+						step.Reason = "owned boot/quiescence observation timed out"
+					}
 					break actions
 				}
 			case "reset", "toggle-pause":

@@ -143,6 +143,9 @@ type ProbeLifecycleStep struct {
 	Effects                 []string              `json:"effects"`
 	VMStatusBefore          *uint32               `json:"vm_status_before,omitempty"`
 	VMStatusAfter           *uint32               `json:"vm_status_after,omitempty"`
+	LaunchVerifyAttempts    int                   `json:"launch_verify_attempts,omitempty"`
+	LaunchVerifyStatus      *uint32               `json:"launch_verify_status,omitempty"`
+	LaunchVerifyElapsedMS   int64                 `json:"launch_verify_elapsed_ms,omitempty"`
 	Memory                  *ProbeMemoryReport    `json:"memory,omitempty"`
 	Samples                 int                   `json:"samples,omitempty"`
 	Repeated                int                   `json:"repeated,omitempty"`
