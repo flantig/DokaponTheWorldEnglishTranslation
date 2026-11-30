@@ -1761,6 +1761,28 @@ requests:
 					break actions
 				}
 				loading := effect == "wait-terminal" || effect == "select-continue" || effect == "select-newgame" || effect == "front-end" || effect == "card-preview" || effect == "preview-dwell" || effect == "card-load" || effect == "card-prepare-load" || effect == "card-load-prepared" || effect == "ack-preparation-image"
+				var quietLoadFileMenu *ProbeUIWidget
+				quietLoadFileScreen := request.Operation == "load-saved" && (effect == "select-continue" || effect == "card-preview")
+				quietLoadFileWidgets := quietLoadFileScreen
+				if quietLoadFileScreen {
+					for index := range ui.Widgets {
+						widget := &ui.Widgets[index]
+						switch {
+						case widget.Source == scenarioData.Reload.FileMenuSource:
+							if quietLoadFileMenu != nil || widget.Index <= 0 || widget.Unsupported || widget.Flags != 1 || widget.Kind != 0 || widget.Ready != 0 || widget.Selection == nil || *widget.Selection > 2 || !strings.HasPrefix(widget.Text, "File") {
+								quietLoadFileScreen = false
+							}
+							quietLoadFileMenu = widget
+						case !widget.Unsupported && widget.Index == 0 && widget.Flags == 21 && widget.Kind == 14 && widget.Source == 0 && widget.Ready == 0 && widget.Text == "" && widget.Selection == nil:
+						case widget.Source == scenarioData.Reload.BootMessageSource && widget.Flags == 1 && widget.Kind == 0 && widget.Ready == 0 && widget.Selection == nil && strings.HasPrefix(widget.Text, scenarioData.Reload.PreviewPrefix):
+							// Decorative saved summary is not input authority.
+						default:
+							quietLoadFileScreen = false
+						}
+					}
+					quietLoadFileWidgets = quietLoadFileScreen
+					quietLoadFileScreen = quietLoadFileScreen && quietLoadFileMenu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["save_kind"] == 0 && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == uint64(quietLoadFileMenu.Index) && ui.YesNo == nil
+				}
 				if !loading && effect != "wait-advance" && (ui.Headers["current"] != uint64(scenarioActor) || *ui.Saved.Players[scenarioActor].Control != 0) {
 					step.Reason = "source human actor changed"
 					break actions
@@ -1923,36 +1945,17 @@ requests:
 					if request.Operation == "load-saved" {
 						// Header acquisition precedes widgets. A post-ACK transition is
 						// only a reason to reread, never another confirmation or preview.
-						var fileMenu *ProbeUIWidget
-						quietFileScreen := true
 						headerOnlyChoice := ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Widget == nil && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0
-						for index := range ui.Widgets {
-							widget := &ui.Widgets[index]
-							switch {
-							case widget.Source == scenarioData.Reload.FileMenuSource:
-								if fileMenu != nil || widget.Index <= 0 || widget.Unsupported || widget.Flags != 1 || widget.Kind != 0 || widget.Ready != 0 || widget.Selection == nil || *widget.Selection > 2 || !strings.HasPrefix(widget.Text, "File") {
-									quietFileScreen = false
-								}
-								fileMenu = widget
-							case !widget.Unsupported && widget.Index == 0 && widget.Flags == 21 && widget.Kind == 14 && widget.Source == 0 && widget.Ready == 0 && widget.Text == "" && widget.Selection == nil:
-							case widget.Source == scenarioData.Reload.BootMessageSource && widget.Flags == 1 && widget.Kind == 0 && widget.Ready == 0 && widget.Selection == nil && strings.HasPrefix(widget.Text, scenarioData.Reload.PreviewPrefix):
-								// Decorative saved summary may contain source glyph labels.
-							default:
-								quietFileScreen = false
-							}
+						if quietLoadFileScreen {
+							break
 						}
-						if quietFileScreen && fileMenu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["save_kind"] == 0 && ui.Headers["mc_phase"] == 0 {
-							if ui.YesNo == nil && ui.Headers["mc_dialog"] == 0 && ui.Headers["file_widget"] == uint64(fileMenu.Index) {
-								break
+						if quietLoadFileWidgets && quietLoadFileMenu != nil && checkingAcknowledged && headerOnlyChoice && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["save_kind"] == 0 && ui.Headers["mc_dialog"] == 1 && ui.Headers["mc_phase"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.Headers["message_widget"] == uint64(quietLoadFileMenu.Index) {
+							repeatEffect = true
+							if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+								step.Reason = err.Error()
+								break actions
 							}
-							if checkingAcknowledged && headerOnlyChoice && ui.Headers["mc_dialog"] == 1 && ui.Headers["file_widget"] == 0xffffffff && ui.Headers["message_widget"] == uint64(fileMenu.Index) {
-								repeatEffect = true
-								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
-									step.Reason = err.Error()
-									break actions
-								}
-								break
-							}
+							break
 						}
 					}
 					if request.Operation == "load-saved" && (checkingAcknowledged && !checkingScreen || !startup && menu == nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["file_widget"] != 0) {
@@ -2091,6 +2094,12 @@ requests:
 					// The acknowledged Save-tab Circle enters card(), which can
 					// begin with creation I/O/dialogs before any file menu exists.
 				case "card-save", "card-preview", "card-load", "card-prepare-load", "card-load-prepared", "select-file":
+					if request.Operation == "load-saved" && effect == "card-preview" {
+						if !quietLoadFileScreen {
+							step.Reason = "source file menu unavailable"
+							break actions
+						}
+					}
 					if effect == "select-file" && (ui.Headers["mc_dialog"] != 0 || ui.Headers["save_kind"] != 1 || scenarioSaved == nil || !reflect.DeepEqual(ui.Saved, *scenarioSaved)) {
 						step.Reason = "saved file selection requires unchanged owned payload and a non-dialog Save FILE menu"
 						break actions
@@ -2198,6 +2207,9 @@ requests:
 					wantedMode := uint64(0x2e0)
 					if effect != "card-save" && effect != "select-file" {
 						wantedMode = 0x260
+					}
+					if request.Operation == "load-saved" && effect == "card-preview" {
+						wantedMode = scenarioData.Reload.BootMode
 					}
 					if repeats >= row.CardAttempts || ui.Headers["mode"] != wantedMode {
 						step.Reason = "source card UI unavailable or timed out"
