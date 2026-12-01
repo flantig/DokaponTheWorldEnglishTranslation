@@ -23,17 +23,23 @@ var (
 // transitions applied, so any other header, widget or warning change refuses.
 //
 // Stages, in route order:
-//   - "source": File 1 highlighted above New File, with the loaded story summary.
-//   - "selected": the one acknowledged DOWN moved the cursor to New File (NODATA).
-//   - "complete": the Savecomplete prompt, with File 2 added after the same File 1 row.
-//   - "returned": the prompt is dismissed and the rows still equal createdRows.
+//   - "source": File 1 highlighted above New File, with the loaded story summary
+//     and its icon warnings.
+//   - "selected": the one acknowledged DOWN moved the cursor to New File. The
+//     summary reads NODATA and the icon warnings are gone.
+//   - "complete": the Savecomplete prompt is the message widget, the summary is
+//     still NODATA, and File 2 is added after the same File 1 row.
+//   - "returned": the prompt is dismissed but stays the message widget, the story
+//     summary and its icon warnings are back, and the rows equal createdRows.
 //
 // previewPrefix, summarySource and menuSource are the scenario recipe's facts.
 // Callers pass originalRows as first observed, and createdRows as first populated.
+// Dialogs between "selected" and "complete" are not matched here: the shared
+// card prompt handling in runProbeLifecycle owns them.
 //
-// It fails closed: a nil or malformed checked screen, rows other than one File 1
-// plus New File, an unknown stage, or any inequality all return false, and both
-// callers then stop without sending input.
+// It fails closed: a nil checked screen or one without headers or nine widgets,
+// rows other than one File 1 plus New File, an unknown stage, or any inequality
+// all return false, and the caller then sends no input for that screen.
 //
 // This is a separate method because both call sites in runProbeLifecycle need the
 // same expectation for four stages, and that function is already very large.
@@ -42,7 +48,7 @@ var (
 // derived from a per-run Checking screen and carry run-specific file stamps and
 // summary text that a static widget table cannot express.
 func (ui ProbeUIState) matchesFile2Creation(checked *ProbeUIState, stage, originalRows, createdRows, previewPrefix string, summarySource, menuSource uint64) bool {
-	if checked == nil || len(checked.Widgets) != 9 || len(ui.Widgets) < 8 || !probeOnlyFile1.MatchString(originalRows) {
+	if checked == nil || checked.Headers == nil || len(checked.Widgets) != 9 || len(ui.Widgets) < 8 || !probeOnlyFile1.MatchString(originalRows) {
 		return false
 	}
 	expected := *checked

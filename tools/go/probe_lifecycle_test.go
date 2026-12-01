@@ -737,11 +737,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 										overwriting = !bytes.Equal(card[offset:offset+2052], make([]byte, 2052))
 									}
 								}
-								if !createFile2 || fileCursor != 1 || createDowns != 1 {
-									break
+								if createFile2 && fileCursor == 1 && createDowns == 1 {
+									// The empty row asks the numberless new-file question before it saves.
+									scenarioStage, yesNoCursor = 3, 0
 								}
-								// In the historical empty-row route the selection CIRCLE creates the file.
-								fallthrough
 							case 3:
 								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
 								if choiceVariant == "header-yes-widget-no" && yesNoCursor != 0 {
@@ -1279,6 +1278,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					if choiceVariant == "target-save-new" {
 						texts[2] = "Savetoanewfile2?"
+					}
+					if createFile2 && scenarioStage == 3 {
+						texts[2] = "Savetoanewfile?"
 					}
 					if sequenceRun > 0 && scenarioStage == 3 && overwriting {
 						texts[2] = "OverwriteFile" + strconv.Itoa(fileCursor+1) + "andsave?"
@@ -3965,7 +3967,7 @@ func TestProbeLifecycle(t *testing.T) {
 							t.Fatalf("creation navigation: loaded=%q down=%q selected=%q: %s", loaded, down, selected, scenario.Reason)
 						}
 						if privateErr != nil || sourceErr != nil || !bytes.Equal(source, savedCard) || len(private) != len(source) || !bytes.Equal(private[:2060], source[:2060]) || bytes.Equal(private[2060:], source[2060:]) == picksRow || fmt.Sprintf("%x", sha256.Sum256(private)) != stop.CardAfter {
-							t.Fatal("creation altered the wrong controlled card or File1", privateErr, sourceErr)
+							t.Fatal("creation altered the wrong controlled card or File1", privateErr, sourceErr, scenario.Reason)
 						}
 						paths, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", "3-scenario-*-card-save*.complete.json"))
 						// The first receipt has no repeat suffix. Equal-length suffixes are already lexical.
@@ -4003,7 +4005,8 @@ func TestProbeLifecycle(t *testing.T) {
 						}
 						wantButtons := []string{"CIRCLE", "DOWN"}
 						if picksRow {
-							wantButtons = append(wantButtons, "CIRCLE")
+							// Select New File, then confirm its numberless question.
+							wantButtons = append(wantButtons, "CIRCLE", "CIRCLE")
 						}
 						if variant == "direct-human-loaded-file2-create" {
 							wantButtons = append(wantButtons, "CIRCLE")
