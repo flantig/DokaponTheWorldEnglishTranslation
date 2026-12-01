@@ -614,6 +614,28 @@ captioned sheets. Each step uses the existing `--source`, `--texture-profile`,
 the native-font build and existing bundled caption font. Both sheets match the
 archived pixels; PNG compression is separate from pixel equality.
 
+To paint the cells directly on a PNG background, use `operation: "render_png"`
+in a texture profile. Keep the same `render` recipe and pin the background PNG
+by size and SHA-256. The result keeps the source dimensions and RGBA pixels
+outside the authored regions, including RGB under transparent pixels. Use the
+same font and registry paths relative to the new profile. For the seven-day
+fixture, run these commands from `tools/go` with a fresh output directory.
+
+```sh
+mkdir -p generated/weekday-preview
+unzip -p testdata/weekday-render.zip source.png > generated/weekday-preview/source.png
+jq 'del(.texture) | .operation = "render_png" | .source_size = 167197 |
+    .source_sha256 = "90419a1f54b2ffb339723da909c1d9ad71f902c7dcbddfd3cb963c5714df6306"' \
+  profiles/textures/hud-weekdays.json > generated/weekday-preview/render.json
+go run . --source generated/weekday-preview/source.png \
+  --texture-profile generated/weekday-preview/render.json \
+  --apply --output generated/weekday-preview/candidate.png
+```
+
+The resulting PNG matches the candidate hash in both comparison profiles.
+For the five-label layout, reuse `profiles/textures/hud-labels.json` with the
+size and hash of your own source PNG. Each cell must fit within that image.
+
 The [native-font scaling foundation](evidence/raster-resize-proof.json) now has
 one pure [resizer](raster_resize.go) for Gray glyphs and RGBA word layers. It
 matches134 frozen pixel cases and8,803 independent filter coefficients, including

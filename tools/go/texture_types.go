@@ -7,7 +7,7 @@ type TextureProfile struct {
 	Operation      string                          `json:"operation,omitempty"` // Empty authors one raster; inventory/specification are read-only; manifest packages previews.
 	SourceSHA256   string                          `json:"source_sha256"`
 	SourceSize     int64                           `json:"source_size"`
-	Texture        string                          `json:"texture"`
+	Texture        string                          `json:"texture,omitempty"`
 	PNG            string                          `json:"png,omitempty"`
 	PNGSHA256      string                          `json:"png_sha256,omitempty"`
 	Rectangles     [][]int                         `json:"rectangles,omitempty"`

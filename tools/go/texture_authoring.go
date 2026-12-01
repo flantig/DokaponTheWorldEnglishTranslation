@@ -22,7 +22,7 @@ import (
 //go:embed profiles/previews/pair-layouts.json
 var texturePairLayouts []byte
 
-// authorTexture dispatches pinned TXD authoring, discovery or PNG comparisons.
+// authorTexture dispatches pinned TXD authoring, discovery, PNG rendering and comparisons.
 // It never opens an ISO writer; publication is exclusive and preserves source files.
 // Specification joins preserve declared annotations; metadata and decoded geometry
 // stay distinct, and an unavailable measurement never gains a fallback value.
@@ -96,6 +96,14 @@ func authorTexture(sourcePath, profilePath, output string, apply bool, stdout io
 	case "":
 		if profile.Texture == "" {
 			return fmt.Errorf("texture authoring requires an exact selector")
+		}
+	case "render_png":
+		keys := []string{"operation", "source_sha256", "source_size", "evidence", "render"}
+		if err := checkJSON(checkedJSON{raw: profileData, aliasesByDepth: map[int][]string{1: keys}, fieldsByDepth: map[int][]string{1: keys}}); err != nil {
+			return err
+		}
+		if profile.Render == nil {
+			return fmt.Errorf("PNG rendering requires a render recipe")
 		}
 	case "inventory", "specification":
 		if apply || output != "" || profile.Texture != "" || profile.PNG != "" || profile.PNGSHA256 != "" || len(profile.Rectangles) != 0 || profile.Render != nil || profile.PalettePolicy != "" || profile.PixelPolicy != "" {
@@ -726,16 +734,23 @@ func authorTexture(sourcePath, profilePath, output string, apply bool, stdout io
 	}
 	var registryPath string
 	var registryData []byte
+	var raster *image.NRGBA
+	renderPNG := profile.Operation == "render_png"
 	if profile.Render != nil {
 		atlas, ok := candidate.(*image.Gray)
 		if len(profile.Render.Cells) > 0 && font.TrueType == nil && !ok {
 			return fmt.Errorf("bitmap font PNG requires 8-bit grayscale coverage")
 		}
-		decodePolicy := rasterPolicy
-		if decodePolicy == "source" {
-			decodePolicy = ""
+		var base *image.NRGBA
+		if renderPNG {
+			base, _, err = decodePNG(source, 1<<20)
+		} else {
+			decodePolicy := rasterPolicy
+			if decodePolicy == "source" {
+				decodePolicy = ""
+			}
+			_, base, err = texture(source, profile.Texture, nil, nil, decodePolicy, nil)
 		}
-		_, base, err := texture(source, profile.Texture, nil, nil, decodePolicy, nil)
 		if err != nil {
 			return err
 		}
@@ -790,31 +805,39 @@ func authorTexture(sourcePath, profilePath, output string, apply bool, stdout io
 				cell.RegistryID, cell.Uppercase = nil, false
 			}
 		}
-		candidate, rectangles, err = composeCells(base, atlas, font, composition)
+		raster, rectangles, err = composeCells(base, atlas, font, composition)
+		if err != nil {
+			return err
+		}
+		candidate = raster
+	}
+	var artifact []byte
+	if !renderPNG {
+		artifact, raster, err = texture(source, profile.Texture, candidate, rectangles, rasterPolicy, nil)
 		if err != nil {
 			return err
 		}
 	}
-	artifact, raster, err := texture(source, profile.Texture, candidate, rectangles, rasterPolicy, nil)
-	if err != nil {
-		return err
-	}
 	mode := "import_png"
-	if profile.Render != nil {
+	if candidate == nil || renderPNG {
+		mode = "export_png"
+		var outputImage image.Image = raster
+		if renderPNG {
+			mode = profile.Operation
+			outputImage = rgbaPNG{raster}
+		}
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, outputImage); err != nil {
+			return err
+		}
+		artifact = encoded.Bytes()
+	} else if profile.Render != nil {
 		mode = "render_bitmap"
 		if len(profile.Render.Cells) == 0 {
 			mode = "reconstruct"
 		} else if font.TrueType != nil {
 			mode = "render_truetype"
 		}
-	}
-	if candidate == nil {
-		mode = "export_png"
-		var encoded bytes.Buffer
-		if err := png.Encode(&encoded, raster); err != nil {
-			return err
-		}
-		artifact = encoded.Bytes()
 	}
 	artifactHash := fmt.Sprintf("%x", sha256.Sum256(artifact))
 	if registryData != nil {
@@ -833,9 +856,9 @@ func authorTexture(sourcePath, profilePath, output string, apply bool, stdout io
 		palettePolicy = "preserve"
 	}
 
-	report := map[string]any{"operation": "texture_authoring", "mode": mode, "texture": profile.Texture,
+	report := map[string]any{"operation": "texture_authoring", "mode": mode,
 		"source_sha256": profile.SourceSHA256, "profile_sha256": fmt.Sprintf("%x", sha256.Sum256(profileData)),
-		"candidate_sha256": profile.PNGSHA256, "output_sha256": artifactHash, "output_bytes": len(artifact), "palette_policy": palettePolicy,
+		"output_sha256": artifactHash, "output_bytes": len(artifact),
 		"width": raster.Bounds().Dx(), "height": raster.Bounds().Dy(), "rgba_sha256": fmt.Sprintf("%x", sha256.Sum256(raster.Pix)), "applied": apply,
 		"limits": "Standalone calibrated raster artifact. Default preserves indexed palettes/indices and direct font monochrome guards. Explicit exact/quantize regenerates a whole standard PSMT8 palette; quantize uses eight weighted Lloyd updates above256 normalized colors; rgba permits color in the finite native direct modes. Direct source alpha remains0..128, hidden RGB is preserved and candidate alpha rounds to nearest PS2 value, ties upward. Reported RGBA uses the project PNG convention, not native blend simulation. No other layouts, glyph metrics, palette alias, visual or ISO patch approval."}
 	if profile.PixelPolicy != "" {
@@ -862,6 +885,11 @@ func authorTexture(sourcePath, profilePath, output string, apply bool, stdout io
 		report["rendered_cells"] = len(render.Cells)
 		report["reconstruction_steps"] = len(render.Reconstruction.Erases)
 		report["limits"] = "Ordered finite flat/clear/row/column reconstruction and text under exact permission masks; native rectangles are coarse guards. Existing font-library, native-format and source-palette limits apply. No other reconstruction algorithms, artwork or ISO placement approval."
+	}
+	if renderPNG {
+		report["limits"] = "Standalone RGBA PNG composition with a pinned source and render resources. Source dimensions and decoded pixels outside the rendered regions are preserved."
+	} else {
+		report["texture"], report["palette_policy"], report["candidate_sha256"] = profile.Texture, palettePolicy, profile.PNGSHA256
 	}
 	encoder := json.NewEncoder(stdout)
 	encoder.SetIndent("", "  ")

@@ -15913,6 +15913,75 @@ func TestRegistryWordingAndNewRecipeNeedsNoHandler(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("render labels on a different PNG canvas", func(t *testing.T) {
+		bounds := image.Rect(0, 0, base.Bounds().Dx()+1, base.Bounds().Dy()+1)
+		canvas, expected := image.NewNRGBA(bounds), image.NewNRGBA(bounds)
+		draw.Draw(canvas, base.Bounds(), base, image.Point{}, draw.Src)
+		draw.Draw(expected, approved.Bounds(), approved, image.Point{}, draw.Src)
+		hidden := color.NRGBA{R: 17, G: 34, B: 51}
+		canvas.SetNRGBA(bounds.Max.X-1, bounds.Max.Y-1, hidden)
+		expected.SetNRGBA(bounds.Max.X-1, bounds.Max.Y-1, hidden)
+
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, rgbaPNG{canvas}); err != nil {
+			t.Fatal(err)
+		}
+		input := filepath.Join(dir, "background.png")
+		recipe := filepath.Join(dir, "png-profile.json")
+		output := filepath.Join(dir, "composite.png")
+		if err := os.WriteFile(input, encoded.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+		pngProfile := profile
+		pngProfile.Operation, pngProfile.Texture = "render_png", ""
+		pngProfile.SourceSize = int64(encoded.Len())
+		pngProfile.SourceSHA256 = fmt.Sprintf("%x", sha256.Sum256(encoded.Bytes()))
+		for _, kind := range []string{"native selector", "wrong source", "preview", "apply"} {
+			wire := pngProfile
+			switch kind {
+			case "native selector":
+				wire.Texture = profile.Texture
+			case "wrong source":
+				wire.SourceSHA256 = strings.Repeat("0", 64)
+			}
+			data, err := json.Marshal(wire)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(recipe, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--source", input, "--texture-profile", recipe}
+			if kind != "preview" {
+				args = append(args, "--apply", "--output", output)
+			}
+			var receipt bytes.Buffer
+			err = run(args, &receipt)
+			if kind == "native selector" || kind == "wrong source" {
+				if err == nil {
+					t.Fatal("accepted", kind)
+				}
+			} else {
+				var report map[string]any
+				if err != nil || json.Unmarshal(receipt.Bytes(), &report) != nil || report["mode"] != "render_png" || report["palette_policy"] != nil || report["rgba_sha256"] != fmt.Sprintf("%x", sha256.Sum256(expected.Pix)) {
+					t.Fatal(kind, err, receipt.String())
+				}
+			}
+			if kind != "apply" {
+				if _, err := os.Stat(output); !os.IsNotExist(err) {
+					t.Fatal(kind, "published output", err)
+				}
+			}
+		}
+		data, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		actual, _, err := decodePNG(data, 1<<20)
+		if err != nil || actual.Bounds() != expected.Bounds() || !bytes.Equal(actual.Pix, expected.Pix) {
+			t.Fatal("PNG did not preserve the approved cells, extended canvas and transparent RGB", err)
+		}
+	})
 	registryPath := filepath.Join(dir, "registry.json")
 	registryData := []byte(`{"entries":[{"id":"0x01","en":"all"}]}`)
 	ref, scale := "1", 2
