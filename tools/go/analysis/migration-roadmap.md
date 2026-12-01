@@ -288,7 +288,7 @@ Next: All six original milestones proven; no new milestone or denominator introd
 
 Remaining: Full owned probe workflow, including unattended operation/recovery and broader original scenario/diagnostic duties, remains unproven in Go.
 
-Next: Qualify Linux .04 capture/evidence linkage through an owner-operated current-source native comparison and agreed retention/resource limits, using the published final-epoch/gap and bounded-refusal owners. Continue independent offline reuse while native authority is held. Windows work is parked for its later handoff; controlled software facts do not establish native acceptance or criterion credit.
+Linux .04 requires an owner-operated native comparison on current source and verification of the approved capture limits in [the .04 roadmap entry](migration-roadmap.json). Independent offline work can continue while native access is held. Windows qualification remains deferred.
 
 
 
