@@ -2532,7 +2532,7 @@ requests:
 						if saveCompletionAcknowledged && ui.Headers["mc_dialog"] == 0 {
 							stage = "returned"
 						}
-						if !ui.matchesFile2Creation(creationChecking, stage, creationRows, populatedRows, row.SaveFileSource) {
+						if !ui.matchesFile2Creation(creationChecking, stage, creationRows, populatedRows, scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource) {
 							step.Reason = "File2 creation screen or target changed"
 							break actions
 						}
@@ -2541,6 +2541,7 @@ requests:
 							pin := profile.Inputs["card"]
 							src, srcErr := readInput(pin.Path, 64<<20)
 							card, cardErr := readInput(cardPath, 64<<20)
+							// A failed Lstat leaves private nil: authority and SameFile then refuse below.
 							private, _ := os.Lstat(cardPath)
 							_, links, _, authErr := probeFileAuthority(cardPath, private, probePrivateFile)
 							source, statErr := os.Stat(pin.Path)
@@ -2582,7 +2583,7 @@ requests:
 							step.Reason = "source file menu owner changed"
 							break actions
 						}
-						if phase == 3 && stableFileMenu.Headers["mc_phase"] == 3 && creationChecking != nil && len(ui.Widgets) == 8 && ui.matchesFile2Creation(creationChecking, "source", ui.Widgets[7].Text, "", row.SaveFileSource) {
+						if phase == 3 && stableFileMenu.Headers["mc_phase"] == 3 && creationChecking != nil && len(ui.Widgets) == 8 && ui.matchesFile2Creation(creationChecking, "source", ui.Widgets[7].Text, "", scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource) {
 							pin := profile.Inputs["card"]
 							if lastOwnedStep.Request.Operation != "load-saved" || lastOwnedStep.Epoch != epoch || lastOwnedStep.CardAfter != pin.SHA256 || loadMethod != "boot" || resumeFacts.Slot == nil || *resumeFacts.Slot != 0 || scenarioFileIndex != 1 || checkpointFileIndex != 1 || !reflect.DeepEqual(ui.Saved, scenarioUI.Saved) || ui.Headers["current"] != uint64(scenarioActor) || ui.Headers["board_cursor"] != row.DataCursor || ui.Headers["board_handle"] != 0 || ui.Headers["board_options"] != 5 {
 								step.Reason = "File2 creation lacks its owned File1 load"
@@ -4882,6 +4883,7 @@ requests:
 		if step.Status == "COMPLETED" && step.Owned != nil {
 			lastOwnedStep = step
 			if request.Operation == "load-saved" && loadMethod == "boot" && resumeFacts.Slot != nil && *resumeFacts.Slot == 0 {
+				// A failed Lstat leaves this nil, so the later SameFile check refuses File2 creation.
 				loadedFile1Card, _ = os.Lstat(cardPath)
 			}
 		}

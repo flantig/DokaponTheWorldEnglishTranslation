@@ -17,9 +17,31 @@ var (
 	probeSaveSummaryIcons = []string{"69636f6e3932", "69636f6e3932", "69636f6e3936", "69636f6e3934", "69636f6e3930"}
 )
 
-// matchesFile2Creation binds each observed menu to the acknowledged Checking
-// screen. Only the transitions witnessed in the single-empty-row Save route vary.
-func (ui ProbeUIState) matchesFile2Creation(checked *ProbeUIState, stage, originalRows, createdRows string, menuSource uint64) bool {
+// matchesFile2Creation reports whether ui is exactly the screen expected at one
+// stage of creating File 2 from the single-empty-row Save menu. The expectation
+// is the acknowledged Checking screen (checked) with only the witnessed
+// transitions applied, so any other header, widget or warning change refuses.
+//
+// Stages, in route order:
+//   - "source": File 1 highlighted above New File, with the loaded story summary.
+//   - "selected": the one acknowledged DOWN moved the cursor to New File (NODATA).
+//   - "complete": the Savecomplete prompt, with File 2 added after the same File 1 row.
+//   - "returned": the prompt is dismissed and the rows still equal createdRows.
+//
+// previewPrefix, summarySource and menuSource are the scenario recipe's facts.
+// Callers pass originalRows as first observed, and createdRows as first populated.
+//
+// It fails closed: a nil or malformed checked screen, rows other than one File 1
+// plus New File, an unknown stage, or any inequality all return false, and both
+// callers then stop without sending input.
+//
+// This is a separate method because both call sites in runProbeLifecycle need the
+// same expectation for four stages, and that function is already very large.
+// ProbeRestoreContextTransition.Matches cannot own it: that matcher compares a
+// fixed before/after pair read from the static recipe, while these screens are
+// derived from a per-run Checking screen and carry run-specific file stamps and
+// summary text that a static widget table cannot express.
+func (ui ProbeUIState) matchesFile2Creation(checked *ProbeUIState, stage, originalRows, createdRows, previewPrefix string, summarySource, menuSource uint64) bool {
 	if checked == nil || len(checked.Widgets) != 9 || len(ui.Widgets) < 8 || !probeOnlyFile1.MatchString(originalRows) {
 		return false
 	}
@@ -31,11 +53,11 @@ func (ui ProbeUIState) matchesFile2Creation(checked *ProbeUIState, stage, origin
 	expected.Unsupported = []string{}
 	expected.Widgets = slices.Clone(checked.Widgets[:6])
 	slot, zero := uint64(1), uint64(0)
-	summary := ProbeUIWidget{Index: 6, Flags: 1, Source: checked.Widgets[6].Source, Text: "NODATA"}
+	summary := ProbeUIWidget{Index: 6, Flags: 1, Source: summarySource, Text: "NODATA"}
 	menu := ProbeUIWidget{Index: 7, Flags: 1, Source: menuSource, Text: originalRows, Selection: &slot, Rows: &zero}
 	if stage == "source" || stage == "returned" {
 		summary.Text = ui.Widgets[6].Text
-		if !strings.HasPrefix(summary.Text, "Story") || !strings.Contains(summary.Text, "'sturn.") || strings.Count(summary.Text, "LV.") != 4 {
+		if !strings.HasPrefix(summary.Text, previewPrefix) || !strings.Contains(summary.Text, "'sturn.") || strings.Count(summary.Text, "LV.") != 4 {
 			return false
 		}
 		summary.Unsupported, summary.UnsupportedGlyphLabelHex = true, probeSaveSummaryIcons
