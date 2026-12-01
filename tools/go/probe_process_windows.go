@@ -8,9 +8,11 @@ import (
 	"golang.org/x/sys/windows"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 )
@@ -169,4 +171,82 @@ func decodeProbeWindowsCommandLine(buffer []byte, returned uint32) ([]string, er
 		return nil, fmt.Errorf("Windows command line is malformed")
 	}
 	return args, nil
+}
+
+func selectProbeProcesses(runtime ProbeMemoryRuntime, pids []int, build string, expectedArgs []string, notBefore uint64) (matched []ProbeProcessRecord, unqualified []ProbeProcessRecord, result error) {
+	if runtime.Process == nil || len(pids) != 1 || pids[0] != runtime.Process.Pid || notBefore != 0 {
+		return nil, nil, fmt.Errorf("Windows process adoption requires one directly launched handle; global discovery is unsupported")
+	}
+	observed, err := observeProbeProcess(runtime, pids[0], nil, build)
+	if err != nil || expectedArgs != nil && !slices.Equal(observed.Cmdline, expectedArgs) {
+		return nil, []ProbeProcessRecord{observed}, fmt.Errorf("Windows launched process is unqualified: %v", err)
+	}
+	return []ProbeProcessRecord{observed}, nil, nil
+}
+
+// startProbeProcess preserves the actual os.Process handle for bootstrap and
+// lifetime control. No kill-on-close job is used; saved initial calls can survive.
+func startProbeProcess(state *ProbeLifecycleProcesses, flatpak bool) error {
+	if flatpak {
+		return fmt.Errorf("Windows supports a directly launched PCSX2 executable; Flatpak is Linux-only")
+	}
+	return state.Command.Start()
+}
+
+// stopProbeProcess passively awaits the originally launched process after
+// validating its identity. The operator owns the orderly application close.
+func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, deadline time.Time) (exitedBefore bool, observations []string, result error) {
+	if runtime.Process == nil || runtime.Process.Pid != identity.PID {
+		return false, nil, fmt.Errorf("Windows exit observation requires the actual launched process handle")
+	}
+	if observed, err := observeProbeProcess(runtime, identity.PID, &identity, build); err != nil {
+		if errors.Is(err, os.ErrProcessDone) && observed.PID == identity.PID && observed.State == "EXITED" && observed.Windows != nil {
+			return true, nil, nil
+		}
+		return false, nil, err
+	}
+	err := runtime.Process.WithHandle(func(raw uintptr) {
+		remainingMS := max(0, min(time.Until(deadline).Milliseconds(), int64(0xfffffffe)))
+		status, waitErr := windows.WaitForSingleObject(windows.Handle(raw), uint32(remainingMS))
+		switch {
+		case waitErr != nil:
+			result = fmt.Errorf("Windows owned handle wait failed: %w", waitErr)
+		case status == uint32(windows.WAIT_TIMEOUT):
+			result = errors.New("operator must close the owned Windows emulator normally before STOP can complete")
+		case status != windows.WAIT_OBJECT_0:
+			result = fmt.Errorf("Windows owned handle returned unexpected wait state %d", status)
+		}
+	})
+	return false, nil, errors.Join(result, err)
+}
+
+// reapProbeLauncher waits/disposes only a terminated direct child. No numeric
+// signal or forced exit is used when native graceful shutdown is unresolved.
+func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error {
+	if state.Command == nil || state.LauncherReaped {
+		return nil
+	}
+	if state.Command.Process == nil {
+		return fmt.Errorf("Windows launcher handle is unavailable")
+	}
+	// A child can exit between a timed-out native wait and this reap. Keep
+	// its original handle so the next attempt can prove the pending identity.
+	for _, pending := range state.Candidates {
+		if pending.PID == state.Command.Process.Pid {
+			return fmt.Errorf("Windows native exit is pending proof on the original launcher handle")
+		}
+	}
+	var status uint32
+	var waitErr error
+	if err := state.Command.Process.WithHandle(func(raw uintptr) {
+		status, waitErr = windows.WaitForSingleObject(windows.Handle(raw), 0)
+	}); err != nil || waitErr != nil || status != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("Windows launcher exit is unconfirmed; ownership retained")
+	}
+	var exitError *exec.ExitError
+	if err := state.Command.Wait(); err != nil && !errors.As(err, &exitError) {
+		return fmt.Errorf("Windows owned launcher wait failed: %w", err)
+	}
+	state.Command, state.LauncherReaped = nil, true
+	return nil
 }

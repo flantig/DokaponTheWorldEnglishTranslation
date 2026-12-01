@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"reflect"
 	"testing"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -43,14 +44,20 @@ func TestWindowsProcessObservation(t *testing.T) {
 		input.Close()
 		t.Fatal(err)
 	}
-	if err := child.Start(); err != nil {
+	state := ProbeLifecycleProcesses{Command: child}
+	if err := startProbeProcess(&state, true); err == nil || child.Process != nil {
+		t.Fatal("Windows started a Flatpak launch")
+	}
+	if err := startProbeProcess(&state, false); err != nil {
 		input.Close()
 		t.Fatal(err)
 	}
 	defer func() {
 		input.Close()
-		if err := child.Wait(); err != nil {
-			t.Error(err)
+		if !state.LauncherReaped {
+			if err := child.Wait(); err != nil {
+				t.Error(err)
+			}
 		}
 	}()
 	ready := make([]byte, len("ready"))
@@ -85,6 +92,58 @@ func TestWindowsProcessObservation(t *testing.T) {
 		fresh, err := observeProbeProcess(ProbeMemoryRuntime{}, pid, &owned, build)
 		if err != nil || !reflect.DeepEqual(fresh, owned) {
 			t.Fatalf("creation/image/argv recheck: %+v, %v", fresh, err)
+		}
+		if exited, _, err := stopProbeProcess(runtime, owned, build, time.Now().Add(25*time.Millisecond)); exited || err == nil || err.Error() != "operator must close the owned Windows emulator normally before STOP can complete" {
+			t.Fatal("live child retirement requires operator close", exited, err)
+		}
+	})
+	t.Run("qualified exit and child disposal", func(t *testing.T) {
+		// Wine supplies independent kernel creation and exit facts even when
+		// its command-line query cannot bootstrap a qualified live identity.
+		var creation, exit, kernel, user windows.Filetime
+		var queryErr error
+		if err := child.Process.WithHandle(func(raw uintptr) {
+			queryErr = windows.GetProcessTimes(windows.Handle(raw), &creation, &exit, &kernel, &user)
+		}); err != nil || queryErr != nil {
+			t.Fatal("child creation FILETIME", err, queryErr)
+		}
+		birth := uint64(creation.HighDateTime)<<32 | uint64(creation.LowDateTime)
+		expected := ProbeProcessRecord{PID: pid, Windows: &ProbeWindowsProcess{CreationFILETIME: birth, Assurance: probeWindowsProcessAssurance}}
+		deadline := time.Now().Add(3 * time.Second)
+		if exited, _, err := stopProbeProcess(ProbeMemoryRuntime{}, expected, build, deadline); err == nil || exited {
+			t.Fatal("stop accepted a missing launched process handle")
+		}
+		if err := reapProbeLauncher(&state, deadline); err == nil || state.Command != child || state.LauncherReaped {
+			t.Fatal("a live direct child was released")
+		}
+		if err := input.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var status uint32
+		if err := child.Process.WithHandle(func(raw uintptr) {
+			status, queryErr = windows.WaitForSingleObject(windows.Handle(raw), 3000)
+		}); err != nil || queryErr != nil || status != windows.WAIT_OBJECT_0 {
+			t.Fatal("child exit", err, queryErr, status)
+		}
+		wrongBirth := *expected.Windows
+		wrongBirth.CreationFILETIME++
+		stale := ProbeProcessRecord{PID: pid, Windows: &wrongBirth}
+		if exited, _, err := stopProbeProcess(runtime, stale, build, deadline); err == nil || exited {
+			t.Fatal("signaled child with different creation time qualified exit")
+		}
+		// Recreate the exact boundary after a timed-out attempt. The kernel
+		// handle is now signaled and the original candidate still needs proof.
+		state.Launched, state.Epoch, state.CleanupAttempts = true, 1, 1
+		state.Native, state.Candidates = &expected, []ProbeProcessRecord{expected}
+		if err := reapProbeLauncher(&state, deadline); err == nil || state.Command != child || state.LauncherReaped {
+			t.Fatal("signaled child lost its pending candidate handle")
+		}
+		runtime.Root = t.TempDir()
+		if exited, err := terminateProbeProcesses(&state, runtime, build, time.Second, nil); err != nil || !exited || state.CleanupAttempts != 2 || !state.NativeExited || !state.LauncherReaped || state.Command != nil || len(state.Candidates) != 0 {
+			t.Fatal("retry failed to prove and reap the retained child", exited, err, state)
+		}
+		if exited, _, err := stopProbeProcess(runtime, expected, build, deadline); err == nil || exited {
+			t.Fatal("released handle qualified native exit again")
 		}
 	})
 }

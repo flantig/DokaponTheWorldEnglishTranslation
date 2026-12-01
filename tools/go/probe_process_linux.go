@@ -3,14 +3,18 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	goruntime "runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // observeProbeProcess is the shared kernel-observation contract. A nil expected
@@ -178,4 +182,150 @@ func observeProbeProcess(runtime ProbeMemoryRuntime, pid int, expected *ProbePro
 		}
 	}
 	return observed, nil
+}
+
+// selectProbeProcesses is the shared source-PCXS2 discovery boundary. A nil PID
+// scope scans only the selected proc root; offline callers restrict that scope.
+// Unqualified candidates are evidence of uncertainty, never signaling authority.
+func selectProbeProcesses(runtime ProbeMemoryRuntime, pids []int, build string, expectedArgs []string, notBefore uint64) (matched []ProbeProcessRecord, unqualified []ProbeProcessRecord, result error) {
+	procRoot := "/proc"
+	if runtime.Provenance == "synthetic_peer" || runtime.Provenance == "synthetic_flatpak" {
+		procRoot = filepath.Join(runtime.Root, "proc")
+		runtime.Provenance = "synthetic_flatpak"
+	} else {
+		runtime.Provenance = "owned_flatpak"
+	}
+	if pids == nil {
+		entries, err := os.ReadDir(procRoot)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, entry := range entries {
+			pid, err := strconv.Atoi(entry.Name())
+			if err == nil && pid > 0 {
+				pids = append(pids, pid)
+			}
+		}
+	}
+	for _, pid := range pids {
+		if runtime.Provenance == "synthetic_flatpak" {
+			for _, path := range []string{procRoot, filepath.Join(procRoot, strconv.Itoa(pid)), filepath.Join(procRoot, strconv.Itoa(pid), "comm")} {
+				info, err := os.Lstat(path)
+				if err != nil || info.Mode()&os.ModeSymlink != 0 {
+					return matched, unqualified, fmt.Errorf("synthetic process selection paths must not traverse symlinks")
+				}
+			}
+		}
+		comm, err := os.Open(filepath.Join(procRoot, strconv.Itoa(pid), "comm"))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			result = errors.Join(result, fmt.Errorf("process candidate %d name unavailable", pid))
+			unqualified = append(unqualified, ProbeProcessRecord{PID: pid})
+			continue
+		}
+		name, readErr := io.ReadAll(io.LimitReader(comm, 257))
+		_ = comm.Close()
+		if readErr != nil || len(name) > 256 {
+			result = errors.Join(result, fmt.Errorf("process candidate %d name malformed", pid))
+			unqualified = append(unqualified, ProbeProcessRecord{PID: pid})
+			continue
+		}
+		if !strings.Contains(strings.ToLower(string(name)), "pcsx2") {
+			continue
+		}
+		observed, err := observeProbeProcess(runtime, pid, nil, build)
+		if (observed.State == "Z" || observed.State == "X") && observed.Starttime > 0 {
+			continue
+		}
+		if observed.PID == 0 {
+			observed.PID = pid
+		}
+		if err != nil || observed.Starttime < notBefore || expectedArgs != nil && !slices.Equal(observed.Cmdline, expectedArgs) {
+			result = errors.Join(result, fmt.Errorf("source emulator candidate %d is unqualified: %v", pid, err))
+			unqualified = append(unqualified, observed)
+			continue
+		}
+		matched = append(matched, observed)
+	}
+	return matched, unqualified, result
+}
+
+func startProbeProcess(state *ProbeLifecycleProcesses, flatpak bool) error {
+	if flatpak {
+		state.Command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	}
+	return state.Command.Start()
+}
+
+// stopProbeProcess binds a pidfd before revalidation. It never falls back to a
+// numeric PID signal, and an observation failure never proves native exit.
+func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, deadline time.Time) (exitedBefore bool, observationErrors []string, result error) {
+	if goruntime.GOARCH != "amd64" {
+		return false, nil, fmt.Errorf("stable process signaling requires the qualified Linux amd64 ABI")
+	}
+	descriptor, _, openErr := syscall.Syscall(434, uintptr(identity.PID), 0, 0)
+	if openErr != 0 {
+		if openErr == syscall.ESRCH {
+			if _, err := observeProbeProcess(runtime, identity.PID, &identity, build); errors.Is(err, os.ErrProcessDone) {
+				return true, nil, nil
+			}
+		}
+		return false, nil, fmt.Errorf("stable native handle unavailable: %w", openErr)
+	}
+	_, err := observeProbeProcess(runtime, identity.PID, &identity, build)
+	if errors.Is(err, os.ErrProcessDone) {
+		syscall.Close(int(descriptor))
+		return true, nil, nil
+	}
+	if err != nil {
+		syscall.Close(int(descriptor))
+		return false, nil, err
+	}
+	_, _, signalErr := syscall.Syscall6(424, descriptor, uintptr(syscall.SIGTERM), 0, 0, 0, 0)
+	syscall.Close(int(descriptor))
+	if signalErr != 0 && signalErr != syscall.ESRCH {
+		return false, nil, signalErr
+	}
+	var lastObservationError error
+	for time.Now().Before(deadline) {
+		_, err := observeProbeProcess(runtime, identity.PID, &identity, build)
+		if errors.Is(err, os.ErrProcessDone) {
+			return false, observationErrors, nil
+		}
+		if err != nil {
+			if lastObservationError == nil || err.Error() != lastObservationError.Error() {
+				observationErrors = append(observationErrors, fmt.Sprintf("%d: %v", identity.PID, err))
+			}
+			lastObservationError = err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return false, observationErrors, errors.Join(lastObservationError, fmt.Errorf("owned native exit remains unconfirmed"))
+}
+
+// reapProbeLauncher disposes only the direct child; it does not prove native exit.
+func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error {
+	if state.Command == nil || state.LauncherReaped {
+		return nil
+	}
+	if !state.NativeExited {
+		_ = state.Command.Process.Signal(syscall.SIGTERM)
+	}
+	for time.Now().Before(deadline) {
+		var status syscall.WaitStatus
+		pid, err := syscall.Wait4(state.Command.Process.Pid, &status, syscall.WNOHANG, nil)
+		if err != nil {
+			return fmt.Errorf("owned launcher wait failed: %w", err)
+		}
+		if pid == state.Command.Process.Pid {
+			_ = state.Command.Process.Release()
+			state.Command = nil
+			state.LauncherReaped = true
+			return nil
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return nil
 }

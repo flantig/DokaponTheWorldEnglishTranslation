@@ -23,7 +23,6 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 )
 
@@ -3747,9 +3746,6 @@ requests:
 					}
 					processes.Command.Env = append(processes.Command.Env, "DOKAPON_PROBE_SESSION_ROOT="+profile.Root, "DISPLAY="+profile.PrivateX11.Display, "XAUTHORITY="+profile.PrivateX11.Authority.Path, "QT_QPA_PLATFORM=xcb")
 				}
-				if profile.Flatpak != nil {
-					processes.Command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-				}
 				if profile.Flatpak != nil && artifactBudget != nil && artifactBudget.NativeSettings != nil && !artifactBudget.NativeSettings.Armed {
 					settings := artifactBudget.NativeSettings
 					claim := settings.Prepared
@@ -3772,7 +3768,7 @@ requests:
 					step.Reason = probeControllerCutoff
 					break actions
 				}
-				if err := processes.Command.Start(); err != nil {
+				if err := startProbeProcess(&processes, profile.Flatpak != nil); err != nil {
 					_ = log.Close()
 					processes.Command = nil
 					step.Reason = "child launch failed: " + err.Error()
