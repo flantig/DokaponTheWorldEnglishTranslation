@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -810,6 +811,7 @@ requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts}
 		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
+		waitingForFileReturn := false
 		titleContinuationAcknowledged := false
 		startInputOrdinal := 0
 		var checkingAcknowledgedAt time.Time
@@ -1951,7 +1953,8 @@ requests:
 				}
 				step.UI = &ui
 				selection, rows := uint64(4), uint64(0)
-				saveCheckingOwner := request.Operation == "select-saved-file" && effect == "select-file" || request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save"
+				directCardSave := request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save"
+				saveCheckingOwner := request.Operation == "select-saved-file" && effect == "select-file" || directCardSave
 				saveCheckingScreen := saveCheckingOwner &&
 					reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{
 						{Index: 0, Flags: 17, Kind: 6, Source: 0x4070ac0, Text: scenarioData.DataText, Selection: &selection, Rows: &rows},
@@ -1965,7 +1968,7 @@ requests:
 				}
 				row := scenarioData.Rows[profile.Scenario.ID]
 				var directSaveComplete *ProbeUIWidget
-				if request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save" && fileSelected && fileDialogSeen && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && len(ui.Widgets) == 10 && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil {
+				if directCardSave && fileSelected && fileDialogSeen && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && len(ui.Widgets) == 10 && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil {
 					complete, seen, summaryWarnings := true, [10]bool{}, 0
 					for index := range ui.Widgets {
 						widget := &ui.Widgets[index]
@@ -2415,6 +2418,24 @@ requests:
 							break actions
 						}
 					}
+					phase := ui.Headers["mc_phase"]
+					passiveFilePhase := !fileSelected && ui.Headers["mc_dialog"] == 0 && phase == 3
+					if directCardSave && (passiveFilePhase || waitingForFileReturn) {
+						// The observed File 1 handoff changed only mc_phase across complete reads.
+						if !checkingAcknowledged || stableFileMenu == nil || row.FileIndex != 1 || ui.Headers["file_widget"] != 7 || ui.Headers["message_widget"] != 7 || ui.Headers["data_context"] != 0 || ui.Headers["data_focus"] != 1 || phase != 0 && phase != 3 {
+							step.Reason = "source file menu owner changed"
+							break actions
+						}
+						expected := *stableFileMenu
+						expected.Headers = maps.Clone(expected.Headers)
+						expected.Headers["mc_phase"] = phase
+						if !reflect.DeepEqual(expected, ui) {
+							step.Reason = "source file menu owner changed"
+							break actions
+						}
+						// Keep checking the full UI until both consecutive reads are phase zero.
+						waitingForFileReturn = phase == 3 || stableFileMenu.Headers["mc_phase"] == 3
+					}
 					if saveCheckingScreen {
 						if !checkingAcknowledged {
 							command, acknowledgingChecking = "CIRCLE", true
@@ -2560,7 +2581,7 @@ requests:
 					}
 					if ui.Headers["mc_dialog"] != 0 {
 						stableFileMenu = nil
-						if fileSelected && request.Operation != "load-saved" && !(request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save") {
+						if fileSelected && request.Operation != "load-saved" && !directCardSave {
 							fileDialogSeen = true
 						}
 						var prompt *ProbeUIWidget
@@ -2591,7 +2612,7 @@ requests:
 								break actions
 							}
 						}
-						fileMutationQuestion := effect == "card-save" && request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
+						fileMutationQuestion := directCardSave && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
 						exactFileDialog := prompt.Text == "OverwriteFile"+strconv.Itoa(row.DisplayFile)+"andsave?"
 						if exactFileDialog && request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) {
 							fileDialogSeen = true
@@ -2660,13 +2681,14 @@ requests:
 							step.Reason = "source file menu unavailable"
 							break actions
 						}
-						if request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save" && !saveCompleted {
-							menuOwner := ui.Headers["mode"] == 0x2e0 && ui.Headers["save_kind"] == 1 && ui.Headers["mc_dialog"] == 0 && ui.Headers["mc_phase"] == 0 && ui.Headers["file_widget"] == uint64(menu.Index) && ui.Headers["yesno"] == 0 && ui.YesNo == nil && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && menu.Flags == 1 && menu.Kind == 0 && menu.Source == row.SaveFileSource && menu.Ready == 0 && menu.Page == 0 && strings.HasPrefix(menu.Text, "File") && menu.Rows != nil && *menu.Rows == 0
+						if directCardSave && !saveCompleted {
+							menuPhase := phase == 0 || passiveFilePhase && *menu.Selection == 0 && strings.HasPrefix(menu.Text, "File1")
+							menuOwner := ui.Headers["mode"] == 0x2e0 && ui.Headers["save_kind"] == 1 && ui.Headers["mc_dialog"] == 0 && menuPhase && ui.Headers["file_widget"] == uint64(menu.Index) && ui.Headers["yesno"] == 0 && ui.YesNo == nil && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && menu.Flags == 1 && menu.Kind == 0 && menu.Source == row.SaveFileSource && menu.Ready == 0 && menu.Page == 0 && strings.HasPrefix(menu.Text, "File") && menu.Rows != nil && *menu.Rows == 0
 							if !menuOwner {
 								step.Reason = "source file menu owner changed"
 								break actions
 							}
-							stable := stableFileMenu != nil && reflect.DeepEqual(stableFileMenu.Headers, ui.Headers) && reflect.DeepEqual(stableFileMenu.Saved, ui.Saved)
+							stable := phase == 0 && stableFileMenu != nil && reflect.DeepEqual(stableFileMenu.Headers, ui.Headers) && reflect.DeepEqual(stableFileMenu.Saved, ui.Saved)
 							if stable {
 								var previous *ProbeUIWidget
 								for index := range stableFileMenu.Widgets {
