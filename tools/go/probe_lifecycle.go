@@ -2545,7 +2545,7 @@ requests:
 					}
 					if ui.Headers["mc_dialog"] != 0 {
 						stableFileMenu = nil
-						if fileSelected && request.Operation != "load-saved" && effect != "card-save" {
+						if fileSelected && request.Operation != "load-saved" && !(request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save") {
 							fileDialogSeen = true
 						}
 						var prompt *ProbeUIWidget
@@ -2576,7 +2576,7 @@ requests:
 								break actions
 							}
 						}
-						fileMutationQuestion := effect == "card-save" && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
+						fileMutationQuestion := effect == "card-save" && request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
 						exactFileDialog := prompt.Text == "OverwriteFile"+strconv.Itoa(row.DisplayFile)+"andsave?"
 						if exactFileDialog && request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) {
 							fileDialogSeen = true
@@ -2645,8 +2645,8 @@ requests:
 							step.Reason = "source file menu unavailable"
 							break actions
 						}
-						if request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save" && checkingAcknowledged {
-							menuOwner := ui.Headers["mode"] == 0x2e0 && ui.Headers["save_kind"] == 1 && ui.Headers["mc_dialog"] == 0 && ui.Headers["mc_phase"] == 0 && ui.Headers["file_widget"] == uint64(menu.Index) && ui.Headers["yesno"] == 0 && ui.YesNo == nil && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && menu.Flags == 1 && menu.Kind == 0 && menu.Source == row.SaveFileSource && menu.Ready == 0 && menu.Page == 0 && menu.Rows != nil && *menu.Rows == 0
+						if request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save" && !saveCompleted {
+							menuOwner := ui.Headers["mode"] == 0x2e0 && ui.Headers["save_kind"] == 1 && ui.Headers["mc_dialog"] == 0 && ui.Headers["mc_phase"] == 0 && ui.Headers["file_widget"] == uint64(menu.Index) && ui.Headers["yesno"] == 0 && ui.YesNo == nil && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && menu.Flags == 1 && menu.Kind == 0 && menu.Source == row.SaveFileSource && menu.Ready == 0 && menu.Page == 0 && strings.HasPrefix(menu.Text, "File") && menu.Rows != nil && *menu.Rows == 0
 							if !menuOwner {
 								step.Reason = "source file menu owner changed"
 								break actions

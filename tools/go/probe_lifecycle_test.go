@@ -617,6 +617,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 							}
 						case 305:
 							name = "CIRCLE"
+							if choiceVariant == "target-flags-false" && scenarioStage == 2 {
+								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
+								t.Fatal("unproved File2 confirmation reached stage2")
+							}
 							if savedResume && (scenarioStage == 2 && (saveCheckingAcknowledged || slices.Contains(os.Args, "saved-select-dialog")) || scenarioStage == 10 && (slices.Contains(os.Args, "saved-wrong-file") || slices.Contains(os.Args, "saved-save-prompt") || slices.Contains(os.Args, "saved-creating")) || scenarioStage == 9 && introSamples > 0 && slices.Contains(os.Args, "saved-premature")) {
 								_ = os.WriteFile(filepath.Join(root, "saved-forbidden-confirm.txt"), []byte(strconv.Itoa(scenarioStage)), 0600)
 								t.Fatal("forbidden saved-route confirmation", scenarioStage)
@@ -1158,6 +1162,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 				if scenarioStage == 2 || scenarioStage == 6 || scenarioStage == 9 {
 					texts[1] = "File1File2"
+					if choiceVariant == "target-wrong-menu-text" {
+						texts[1] = "Slot1Slot2"
+					}
 					selections[1] = fileCursor
 					if scenarioStage != 9 {
 						memory[0x570104] = 1
@@ -1587,7 +1594,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						memory[cursor] = 1
 						memory[cursor+4] = 8
-						if savedResume && text == "File1File2" || showSaveChecking || terminalSave && scenarioStage == 5 && (widget == 0 || widget == 7) {
+						if savedResume && text == "File1File2" || showSaveChecking || slices.Contains(os.Args, "direct-human-file-menu") && scenarioStage == 2 && widget == 1 || terminalSave && scenarioStage == 5 && (widget == 0 || widget == 7) {
 							memory[cursor+4] = 0
 						}
 						if choiceVariant == "terminal-wrong-rows" && widget == 7 {
@@ -3447,6 +3454,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(resumeRaw, &resumeNames) != nil {
 		t.Fatal("resume fixture")
 	}
+	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-menu-text"}, resumeNames.Refusals...)
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
 	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
@@ -3613,7 +3621,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if strings.HasPrefix(variant, "boot") || strings.HasPrefix(variant, "direct-human") {
 				candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-saved-resume")
 				if strings.HasPrefix(variant, "direct-human") {
-					candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "frame-no-trace")
+					candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "frame-no-trace", "direct-human-file-menu")
 					if flag := strings.TrimPrefix(variant, "direct-human-"); flag != "direct-human" {
 						candidate.ProgramArgs = append(candidate.ProgramArgs, flag)
 					}
@@ -3689,8 +3697,13 @@ func TestProbeLifecycle(t *testing.T) {
 				scenario := outcome.Steps[len(outcome.Steps)-2]
 				if strings.HasPrefix(variant, "direct-human-save-dialog-target-") {
 					_, confirmationErr := os.Lstat(filepath.Join(candidate.Root, "destructive-confirmation-circle.txt"))
+					_, selectionErr := os.Lstat(filepath.Join(candidate.Root, "file-selection-attempts.txt"))
 					stopped := outcome.Steps[len(outcome.Steps)-1]
-					if runErr != nil || outcome.Status != "INCOMPLETE" || scenario.Status != "UNKNOWN" || scenario.Reason != "source card mutation prompt target is unproved" || !os.IsNotExist(confirmationErr) || stopped.Status != "COMPLETED" {
+					reason := "source card mutation prompt target is unproved"
+					if variant == "direct-human-save-dialog-target-wrong-menu-text" {
+						reason = "source file menu owner changed"
+					}
+					if runErr != nil || outcome.Status != "INCOMPLETE" || scenario.Status != "UNKNOWN" || scenario.Reason != reason || !os.IsNotExist(confirmationErr) || variant == "direct-human-save-dialog-target-wrong-menu-text" && !os.IsNotExist(selectionErr) || stopped.Status != "COMPLETED" {
 						full, _ := json.Marshal(outcome)
 						t.Fatalf("unproved Save target crossed the destructive boundary: %s marker=%v run=%v", full, confirmationErr, runErr)
 					}
