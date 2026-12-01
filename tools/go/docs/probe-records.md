@@ -8,6 +8,7 @@ selected compilation and Linux tests are separate from native qualification;
 the whole Windows module is not yet buildable. Windows native execution is
 owner-deferred until later handoff. Earlier dated assessments and their 85/90
 or probe2/6 counters below preserve the scope at those historical checkpoints.
+Windows testers can [run the file component check and return its reports](windows-file-check.md).
 
 Card questions preserve the raw `headers.yesno` word. The UI reader separately records `yesno` with an effective `selection` and explicit `source`: a supported, visible `YesNo` widget with a cursor in0..1 takes precedence; otherwise the current header is the source. New prompt witnesses carry that same-read observation in `prompt_yesno`, including the widget snapshot when applicable. The saved-evidence verifier validates these facts before using the effective choice for overwrite credit. Historical witnesses that omit `prompt_yesno` retain their header-only contract.
 
