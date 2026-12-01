@@ -439,10 +439,11 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 	}
 	if profile.Scenario != nil {
-		if _, ok := scenarioData.Rows[profile.Scenario.ID]; !ok || profile.Scenario.TimeoutMS < 1 || profile.Scenario.TimeoutMS > 180000 || profile.Scenario.MaxUIReads < 1 || profile.Scenario.MaxUIReads > 32768 {
+		row, ok := scenarioData.Rows[profile.Scenario.ID]
+		if !ok || profile.Scenario.TimeoutMS < 1 || profile.Scenario.TimeoutMS > 180000 || profile.Scenario.MaxUIReads < 1 || profile.Scenario.MaxUIReads > 32768 {
 			return report, fmt.Errorf("unsupported bounded scenario")
 		}
-		if profile.Scenario.Route != "" && (profile.Scenario.Route != "direct-human-save" || profile.Scenario.ID != "first-save-nondefault" || profile.Scenario.Recipe != "" || profile.Resume == nil) {
+		if profile.Scenario.Route != "" && (profile.Scenario.Route != "direct-human-save" || profile.Scenario.ID != "first-save-nondefault" || row.FileIndex != 1 || row.DisplayFile != 2 || profile.Scenario.Recipe != "" || profile.Resume == nil) {
 			return report, fmt.Errorf("unsupported bounded scenario route")
 		}
 		if profile.Scenario.Recipe != "" {
@@ -848,6 +849,7 @@ requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts}
 		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
+		saveTargetConfirmed := false
 		waitingForFileReturn := false
 		titleContinuationAcknowledged := false
 		startInputOrdinal := 0
@@ -1716,6 +1718,8 @@ requests:
 					}
 					originalControl = *resumeFacts.OriginalControl
 					checkpointNumber++
+					// The resumed Load used its historical slot. This Save starts at the scenario's destination.
+					scenarioFileIndex = scenarioData.Rows[profile.Scenario.ID].FileIndex
 					checkpointFileIndex = scenarioFileIndex
 					warmVerified, coldVerified, restored = false, false, false
 					preparedState = nil
@@ -2039,7 +2043,7 @@ requests:
 				step.UI = &ui
 				selection, rows := uint64(4), uint64(0)
 				directCardSave := request.Operation == "scenario" && effect == "card-save" && profile.Scenario.Route == "direct-human-save"
-				saveCheckingOwner := request.Operation == "select-saved-file" && effect == "select-file" || directCardSave
+				saveCheckingOwner := request.Operation == "select-saved-file" && effect == "select-file" || directCardSave && !fileSelected
 				saveCheckingScreen := saveCheckingOwner &&
 					reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{
 						{Index: 0, Flags: 17, Kind: 6, Source: 0x4070ac0, Text: scenarioData.DataText, Selection: &selection, Rows: &rows},
@@ -2053,7 +2057,7 @@ requests:
 				}
 				row := scenarioData.Rows[profile.Scenario.ID]
 				var directSaveComplete *ProbeUIWidget
-				if directCardSave && fileSelected && fileDialogSeen && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && len(ui.Widgets) == 10 && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil {
+				if directCardSave && saveTargetConfirmed && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && len(ui.Widgets) == 10 && ui.YesNo != nil && ui.YesNo.Source == "header" && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0 && ui.YesNo.Widget == nil {
 					complete, seen, summaryWarnings := true, [10]bool{}, 0
 					for index := range ui.Widgets {
 						widget := &ui.Widgets[index]
@@ -2149,6 +2153,7 @@ requests:
 				command := ""
 				selectingFile := false
 				confirmingLoad := false
+				confirmingSave := false
 				acknowledgingChecking := false
 				acknowledgingSaveCompletion := false
 				acknowledgingTitleContinuation := false
@@ -2699,11 +2704,13 @@ requests:
 						}
 						fileMutationQuestion := directCardSave && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
 						exactFileDialog := prompt.Text == "OverwriteFile"+strconv.Itoa(row.DisplayFile)+"andsave?"
-						if exactFileDialog && request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) {
+						provedFileTarget := directCardSave && exactFileDialog && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved)
+						if provedFileTarget {
 							fileDialogSeen = true
+							confirmingSave = ui.YesNo != nil && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0
 						}
-						provedFileTarget := request.Operation == "scenario" && profile.Scenario.Route == "direct-human-save" && fileSelected && fileDialogSeen && reflect.DeepEqual(ui.Saved, scenarioUI.Saved) && exactFileDialog
-						if fileMutationQuestion && !provedFileTarget {
+						needsSaveTarget := directCardSave && !saveTargetConfirmed && (fileSelected || strings.HasPrefix(prompt.Text, "Savecomplete."))
+						if (fileMutationQuestion || needsSaveTarget) && !provedFileTarget {
 							step.Reason = "source card mutation prompt target is unproved"
 							break actions
 						}
@@ -2900,6 +2907,9 @@ requests:
 						stableFileMenu = nil
 						if confirmingLoad && button == "CIRCLE" {
 							fileDialogSeen = true
+						}
+						if confirmingSave && button == "CIRCLE" {
+							saveTargetConfirmed = true
 						}
 						if effect == "ack-preparation-image" {
 							preparationAcknowledged = true

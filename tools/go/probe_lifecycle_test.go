@@ -220,6 +220,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 	}
 	savedResume := slices.Contains(os.Args, "scenario-saved-resume")
+	directAfterLoad := savedResume && slices.Contains(os.Args, "direct-human-file-menu")
 	paired := slices.Contains(os.Args, "scenario-paired") || newGame || savedResume
 	scenario := slices.Contains(os.Args, "scenario-first-save") || paired
 	if scenario {
@@ -243,6 +244,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	filePhaseStatic := choiceVariant == "card-checking-file-phase-static"
 	fileMenuSamples := 0
 	terminalSave := strings.HasPrefix(choiceVariant, "terminal-")
+	unconfirmedCompletion := choiceVariant == "target-skipped-dialog" || choiceVariant == "target-lost-after-up"
 	fileSelectionAttempts := 0
 	fileLoadAttempts := 0
 	ackInjected := false
@@ -592,6 +594,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 				for ; eventOffset+24 <= len(events); eventOffset += 24 {
 					event := events[eventOffset:]
 					kind, code, value := binary.LittleEndian.Uint16(event[16:]), binary.LittleEndian.Uint16(event[18:]), int32(binary.LittleEndian.Uint32(event[20:]))
+					if directAfterLoad && (choiceVariant == "target-wrong-file" && scenarioStage == 3 || unconfirmedCompletion && scenarioStage == 5) && (kind == 1 || kind == 3) && value != 0 {
+						_ = os.WriteFile(filepath.Join(root, "wrong-dialog-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
+					}
 					if filePhaseTransition && saveCheckingAcknowledged && scenarioStage == 2 && (fileMenuSamples < 5 || choiceVariant != "card-checking-file-phase") && (kind == 1 || kind == 3) && value != 0 {
 						_ = os.WriteFile(filepath.Join(root, "early-file-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
 						t.Fatal("pad input before two fresh phase-0 File samples", fileMenuSamples, code)
@@ -614,6 +619,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 							titleCursor += delta
 						case 3, 21, 23:
 							yesNoCursor = uint32(int(yesNoCursor) + delta)
+							if scenarioStage == 3 && choiceVariant == "target-lost-after-up" && name == "UP" {
+								_ = os.WriteFile(filepath.Join(root, "target-no-up.txt"), []byte(name), 0600)
+								scenarioStage = 5
+							}
 						}
 					}
 					if kind == 1 && value == 1 {
@@ -652,7 +661,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
 								t.Fatal("unproved File2 confirmation reached stage2")
 							}
-							if savedResume && (scenarioStage == 2 && (saveCheckingAcknowledged || slices.Contains(os.Args, "saved-select-dialog")) || scenarioStage == 10 && (slices.Contains(os.Args, "saved-wrong-file") || slices.Contains(os.Args, "saved-save-prompt") || slices.Contains(os.Args, "saved-creating")) || scenarioStage == 9 && introSamples > 0 && slices.Contains(os.Args, "saved-premature")) {
+							if savedResume && (scenarioStage == 2 && !directAfterLoad && (saveCheckingAcknowledged || slices.Contains(os.Args, "saved-select-dialog")) || scenarioStage == 10 && (slices.Contains(os.Args, "saved-wrong-file") || slices.Contains(os.Args, "saved-save-prompt") || slices.Contains(os.Args, "saved-creating")) || scenarioStage == 9 && introSamples > 0 && slices.Contains(os.Args, "saved-premature")) {
 								_ = os.WriteFile(filepath.Join(root, "saved-forbidden-confirm.txt"), []byte(strconv.Itoa(scenarioStage)), 0600)
 								t.Fatal("forbidden saved-route confirmation", scenarioStage)
 							}
@@ -664,6 +673,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 							case 1:
 								if tabCursor == 4 {
 									scenarioStage = 2
+									if directAfterLoad {
+										expectedFile = 1
+									}
 									if !gameDataCreated {
 										scenarioStage = 26
 										yesNoCursor = 0
@@ -679,6 +691,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 									_ = os.WriteFile(filepath.Join(root, "save-checking-second-circle.txt"), []byte("CIRCLE"), 0600)
 									t.Fatal("repeated save Checking received a second CIRCLE")
 								}
+								if directAfterLoad {
+									_ = os.WriteFile(filepath.Join(root, "selected-save-slot.txt"), []byte(strconv.Itoa(fileCursor)), 0600)
+								}
 								if fileCursor == expectedFile {
 									fileSelectionAttempts++
 									_ = os.WriteFile(filepath.Join(root, "file-selection-attempts.txt"), []byte(strconv.Itoa(fileSelectionAttempts)), 0600)
@@ -690,7 +705,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 									}
 									scenarioStage = 3
 									yesNoCursor = 0
-									if choiceVariant == "header-yes-widget-no" {
+									if choiceVariant == "target-skipped-dialog" {
+										scenarioStage = 5
+									}
+									if choiceVariant == "header-yes-widget-no" || choiceVariant == "target-lost-after-up" {
 										yesNoCursor = 1
 									}
 									if sequenceRun > 0 {
@@ -721,7 +739,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 										t.Fatal("controlled card source layout")
 									}
 									offset := 2060
-									if sequenceRun > 0 {
+									if sequenceRun > 0 || directAfterLoad {
 										offset = 8 + fileCursor*2052
 									}
 									binary.LittleEndian.PutUint32(card[offset:], 1)
@@ -1151,7 +1169,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if scenarioStage == 0 || scenarioStage == 12 {
 					texts[0] = "Move"
 					sources[0] = 0x534bc0
-					if slices.Contains(os.Args, "scenario-first-save") {
+					if slices.Contains(os.Args, "scenario-first-save") || directAfterLoad && scenarioStage == 12 && introSamples > 2 {
 						delete(texts, 0)
 						delete(sources, 0)
 						texts[5], sources[5], selections[5] = "Move", 0x534bc0, 0
@@ -3534,6 +3552,7 @@ func TestProbeLifecycle(t *testing.T) {
 		t.Fatal("resume fixture")
 	}
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-menu-text"}, resumeNames.Refusals...)
+	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-loaded-file2", "direct-human-loaded-file2-wrong-dialog", "direct-human-loaded-file2-skipped-dialog", "direct-human-loaded-file2-lost-after-up")
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-file-phase", "direct-human-save-dialog-card-checking-file-phase-static", "direct-human-save-dialog-card-checking-file-phase-changed")
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-file-phase-late-text", "direct-human-save-dialog-card-checking-file-phase-late-dialog")
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
@@ -3553,7 +3572,8 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal("source resume fixture")
 			}
 			var savedCard []byte
-			if strings.HasPrefix(variant, "boot") {
+			directAfterLoad := strings.HasPrefix(variant, "direct-human-loaded-file2")
+			if strings.HasPrefix(variant, "boot") || directAfterLoad {
 				// The independent paired oracle owns both complete raw records
 				// and decoded payload. Only its synthetic native file is relocated.
 				pairedRaw, err := os.ReadFile("testdata/probe-paired.json")
@@ -3571,6 +3591,18 @@ func TestProbeLifecycle(t *testing.T) {
 					t.Fatal("saved lifecycle card oracle", err)
 				}
 				copy(savedCard[8:2060], savedCard[2060:4112])
+				if directAfterLoad {
+					// Put the admitted human board in File1, leaving File2 independently addressable.
+					*expected.Story, *expected.Week, *expected.Day, *expected.Area = 26, 37, 1, 5
+					for i, control := range []byte{0, 1, 3, 3} {
+						record := savedCard[28+i*508 : 28+(i+1)*508]
+						record[241] = control
+						player := &expected.Players[i]
+						*player.Control = uint32(control)
+						player.RecordSHA256 = fmt.Sprintf("%x", sha256.Sum256(record))
+						player.TutorialInitializedSHA256 = player.RecordSHA256 // The paired records already have bit 0 set.
+					}
+				}
 				for index, value := range []*uint32{expected.Story, expected.Week, expected.Day, expected.Current, expected.Area} {
 					binary.LittleEndian.PutUint32(savedCard[8+index*4:], *value)
 				}
@@ -3702,10 +3734,24 @@ func TestProbeLifecycle(t *testing.T) {
 			if strings.HasPrefix(variant, "boot") || strings.HasPrefix(variant, "direct-human") {
 				candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-saved-resume")
 				if strings.HasPrefix(variant, "direct-human") {
-					candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "frame-no-trace", "direct-human-file-menu")
-					if flag := strings.TrimPrefix(variant, "direct-human-"); flag != "direct-human" {
-						candidate.ProgramArgs = append(candidate.ProgramArgs, flag)
+					if directAfterLoad {
+						dialog := "save-dialog-card-checking-file-phase"
+						switch variant {
+						case "direct-human-loaded-file2-wrong-dialog":
+							dialog = "save-dialog-target-wrong-file"
+						case "direct-human-loaded-file2-skipped-dialog":
+							dialog = "save-dialog-target-skipped-dialog"
+						case "direct-human-loaded-file2-lost-after-up":
+							dialog = "save-dialog-target-lost-after-up"
+						}
+						candidate.ProgramArgs = append(candidate.ProgramArgs, dialog)
+					} else {
+						candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save")
+						if flag := strings.TrimPrefix(variant, "direct-human-"); flag != "direct-human" {
+							candidate.ProgramArgs = append(candidate.ProgramArgs, flag)
+						}
 					}
+					candidate.ProgramArgs = append(candidate.ProgramArgs, "frame-no-trace", "direct-human-file-menu")
 				}
 				if variant != "boot" && !strings.HasPrefix(variant, "direct-human") {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-"+strings.TrimPrefix(variant, "boot-"))
@@ -3747,14 +3793,14 @@ func TestProbeLifecycle(t *testing.T) {
 					candidate.Scenario.TimeoutMS = 15000
 				}
 				candidate.Requests = nil
-				for ordinal, operation := range []string{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"} {
-					if strings.HasPrefix(variant, "direct-human") && operation == "restore-saved" {
-						operation = "scenario"
-					}
-					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
+				operations := []string{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}
+				if directAfterLoad {
+					operations = []string{"resume", "load-saved", "scenario", "stop"}
+				} else if strings.HasPrefix(variant, "direct-human") {
+					operations = []string{"resume", "scenario", "stop"}
 				}
-				if strings.HasPrefix(variant, "direct-human") {
-					candidate.Requests = []ProbeLifecycleRequest{{Session: candidate.Session, Operation: "resume", Phase: "requested", Nonce: "1-resume"}, {Session: candidate.Session, Operation: "scenario", Phase: "requested", Nonce: "2-scenario"}, {Session: candidate.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
+				for ordinal, operation := range operations {
+					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
 				}
 			}
 			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" && variant != "boot-post-checking-title" && variant != "boot-quiet-file-message" {
@@ -3787,10 +3833,52 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 			}
 			if strings.HasPrefix(variant, "direct-human") {
+				if directAfterLoad {
+					if runErr != nil || len(outcome.Steps) != 4 || outcome.Steps[1].Status != "COMPLETED" || outcome.Steps[1].Evidence == nil || outcome.Steps[3].Status != "COMPLETED" {
+						for _, step := range outcome.Steps {
+							t.Log(step.Request.Operation, step.Status, step.Reason)
+						}
+						t.Fatalf("composed File1 load or STOP failed: %v", runErr)
+					}
+					loadReceipt, err := os.ReadFile(outcome.Steps[1].Evidence.Path)
+					var load struct {
+						Slot *int `json:"native_file_index"`
+					}
+					loaded, loadErr := os.ReadFile(filepath.Join(candidate.Root, "saved-loaded-slot.txt"))
+					selected, selectErr := os.ReadFile(filepath.Join(candidate.Root, "selected-save-slot.txt"))
+					if err != nil || json.Unmarshal(loadReceipt, &load) != nil || load.Slot == nil || *load.Slot != 0 || loadErr != nil || string(loaded) != "0" || selectErr != nil || string(selected) != "1" {
+						t.Fatalf("File1 load then File2 selection: loaded=%q selected=%q errors=%v/%v/%v scenario=%s", loaded, selected, err, loadErr, selectErr, outcome.Steps[2].Reason)
+					}
+					if variant != "direct-human-loaded-file2" {
+						_, err := os.Lstat(filepath.Join(candidate.Root, "wrong-dialog-input.txt"))
+						if !os.IsNotExist(err) || outcome.Steps[3].CardAfter != cardSHA || outcome.Steps[2].Capture != nil || outcome.Steps[2].Checkpoint != nil {
+							t.Fatal("unconfirmed Save received input, changed the private card or earned capture credit", err)
+						}
+						if variant == "direct-human-loaded-file2-lost-after-up" {
+							up, err := os.ReadFile(filepath.Join(candidate.Root, "target-no-up.txt"))
+							if err != nil || string(up) != "UP" {
+								t.Fatal("File2 dialog did not disappear after the No cursor moved", err)
+							}
+						}
+					} else {
+						checkpoint := outcome.Steps[2].Checkpoint
+						if checkpoint == nil || len(checkpoint.Events) != 1 || len(checkpoint.Checkpoints) != 1 || checkpoint.Checkpoints[0].Slot == nil || *checkpoint.Checkpoints[0].Slot != 1 {
+							t.Fatalf("missing File2 checkpoint: %s", outcome.Steps[2].Reason)
+						}
+						var saved struct {
+							Event   string
+							Slot    *int
+							Display int `json:"display_file"`
+						}
+						if json.Unmarshal(checkpoint.Events[0].Data, &saved) != nil || saved.Event != "save-complete" || saved.Slot == nil || *saved.Slot != 1 || saved.Display != 2 {
+							t.Fatalf("File2 Save receipt differs: %s", checkpoint.Events[0].Data)
+						}
+					}
+				}
 				_, handoffErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
 				_, takeoverErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
 				scenario := outcome.Steps[len(outcome.Steps)-2]
-				if strings.HasPrefix(variant, "direct-human-save-dialog-target-") {
+				if strings.HasPrefix(variant, "direct-human-save-dialog-target-") || directAfterLoad && variant != "direct-human-loaded-file2" {
 					_, confirmationErr := os.Lstat(filepath.Join(candidate.Root, "destructive-confirmation-circle.txt"))
 					_, selectionErr := os.Lstat(filepath.Join(candidate.Root, "file-selection-attempts.txt"))
 					stopped := outcome.Steps[len(outcome.Steps)-1]
@@ -3866,7 +3954,7 @@ func TestProbeLifecycle(t *testing.T) {
 					}
 					return
 				}
-				if variant != "direct-human" {
+				if variant != "direct-human" && !directAfterLoad {
 					reason := "held board handoff owner changed"
 					if variant == "direct-human-move-after-resume" {
 						reason = "source Move owner changed after resume"
