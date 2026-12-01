@@ -17,10 +17,15 @@ import (
 // exactly. Spare bytes are skipped, not verified. Any cluster reached twice is
 // refused, which covers FAT loops, cross-linked chains and directory cycles.
 // Deleted entries (exists bit clear) are not reported.
-func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
+//
+// A file named in cardSaveRecipes also has its leading per-file preview
+// records decoded from the same chain-ordered contents; a short file, an
+// occupied flag other than 0 or 1, or an impossible date on an occupied
+// record is refused.
+func parsePS2Card(image []byte) (card CardImage, err error) {
 	var super CardSuperblock
 	if len(image) < ps2CardEntrySize || string(image[:len(ps2CardMagic)]) != ps2CardMagic {
-		return super, nil, fmt.Errorf("card image lacks the PS2 memory card superblock magic")
+		return card, fmt.Errorf("card image lacks the PS2 memory card superblock magic")
 	}
 	le := binary.LittleEndian
 	super = CardSuperblock{
@@ -36,7 +41,7 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 		CardFlags:       int(image[0x151]),
 	}
 	if super.PageLen != 512 && super.PageLen != 1024 || super.PagesPerCluster < 1 || super.PagesPerCluster > 16 || super.ClustersPerCard < 1 || super.ClustersPerCard > 1<<16 {
-		return super, nil, fmt.Errorf("card superblock geometry is malformed")
+		return card, fmt.Errorf("card superblock geometry is malformed")
 	}
 	pages := super.ClustersPerCard * super.PagesPerCluster
 	switch len(image) {
@@ -44,10 +49,10 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 	case pages * (super.PageLen + super.PageLen/32):
 		super.SpareBytesPerPage = super.PageLen / 32
 	default:
-		return super, nil, fmt.Errorf("card image size %d matches neither the raw nor the ECC layout of its superblock", len(image))
+		return card, fmt.Errorf("card image size %d matches neither the raw nor the ECC layout of its superblock", len(image))
 	}
 	if super.AllocOffset < 1 || super.AllocEnd < 1 || super.AllocOffset+super.AllocEnd > super.ClustersPerCard {
-		return super, nil, fmt.Errorf("card allocatable range is outside the card")
+		return card, fmt.Errorf("card allocatable range is outside the card")
 	}
 
 	// Drop the spare areas once so every cluster is a plain slice.
@@ -64,15 +69,15 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 	for cluster := range fat {
 		indirect := cluster / perCluster / perCluster
 		if indirect >= ps2CardIndirectMax {
-			return super, nil, fmt.Errorf("card FAT needs more indirect clusters than the superblock holds")
+			return card, fmt.Errorf("card FAT needs more indirect clusters than the superblock holds")
 		}
 		indirectCluster := int(le.Uint32(image[0x50+4*indirect:]))
 		if indirectCluster >= super.ClustersPerCard {
-			return super, nil, fmt.Errorf("card indirect FAT cluster %d is out of range", indirectCluster)
+			return card, fmt.Errorf("card indirect FAT cluster %d is out of range", indirectCluster)
 		}
 		fatCluster := int(le.Uint32(logical[indirectCluster*clusterSize+4*(cluster/perCluster%perCluster):]))
 		if fatCluster >= super.ClustersPerCard {
-			return super, nil, fmt.Errorf("card FAT cluster %d is out of range", fatCluster)
+			return card, fmt.Errorf("card FAT cluster %d is out of range", fatCluster)
 		}
 		fat[cluster] = le.Uint32(logical[fatCluster*clusterSize+4*(cluster%perCluster):])
 		if fat[cluster]&ps2CardAllocated != 0 {
@@ -101,17 +106,17 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 		clusters := 0
 		for cluster := first; cluster != ps2CardChainEnd; clusters++ {
 			if int64(cluster) >= int64(super.AllocEnd) {
-				return super, nil, fmt.Errorf("card entry %s reaches out-of-range cluster %d", item.path, cluster)
+				return card, fmt.Errorf("card entry %s reaches out-of-range cluster %d", item.path, cluster)
 			}
 			if other, taken := owner[cluster]; taken {
-				return super, nil, fmt.Errorf("card entry %s reaches cluster %d already used by %s (FAT loop or cross-link)", item.path, cluster, other)
+				return card, fmt.Errorf("card entry %s reaches cluster %d already used by %s (FAT loop or cross-link)", item.path, cluster, other)
 			}
 			owner[cluster] = item.path
 			start := (super.AllocOffset + int(cluster)) * clusterSize
 			data = append(data, logical[start:start+clusterSize]...)
 			next := fat[cluster]
 			if next&ps2CardAllocated == 0 {
-				return super, nil, fmt.Errorf("card entry %s reaches unallocated cluster %d", item.path, cluster)
+				return card, fmt.Errorf("card entry %s reaches unallocated cluster %d", item.path, cluster)
 			}
 			if next != ps2CardChainEnd {
 				next &^= ps2CardAllocated
@@ -120,7 +125,7 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 		}
 		if item.record == nil {
 			if len(data) < ps2CardEntrySize {
-				return super, nil, fmt.Errorf("card root directory is empty")
+				return card, fmt.Errorf("card root directory is empty")
 			}
 			item.record = data[:ps2CardEntrySize]
 		}
@@ -138,7 +143,7 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 		case mode&ps2CardModeDir != 0:
 			entry.Kind = "directory"
 			if entry.Length < 0 || entry.Length > len(data)/ps2CardEntrySize {
-				return super, nil, fmt.Errorf("card directory %s declares %d entries beyond its %d clusters", item.path, entry.Length, clusters)
+				return card, fmt.Errorf("card directory %s declares %d entries beyond its %d clusters", item.path, entry.Length, clusters)
 			}
 			for index := 0; index < entry.Length; index++ {
 				child := data[index*ps2CardEntrySize : (index+1)*ps2CardEntrySize]
@@ -148,7 +153,7 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 				}
 				childPath := path.Join(item.path, string(name))
 				if len(name) == 0 || bytes.ContainsRune(name, '/') || seen[childPath] {
-					return super, nil, fmt.Errorf("card directory %s has an empty, nested or repeated name at entry %d", item.path, index)
+					return card, fmt.Errorf("card directory %s has an empty, nested or repeated name at entry %d", item.path, index)
 				}
 				seen[childPath] = true
 				queue = append(queue, pendingEntry{path: childPath, record: child})
@@ -156,20 +161,40 @@ func parsePS2Card(image []byte) (CardSuperblock, []CardEntry, error) {
 		case mode&ps2CardModeFile != 0:
 			entry.Kind = "file"
 			if entry.Length < 0 || entry.Length > len(data) {
-				return super, nil, fmt.Errorf("card file %s declares %d bytes beyond its %d clusters", item.path, entry.Length, clusters)
+				return card, fmt.Errorf("card file %s declares %d bytes beyond its %d clusters", item.path, entry.Length, clusters)
 			}
 			entry.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data[:entry.Length]))
+			if recipe, known := cardSaveRecipes[item.path]; known {
+				if entry.Length < recipe.Slots*recipe.RecordSize {
+					return card, fmt.Errorf("card save file %s is shorter than its %d preview records", item.path, recipe.Slots)
+				}
+				card.SaveFile = item.path
+				for index := 0; index < recipe.Slots; index++ {
+					record := data[index*recipe.RecordSize : (index+1)*recipe.RecordSize]
+					flag := le.Uint32(record[recipe.FlagOffset:])
+					slot := CardSaveSlot{Slot: index + 1, Occupied: flag == 1, Head: fmt.Sprintf("%x", record[:8]), Month: int(record[recipe.MonthOffset]), Day: int(record[recipe.DayOffset]), Hour: int(record[recipe.HourOffset]), Minute: int(record[recipe.MinuteOffset]), SHA256: fmt.Sprintf("%x", sha256.Sum256(record))}
+					if flag > 1 {
+						return card, fmt.Errorf("card save file %s slot %d has occupied flag %d, neither 0 nor 1", item.path, slot.Slot, flag)
+					}
+					if slot.Occupied && (slot.Month < 1 || slot.Month > 12 || slot.Day < 1 || slot.Day > 31 || slot.Hour > 23 || slot.Minute > 59) {
+						return card, fmt.Errorf("card save file %s slot %d has an out of range date %d/%d %d:%02d", item.path, slot.Slot, slot.Month, slot.Day, slot.Hour, slot.Minute)
+					}
+					card.SaveSlots = append(card.SaveSlots, slot)
+				}
+			}
 		default:
-			return super, nil, fmt.Errorf("card entry %s is neither a file nor a directory", item.path)
+			return card, fmt.Errorf("card entry %s is neither a file nor a directory", item.path)
 		}
 		entries = append(entries, entry)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
-	return super, entries, nil
+	card.Superblock, card.Entries = super, entries
+	return card, nil
 }
 
 // compareCardDirectories reads two card images read-only and reports both
-// listings plus the entries added, removed and changed from before to after.
+// listings plus the entries added, removed and changed from before to after,
+// and for a recipe save file how each slot's preview record changed.
 // It is evidence from card bytes only: no UI, controller or event input.
 func compareCardDirectories(beforePath, afterPath string) (CardDirectoryReport, error) {
 	report := CardDirectoryReport{Added: []CardEntry{}, Removed: []CardEntry{}, Changed: []CardChange{}}
@@ -181,11 +206,12 @@ func compareCardDirectories(beforePath, afterPath string) (CardDirectoryReport, 
 		if err != nil {
 			return report, err
 		}
-		super, entries, err := parsePS2Card(data)
+		card, err := parsePS2Card(data)
 		if err != nil {
 			return report, fmt.Errorf("%s: %w", side.path, err)
 		}
-		*side.image = CardImage{Path: side.path, Size: len(data), SHA256: fmt.Sprintf("%x", sha256.Sum256(data)), Superblock: super, Entries: entries}
+		card.Path, card.Size, card.SHA256 = side.path, len(data), fmt.Sprintf("%x", sha256.Sum256(data))
+		*side.image = card
 	}
 	before := map[string]CardEntry{}
 	for _, entry := range report.Before.Entries {
@@ -207,6 +233,34 @@ func compareCardDirectories(beforePath, afterPath string) (CardDirectoryReport, 
 		if _, removed := before[entry.Path]; removed {
 			report.Removed = append(report.Removed, entry)
 		}
+	}
+
+	// Save slots compare only when both images hold the same recipe's file.
+	if report.Before.SaveFile == "" || report.Before.SaveFile != report.After.SaveFile {
+		return report, nil
+	}
+	differing := 0
+	for index, old := range report.Before.SaveSlots {
+		slot := report.After.SaveSlots[index]
+		change := CardSlotChange{Slot: slot.Slot}
+		switch {
+		case old.SHA256 == slot.SHA256:
+			change.Status = "unchanged"
+		case !old.Occupied && slot.Occupied:
+			change.Status = "became occupied"
+		case old.Occupied && !slot.Occupied:
+			change.Status = "became empty"
+		default:
+			change.Status = "changed"
+		}
+		if change.Status != "unchanged" {
+			differing++
+		}
+		report.SaveSlotChanges = append(report.SaveSlotChanges, change)
+	}
+	for index := range report.SaveSlotChanges {
+		change := &report.SaveSlotChanges[index]
+		change.OthersIdentical = differing == 0 || differing == 1 && change.Status != "unchanged"
 	}
 	return report, nil
 }
