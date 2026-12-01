@@ -260,6 +260,47 @@
   },
   "cases": [
     {
+      "name": "a Windows drive is not an absolute legacy POSIX root",
+      "changes": [
+        {"path": ["project_root"], "value": "C:\\probe-project"}
+      ],
+      "error": "probe roots require canonical absolute paths"
+    },
+    {
+      "name": "project root must match complete ISO path components",
+      "changes": [
+        {"role": "config", "path": ["iso"], "value": "/probe-project-copy/game.iso"},
+        {"file": "iso", "path": ["path"], "value": "/probe-project-copy/game.iso"},
+        {"file": "iso", "path": ["resolved_path"], "value": "/probe-project-copy/game.iso"}
+      ],
+      "error": "checkpoint ISO is outside project root"
+    },
+    {
+      "name": "mixed UNC spelling stays lexical only in saved evidence",
+      "changes": [
+        {
+          "path": [
+            "project_root"
+          ],
+          "value": "/\\probe-host\\share"
+        },
+        {
+          "path": [
+            "working_directory"
+          ],
+          "value": "/\\probe-host\\share"
+        },
+        {
+          "path": [
+            "run_root"
+          ],
+          "value": "/\\probe-host\\share/generated/run"
+        }
+      ],
+      "error": "checkpoint session/profile is outside its private run",
+      "current_windows_error": "probe roots require canonical absolute paths"
+    },
+    {
       "name": "cold complete"
     },
     {

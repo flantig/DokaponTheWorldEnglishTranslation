@@ -16,7 +16,7 @@ An acknowledged file selection may repeat Circle at most five times while the cu
 
 `--probe-records bundle.json` reads one immutable bundle (maximum1MiB) and emits a deterministic linkage report. It rejects all other operation, input and write arguments. It never opens the paths claimed inside records, reads process memory or controls a runtime.
 
-Import version1, `text-probe-legacy-2026-11-13`, pins `text_probe_run.py` source5439db31097c19d3b92969d5403c2c19dc3518cea4ed4c075df1a3830b8ef56f. This versions the offline import format, not a field in historical Python records. `testdata/probe-records.json` is the complete sanitized example and independent expected-case table.
+Import version1, `text-probe-legacy-2026-11-13`, pins `text_probe_run.py` source5439db31097c19d3b92969d5403c2c19dc3518cea4ed4c075df1a3830b8ef56f. This versions the offline import format, not a field in historical Python records. `testdata/probe-records.json` is the complete sanitized example and independent expected-case table. The legacy importer interprets paths in the bundle using the Linux producer’s slash syntax on every host. Current memory and capture admission validates paths using host-native rules.
 
 A bundle contains project/working/run roots, a context, raw role records, five saved file observations (ISO, private card, source card, settings, BIOS), and process snapshots. Initial admission requires run/profile/config/owned roles. Cold admission adds previous_owned/request/ready ack; previous_ack is optional but must be linked if supplied. Full record digests and input order remain in the report, including opaque legacy diagnostic fields.
 

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -212,37 +213,50 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 		files[file.Role] = file
 	}
 
-	// These lexical paths represent Python's saved resolved paths. Never consult
-	// the host filesystem to manufacture missing ownership evidence.
-	for _, path := range []string{bundle.ProjectRoot, bundle.WorkingDirectory, bundle.RunRoot} {
-		if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == string(filepath.Separator) {
+	// Saved records keep the Linux producer's lexical paths. Current admission
+	// must retain host path rules for every root, input and process snapshot.
+	isAbs, clean, join := filepath.IsAbs, filepath.Clean, filepath.Join
+	dir, base, separator := filepath.Dir, filepath.Base, string(filepath.Separator)
+	if consumer == probeRecordsSaved {
+		isAbs, clean, join = path.IsAbs, path.Clean, path.Join
+		dir, base, separator = path.Dir, path.Base, "/"
+	}
+	for _, root := range []string{bundle.ProjectRoot, bundle.WorkingDirectory, bundle.RunRoot} {
+		if !isAbs(root) || clean(root) != root || root == separator {
 			return report, fmt.Errorf("probe roots require canonical absolute paths")
 		}
 	}
-	generated := filepath.Join(bundle.ProjectRoot, "generated")
-	profilePath := filepath.Join(bundle.RunRoot, "profile")
-	dataRoot := filepath.Join(profilePath, "PCSX2")
-	if !strings.HasPrefix(bundle.RunRoot, generated+string(filepath.Separator)) || config.Profile != profilePath || profile.Datapath != profilePath || profile.DataRoot != dataRoot {
+	generated := join(bundle.ProjectRoot, "generated")
+	profilePath := join(bundle.RunRoot, "profile")
+	dataRoot := join(profilePath, "PCSX2")
+	if !strings.HasPrefix(bundle.RunRoot, generated+separator) || config.Profile != profilePath || profile.Datapath != profilePath || profile.DataRoot != dataRoot {
 		return report, fmt.Errorf("checkpoint session/profile is outside its private run")
 	}
 	card := files["card"]
-	if profile.Card != filepath.Join(dataRoot, "memcards", "probe-slot1.ps2") || card.Path != profile.Card || card.Resolved != profile.Card || card.Kind != "regular" || card.Symlink == nil || *card.Symlink || card.Nlink != 1 {
+	if profile.Card != join(dataRoot, "memcards", "probe-slot1.ps2") || card.Path != profile.Card || card.Resolved != profile.Card || card.Kind != "regular" || card.Symlink == nil || *card.Symlink || card.Nlink != 1 {
 		return report, fmt.Errorf("checkpoint card is not an exclusive private file")
 	}
 	iso := files["iso"]
-	if !filepath.IsAbs(config.ISO) || filepath.Clean(config.ISO) != config.ISO || iso.Path != config.ISO || iso.Resolved != config.ISO || iso.Kind != "regular" || iso.Writable == nil || *iso.Writable || iso.SHA256 != config.ISOSHA256 {
+	if !isAbs(config.ISO) || clean(config.ISO) != config.ISO || iso.Path != config.ISO || iso.Resolved != config.ISO || iso.Kind != "regular" || iso.Writable == nil || *iso.Writable || iso.SHA256 != config.ISOSHA256 {
 		return report, fmt.Errorf("checkpoint ISO is not the unchanged frozen candidate")
 	}
-	isoSuffix, err := filepath.Rel(bundle.ProjectRoot, config.ISO)
-	if err != nil || isoSuffix == "." || isoSuffix == ".." || strings.HasPrefix(isoSuffix, ".."+string(filepath.Separator)) {
+	var isoSuffix string
+	var inside bool
+	if consumer == probeRecordsSaved {
+		isoSuffix, inside = strings.CutPrefix(config.ISO, bundle.ProjectRoot+"/")
+	} else {
+		relative, err := filepath.Rel(bundle.ProjectRoot, config.ISO)
+		inside = err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+separator)
+		isoSuffix = filepath.ToSlash(relative)
+	}
+	if !inside {
 		return report, fmt.Errorf("checkpoint ISO is outside project root")
 	}
-	isoSuffix = filepath.ToSlash(isoSuffix)
 	resolvedRunISO := run.ISO
-	if !filepath.IsAbs(resolvedRunISO) {
-		resolvedRunISO = filepath.Join(bundle.WorkingDirectory, resolvedRunISO)
+	if !isAbs(resolvedRunISO) {
+		resolvedRunISO = join(bundle.WorkingDirectory, resolvedRunISO)
 	}
-	if filepath.Clean(resolvedRunISO) != config.ISO || run.ISOSHA256 != config.ISOSHA256 || run.RunID != filepath.Base(bundle.RunRoot) || run.RunnerPID < 1 || run.PrivateProfile == nil || *run.PrivateProfile != profile || !slices.Contains([]string{"running", "cleaning_up", "ended"}, run.Status) {
+	if clean(resolvedRunISO) != config.ISO || run.ISOSHA256 != config.ISOSHA256 || run.RunID != base(bundle.RunRoot) || run.RunnerPID < 1 || run.PrivateProfile == nil || *run.PrivateProfile != profile || !slices.Contains([]string{"running", "cleaning_up", "ended"}, run.Status) {
 		return report, fmt.Errorf("run metadata conflicts with its profile, ISO or run identity")
 	}
 	if _, err := time.Parse(time.RFC3339Nano, run.StartedAt); err != nil {
@@ -256,7 +270,7 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 	resolvedFiles := make(map[string]string)
 	for _, file := range bundle.Files {
 		pin, err := hex.DecodeString(file.SHA256)
-		if err != nil || len(pin) != sha256.Size || hex.EncodeToString(pin) != file.SHA256 || file.Kind != "regular" || file.Nlink < 1 || file.Symlink == nil || file.Writable == nil || !filepath.IsAbs(file.Path) || !filepath.IsAbs(file.Resolved) || filepath.Clean(file.Path) != file.Path || filepath.Clean(file.Resolved) != file.Resolved {
+		if err != nil || len(pin) != sha256.Size || hex.EncodeToString(pin) != file.SHA256 || file.Kind != "regular" || file.Nlink < 1 || file.Symlink == nil || file.Writable == nil || !isAbs(file.Path) || !isAbs(file.Resolved) || clean(file.Path) != file.Path || clean(file.Resolved) != file.Resolved {
 			return report, fmt.Errorf("invalid saved file observation %q", file.Role)
 		}
 		if prior := resolvedFiles[file.Resolved]; prior != "" {
@@ -264,7 +278,7 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 		}
 		resolvedFiles[file.Resolved] = file.Role
 	}
-	if files["settings"].Path != profile.SourceSettings || files["settings"].SHA256 != profile.SourceSettingsSHA256 || files["source_card"].Path != profile.SourceCard || files["source_card"].SHA256 != profile.SourceCardSHA256 || profile.CardInitialSHA256 != profile.SourceCardSHA256 || files["bios"].Path != profile.BIOS || filepath.Dir(profile.BIOS) != filepath.Join(dataRoot, "bios") {
+	if files["settings"].Path != profile.SourceSettings || files["settings"].SHA256 != profile.SourceSettingsSHA256 || files["source_card"].Path != profile.SourceCard || files["source_card"].SHA256 != profile.SourceCardSHA256 || profile.CardInitialSHA256 != profile.SourceCardSHA256 || files["bios"].Path != profile.BIOS || dir(profile.BIOS) != join(dataRoot, "bios") {
 		return report, fmt.Errorf("profile receipt conflicts with its saved source identities")
 	}
 	if owned.Session != config.Session || owned.ISO != config.ISO || owned.ISOSHA256 != config.ISOSHA256 || owned.Profile != profilePath || owned.Epoch == nil || *owned.Epoch < 0 {

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -1238,7 +1239,11 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 		}
 	}
 	if resume := bundle.Resume; resume != nil {
-		if resume.Seed == nil || resume.Slot == nil || resume.Actor == nil || resume.OriginalControl == nil || *resume.OriginalControl < 1 || *resume.OriginalControl > 3 || resume.Expected == nil || resume.ISOSHA256 != report.ISOSHA256 || len(resume.AcceptedCheckpoints) == 0 || len(resume.ScheduledIntervals) == 0 || len(resume.ScheduledIntervals) >= 4096 || !filepath.IsAbs(resume.SourceFrameRoot) || filepath.Clean(resume.SourceFrameRoot) != resume.SourceFrameRoot {
+		isAbs, clean, join, dir := filepath.IsAbs, filepath.Clean, filepath.Join, filepath.Dir
+		if bundle.SourceSchema == "probe-evidence-legacy-2026-11-13" {
+			isAbs, clean, join, dir = path.IsAbs, path.Clean, path.Join, path.Dir
+		}
+		if resume.Seed == nil || resume.Slot == nil || resume.Actor == nil || resume.OriginalControl == nil || *resume.OriginalControl < 1 || *resume.OriginalControl > 3 || resume.Expected == nil || resume.ISOSHA256 != report.ISOSHA256 || len(resume.AcceptedCheckpoints) == 0 || len(resume.ScheduledIntervals) == 0 || len(resume.ScheduledIntervals) >= 4096 || !isAbs(resume.SourceFrameRoot) || clean(resume.SourceFrameRoot) != resume.SourceFrameRoot {
 			return report, fmt.Errorf("resume requires bounded complete source receipt facts")
 		}
 		var run struct {
@@ -1268,7 +1273,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 				Result json.RawMessage `json:"result"`
 			} `json:"runs"`
 		}
-		if json.Unmarshal(resume.Run, &run) != nil || json.Unmarshal(resume.Sequence, &sequence) != nil || run.Fail == nil || !*run.Fail || run.Cleanup == nil || !*run.Cleanup || run.Stopped == nil || !*run.Stopped || run.ISO != report.ISOSHA256 || run.RunID != report.RunID || run.End != "autoplay_failure" || run.Config.Seed == nil || *run.Config.Seed != *resume.Seed || run.Config.Scenario != "first-create" || run.Config.Session != report.Session || !reflect.DeepEqual(run.Config.Intervals, []int{3600, 10800}) || run.Profile.Datapath != filepath.Join(resume.SourceFrameRoot, "profile") || sequence.Status != "failed" || sequence.ISO != report.ISOSHA256 || len(sequence.Runs) == 0 || sequence.Runs[0].Run != resume.SourceFrameRoot || !hashPattern.MatchString(run.Card) || resume.Artifacts["card"].SHA256 != run.Card {
+		if json.Unmarshal(resume.Run, &run) != nil || json.Unmarshal(resume.Sequence, &sequence) != nil || run.Fail == nil || !*run.Fail || run.Cleanup == nil || !*run.Cleanup || run.Stopped == nil || !*run.Stopped || run.ISO != report.ISOSHA256 || run.RunID != report.RunID || run.End != "autoplay_failure" || run.Config.Seed == nil || *run.Config.Seed != *resume.Seed || run.Config.Scenario != "first-create" || run.Config.Session != report.Session || !reflect.DeepEqual(run.Config.Intervals, []int{3600, 10800}) || run.Profile.Datapath != join(resume.SourceFrameRoot, "profile") || sequence.Status != "failed" || sequence.ISO != report.ISOSHA256 || len(sequence.Runs) == 0 || sequence.Runs[0].Run != resume.SourceFrameRoot || !hashPattern.MatchString(run.Card) || resume.Artifacts["card"].SHA256 != run.Card {
 			return report, fmt.Errorf("resume prior run, cleanup, card, seed or sequence linkage differs")
 		}
 		var sourceRun, sequenceResult any
@@ -1333,7 +1338,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			}
 			if slices.Contains(prefix, event.Checkpoint) && (event.Event == "save-complete" || event.Event == "reload-verified") {
 				shot := resume.Screenshots[detail.Screenshot]
-				if detail.Screenshot == "" || filepath.IsAbs(detail.Screenshot) || filepath.Clean(detail.Screenshot) != detail.Screenshot || strings.HasPrefix(detail.Screenshot, "..") || shot.Path != filepath.Join(filepath.Dir(resume.Artifacts["events"].Path), detail.Screenshot) || shot.Size < 1 || !hashPattern.MatchString(shot.SHA256) {
+				if detail.Screenshot == "" || isAbs(detail.Screenshot) || clean(detail.Screenshot) != detail.Screenshot || strings.HasPrefix(detail.Screenshot, "..") || shot.Path != join(dir(resume.Artifacts["events"].Path), detail.Screenshot) || shot.Size < 1 || !hashPattern.MatchString(shot.SHA256) {
 					return report, fmt.Errorf("resume accepted checkpoint screenshot evidence missing")
 				}
 			}

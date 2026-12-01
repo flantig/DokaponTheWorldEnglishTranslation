@@ -1029,9 +1029,10 @@ func TestProbeRecords(t *testing.T) {
 				Value  any
 				Delete bool
 			}
-			Expected     map[string]any
-			OmitExpected []string `json:"omit_expected"`
-			Error        string
+			Expected            map[string]any
+			OmitExpected        []string `json:"omit_expected"`
+			Error               string
+			CurrentWindowsError string `json:"current_windows_error"`
 		}
 	}
 	if err := json.Unmarshal(data, &fixture); err != nil {
@@ -1109,7 +1110,19 @@ func TestProbeRecords(t *testing.T) {
 			raw = bytes.Replace(raw, []byte(`"version":1`), []byte(`"version":1,"version":1`), 1)
 		}
 		before := bytes.Clone(raw)
-		report, err := admitProbeRecords(raw, probeRecordsCurrent)
+		report, err := admitProbeRecords(raw, probeRecordsSaved)
+		if filepath.IsAbs("/probe-project") {
+			current, currentErr := admitProbeRecords(raw, probeRecordsCurrent)
+			if fmt.Sprint(currentErr) != fmt.Sprint(err) || !reflect.DeepEqual(current, report) {
+				t.Fatal(test.Name, "legacy runtime and saved admission differ", currentErr, err)
+			}
+		}
+		if test.CurrentWindowsError != "" && !filepath.IsAbs("/probe-project") {
+			_, err := admitProbeRecords(raw, probeRecordsCurrent)
+			if err == nil || err.Error() != test.CurrentWindowsError {
+				t.Fatalf("%s: Windows current admission: got %v, want %q", test.Name, err, test.CurrentWindowsError)
+			}
+		}
 		if !bytes.Equal(raw, before) {
 			t.Fatal(test.Name, "admission changed input")
 		}
