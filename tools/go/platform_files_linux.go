@@ -81,8 +81,15 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 		return identity, 0, nil, fmt.Errorf("private file must be a writable 0600 regular file: %s", path)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != owner || access != probeOwnerAndLinks && info.Mode().Perm()&0022 != 0 || access == probePrivateDirectory && info.Mode().Perm() != 0700 {
+	if !ok {
 		return identity, 0, nil, fmt.Errorf("file owner or private access differs: %s", path)
+	}
+	// Linux postflush carry checks link count after an owned stop and verifies the bytes separately.
+	if access != probePostflushLinks {
+		foreignWrite := access != probeOwnerAndLinks && info.Mode().Perm()&0022 != 0
+		if stat.Uid != owner || foreignWrite || access == probePrivateDirectory && info.Mode().Perm() != 0700 {
+			return identity, 0, nil, fmt.Errorf("file owner or private access differs: %s", path)
+		}
 	}
 	return [2]uint64{uint64(stat.Dev), stat.Ino}, uint64(stat.Nlink), info, nil
 }

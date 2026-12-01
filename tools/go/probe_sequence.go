@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -39,11 +39,11 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	}
 	root, err := os.Lstat(spec.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(spec.Root)
-	if err != nil || resolveErr != nil || resolved != spec.Root || !filepath.IsAbs(spec.Root) || !root.IsDir() || root.Mode().Perm() != 0700 {
+	if err != nil || resolveErr != nil || resolved != spec.Root || !filepath.IsAbs(spec.Root) || !root.IsDir() || runtime.GOOS != "windows" && root.Mode().Perm() != 0700 {
 		return report, fmt.Errorf("sequence requires canonical private0700 root")
 	}
-	stat, ok := root.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Getuid()) {
+	_, _, root, err = probeFileAuthority(spec.Root, root, probePrivateDirectory)
+	if err != nil {
 		return report, fmt.Errorf("sequence root is not owned")
 	}
 	var recipeData struct {
@@ -83,8 +83,13 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		}
 		info, err := os.Lstat(profile.Root)
 		canonical, canonicalErr := filepath.EvalSymlinks(profile.Root)
-		if err != nil || canonicalErr != nil || canonical != profile.Root || !strings.HasPrefix(profile.Root, spec.Root+string(os.PathSeparator)) || !info.IsDir() || info.Mode().Perm() != 0700 {
+		if err != nil || canonicalErr != nil || canonical != profile.Root || !strings.HasPrefix(profile.Root, spec.Root+string(os.PathSeparator)) || !info.IsDir() || runtime.GOOS != "windows" && info.Mode().Perm() != 0700 {
 			return report, fmt.Errorf("sequence run root is not a fresh private descendant")
+		}
+		if runtime.GOOS == "windows" {
+			if _, _, _, err := probeFileAuthority(profile.Root, info, probePrivateDirectory); err != nil {
+				return report, fmt.Errorf("sequence run root is not a fresh private descendant")
+			}
 		}
 		files, err := os.ReadDir(profile.Root)
 		if err != nil || len(files) != 0 {
@@ -92,28 +97,37 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		}
 		sessions[profile.Session], roots[profile.Root] = true, true
 	}
-	lock, err := os.OpenFile(filepath.Join(spec.Root, "sequence.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	directory, err := openProbeDirectory(spec.Root, true)
+	if err != nil {
+		return report, err
+	}
+	defer directory.Close()
+	opened, err := directory.Stat()
+	if err != nil || !os.SameFile(root, opened) {
+		return report, fmt.Errorf("sequence root changed before acquiring ownership")
+	}
+	lock, err := openProbeFileAt(directory, "sequence.lock", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return report, err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockProbeFile(lock, true); err != nil {
 		return report, fmt.Errorf("sequence already has an owner")
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	if _, err := writeNewFile(filepath.Join(spec.Root, "sequence.pending.json"), nil, bytes.NewReader(raw), int64(len(raw)), fmt.Sprintf("%x", sha256.Sum256(raw)), 0400); err != nil {
+	defer lockProbeFile(lock, false)
+	pending := RegistryInput{Path: filepath.Join(spec.Root, "sequence.pending.json"), Size: int64(len(raw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}
+	pendingPin, err := writeNewFile(pending.Path, directory, bytes.NewReader(raw), pending.Size, pending.SHA256, 0400)
+	if err != nil {
 		return report, fmt.Errorf("pending sequence prevents replay: %w", err)
 	}
-	directory, err := os.Open(spec.Root)
-	if err != nil {
+	if err := directory.Sync(); err != nil {
 		return report, err
 	}
-	err = directory.Sync()
-	_ = directory.Close()
-	if err != nil {
+	if _, err := bindProbeSequenceOutput(root, pendingPin, pending); err != nil {
 		return report, err
 	}
 	carry := spec.Profiles[0].Inputs["card"]
+	var carryPin os.FileInfo
 	for index, declared := range spec.Profiles {
 		started := time.Now()
 		profile := declared
@@ -124,21 +138,25 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		profile.Inputs["card"] = carry
 		profileRaw, _ := json.Marshal(profile)
 		profilePath := filepath.Join(spec.Root, fmt.Sprintf("run-%d-profile.json", index+1))
-		profileSHA := fmt.Sprintf("%x", sha256.Sum256(profileRaw))
-		if _, err := writeNewFile(profilePath, nil, bytes.NewReader(profileRaw), int64(len(profileRaw)), profileSHA, 0400); err != nil {
-			return report, err
-		}
-		directory, err := os.Open(spec.Root)
+		profileOutput := RegistryInput{Path: profilePath, Size: int64(len(profileRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(profileRaw))}
+		profilePin, err := writeNewFile(profilePath, directory, bytes.NewReader(profileRaw), profileOutput.Size, profileOutput.SHA256, 0400)
 		if err != nil {
 			return report, err
 		}
-		err = directory.Sync()
-		_ = directory.Close()
+		if err := directory.Sync(); err != nil {
+			return report, err
+		}
+		if carryPin != nil {
+			if _, err := bindProbeSequenceOutput(root, carryPin, carry); err != nil {
+				return report, err
+			}
+		}
+		profileOutput, err = bindProbeSequenceOutput(root, profilePin, profileOutput)
 		if err != nil {
 			return report, err
 		}
 		result, runErr := runProbeLifecycle(profileRaw, started)
-		row := ProbeSequenceRun{Recipe: recipes[index], Profile: RegistryInput{Path: profilePath, Size: int64(len(profileRaw)), SHA256: profileSHA}, InitialCardSHA256: carry.SHA256, Lifecycle: result}
+		row := ProbeSequenceRun{Recipe: recipes[index], Profile: profileOutput, InitialCardSHA256: carry.SHA256, Lifecycle: result}
 		report.Runs = append(report.Runs, row)
 		if runErr != nil || result.Status != "COMPLETED" || len(result.Steps) != len(profile.Requests) {
 			report.Reason = "source lifecycle failed or incomplete"
@@ -185,8 +203,8 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 			report.Reason = "postflush card unavailable"
 			return report, nil
 		}
-		cardStat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || cardStat.Nlink != 1 {
+		_, links, _, authorityErr := probeFileAuthority(cardPath, info, probePostflushLinks)
+		if authorityErr != nil || links != 1 {
 			report.Reason = "postflush card is aliased"
 			return report, nil
 		}
@@ -196,19 +214,17 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 			return report, nil
 		}
 		carryPath := filepath.Join(spec.Root, fmt.Sprintf("carry-%d.ps2", index+1))
-		if _, err := writeNewFile(carryPath, nil, bytes.NewReader(card), int64(len(card)), stop.CardAfter, 0400); err != nil {
-			return report, err
-		}
-		directory, err = os.Open(spec.Root)
+		carryPin, err = writeNewFile(carryPath, directory, bytes.NewReader(card), int64(len(card)), stop.CardAfter, 0400)
 		if err != nil {
 			return report, err
 		}
-		err = directory.Sync()
-		_ = directory.Close()
+		if err := directory.Sync(); err != nil {
+			return report, err
+		}
+		carry, err = bindProbeSequenceOutput(root, carryPin, RegistryInput{Path: carryPath, Size: int64(len(card)), SHA256: stop.CardAfter})
 		if err != nil {
 			return report, err
 		}
-		carry = RegistryInput{Path: carryPath, Size: int64(len(card)), SHA256: stop.CardAfter}
 		promoted := carry
 		report.Runs[index].Carry = &promoted
 		evidence := *story.Evidence
@@ -216,4 +232,20 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	}
 	report.Status = "PASS"
 	return report, nil
+}
+
+// bindProbeSequenceOutput admits a pathname only while it still identifies the
+// writer's file in the canonical sequence directory. A descriptor can survive a rename.
+func bindProbeSequenceOutput(root, written os.FileInfo, output RegistryInput) (RegistryInput, error) {
+	directory := filepath.Dir(output.Path)
+	resolved, resolveErr := filepath.EvalSymlinks(directory)
+	actual, fileErr := os.Lstat(output.Path)
+	current, rootErr := os.Lstat(directory)
+	if resolveErr != nil || resolved != directory || rootErr != nil || !os.SameFile(root, current) {
+		return RegistryInput{}, fmt.Errorf("sequence output no longer names its pinned root")
+	}
+	if fileErr != nil || !actual.Mode().IsRegular() || !os.SameFile(written, actual) || actual.Mode() != written.Mode() || actual.Size() != output.Size || actual.ModTime() != written.ModTime() {
+		return RegistryInput{}, fmt.Errorf("sequence output no longer names its published file")
+	}
+	return output, nil
 }

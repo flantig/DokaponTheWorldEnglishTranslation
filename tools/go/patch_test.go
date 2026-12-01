@@ -21108,6 +21108,55 @@ func TestPilotHistoricalGoldenBytes(t *testing.T) {
 }
 
 func TestMisalignedTargetAndWriterBoundary(t *testing.T) {
+	t.Run("sequence carry pathname", func(t *testing.T) {
+		for _, replacement := range []string{"root", "file"} {
+			rootPath := filepath.Join(t.TempDir(), "sequence")
+			if err := os.Mkdir(rootPath, 0700); err != nil {
+				t.Fatal(err)
+			}
+			directory, err := openProbeDirectory(rootPath, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer directory.Close()
+			root, err := directory.Stat()
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := []byte("postflush")
+			output := RegistryInput{Path: filepath.Join(rootPath, "carry-1.ps2"), Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+			written, err := writeNewFile(output.Path, directory, bytes.NewReader(data), output.Size, output.SHA256, 0400)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if carry, err := bindProbeSequenceOutput(root, written, output); err != nil || carry != output {
+				t.Fatal("original carry not admitted", carry, err)
+			}
+			if replacement == "root" {
+				if err := os.Rename(rootPath, rootPath+"-moved"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(rootPath, 0700); err != nil {
+					t.Fatal(err)
+				}
+				// Even the same physical file must not be handed off in a replacement root.
+				if err := os.Link(filepath.Join(rootPath+"-moved", "carry-1.ps2"), output.Path); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.Rename(output.Path, output.Path+"-moved"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(output.Path, data, 0400); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if carry, err := bindProbeSequenceOutput(root, written, output); err == nil || carry != (RegistryInput{}) {
+				t.Fatal("replaced path returned a carry", replacement, carry, err)
+			}
+		}
+	})
+
 	for _, fault := range []string{"storage-valid-duplicate", "storage-snapshot-pin", "storage-mode", "storage-replaced", "storage-unpinned", "storage-symlink", "storage-empty", "storage-nil-budget", "storage-conflicting-pins"} {
 		root := t.TempDir()
 		path := filepath.Join(root, "owned")
