@@ -35,6 +35,28 @@ func TestSequenceWithoutPad(t *testing.T) {
 	if err == nil || err.Error() != probePadUnavailable || len(report.Runs) != 0 {
 		t.Fatalf("unavailable provider started a sequence: runs=%d, error=%v", len(report.Runs), err)
 	}
+	// Direct GUIDE capture must reject the same unavailable provider before
+	// touching the run directory or trying to identify the emulator.
+	var fixture struct{ Profile ProbeCaptureProfile }
+	source, err := os.ReadFile("testdata/probe-capture.json")
+	if err != nil || json.Unmarshal(source, &fixture) != nil {
+		t.Fatal("capture profile fixture", err)
+	}
+	fixture.Profile.LogBytes = 1
+	raw, err = json.Marshal(fixture.Profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := spec.Profiles[0].Root
+	descriptor := ProbeCaptureRuntime{Memory: ProbeMemoryRuntime{Root: root, Provenance: "owned_go"}, Output: root, Snapshots: root, BackendPID: os.Getpid()}
+	runtimeRaw, err := json.Marshal(descriptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := captureProbeEvidence(raw, runtimeRaw, nil, nil, nil)
+	if err == nil || err.Error() != probePadUnavailable || receipt.GuideCommand != "" || receipt.ManagedPineAttempted {
+		t.Fatalf("unavailable provider reached capture: GUIDE %q, memory attempted %t, error %v", receipt.GuideCommand, receipt.ManagedPineAttempted, err)
+	}
 	entries, err := os.ReadDir(spec.Root)
 	if err != nil || len(entries) != len(spec.Profiles) {
 		t.Fatalf("sequence root changed: %v, %v", entries, err)

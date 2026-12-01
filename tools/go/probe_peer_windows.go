@@ -26,6 +26,11 @@ type probeWindowsPINEConnection struct {
 	closeErr error
 }
 
+// Windows GUIDE has no qualified Unix-domain peer provider.
+func matchesProbeUnixPeer(*net.UnixConn, int) (bool, error) {
+	return false, nil
+}
+
 func (connection *probeWindowsPINEConnection) Close() error {
 	connection.once.Do(func() {
 		connection.closeErr = errors.Join(connection.Conn.Close(), connection.process.Release())

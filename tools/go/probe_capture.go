@@ -72,6 +72,9 @@ func captureProbeEvidence(raw, runtimeRaw []byte, managed *ProbeFrameSample, bud
 	if runtime.Memory.Provenance == "live" && (profile.LockTimeoutMS != 10000 || profile.CaptureTimeoutMS != 10000) {
 		return receipt, fmt.Errorf("live capture requires separate source10s lock and capture budgets")
 	}
+	if probePadUnavailable != "" {
+		return receipt, errors.New(probePadUnavailable)
+	}
 	var memoryPlan ProbeMemoryBundle
 	if err := json.Unmarshal(profile.Memory, &memoryPlan); err != nil {
 		return receipt, err
@@ -389,15 +392,13 @@ transaction:
 			receipt.Reason = "capture backend connection failed"
 			break
 		}
-		peerFile, fileErr := pad.(*net.UnixConn).File()
+		matches, fileErr := matchesProbeUnixPeer(pad.(*net.UnixConn), runtime.BackendPID)
 		if fileErr != nil {
 			_ = pad.Close()
 			receipt.Reason = "capture backend identity unavailable"
 			break
 		}
-		credentials, credentialErr := syscall.GetsockoptUcred(int(peerFile.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-		_ = peerFile.Close()
-		if credentialErr != nil || int(credentials.Pid) != runtime.BackendPID || credentials.Uid != uint32(os.Getuid()) {
+		if !matches {
 			_ = pad.Close()
 			receipt.Status, receipt.Reason = "REFUSED", "capture backend is not the declared owned peer"
 			break

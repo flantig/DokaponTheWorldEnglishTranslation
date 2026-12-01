@@ -10,6 +10,18 @@ import (
 	"time"
 )
 
+// matchesProbeUnixPeer checks the PID chosen by the caller and the current UID.
+// Descriptor duplication failures and unavailable credentials have distinct receipt outcomes.
+func matchesProbeUnixPeer(connection *net.UnixConn, pid int) (bool, error) {
+	peer, err := connection.File()
+	if err != nil {
+		return false, err
+	}
+	defer peer.Close()
+	credentials, err := syscall.GetsockoptUcred(int(peer.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	return err == nil && int(credentials.Pid) == pid && credentials.Uid == uint32(os.Getuid()), nil
+}
+
 // connectProbePINE owns Unix endpoint selection and peer credentials for all
 // existing PINE callers. Synthetic fixtures never gain native peer assurance.
 func connectProbePINE(runtime ProbeMemoryRuntime, owned ProbeProcessRecord, build string, timeout time.Duration) (net.Conn, error) {
@@ -24,14 +36,12 @@ func connectProbePINE(runtime ProbeMemoryRuntime, owned ProbeProcessRecord, buil
 		return nil, err
 	}
 	if runtime.Provenance != "synthetic_peer" {
-		peer, err := connection.(*net.UnixConn).File()
+		matches, err := matchesProbeUnixPeer(connection.(*net.UnixConn), owned.PID)
 		if err != nil {
 			connection.Close()
 			return nil, err
 		}
-		credentials, credentialErr := syscall.GetsockoptUcred(int(peer.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-		peer.Close()
-		if credentialErr != nil || int(credentials.Pid) != owned.PID || credentials.Uid != uint32(os.Getuid()) {
+		if !matches {
 			connection.Close()
 			return nil, errProbePINEPeer
 		}

@@ -263,15 +263,13 @@ service:
 			result = err
 			break
 		}
-		peerFile, peerErr := client.File()
+		matches, peerErr := matchesProbeUnixPeer(client, os.Getpid())
 		if peerErr != nil {
 			_ = client.Close()
 			result = peerErr
 			break
 		}
-		credentials, credentialErr := syscall.GetsockoptUcred(int(peerFile.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-		_ = peerFile.Close()
-		if credentialErr != nil || int(credentials.Pid) != os.Getpid() || credentials.Uid != uint32(os.Getuid()) {
+		if !matches {
 			_, _ = io.WriteString(client, "err not the owned controller\n")
 			_ = client.Close()
 			continue
