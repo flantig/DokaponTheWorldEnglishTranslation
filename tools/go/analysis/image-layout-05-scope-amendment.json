@@ -1,0 +1,107 @@
+{
+  "kind": "CRITERION_SCOPE_AMENDMENT",
+  "version": "image-layout-05-scope-amendment-v1",
+  "created_at": "2026-12-01",
+  "status": "RECORDED_NOT_YET_APPLIED_TO_ROADMAP",
+  "precedent": {
+    "record": "analysis/current-tooling-scope-v3.json",
+    "sha256": "b2aeb6bc06c9396797b4c5b029abe887fda766544d33b9c8eb42728c28d51aa0",
+    "relationship": "Same form as the image_layout.06 amendment there: the previous requirement text is preserved, the amended obligation is stated, and the credit boundary is explicit. That record is not edited."
+  },
+  "authorization": {
+    "date": "2026-12-01",
+    "decision": "Amend the wording + reproducible re-derivation: record an owner-authorized amendment so .05 reads roughly 'enforce source-qualified declared landing ownership and reservations for the sole F173 placement; no derivation or general cave allocator', and have a fresh reviewer re-derive F173 ownership from surviving inputs as a committed, reproducible artifact. .05 keeps its credit; counts unchanged.",
+    "source": "Explicit owner choice, relayed by the coordinating session."
+  },
+  "amendment": {
+    "id": "image_layout.05",
+    "previous_requirement": "Derive independent safe-cave/landing ownership rather than infer it from zero bytes",
+    "previous_status": "proven",
+    "previous_credit": 1,
+    "previous_record": {
+      "path": "analysis/migration-roadmap.json",
+      "commit": "e78a3e0c53146d9b49b1cb0d94dff038db77e5ff",
+      "milestone_id": "image_layout.05",
+      "meaning": "The exact previous requirement, status, credit, evidence list and detail stand in the roadmap at this commit until the promotion edit applies the proposed row below."
+    },
+    "new_requirement": "Enforce source-qualified declared landing ownership and reservations for the sole F173 placement; no ownership derivation and no general cave allocator.",
+    "status": "proven",
+    "credit": 1,
+    "reason": [
+      "Go enforces declared landing ranges and consumer-span reservations. It does not derive ownership of a landing.",
+      "The append cursor is still the zero-byte trim of the blob (patch.go:2449), raised by every declared consumer read span (patch.go:1424). Zero bytes alone therefore still decide where an undeclared append starts.",
+      "The ownership proof is a document-level derivation for one 216-byte F173 placement recorded in evidence/name-policy-replay-proof.json under accepted_finite_f112_criteria.",
+      "The original review file for that derivation is lost. Only its sha256 689bf5e63165e787c62eef3c61903ff726ee02ca3f48e1633686ed75e2944fdf survives. The landing manifest and allocation authority report it relied on were also scratch files and are gone."
+    ],
+    "what_go_enforces": [
+      {
+        "duty": "A stream target outside the declared landing ranges or capacity is refused.",
+        "code": "patch.go:1826",
+        "test": "TestPlanRefusals row \"unapproved landing\" (patch_test.go:3861)"
+      },
+      {
+        "duty": "An initialized profile without reviewed consumer ranges is refused.",
+        "code": "patch.go:2642",
+        "test": "TestPlanAndCopy, ordinary initialized admission (patch_test.go:320)"
+      },
+      {
+        "duty": "Every declared consumer read span is reserved before any table allocates a new payload.",
+        "code": "patch.go:1424",
+        "test": "TestPlanAndCopy, cross-table read reservation (patch_test.go:830) and reserved fixed-read tail (patch_test.go:1747)"
+      },
+      {
+        "duty": "A consumer read whose padding or reservation differs is refused.",
+        "code": "patch.go:1851",
+        "test": "TestPlanRefusals row \"done missing reservation bookend\" (patch_test.go:3810). The row asserts refusal only; which message it reaches was not traced for this record."
+      }
+    ],
+    "what_go_does_not_do": [
+      "Derive or prove that a span is unowned.",
+      "Allocate caves in general.",
+      "Refuse an undeclared append into zero bytes that a future placement intends to use."
+    ],
+    "current_obligation": "Each new landing placement needs its own source-qualified ownership record before a recipe may declare it. The existing range and reservation refusals stay in force.",
+    "credit_boundary": "The credit stays at 1 by owner decision. No count changes: 85 of 98 before the separate probe credit, and the image_layout family stays at 5 of 6 credited rows. This amendment narrows the claim to what is enforced and proven; it adds no credit and promotes nothing by itself."
+  },
+  "f173_rederivation": {
+    "status": "PENDING",
+    "requirement": "A fresh independent reviewer re-derives ownership of the F173 landing from surviving inputs and commits the result as a reproducible artifact.",
+    "surviving_inputs": [
+      "evidence/name-policy-replay-proof.json (accepted_finite_f112_criteria: contract text, span 0x408b6c0 to 0x408b798, highwater 0x8b664 aligned to 0x8b670, reserved F168 80 bytes)",
+      "recipes/layout/name-policy-2026-10-22-sent.json (the F173 words and addresses)",
+      "The shipping image, read-only",
+      "registry/string-registry.json landing and reference fields"
+    ],
+    "artifact": null,
+    "reviewer": null,
+    "result": null,
+    "if_it_cannot_be_reproduced": "Stop before promotion and return the question to the owner. This record does not pre-decide that outcome."
+  },
+  "proposed_roadmap_row": {
+    "apply_with": "The promotion edit, so that counts and pins move once. analysis/migration-roadmap.json is not edited by this record.",
+    "row": {
+      "id": "image_layout.05",
+      "requirement": "Enforce source-qualified declared landing ownership and reservations for the sole F173 placement; no ownership derivation and no general cave allocator.",
+      "status": "proven",
+      "credit": 1,
+      "evidence": [
+        "evidence/name-policy-replay-proof.json",
+        "analysis/image-layout-05-scope-amendment.json",
+        "analysis/image-layout-family-assessment.json"
+      ],
+      "detail": "Owner-amended 2026-12-01. One 216-byte F173 placement is owned by recipe declaration and a source-qualified document derivation, re-derived by a fresh reviewer (artifact to be named here once committed). Go enforces declared landing ranges and consumer-span reservations and does not derive ownership. The original review file is lost; only its sha256 689bf5e6 survives. A new placement needs a fresh proof even when its bytes are zero."
+    },
+    "acceptance_check": "Keep refusing targets outside declared landing ranges and writes that disturb reserved consumer spans. Require a source-qualified ownership record for each new placement before a recipe declares it.",
+    "evidence_entries_removed": [
+      "analysis/reusability-coverage.json",
+      "analysis/pattern-crawl-text_binary.json"
+    ],
+    "removal_reason": "Neither file is ownership evidence. One is the coverage ledger and the other is the original requirement crawl; both remain cited by the family crosswalk."
+  },
+  "not_claimed": [
+    "General landing or cave allocation",
+    "Ownership of any placement other than F173",
+    "Runtime or gameplay behaviour",
+    "That the lost review can be recovered"
+  ]
+}

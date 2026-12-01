@@ -1,0 +1,307 @@
+{
+  "kind": "FAMILY_COMPLETION_ASSESSMENT",
+  "family": "image_layout",
+  "at": "2026-12-01",
+  "status": "DRAFT_PENDING_REREVIEW",
+  "status_meaning": "This record does not claim Full. It states what is implemented, tested and evidenced after the gap-closure commits, and leaves two explicit pending entries. The family stays partial in the roadmap until the final re-review and the F173 re-derivation are recorded here and the promotion edit is made separately.",
+  "author_note": "Written by the implementing agent, not by an independent reviewer. The two prior assessments are recorded as their verdicts and gaps were relayed to this author; their full texts were not available here.",
+  "source_binding": {
+    "branch": "work/image-layout-guards",
+    "base": "e78a3e0c53146d9b49b1cb0d94dff038db77e5ff",
+    "commits": [
+      {
+        "sha": "4ae674e",
+        "subject": "Refuse stream growth past the translate window or a mismatched loader seek"
+      },
+      {
+        "sha": "26b517c",
+        "subject": "Require the loader seek check on every initialized stream profile"
+      },
+      {
+        "sha": "7e98977",
+        "subject": "Publish the dated image-layout receipts redacted and record current dry runs"
+      }
+    ],
+    "pins": "See the pins object at the end of this record; every sha256 was computed at the tip that adds this file."
+  },
+  "crosswalk": [
+    {
+      "id": "image_layout.01",
+      "duty": "Map half-open ELF VMA ranges to file-backed, BSS and unmapped spans.",
+      "owner": "inspect, elf_layout branch (patch.go:2010)",
+      "evidence": [
+        "evidence/elf-layout-proof.json",
+        "evidence/elf-layout-review.json"
+      ],
+      "change_in_this_work": "None.",
+      "limit": "Read-only mapping; it is not placement proof."
+    },
+    {
+      "id": "image_layout.02",
+      "duty": "Map named disc files and self-consistent ISO extents.",
+      "owner": "inspect ISO9660 walk and isoFileExtent",
+      "evidence": [
+        "evidence/cmb-members-stage-proof.json",
+        "evidence/allocation-proof-status.json",
+        "evidence/allocation-checks.json",
+        "evidence/allocation-isolated-run.json",
+        "evidence/image-layout-current-dry-run.json"
+      ],
+      "change_in_this_work": "The dated allocation receipts are now published (redacted). The allocation dry run at 26b517c prints the same seven edits as before the guards.",
+      "limit": "The isolated full-copy run is dated 2026-10-17 and binds to older source."
+    },
+    {
+      "id": "image_layout.03",
+      "duty": "Validate and grow declared initialized stream capacity with loader and window coherence.",
+      "owner": "inspect, initialized-profile branch (patch.go:2287 onward)",
+      "exactly_what_is_enforced": [
+        "Disc: the SLPM and ZERO directory records agree in both endians, the blob ends where ZERO begins, and the declared ELF size covers the blob.",
+        "Loader size: the four loader words are self-consistent (bytes equal sectors times 2048) and agree with the disc, or with the declared from or to state during growth.",
+        "Window: the two LUI words and seven SRL words have the expected shapes. Capacity is the minimum of disc, loader and window. The ORI after each window LUI is ignored, which is conservative.",
+        "Growth versus window: growth is refused when to_sectors times 2048 exceeds the smallest window (patch.go:2440, \"growth exceeds translation window\"). Equality passes.",
+        "Loader seek: every initialized profile must declare two seek sites (patch.go:2299). The words must be lui a0 and ori a0,a0, and the LSN times 2048 must equal the blob start computed from the disc (patch.go:2431). A seek site equal to a loader or window site is refused (patch.go:2425). An ADDIU low half is refused by the shape check.",
+        "Allocation: stream_allocate forbids every loader, window, seek and consumer field (patch.go:2294), so it cannot check the loader. The production test covers that path instead; see tests."
+      ],
+      "tests": [
+        "TestPlanRefusals growth table (patch_test.go:3405): rows \"window below target\", \"seek LSN mismatch\", \"missing seek sites\", \"duplicate seek site\" for stream_grow and \"seek sites on stream_allocate\" for stream_allocate, each with a pinned message.",
+        "TestPlanRefusals initialized table (patch_test.go:3857): rows \"missing seek sites\" and \"seek LSN mismatch\" for a non-growth profile, with pinned messages.",
+        "TestPlanAndCopy (patch_test.go:311): the capacity observation refuses a loader that seeks away from the blob sector.",
+        "TestPilotHistoricalGoldenBytes (patch_test.go:16453): plans the real 320 to 512 growth recipe on a 6 MiB bounded image holding 15 loader, seek and window words captured from source 817962e2, and the real 0 to 320 allocation recipe.",
+        "TestPilotHistoricalGoldenBytes allocation case (patch_test.go:20756): plans allocation.json together with loader-code.json and asserts that the planned seek LSN equals the allocated blob sector, 2483.",
+        "TestProbeLifecycle/storage: the probe capacity observation profile declares the seek sites and its synthetic image carries the two words."
+      ],
+      "red_green": [
+        "With each guard neutralised the matching row was accepted (plan returned nil) and the test failed; with the guard present each row is refused with its pinned message.",
+        "Exception: without the uniqueness check, \"duplicate seek site\" is still refused, by the shape check. That row proves the uniqueness message only.",
+        "With the growth comparison changed to refuse at equality, the production growth test fails with \"growth exceeds translation window\". The real target of 512 sectors equals the 1 MiB window exactly.",
+        "With the loader constant perturbed to 0x9b4 inside the test, the allocation case fails with the seek LSN message."
+      ],
+      "real_numbers": {
+        "elf_lba": 319,
+        "retail_elf_size": 4430000,
+        "leading_pad_bytes": 1872,
+        "blob_lba": 2483,
+        "loader_sectors_now": 320,
+        "growth_target_sectors": 512,
+        "window_bytes": 1048576,
+        "zero_end": "0x204d9800"
+      },
+      "evidence": [
+        "evidence/capacity-proof-status.json",
+        "evidence/capacity-checks.json",
+        "evidence/capacity-reviews.json",
+        "evidence/capacity-isolated-run.json",
+        "analysis/capacity-growth.json",
+        "evidence/image-layout-current-dry-run.json"
+      ],
+      "limits": [
+        "Eleven distinct source images pinned by thirteen initialized tables no longer exist on disk, so their loader words could not be read. All 45 initialized full-size images that do exist carry consistent seek words.",
+        "The guards run when an initialized profile is inspected. They do not run in steps 2 and 3 of build-current.sh, which replace files from frozen bundles.",
+        "Historical recipe copies under evidence/ do not declare seek sites and would be refused if replayed with the current binary."
+      ]
+    },
+    {
+      "id": "image_layout.04",
+      "duty": "Enforce explicit reviewed reservations, ranges and preservation guards.",
+      "owner": "plan and inspect",
+      "evidence": [
+        "evidence/allocation-proof-status.json",
+        "evidence/capacity-proof-status.json"
+      ],
+      "tests": [
+        "TestPlanRefusals growth table rows for extent overlap, margin, path tables and directory integrity (patch_test.go:3405)",
+        "TestPlanAndCopy cross-table read reservation (patch_test.go:830)"
+      ],
+      "change_in_this_work": "None to the refusals. The existing growth rows still fail for their original reasons because the window guard sits after the loader state checks.",
+      "limit": "None new."
+    },
+    {
+      "id": "image_layout.05",
+      "duty_as_amended": "Enforce source-qualified declared landing ownership and reservations for the sole F173 placement; no ownership derivation and no general cave allocator.",
+      "amendment": "analysis/image-layout-05-scope-amendment.json (owner decision 2026-12-01; not yet applied to the roadmap)",
+      "what_is_proven": "One 216-byte F173 placement, by recipe declaration and a document derivation recorded in evidence/name-policy-replay-proof.json. Go refuses targets outside declared landing ranges and protects reserved consumer spans.",
+      "what_is_not": "Go does not derive ownership. The append cursor is the zero-byte trim of the blob (patch.go:2449) raised by declared read spans (patch.go:1424). The original review is lost; only sha256 689bf5e6 survives.",
+      "f173_rederivation": {
+        "status": "PENDING",
+        "expected": "A committed, reproducible re-derivation by a fresh independent reviewer.",
+        "artifact": null,
+        "result": null
+      }
+    }
+  ],
+  "row_05": {
+    "f173_rederivation": {
+      "status": "PENDING",
+      "artifact": null,
+      "reviewer": null,
+      "result": null,
+      "blocks_promotion": true
+    }
+  },
+  "row_06": {
+    "id": "image_layout.06",
+    "status": "reviewed_disposition",
+    "credit": 0,
+    "unchanged": true,
+    "meaning": "A reviewed historical disposition of the retired static ELF segment and heap-cap design. It is not Go capability and earns no credit. Its clause about current stream-loader coherence is carried by rows .01 to .04, strengthened by the guards above."
+  },
+  "active_coherence_duty": "Disc, loader size, loader seek and translate window agree for every initialized profile inspected, and growth cannot exceed the window. See image_layout.03.",
+  "retired_design_not_live": {
+    "record": "analysis/retired-static-elf-design.json",
+    "shipping_image_sha256": "58c7d2a9fddcf24dbc231b8898c64cd1de8b16b459ae5395c606c0abdd5ff6b2",
+    "evidence": [
+      "Program header 1 of the shipping executable is vaddr 0x580300 with file size 0 and memory size 0, identical to the original.",
+      "The InitHeap words at 0x1001d4 and 0x1001dc are 0x3c050000 and 0x24a5ffff in both the shipping and the original image.",
+      "There is no Go code for the retired design.",
+      "tools/landing_zone_alloc.py allocates in 0x1D00000 to 0x1F00000, the retired segment. Assessment B reports sampling all 54 recorded landing-zone ids on the shipping image with none pointing into that range."
+    ]
+  },
+  "boundary": {
+    "in_scope": [
+      "Allocation and validation of the current stream layout on disc and in the loader.",
+      "Growth of the declared capacity within the translate window.",
+      "Reproduction of the executable from a frozen compiled bundle."
+    ],
+    "out_of_scope_or_follow_up": [
+      "No widen-window operation exists in the build. recipes/bootstrap/consumer-stage/consumer-install.json can express the window words through its window_bytes and window_shift values, but build-current.sh does not use it. Until a reviewed recipe widens the window, growth beyond it is refused.",
+      "No Go check that the game never references ZERO.BIN by name. Go checks only the record identity at the declared offset (patch.go:2567).",
+      "The one-command build reproduces image 49ab69ac. The shipping image is 58c7d2a9.",
+      "The append cursor is zero-byte trim plus declared reservations.",
+      "No general cave allocator.",
+      "The dated receipts bind to older source and are published with home paths redacted.",
+      "Historical recipe copies under evidence/ lack seek sites and would be refused if replayed.",
+      "Eleven source images pinned by initialized tables are unverifiable because they no longer exist.",
+      "78 other evidence and analysis paths cited by evidence/go-coverage.json for other families remain unpublished."
+    ]
+  },
+  "prior_independent_assessments": {
+    "assessment_a": {
+      "verdict": "COMPLETE on substance, about 70% confidence",
+      "recorded_from": "Relayed by the coordinating session; full text not held by this author."
+    },
+    "assessment_b": {
+      "verdict": "NOT COMPLETE as an unqualified full",
+      "recorded_from": "Its seven gaps as relayed in the planning brief; full text not held by this author.",
+      "gaps": [
+        {
+          "id": "G1",
+          "gap": "Evidence files cited by the ledger were missing from the published repository; the .05 review was lost.",
+          "disposition": "Closed for the ten allocation and capacity receipts: published redacted in 7e98977 with an index. The .05 review remains lost; handled by the .05 amendment and the pending re-derivation."
+        },
+        {
+          "id": "G2",
+          "gap": "No real-size layout test.",
+          "disposition": "Corrected finding: TestPilotHistoricalGoldenBytes already planned the real recipes on a bounded image with real numbers. It now also exercises both guards, including the exact window equality."
+        },
+        {
+          "id": "G3",
+          "gap": "Loader seek LSN was never compared with the blob position.",
+          "disposition": "Closed in 4ae674e and 26b517c for every initialized profile, the probe observation and the allocation path that writes the constant."
+        },
+        {
+          "id": "G4",
+          "gap": "Growth target was never compared with the translate window.",
+          "disposition": "Closed in 4ae674e."
+        },
+        {
+          "id": "G5",
+          "gap": "image_layout.05 was document-only for one placement, and the cursor uses zero-byte trim.",
+          "disposition": "Scoped by owner amendment: the row now claims enforcement of declared ownership and reservations only. Re-derivation pending. No code change."
+        },
+        {
+          "id": "G6",
+          "gap": "No Go writer or recipe for the nine window words, and no ZERO.BIN premise check.",
+          "disposition": "Scoped out, with one correction: consumer-install.json can express the window words but is not part of the build."
+        },
+        {
+          "id": "G7",
+          "gap": "The one-command build reproduces 49ab69ac, not the shipping image.",
+          "disposition": "Scoped out and stated in the boundary."
+        }
+      ]
+    }
+  },
+  "plan_review": {
+    "verdict": "SOUND WITH CHANGES",
+    "changes_applied": [
+      {
+        "id": "R1",
+        "applied": "The seek sites are read in a separate block after the positional readiness loop and share its uniqueness map."
+      },
+      {
+        "id": "R2",
+        "applied": "The window is a separate local; the guard compares to_sectors times 2048 with it, and sits after the existing loader state checks."
+      },
+      {
+        "id": "R3",
+        "applied": "The new rows pin their error messages. \"duplicate seek site\" and \"seek sites on stream_allocate\" were added."
+      },
+      {
+        "id": "R4",
+        "applied": "Red-green was run and reported for every new row."
+      },
+      {
+        "id": "R5",
+        "applied": "The production allocation case plans allocation.json with loader-code.json and checks the planned LSN against the allocated blob sector."
+      },
+      {
+        "id": "R6",
+        "applied": "One-line comments record the ignored window ORI and the refused ADDIU form."
+      },
+      {
+        "id": "R7",
+        "applied": "The two seek words were read from the 817962e2 backup before the fixture was frozen: 0000043c and b3098434 at 0x3393f8."
+      }
+    ]
+  },
+  "independent_reviews": {
+    "final_rereview": {
+      "status": "PENDING",
+      "scope": "Fresh independent review of commits 4ae674e and 26b517c and of this record.",
+      "reviewer": null,
+      "findings": null,
+      "dispositions": null,
+      "blocks_promotion": true
+    }
+  },
+  "first_full_with_credit0_row": {
+    "applies_only_after_promotion": true,
+    "owner_decision": "2026-12-01: Close the gaps, then promote, after two independent assessments.",
+    "meaning": "If promoted, image_layout would be the first Full family carrying a credit-0 row. Full would mean rows .01 to .05 proven plus the active coherence duty; row .06 stays visible at zero credit and the family checklist stays at 5 of 6.",
+    "rule_note": "The roadmap scoring rule says checklist arithmetic and scope amendment never automatically promote a family. A promotion here would rest on the independent assessments and the explicit owner decision, not on arithmetic."
+  },
+  "verification_performed": {
+    "tests": "All tests outside TestProbe, TestProbeLifecycle/storage, and the probe tests outside TestProbeLifecycle passed at 26b517c. TestProbeLifecycle as a whole and the race suite were not run.",
+    "builds": "Default and nativex11 builds, go vet for both, gofmt.",
+    "dry_runs": "evidence/image-layout-current-dry-run.json"
+  },
+  "not_claimed": [
+    "Full family status",
+    "Runtime, emulator or gameplay behaviour",
+    "Historical script retirement or code reduction",
+    "Verification of source images that no longer exist",
+    "A fresh full-image application"
+  ],
+  "pins": {
+    "patch.go": "a25a87918e85fe729f91bbdc7dd2616ba85925cecec7c645c18a1cb6d857f961",
+    "patch_test.go": "3dec03976d512997c3fbb5a32ae951f4bd3591cc05e9ffe4335ee0f8cb4e621a",
+    "recipe_types.go": "c829a55f2d1e929a40b0a0ed03f5a5dab2440426f48713766051fc68d84d5aba",
+    "probe_lifecycle_test.go": "5c1a30ab6f40952993800c529c6ffe4446f5a895d0d5e55e27c50ac7f3e86aba",
+    "recipes/capacity/initialized-growth.json": "12a2e4cacfc0a536b87dded296ad975eb092ed688fb17a3cb898400f328eefad",
+    "recipes/bootstrap/allocation.json": "f66f46d4b0ef6a890967d91bb4b20f5f23a72682397342e64895eee77f81432a",
+    "recipes/code/loader-code.json": "c7d9ecef16b94b8986741d33f5843a9674f12576f4ef99bb2724c8b387190bbd",
+    "recipes/bootstrap/consumer-stage/consumer-install.json": "33f0c2ec54b47b47bab68bd0353e7172dbfe75eb1934c202ac8dc2aed04e616d",
+    "testdata/initialized-growth.json": "27e881b599c3183bf2993880504b0d55d7c5e6ad8355ddb4dadee974b54e2638",
+    "testdata/allocation.json": "4051cad15378a487040da023a10c1d7591559b61f2b50a799c06e86023f34519",
+    "testdata/runtime-tables.json": "2789a831335093b5aab00f96aae996e2b795dbd8f3318b317c4b1cca13594874",
+    "testdata/probe-capacity.json": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",
+    "profiles/probe/observations.json": "81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc",
+    "build-current.sh": "441491872f9c6130e6dc37c067801acd8d76ec2e58087464909be1b8aa56c8a0",
+    "evidence/name-policy-replay-proof.json": "19e9ea3d29b1a3667becfb676d8d5721249f96a98f9e4aa582d20a8c7cd8f2bf",
+    "evidence/image-layout-current-dry-run.json": "c1511488145d4a7a30b4b836e8c308265804d366383ccac15de3410f439d271f",
+    "evidence/image-layout-published-receipts.json": "d6410b4e485287d4b113eb1d1e65ab2fb69dedf213a7b139135c212aba98bb47",
+    "analysis/current-tooling-scope-v3.json": "b2aeb6bc06c9396797b4c5b029abe887fda766544d33b9c8eb42728c28d51aa0",
+    "analysis/retired-static-elf-design.json": "d9144484a62dd24eac7f38de1a3fdf1c119aba6afb3ccad789c98d6df833f8f2",
+    "analysis/image-layout-05-scope-amendment.json": "1c2dffa41293c15fa231379b45abc2189d79a695e98a0987330627faca416a61"
+  }
+}
