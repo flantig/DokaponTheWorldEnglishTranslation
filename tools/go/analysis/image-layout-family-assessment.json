@@ -24,9 +24,18 @@
       {
         "sha": "7f1c8a2",
         "subject": "Draft the image-layout family assessment and record the .05 amendment"
+      },
+      {
+        "sha": "af917cf",
+        "subject": "Commit the F173 ownership re-derivation and finalize the image-layout records"
+      },
+      {
+        "sha": "14847f4",
+        "subject": "Promote image allocation and capacity to Full at five credited rows"
       }
     ],
-    "pins": "See the pins object at the end of this record; every sha256 was computed at the tip that adds this file."
+    "pins": "See the pins object at the end of this record; every sha256 was computed at the tip that adds this file.",
+    "following_commit": "A text-fix commit follows 14847f4 and carries this version of the record. A commit cannot name its own hash, so it is not listed."
   },
   "crosswalk": [
     {
@@ -122,8 +131,8 @@
     {
       "id": "image_layout.05",
       "duty_as_amended": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",
-      "amendment": "analysis/image-layout-05-scope-amendment.json (owner decisions of 2026-12-01, version 2, ready to apply)",
-      "what_is_proven": "The 216-byte F173 landing was zero and unreferenced in the PRE image, holds exactly the profile bytes in the POST image, and sits directly above the F168 span and the padded earlier highwater. Shown by evidence/image-layout-f173-ownership-rederivation.json and its script.",
+      "amendment": "analysis/image-layout-05-scope-amendment.json (owner decisions of 2026-12-01, version 2, applied to the roadmap by commit 14847f4)",
+      "what_is_proven": "The 216-byte F173 landing was zero, with no reference found, in the PRE image, holds exactly the profile bytes in the POST image, and sits directly above the F168 span and the padded earlier highwater. Shown by evidence/image-layout-f173-ownership-rederivation.json and its script.",
       "what_go_enforces_for_f173": "Only the guarded_words entry: the 216 expected old bytes and the full source and output pins. No landing range, no reservation, nothing about the earlier append or F168.",
       "what_is_not": "Go does not derive ownership and has no placement-specific landing enforcement for F173. The landing range and reservation refusals apply to stream_append tables only. The append cursor is the zero-byte trim of the blob (patch.go:2449) raised by declared read spans (patch.go:1424). The original review is lost; only sha256 689bf5e6 survives.",
       "correction_of_the_draft": "The draft of this record said Go enforced declared landing ownership and reservations for F173. That was wrong and is replaced here. The accepted contract text also reads as if 624 declared bytes were a landing range; they are the total of the 11 public F172 and F173 records, of which 216 bytes are the new F173 payload."
@@ -148,7 +157,10 @@
         "A global reader census: no consumer was found, which is weaker than none exists"
       ],
       "go_enforcement_finding": "Go enforces nothing specific to F173.",
-      "blocks_promotion": false
+      "blocks_promotion": false,
+      "confidence_scope": "The figure of about 80% is the reviewer's confidence that byte-level ownership of the F173 placement holds. It is not confidence in the F19 label, and it is not confidence in Go enforcement, for which the reviewer's confidence is low because none exists.",
+      "f19_label_basis": "The F19 label rests on one numeric coincidence: the APPEND constant 0x408b560 in fix_ui_fit_2026_10_19.py matches the footprint of the earlier append. No surviving document carries that label.",
+      "why_the_rederivation_is_the_cited_basis": "The reviewer recommended that a Full which depended on the lost scratch review would be weaker. The committed re-derivation, not the lost review, is therefore the cited basis for image_layout.05."
     }
   },
   "row_06": {
@@ -298,6 +310,26 @@
       },
       "dispositions": "No code change was requested. The minor issues are recorded as limits. The Part B finding changed the .05 wording and added a tracked follow-up.",
       "blocks_promotion": false
+    },
+    "pre_publish_check": {
+      "status": "DONE",
+      "date": "2026-12-01",
+      "reviewer": "An independent pre-publish reviewer, as relayed by the coordinating session.",
+      "verdict": "OK WITH FIXES",
+      "confirmed": [
+        "The committed re-derivation script was re-run against the real images: exit 0, 36 lines identical to the expected output, and the output and script hashes match.",
+        "The recount from rows matches: 98 rows, 86 credited, 14 of 15 families Full.",
+        "The scoring rule text is unchanged.",
+        "The privacy scan is clean."
+      ],
+      "fixes_requested": [
+        "Replace \"zero and unreferenced\" with \"zero, with no reference found\" wherever the records describe the F173 landing before placement.",
+        "Mark the image_layout.05 amendment as applied to the roadmap.",
+        "List commits af917cf and 14847f4 in source_binding.",
+        "Add the confidence scope, the basis of the F19 label, and the reason the committed re-derivation is the cited basis."
+      ],
+      "applied": "All four are applied in the commit that carries this version of the record, with every affected pin recomputed. No count or credit changed.",
+      "noted_and_left": "About 60 older pins for files this branch does not touch are stale. They are left as dated values and no full-source seal is claimed."
     }
   },
   "first_full_with_credit0_row": {
@@ -324,11 +356,11 @@
   ],
   "pins": {
     "analysis/current-tooling-scope-v3.json": "b2aeb6bc06c9396797b4c5b029abe887fda766544d33b9c8eb42728c28d51aa0",
-    "analysis/image-layout-05-scope-amendment.json": "53a0d76bce1b5e6e4dab3c4b178c8a1468ac90bbb64906735d8a95601e4d4965",
+    "analysis/image-layout-05-scope-amendment.json": "b6be18857fd874779ab478e5f47918967b8612eff1f62b84593be5ba5b9dd67b",
     "analysis/retired-static-elf-design.json": "d9144484a62dd24eac7f38de1a3fdf1c119aba6afb3ccad789c98d6df833f8f2",
     "build-current.sh": "441491872f9c6130e6dc37c067801acd8d76ec2e58087464909be1b8aa56c8a0",
     "evidence/image-layout-current-dry-run.json": "c1511488145d4a7a30b4b836e8c308265804d366383ccac15de3410f439d271f",
-    "evidence/image-layout-f173-ownership-rederivation.json": "fb1a1679680a32768b71993ee484cf74baa7add958ecad0d4cd94affb4ab5b2b",
+    "evidence/image-layout-f173-ownership-rederivation.json": "ad238f016afc14a999624505d554e6bc1d356b1582a9ca839cbbf8f0c174f5be",
     "evidence/image-layout-f173-ownership-rederivation.sh": "9dd62bf369a6e63584d09dab414c175fd6a88552044cc8f83d02332a6b7a25ef",
     "evidence/image-layout-published-receipts.json": "d6410b4e485287d4b113eb1d1e65ab2fb69dedf213a7b139135c212aba98bb47",
     "evidence/name-policy-replay-proof.json": "19e9ea3d29b1a3667becfb676d8d5721249f96a98f9e4aa582d20a8c7cd8f2bf",
@@ -336,12 +368,12 @@
     "patch_test.go": "3dec03976d512997c3fbb5a32ae951f4bd3591cc05e9ffe4335ee0f8cb4e621a",
     "probe_lifecycle_test.go": "5c1a30ab6f40952993800c529c6ffe4446f5a895d0d5e55e27c50ac7f3e86aba",
     "profiles/probe/observations.json": "81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc",
+    "recipe_types.go": "c829a55f2d1e929a40b0a0ed03f5a5dab2440426f48713766051fc68d84d5aba",
     "recipes/bootstrap/allocation.json": "f66f46d4b0ef6a890967d91bb4b20f5f23a72682397342e64895eee77f81432a",
     "recipes/bootstrap/consumer-stage/consumer-install.json": "33f0c2ec54b47b47bab68bd0353e7172dbfe75eb1934c202ac8dc2aed04e616d",
     "recipes/capacity/initialized-growth.json": "12a2e4cacfc0a536b87dded296ad975eb092ed688fb17a3cb898400f328eefad",
     "recipes/code/loader-code.json": "c7d9ecef16b94b8986741d33f5843a9674f12576f4ef99bb2724c8b387190bbd",
     "recipes/layout/name-policy-2026-10-22-sent.json": "9dc0d0c41dbdcf5877c9e788acca497d0bbabe3c09b6cbdeeb04e87ee6d08ba6",
-    "recipe_types.go": "c829a55f2d1e929a40b0a0ed03f5a5dab2440426f48713766051fc68d84d5aba",
     "testdata/allocation.json": "4051cad15378a487040da023a10c1d7591559b61f2b50a799c06e86023f34519",
     "testdata/initialized-growth.json": "27e881b599c3183bf2993880504b0d55d7c5e6ad8355ddb4dadee974b54e2638",
     "testdata/probe-capacity.json": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",

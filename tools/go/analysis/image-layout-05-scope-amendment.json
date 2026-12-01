@@ -2,7 +2,7 @@
   "kind": "CRITERION_SCOPE_AMENDMENT",
   "version": "image-layout-05-scope-amendment-v2",
   "created_at": "2026-12-01",
-  "status": "READY_TO_APPLY",
+  "status": "APPLIED_TO_ROADMAP",
   "precedent": {
     "record": "analysis/current-tooling-scope-v3.json",
     "sha256": "b2aeb6bc06c9396797b4c5b029abe887fda766544d33b9c8eb42728c28d51aa0",
@@ -33,7 +33,7 @@
       "path": "analysis/migration-roadmap.json",
       "commit": "e78a3e0c53146d9b49b1cb0d94dff038db77e5ff",
       "milestone_id": "image_layout.05",
-      "meaning": "The exact previous requirement, status, credit, evidence list and detail stand in the roadmap at this commit until the promotion edit applies the proposed row below."
+      "meaning": "The exact previous requirement, status, credit, evidence list and detail stood in the roadmap at this commit. Commit 14847f4 replaced them with the applied row below."
     },
     "new_requirement": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",
     "status": "proven",
@@ -86,15 +86,22 @@
     "artifact": "evidence/image-layout-f173-ownership-rederivation.json",
     "script": "evidence/image-layout-f173-ownership-rederivation.sh",
     "derived_by": "A fresh independent reviewer, then reproduced by the implementing agent.",
-    "holds": "The span was zero and unreferenced in the PRE image, holds exactly the profile bytes in the POST image, and sits directly above the F168 span and the padded PRE highwater.",
+    "holds": "The span was zero, with no reference found, in the PRE image, holds exactly the profile bytes in the POST image, and sits directly above the F168 span and the padded PRE highwater.",
     "not_shown": [
       "The lost scratch reports",
       "The label F19 for the earlier append",
       "A global reader census: no consumer was found, which is weaker than none exists"
     ]
   },
-  "proposed_roadmap_row": {
-    "apply_with": "The promotion edit, so that counts and pins move once.",
+  "not_claimed": [
+    "General landing or cave allocation",
+    "Ownership of any placement other than F173",
+    "Runtime or gameplay behaviour",
+    "That the lost review can be recovered"
+  ],
+  "applied_roadmap_row": {
+    "applied_by_commit": "14847f4",
+    "apply_with": "Applied to analysis/migration-roadmap.json by commit 14847f4. The detail wording was then corrected from \"zero and unreferenced\" to \"zero, with no reference found\" by the fix commit that follows it.",
     "row": {
       "id": "image_layout.05",
       "requirement": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",
@@ -106,7 +113,7 @@
         "analysis/image-layout-05-scope-amendment.json",
         "analysis/image-layout-family-assessment.json"
       ],
-      "detail": "Owner-amended 2026-12-01 in two steps: a first wording, then this corrected one after the independent re-derivation showed that Go enforces only guarded old bytes and image pins for F173. The 216-byte landing was zero and unreferenced before, and sits above the F168 span and the earlier highwater. The original review is lost; only sha256 689bf5e6 survives. Not shown: a global reader census. Follow-up: declare the F173 landing and its neighbouring reservations in recipe data so Go refuses out-of-range or overlapping placements, after which the wording may be strengthened."
+      "detail": "Owner-amended 2026-12-01 in two steps: a first wording, then this corrected one after the independent re-derivation showed that Go enforces only guarded old bytes and image pins for F173. The 216-byte landing was zero, with no reference found, before, and sits above the F168 span and the earlier highwater. The original review is lost; only sha256 689bf5e6 survives. Not shown: a global reader census. Follow-up: declare the F173 landing and its neighbouring reservations in recipe data so Go refuses out-of-range or overlapping placements, after which the wording may be strengthened."
     },
     "acceptance_check": "The committed re-derivation reproduces from the pinned PRE and POST images. A new placement requires its own committed ownership derivation before a recipe declares it. Go keeps refusing appends outside declared landing ranges or disturbing reserved consumer spans.",
     "evidence_entries_removed": [
@@ -114,11 +121,5 @@
       "analysis/pattern-crawl-text_binary.json"
     ],
     "removal_reason": "Neither file is ownership evidence. One is the coverage ledger and the other is the original requirement crawl; both remain cited by the family crosswalk."
-  },
-  "not_claimed": [
-    "General landing or cave allocation",
-    "Ownership of any placement other than F173",
-    "Runtime or gameplay behaviour",
-    "That the lost review can be recovered"
-  ]
+  }
 }

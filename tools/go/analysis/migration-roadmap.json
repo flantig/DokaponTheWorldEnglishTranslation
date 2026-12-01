@@ -524,7 +524,7 @@
             "analysis/image-layout-05-scope-amendment.json",
             "analysis/image-layout-family-assessment.json"
           ],
-          "detail": "Owner-amended 2026-12-01 in two steps: a first wording, then this corrected one after the independent re-derivation showed that Go enforces only guarded old bytes and image pins for F173. The 216-byte landing was zero and unreferenced before, and sits above the F168 span and the earlier highwater. The original review is lost; only sha256 689bf5e6 survives. Not shown: a global reader census. Follow-up: declare the F173 landing and its neighbouring reservations in recipe data so Go refuses out-of-range or overlapping placements, after which the wording may be strengthened."
+          "detail": "Owner-amended 2026-12-01 in two steps: a first wording, then this corrected one after the independent re-derivation showed that Go enforces only guarded old bytes and image pins for F173. The 216-byte landing was zero, with no reference found, before, and sits above the F168 span and the earlier highwater. The original review is lost; only sha256 689bf5e6 survives. Not shown: a global reader census. Follow-up: declare the F173 landing and its neighbouring reservations in recipe data so Go refuses out-of-range or overlapping placements, after which the wording may be strengthened."
         },
         {
           "id": "image_layout.06",
@@ -2816,11 +2816,11 @@
   },
   "latest_image_layout_promotion": {
     "assessment": "analysis/image-layout-family-assessment.json",
-    "assessment_sha256": "4333189fe5a0d8943ee058cc7b65ecc8c7f9d05a8e94e69169add0d63443e459",
+    "assessment_sha256": "6ca5a48d35de5339bdde11003f20f390caedd86e7530ad4fe83a8cd3ae0cd7a2",
     "amendment": "analysis/image-layout-05-scope-amendment.json",
-    "amendment_sha256": "53a0d76bce1b5e6e4dab3c4b178c8a1468ac90bbb64906735d8a95601e4d4965",
+    "amendment_sha256": "b6be18857fd874779ab478e5f47918967b8612eff1f62b84593be5ba5b9dd67b",
     "rederivation": "evidence/image-layout-f173-ownership-rederivation.json",
-    "rederivation_sha256": "fb1a1679680a32768b71993ee484cf74baa7add958ecad0d4cd94affb4ab5b2b",
+    "rederivation_sha256": "ad238f016afc14a999624505d554e6bc1d356b1582a9ca839cbbf8f0c174f5be",
     "milestone_credit": 0,
     "family_credit": 1,
     "before": "86/98 criteria, image_layout 5/6 partial, 13/15 Full",

@@ -1,7 +1,7 @@
 {
   "kind": "Byte-level re-derivation of ownership of the F173 landing from surviving inputs",
   "date": "2026-12-01",
-  "purpose": "Replace the lost review of image_layout.05 with a reproducible derivation. It shows from two pinned images and the public profile that the 216-byte F173 payload landed in bytes that were zero, unreferenced by any found consumer, and directly above the previous highwater and one 80-byte reservation.",
+  "purpose": "Replace the lost review of image_layout.05 with a reproducible derivation. It shows from two pinned images and the public profile that the 216-byte F173 payload landed in bytes that were zero, with no reference found, and directly above the previous highwater and one 80-byte reservation.",
   "derived_by": "A fresh independent reviewer on 2026-12-01, then reproduced in full by the implementing agent with the committed script. Every value below is the implementing agent's own reproduction. It matched the reviewer's report except for one path, noted under differences.",
   "verdict": "PARTIALLY RE-DERIVED",
   "reviewer_confidence": "About 80% that byte-level ownership holds.",
@@ -167,7 +167,7 @@
   },
   "what_holds": [
     "The F173 span was zero in PRE and holds exactly the profile's after bytes in POST.",
-    "No pointer-shaped reference to the span or its neighbourhood exists in PRE.",
+    "No pointer-shaped reference to the span or its neighbourhood was found in PRE.",
     "In POST the only references are the F168 consumer, the F173 wrapper and the payload's own map values.",
     "F173 sits directly above the F168 span, which sits above the padded PRE highwater."
   ],
