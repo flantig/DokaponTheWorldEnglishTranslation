@@ -1161,6 +1161,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 				texts := map[int]string{}
 				selections := map[int]int{}
 				populatedLoadTransition := savedResume && scenarioStage == 12 && introSamples <= 2 && slices.Contains(os.Args, "saved-populated-load-transition")
+				if populatedLoadTransition && introSamples == 2 {
+					// Board mode returns one read before its Move menu handle is ready.
+					memory[0x56a800] = 0
+				}
 				if !paired && scenarioStage == 6 {
 					texts[19] = strings.Repeat("x", 129)
 				}

@@ -2166,6 +2166,7 @@ requests:
 				}
 				row.FileIndex, row.DisplayFile = scenarioFileIndex, scenarioFileIndex+1
 				command := ""
+				retryAfterIdlePoll := false
 				selectingFile := false
 				confirmingLoad := false
 				confirmingSave := false
@@ -2337,11 +2338,7 @@ requests:
 							"story": 0, "week": 0, "yesno": 0,
 						}) && (len(ui.Widgets) == 0 || reflect.DeepEqual(ui.Widgets, []ProbeUIWidget{{Index: 0, Flags: 21, Kind: 14}})) && len(ui.Unsupported) == 0 && ui.YesNo == nil
 						if passiveCheckingTransition || titleTransition {
-							repeatEffect = true
-							if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
-								step.Reason = err.Error()
-								break actions
-							}
+							retryAfterIdlePoll = true
 							break
 						}
 						if advancingCheckingTransition {
@@ -2358,11 +2355,7 @@ requests:
 								break actions
 							}
 							if postChecking || messageOwnedFile {
-								repeatEffect = true
-								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
-									step.Reason = err.Error()
-									break actions
-								}
+								retryAfterIdlePoll = true
 								break
 							}
 						}
@@ -2619,11 +2612,7 @@ requests:
 								}
 							}
 							if !menuReady || !move {
-								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
-									step.Reason = err.Error()
-									break actions
-								}
-								repeatEffect = true
+								retryAfterIdlePoll = true
 								break
 							}
 							if loadMethod == "warm" {
@@ -2666,11 +2655,7 @@ requests:
 							step.Reason = "source card UI unavailable or timed out"
 							break actions
 						}
-						if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
-							step.Reason = err.Error()
-							break actions
-						}
-						repeatEffect = true
+						retryAfterIdlePoll = true
 						break
 					}
 					wantedMode := uint64(0x2e0)
@@ -2808,11 +2793,7 @@ requests:
 							if !stable {
 								observed := ui
 								stableFileMenu = &observed
-								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
-									step.Reason = err.Error()
-									break actions
-								}
-								repeatEffect = true
+								retryAfterIdlePoll = true
 								break
 							}
 						}
@@ -2847,7 +2828,13 @@ requests:
 						repeatEffect = true
 					}
 				}
-				if command != "" {
+				if retryAfterIdlePoll {
+					if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+						step.Reason = err.Error()
+						break actions
+					}
+					repeatEffect = true
+				} else if command != "" {
 					for _, button := range strings.Split(command, ",") {
 						if _, err := observeProbeProcess(ProbeMemoryRuntime{}, processes.Native.PID, processes.Native, profile.Program.SHA256); err != nil {
 							step.Reason = err.Error()
