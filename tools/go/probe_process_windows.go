@@ -19,10 +19,10 @@ import (
 
 const probeWindowsProcessAssurance = "windows-owned-handle-creation-image"
 
-// observeProbeProcess bootstraps only from an actual launched Process handle.
-// Later observations reopen a handle and revalidate the complete native identity.
-// An inaccessible/reused process is unknown; only the matching handle's signaled
-// state establishes exit. Native command-line query availability is fail-closed.
+// observeProbeProcess requires the launched handle for bootstrap. Later checks
+// validate the expected lifetime on the supplied handle or one reopened by PID.
+// A matching EXITED record with os.ErrProcessDone proves exit. A handle error
+// can wrap the same sentinel and return an empty record.
 func observeProbeProcess(runtime ProbeMemoryRuntime, pid int, expected *ProbeProcessRecord, build string) (observed ProbeProcessRecord, result error) {
 	if pid < 1 || strings.HasPrefix(runtime.Provenance, "synthetic_") || expected != nil && (expected.PID != pid || expected.Starttime != 0 || expected.Windows == nil || expected.Windows.CreationFILETIME == 0 || expected.Windows.Assurance != probeWindowsProcessAssurance) {
 		return observed, fmt.Errorf("Windows process requires its native owned identity")

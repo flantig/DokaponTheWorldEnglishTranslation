@@ -40,8 +40,9 @@ type ProbeLifecycleProcesses struct {
 	PeerSocket       os.FileInfo
 }
 
-// terminateProbeProcesses is the sole signal/reap owner for stop and failure
-// finalization. Launcher reaping never proves native exit or unlocks card writes.
+// terminateProbeProcesses owns process retirement for STOP and failure cleanup.
+// exitedBeforeStop means at least one candidate had already exited and can be
+// true alongside an error. Card writes require both native exit and launcher reap.
 func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemoryRuntime, build string, timeout time.Duration, retiredPad *ProbeArtifactClaim) (exitedBeforeStop bool, result error) {
 	// Only the completed pad owner can acknowledge this unlink, before any writer
 	// inventories the missing socket. The caller has received padDone first.
