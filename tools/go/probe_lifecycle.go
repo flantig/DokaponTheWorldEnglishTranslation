@@ -2532,26 +2532,31 @@ requests:
 						if saveCompletionAcknowledged && ui.Headers["mc_dialog"] == 0 {
 							stage = "returned"
 						}
-						// The game may ask its new-file question and save before Savecomplete.
-						// The shared card prompt handling below owns those dialogs for this route.
-						awaitingCompletion := stage == "complete" && !saveCompletionAcknowledged && ui.Headers["mc_dialog"] != 0
-						matched := ui.matchesFile2Creation(creationChecking, stage, creationRows, populatedRows, scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource)
-						if !matched && !awaitingCompletion {
-							// The dialog can open a read late. Only the unchanged selected screen waits, without input.
-							dialogPending := stage == "complete" && !saveCompletionAcknowledged && repeats < row.CardAttempts &&
-								ui.matchesFile2Creation(creationChecking, "selected", creationRows, "", scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource)
-							if !dialogPending {
+						if !ui.matchesFile2Creation(creationChecking, stage, creationRows, populatedRows, scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource) {
+							// X178r: the selecting CIRCLE saves at once, with no question. Until the exact
+							// Savecomplete screen this route sends nothing. A dialog that has not opened yet
+							// (still the exact selected screen), an empty or unready message and the Saving
+							// screen only wait. A ready question or any other screen refuses.
+							waits := false
+							if stage == "complete" && !saveCompletionAcknowledged && repeats < row.CardAttempts {
+								if ui.Headers["mc_dialog"] == 0 {
+									waits = ui.matchesFile2Creation(creationChecking, "selected", creationRows, "", scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource)
+								}
+								for _, widget := range ui.Widgets {
+									if ui.Headers["mc_dialog"] != 0 && uint64(widget.Index) == ui.Headers["message_widget"] {
+										waits = widget.Text == "" || widget.Ready != 1 || strings.HasPrefix(widget.Text, "Saving.")
+									}
+								}
+							}
+							if !waits {
 								step.Reason = "File2 creation screen or target changed"
 								break actions
 							}
 							retryAfterIdlePoll = true
 							break
 						}
-						switch {
-						case !matched:
-							// Creation holds the rows now, so the File 1 handoff wait no longer applies.
-							waitingForFileReturn = false
-						case stage == "selected":
+						switch stage {
+						case "selected":
 							pin := profile.Inputs["card"]
 							src, srcErr := readInput(pin.Path, 64<<20)
 							card, cardErr := readInput(cardPath, 64<<20)
@@ -2565,7 +2570,7 @@ requests:
 							}
 							step.CardBefore = pin.SHA256
 							command, selectingFile, repeatEffect = "CIRCLE", true, true
-						case stage == "complete":
+						case "complete":
 							if saveCompletionAcknowledged {
 								if ui.Widgets[7].Text != populatedRows {
 									step.Reason = "created File2 rows changed"
@@ -2574,16 +2579,24 @@ requests:
 								retryAfterIdlePoll = true
 								break
 							}
+							if phase != 3 {
+								// Phase 0 is Savecomplete before it settles. CIRCLE is only known to be
+								// consumed at phase 3, and this route never sends it twice.
+								if repeats >= row.CardAttempts {
+									step.Reason = "source card UI unavailable or timed out"
+									break actions
+								}
+								retryAfterIdlePoll = true
+								break
+							}
 							populatedRows = ui.Widgets[7].Text
 							command, acknowledgingSaveCompletion, repeatEffect = "CIRCLE", true, true
-						case stage == "returned":
+						case "returned":
 							saved := ui.Saved
 							scenarioSaved = &saved
 							createdCardBefore = step.CardBefore
 						}
-						if matched {
-							break
-						}
+						break
 					}
 					passiveFilePhase := !fileSelected && ui.Headers["mc_dialog"] == 0 && phase == 3
 					if directCardSave && (passiveFilePhase || waitingForFileReturn) {
@@ -2833,26 +2846,6 @@ requests:
 						}
 						fileMutationQuestion := directCardSave && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
 						exactFileDialog := prompt.Text == "OverwriteFile"+strconv.Itoa(row.DisplayFile)+"andsave?"
-						if directCardSave && creationRows != "" {
-							// The proved empty row is asked only the numberless question, once, then saves.
-							exactFileDialog = prompt.Text == "Savetoanewfile?"
-							asked := exactFileDialog && ui.YesNo != nil && ui.YesNo.Selection != nil
-							for _, widget := range ui.Widgets {
-								asked = asked && (widget.Source != row.SaveFileSource || widget.Text == creationRows)
-							}
-							saving := saveTargetConfirmed && strings.HasPrefix(prompt.Text, "Saving.")
-							if !asked && !saving {
-								step.Reason = "File2 creation screen or target changed"
-								break actions
-							}
-							if saveTargetConfirmed {
-								// The confirmation was acknowledged. A lingering question or the Saving
-								// screen, even a ready one, only waits: this route sends nothing more
-								// until the exact Savecomplete screen.
-								retryAfterIdlePoll = true
-								break
-							}
-						}
 						provedFileTarget := directCardSave && exactFileDialog && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved)
 						if provedFileTarget {
 							fileDialogSeen = true

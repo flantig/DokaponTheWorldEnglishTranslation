@@ -738,10 +738,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 										overwriting = !bytes.Equal(card[offset:offset+2052], make([]byte, 2052))
 									}
 								}
-								if createFile2 && fileCursor == 1 && createDowns == 1 {
-									// The empty row asks the numberless new-file question before it saves.
-									scenarioStage, yesNoCursor = 3, 0
+								if !createFile2 || fileCursor != 1 || createDowns != 1 {
+									break
 								}
+								// On the empty row the selection CIRCLE creates the file with no question (X178r).
+								fallthrough
 							case 3:
 								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
 								if choiceVariant == "header-yes-widget-no" && yesNoCursor != 0 {
@@ -782,6 +783,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 								}
 								scenarioStage = 5
 							case 5:
+								if createFile2 && savingSamples <= 2 {
+									t.Fatal("File2 creation input before the settled Savecomplete", savingSamples)
+								}
 								if terminalSave {
 									marker := filepath.Join(root, "terminal-savecomplete-circle.txt")
 									if _, err := os.Lstat(marker); err == nil {
@@ -1280,9 +1284,6 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if choiceVariant == "target-save-new" {
 						texts[2] = "Savetoanewfile2?"
 					}
-					if createFile2 && scenarioStage == 3 {
-						texts[2] = "Savetoanewfile?"
-					}
 					if sequenceRun > 0 && scenarioStage == 3 && overwriting {
 						texts[2] = "OverwriteFile" + strconv.Itoa(fileCursor+1) + "andsave?"
 					}
@@ -1621,7 +1622,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 						message = "Savefailed."
 					}
 					if createFile2 {
-						// The first read after the confirmation is a ready Saving page that must receive no input.
+						// After the selecting CIRCLE: one ready Saving read, one Savecomplete read at
+						// phase 0 (X178r), then the settled phase 3. Only the last may receive input.
 						if len(payload) == 5 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
 							savingSamples++
 						}
@@ -1648,7 +1650,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					for address, value := range map[uint32]uint32{0x539df0: 1, 0x570104: 1, 0x570108: 1, 0x57010c: 8, 0x570114: 0, 0x57011c: 7} {
 						if createFile2 {
 							memory[0x56a800], memory[0x56a804], memory[0x56a808] = 0, 5, 4
-							if address == 0x570114 {
+							if address == 0x570114 && savingSamples > 2 {
 								value = 3
 							}
 						}
@@ -4015,8 +4017,7 @@ func TestProbeLifecycle(t *testing.T) {
 						}
 						wantButtons := []string{"CIRCLE", "DOWN"}
 						if picksRow {
-							// Select New File, then confirm its numberless question.
-							wantButtons = append(wantButtons, "CIRCLE", "CIRCLE")
+							wantButtons = append(wantButtons, "CIRCLE")
 						}
 						if variant == "direct-human-loaded-file2-create" {
 							wantButtons = append(wantButtons, "CIRCLE")

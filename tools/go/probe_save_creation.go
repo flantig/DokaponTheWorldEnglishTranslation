@@ -28,14 +28,17 @@ var (
 //   - "selected": the one acknowledged DOWN moved the cursor to New File. The
 //     summary reads NODATA and the icon warnings are gone.
 //   - "complete": the Savecomplete prompt is the message widget, the summary is
-//     still NODATA, and File 2 is added after the same File 1 row.
+//     still NODATA, and File 2 is added after the same File 1 row. Here alone
+//     mc_phase may be 0 or 3: on this screen it is a settle indicator, read as 0
+//     natively by X178r just after the save and as 3 by A51 and the legacy
+//     evidence. The caller decides what each phase permits.
 //   - "returned": the prompt is dismissed but stays the message widget, the story
 //     summary and its icon warnings are back, and the rows equal createdRows.
 //
 // previewPrefix, summarySource and menuSource are the scenario recipe's facts.
 // Callers pass originalRows as first observed, and createdRows as first populated.
-// Dialogs between "selected" and "complete" are not matched here: the shared
-// card prompt handling in runProbeLifecycle owns them.
+// Dialogs between "selected" and "complete" are not matched here: the caller
+// only waits on them and sends no input.
 //
 // It fails closed: a nil checked screen or one without headers or nine widgets,
 // rows other than one File 1 plus New File, an unknown stage, or any inequality
@@ -89,6 +92,9 @@ func (ui ProbeUIState) matchesFile2Creation(checked *ProbeUIState, stage, origin
 			return false
 		}
 		expected.Headers["mc_dialog"], expected.YesNo = 1, checked.YesNo
+		if ui.Headers["mc_phase"] == 0 {
+			expected.Headers["mc_phase"] = 0
+		}
 		prompt := ProbeUIWidget{Index: 8, Flags: 17, Kind: 4, Ready: 1, Text: "Savecomplete.Ifyouwishtostopplaying,pleaseturnoffthepower."}
 		if ui.Widgets[8].Unsupported {
 			prompt.Unsupported = true
