@@ -2537,8 +2537,15 @@ requests:
 						awaitingCompletion := stage == "complete" && !saveCompletionAcknowledged && ui.Headers["mc_dialog"] != 0
 						matched := ui.matchesFile2Creation(creationChecking, stage, creationRows, populatedRows, scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource)
 						if !matched && !awaitingCompletion {
-							step.Reason = "File2 creation screen or target changed"
-							break actions
+							// The dialog can open a read late. Only the unchanged selected screen waits, without input.
+							dialogPending := stage == "complete" && !saveCompletionAcknowledged && repeats < row.CardAttempts &&
+								ui.matchesFile2Creation(creationChecking, "selected", creationRows, "", scenarioData.Reload.PreviewPrefix, scenarioData.Reload.BootMessageSource, row.SaveFileSource)
+							if !dialogPending {
+								step.Reason = "File2 creation screen or target changed"
+								break actions
+							}
+							retryAfterIdlePoll = true
+							break
 						}
 						switch {
 						case !matched:
@@ -2838,8 +2845,10 @@ requests:
 								step.Reason = "File2 creation screen or target changed"
 								break actions
 							}
-							if asked && saveTargetConfirmed {
-								// The confirmation was acknowledged. Wait for the game without a second CIRCLE.
+							if saveTargetConfirmed {
+								// The confirmation was acknowledged. A lingering question or the Saving
+								// screen, even a ready one, only waits: this route sends nothing more
+								// until the exact Savecomplete screen.
 								retryAfterIdlePoll = true
 								break
 							}

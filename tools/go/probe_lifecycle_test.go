@@ -246,6 +246,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	createDowns := 0
 	filePhaseStatic := choiceVariant == "card-checking-file-phase-static"
 	fileMenuSamples := 0
+	savingSamples := 0
 	terminalSave := strings.HasPrefix(choiceVariant, "terminal-")
 	unconfirmedCompletion := choiceVariant == "target-skipped-dialog" || choiceVariant == "target-lost-after-up"
 	fileSelectionAttempts := 0
@@ -1618,6 +1619,15 @@ func TestProbeLifecycleChild(t *testing.T) {
 					message := "Savecomplete.Ifyouwishtostopplaying,pleaseturnoffthepower."
 					if choiceVariant == "terminal-wrong-message" {
 						message = "Savefailed."
+					}
+					if createFile2 {
+						// The first read after the confirmation is a ready Saving page that must receive no input.
+						if len(payload) == 5 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
+							savingSamples++
+						}
+						if savingSamples == 1 {
+							message = "Saving.Donotremovethememorycard(PS2)orturnoffthepower."
+						}
 					}
 					texts = map[int]string{0: "InfoListHelpOptsSave", 1: "", 2: "", 3: "", 4: "", 5: "", 6: summary, 7: file, 8: message, 9: "MemoryCardSlot1"}
 					selections = map[int]int{0: 4, 7: 0}
