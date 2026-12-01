@@ -88,7 +88,7 @@ func fixture(t *testing.T, operation string) (Recipes, Registry, []byte, []byte)
 		recipes.ISOELFOffset = "0x800"
 		recipes.Stream = &Stream{
 			RetailELFSize: 0x310, ELFRecordOffset: "0x100", ZeroRecordOffset: "0x140", ZeroEnd: "0x2000",
-			LoaderVMAs: []string{"0x10", "0x14", "0x18", "0x1c"}, WindowLUIVMAs: []string{"0x20", "0x24"},
+			LoaderVMAs: []string{"0x10", "0x14", "0x18", "0x1c"}, WindowLUIVMAs: []string{"0x20", "0x24"}, SeekLSNVMAs: []string{"0x48", "0x4c"},
 			WindowSRLWords:  map[string]string{"0x28": "0x00084ac2", "0x2c": "0x00084ac2", "0x30": "0x00084ac2", "0x34": "0x00084ac2", "0x38": "0x00084ac2", "0x3c": "0x00084ac2", "0x40": "0x00084ac2"},
 			AllowedPointers: []AddressRange{{Start: "0x200", End: "0x20c"}}, AllowedLandings: []AddressRange{{Start: "0x04000000", End: "0x04000800"}},
 		}
@@ -99,7 +99,7 @@ func fixture(t *testing.T, operation string) (Recipes, Registry, []byte, []byte)
 			binary.LittleEndian.PutUint32(image[record.offset+10:], uint32(record.size))
 			binary.BigEndian.PutUint32(image[record.offset+14:], uint32(record.size))
 		}
-		for vma, word := range map[int]uint32{0x10: 0x3c050000, 0x14: 0x34a50800, 0x18: 0x240e0001, 0x1c: 0x240e0001, 0x20: 0x3c090001, 0x24: 0x3c090001, 0x28: 0x00084ac2, 0x2c: 0x00084ac2, 0x30: 0x00084ac2, 0x34: 0x00084ac2, 0x38: 0x00084ac2, 0x3c: 0x00084ac2, 0x40: 0x00084ac2, 0x200: 0x100, 0x204: 0x100, 0x208: 0x110} {
+		for vma, word := range map[int]uint32{0x10: 0x3c050000, 0x14: 0x34a50800, 0x18: 0x240e0001, 0x1c: 0x240e0001, 0x20: 0x3c090001, 0x24: 0x3c090001, 0x28: 0x00084ac2, 0x2c: 0x00084ac2, 0x30: 0x00084ac2, 0x34: 0x00084ac2, 0x38: 0x00084ac2, 0x3c: 0x00084ac2, 0x40: 0x00084ac2, 0x48: 0x3c040000, 0x4c: 0x34840002, 0x200: 0x100, 0x204: 0x100, 0x208: 0x110} {
 			binary.LittleEndian.PutUint32(image[0x800+vma:], word)
 		}
 		for _, vma := range []int{0x100, 0x110} {
@@ -116,6 +116,7 @@ func fixture(t *testing.T, operation string) (Recipes, Registry, []byte, []byte)
 			copy(image[0x2000:0x2800], image[0x1000:0x1800])
 			clear(image[0xb10:0x2000])
 			recipes.Stream.RetailELFSize, recipes.Stream.ZeroEnd = 0x13a0, "0x3000"
+			binary.LittleEndian.PutUint32(image[0x84c:], 0x34840004)
 			recipes.Layout = &Layout{FontTableVMA: "0x400", UnflooredGlyphVMA: "0x74", UnflooredGlyph: "0x1b"}
 			binary.LittleEndian.PutUint16(image[0x874:], 0x1b)
 			recipes.Layout.SpaceWords = make(map[string]string)
@@ -198,8 +199,6 @@ func fixture(t *testing.T, operation string) (Recipes, Registry, []byte, []byte)
 			recipes.Operation, recipes.ISOELFOffset, recipes.Entries = "stream_grow", "0x10000", nil
 			recipes.Growth = &Growth{FromSectors: 1, ToSectors: 3, LoaderRange: AddressRange{Start: "0x10", End: "0x44"}}
 			// Growth needs an 8 KiB window for its three-sector target and a loader seek to blob LBA 33.
-			recipes.Stream.SeekLSNVMAs = []string{"0x48", "0x4c"}
-			binary.LittleEndian.PutUint32(image[0x10048:], 0x3c040000)
 			binary.LittleEndian.PutUint32(image[0x1004c:], 0x34840021)
 			for vma := range recipes.Stream.WindowSRLWords {
 				site, _ := number(vma)
@@ -309,16 +308,10 @@ func TestPlanAndCopy(t *testing.T) {
 		if err != nil || state.BlobOffset != 4096 || state.Capacity != 2048 || state.BlobUsed != 6 || state.BlobCursor != 16 || fmt.Sprintf("%x", sha256.Sum256(state.Blob)) != "897dcc8b23187aaa661a363a464c52d3476b9e8f0c13dd949810eb53d1b1a73b" {
 			t.Fatalf("read-only capacity tuple: %+v %v", state, err)
 		}
-		// A declared seek LSN must name the blob's own sector even without growth.
-		seekStream, seekProfile, seekImage := stream, profile, slices.Clone(image)
-		seekStream.SeekLSNVMAs, seekProfile.Stream = []string{"0x48", "0x4c"}, &seekStream
-		binary.LittleEndian.PutUint32(seekImage[0x848:], 0x3c040000)
-		binary.LittleEndian.PutUint32(seekImage[0x84c:], 0x34840002)
-		if _, err := inspect(bytes.NewReader(seekImage), nil, &seekProfile); err != nil {
-			t.Fatal("declared seek LSN at the blob sector refused", err)
-		}
+		// The observation refuses a loader that seeks away from the blob sector.
+		seekImage := slices.Clone(image)
 		seekImage[0x84c] = 3
-		if _, err := inspect(bytes.NewReader(seekImage), nil, &seekProfile); err == nil || err.Error() != "loader seek LSN disagrees with stream blob position" {
+		if _, err := inspect(bytes.NewReader(seekImage), nil, &profile); err == nil || err.Error() != "loader seek LSN disagrees with stream blob position" {
 			t.Fatal("declared seek LSN away from the blob sector", err)
 		}
 		ordinary := original
@@ -3416,7 +3409,7 @@ func TestPlanRefusals(t *testing.T) {
 			t.Run(operation+"/"+mutation, func(t *testing.T) {
 				r, reg, glyphs, image := fixture(t, operation)
 				// Guards that share a failure path with older rows pin their own message.
-				message := map[string]string{"window below target": "growth exceeds translation window", "seek LSN mismatch": "loader seek LSN disagrees with stream blob position", "missing seek sites": "loader seek LSN needs both sites, and growth requires them", "duplicate seek site": "invalid loader seek LSN site", "seek sites on stream_allocate": "disc-only initialization forbids loader/window/consumer readiness data"}[mutation]
+				message := map[string]string{"window below target": "growth exceeds translation window", "seek LSN mismatch": "loader seek LSN disagrees with stream blob position", "missing seek sites": "initialized stream profile requires two loader seek LSN sites", "duplicate seek site": "invalid loader seek LSN site", "seek sites on stream_allocate": "disc-only initialization forbids loader/window/consumer readiness data"}[mutation]
 				tables := []Recipes{r}
 				reader := io.ReaderAt(bytes.NewReader(image))
 				switch mutation {
@@ -3861,6 +3854,8 @@ func TestPlanRefusals(t *testing.T) {
 			"window excludes live content": func(_ *Recipes, _ *Registry, image []byte) { binary.LittleEndian.PutUint32(image[0x828:], 0x00084842) },
 			"duplicate readiness site":     func(r *Recipes, _ *Registry, _ []byte) { r.Stream.WindowLUIVMAs[1] = r.Stream.WindowLUIVMAs[0] },
 			"missing readiness site":       func(r *Recipes, _ *Registry, _ []byte) { delete(r.Stream.WindowSRLWords, "0x40") },
+			"missing seek sites":           func(r *Recipes, _ *Registry, _ []byte) { r.Stream.SeekLSNVMAs = nil },
+			"seek LSN mismatch":            func(_ *Recipes, _ *Registry, image []byte) { binary.LittleEndian.PutUint32(image[0x84c:], 0x34840003) },
 			"missing consumer ranges":      func(r *Recipes, _ *Registry, _ []byte) { r.Stream.AllowedPointers = nil },
 			"unapproved pointer":           func(r *Recipes, _ *Registry, _ []byte) { r.Stream.AllowedPointers[0].Start = "0x208" },
 			"unapproved landing":           func(r *Recipes, _ *Registry, _ []byte) { r.Stream.AllowedLandings[0].Start = "0x04000100" },
@@ -4042,8 +4037,10 @@ func TestPlanRefusals(t *testing.T) {
 				r, reg, glyphs, image := fixture(t, operation)
 				mutate(&r, &reg, image)
 				r.SourceSHA256 = fmt.Sprintf("%x", sha256.Sum256(image))
-				if _, err := plan([]Recipes{r}, reg, glyphs, bytes.NewReader(image)); err == nil {
-					t.Fatal("accepted invalid initialized stream state")
+				// The seek rows pin their message so they cannot pass through an older refusal.
+				message := map[string]string{"missing seek sites": "initialized stream profile requires two loader seek LSN sites", "seek LSN mismatch": "loader seek LSN disagrees with stream blob position"}[name]
+				if _, err := plan([]Recipes{r}, reg, glyphs, bytes.NewReader(image)); err == nil || message != "" && err.Error() != message {
+					t.Fatal("accepted invalid initialized stream state", err)
 				}
 				dir := t.TempDir()
 				path, output := filepath.Join(dir, "source.iso"), filepath.Join(dir, "refused.iso")
@@ -4088,6 +4085,7 @@ func TestPlanRefusals(t *testing.T) {
 			copy(image[0x3000:0x3800], old[0x1000:0x1800])
 			clear(image[0xb00:0x3000])
 			r.Stream.RetailELFSize, r.Stream.ZeroEnd = 0x2310, "0x6000"
+			binary.LittleEndian.PutUint32(image[0x84c:], 0x34840006)
 			for at, value := range map[int]uint32{0x10a: 0x3000, 0x142: 7, 0x14a: 0x2800} {
 				binary.LittleEndian.PutUint32(image[at:], value)
 				binary.BigEndian.PutUint32(image[at+4:], value)
@@ -20738,8 +20736,14 @@ func TestPilotHistoricalGoldenBytes(t *testing.T) {
 					clear(pristine[base+at-delta:][:len(entry.ExpectedHex)/2])
 				}
 				composed, err := plan([]Recipes{r, loaderWords}, Registry{}, glyphs, bytes.NewReader(pristine))
+				// The growth recipe owns the seek site addresses; this case only reuses them.
+				var growthTable Recipes
+				if data, err := os.ReadFile("recipes/capacity/initialized-growth.json"); err != nil || json.Unmarshal(data, &growthTable) != nil || growthTable.Stream == nil {
+					t.Fatal("production growth table unreadable", err)
+				}
 				var seek []uint32
-				for _, vma := range []uint64{0x399b78, 0x399b7c} {
+				for _, text := range growthTable.Stream.SeekLSNVMAs {
+					vma, _ := number(text)
 					at := int64(base + vma - delta)
 					for _, edit := range composed {
 						if edit.Operation == "guarded_words" && edit.Offset <= at && at+4 <= edit.Offset+int64(len(edit.New)) {

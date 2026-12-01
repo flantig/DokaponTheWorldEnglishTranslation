@@ -2295,8 +2295,8 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 				}
 			} else if len(profile.LoaderVMAs) != 4 || len(profile.WindowLUIVMAs) != 2 || len(profile.WindowSRLWords) != 7 {
 				return Inspection{}, fmt.Errorf("incomplete initialized stream profile")
-			} else if len(profile.SeekLSNVMAs) != 2 && (recipes.Growth != nil || len(profile.SeekLSNVMAs) != 0) {
-				return Inspection{}, fmt.Errorf("loader seek LSN needs both sites, and growth requires them")
+			} else if len(profile.SeekLSNVMAs) != 2 {
+				return Inspection{}, fmt.Errorf("initialized stream profile requires two loader seek LSN sites")
 			}
 			base, err := number(recipes.ISOELFOffset)
 			if err != nil || base%2048 != 0 || profile.RetailELFSize <= 0 || profile.RetailELFSize%4 != 0 || profile.RetailELFSize > recipes.SourceSize || base > uint64(recipes.SourceSize-profile.RetailELFSize) {
@@ -2416,7 +2416,7 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 				if recipes.Growth == nil && uint64(sectors)*2048 != blobEnd-blobStart {
 					return Inspection{}, fmt.Errorf("inconsistent initialized loader/allocation")
 				}
-				// Declared seek sites prove the loader reads the sector where this disc places the blob.
+				// The seek sites prove the loader reads the sector where this disc places the blob.
 				// An ADDIU low half fails the ORI shape check, which is the safe direction.
 				var seek []uint32
 				for _, text := range profile.SeekLSNVMAs {
@@ -2427,7 +2427,7 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 					readinessSites[vma] = true
 					seek = append(seek, binary.LittleEndian.Uint32(result.ELF[vma-delta:]))
 				}
-				if len(seek) == 2 && (seek[0]>>16 != 0x3c04 || seek[1]>>16 != 0x3484 || (uint64(seek[0]&0xffff)<<16|uint64(seek[1]&0xffff))*2048 != blobStart) {
+				if seek[0]>>16 != 0x3c04 || seek[1]>>16 != 0x3484 || (uint64(seek[0]&0xffff)<<16|uint64(seek[1]&0xffff))*2048 != blobStart {
 					return Inspection{}, fmt.Errorf("loader seek LSN disagrees with stream blob position")
 				}
 				if growth := recipes.Growth; growth != nil {

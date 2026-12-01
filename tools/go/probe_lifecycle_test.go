@@ -3275,6 +3275,10 @@ func TestProbeLifecycle(t *testing.T) {
 				Site string `json:"site"`
 				Word uint32 `json:"word"`
 			} `json:"code"`
+			Seek []struct {
+				Site string `json:"site"`
+				Word uint32 `json:"word"`
+			} `json:"seek"`
 			Synthetic struct {
 				Size    int    `json:"source_size"`
 				SHA     string `json:"source_sha256"`
@@ -3294,7 +3298,7 @@ func TestProbeLifecycle(t *testing.T) {
 				Reason     string  `json:"reason"`
 			} `json:"cases"`
 		}
-		if json.Unmarshal(capacityRaw, &capacityOracle) != nil || len(capacityOracle.Code) != 13 || len(capacityOracle.Cases) != 3 {
+		if json.Unmarshal(capacityRaw, &capacityOracle) != nil || len(capacityOracle.Code) != 13 || len(capacityOracle.Seek) != 2 || len(capacityOracle.Cases) != 3 {
 			t.Fatal("capacity pre-output oracle")
 		}
 		iso := make([]byte, capacityOracle.Synthetic.Size)
@@ -3308,7 +3312,8 @@ func TestProbeLifecycle(t *testing.T) {
 			binary.LittleEndian.PutUint32(iso[record.Offset+10:], record.Size)
 			binary.BigEndian.PutUint32(iso[record.Offset+14:], record.Size)
 		}
-		for _, word := range capacityOracle.Code {
+		// The two loader-seek words are file facts only; the RAM comparison keeps the 13 capacity sites.
+		for _, word := range append(slices.Clone(capacityOracle.Code), capacityOracle.Seek...) {
 			address, err := number(word.Site)
 			if err != nil {
 				t.Fatal(err)

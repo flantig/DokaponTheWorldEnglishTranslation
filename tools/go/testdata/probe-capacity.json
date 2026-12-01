@@ -1,6 +1,6 @@
 {
   "source_contract": "a06d800442a077971f4be8b463f3059414659c67b1f49b2e31fee6f71e65ac20",
-  "scope": "Independent pre-output controlled regular synthetic ISO/13-word oracle; no private/native ISO dependency or runtime allocation.",
+  "scope": "Independent pre-output controlled regular synthetic ISO/13-word oracle plus 2 loader-seek words; no private/native ISO dependency or runtime allocation.",
   "subject": "0x47e980",
   "logical_handle": "0x04000030",
   "code": [
@@ -57,9 +57,19 @@
       "word": 544002
     }
   ],
+  "seek": [
+    {
+      "site": "0x399b78",
+      "word": 1006895104
+    },
+    {
+      "site": "0x399b7c",
+      "word": 881068467
+    }
+  ],
   "synthetic": {
     "source_size": 6291456,
-    "source_sha256": "36a9ac20e432e7adf76a40737002d98f6f32651640c5e56e97dc98b41d9a1b7c",
+    "source_sha256": "701c454a0404abc5a4937d8f347492b58dfc146388e0e223ab1950ae7dd2f8b1",
     "zero_end": "0x600000",
     "blob_offset": 5085184,
     "blob_bytes": 655360,

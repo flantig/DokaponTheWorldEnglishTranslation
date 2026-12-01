@@ -1863,6 +1863,10 @@
       "0x399b94",
       "0x399c0c"
     ],
+    "seek_lsn_vmas": [
+      "0x399b78",
+      "0x399b7c"
+    ],
     "retail_elf_size": 4430000,
     "window_lui_vmas": [
       "0x4db4a0",
