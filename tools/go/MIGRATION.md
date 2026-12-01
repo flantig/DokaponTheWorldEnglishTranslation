@@ -93,8 +93,8 @@ A capability is complete only for its declared contract. An exact compiled build
 is reproducible today; the full authoring toolkit remains in progress.
 
 The [coverage ledger](evidence/go-coverage.json) retains historical accounting:
-**8 full Go paths, 20 reviewed historical dispositions, 16 partial paths and
-366 outstanding**. These counts are not the implementation roadmap or a demand
+**8 full Go paths, 20 reviewed historical dispositions, 19 partial paths and
+363 outstanding**. These counts are not the implementation roadmap or a demand
 to reproduce every old CLI, diagnostic, repair or test. Retained paths keep
 explicit refusals. Scoped active-source savings below remain historical;
 no whole-workspace savings is claimed.

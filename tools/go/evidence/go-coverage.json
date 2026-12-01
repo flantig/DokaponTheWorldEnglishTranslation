@@ -727,6 +727,14 @@
       "evidence": "evidence/native-advance-exception-proof.json pins fit-items-native-advance-report.json. The fit profile pins the historical F059 CSV. The baseline source SHA-256 is d0212040477deddf2d37dde2e790290880d2ecc42a770878f45eb373ce326418.",
       "retained": "Historical wording selection, CSV generation, JP argument/control validation, in-place or overflow patching, pointer and registry writes, refusals and callers remain outside this mapping."
     },
+    "tools/apply_approved_batch_e_2026_10_01.py": {
+      "status": "partial behavior or reference evidence only",
+      "coverage": "Standalone import of the fourteen named Batch E images. Each ordinary Go apply receipt names the historical APPROVED_PNG_SHA for that asset. The fourteen output TXD members match the catalogue's independently frozen targets byte for byte, totaling 4,246,432 bytes. Every byte outside each declared pixel payload is unchanged from its input.",
+      "runtime": "--source <catalogued input TXD> --texture-profile <instance profile> --apply --output <fresh TXD>. recipes/artwork/fixed-instances.json owns the profiles, fixture and target bundle keys, payload ranges and individual hashes. Thirteen targets come from assets/cmb-members.zip. The race target comes from testdata/artwork-reference-targets.zip.",
+      "evidence": "evidence/fixed-art-proof.json records target provenance. Fresh replay on 6aefcff2ee89e3ecfb25052ea9f91f18ab7cdc2f produced SHA-256 51e5bb39352edcb09fe8511c9c3beb5dc23cedb3ab017a425674e808a4e58ed6 over UTF-8 rows sorted by asset ID in C locale, containing asset ID, decimal output bytes and lowercase output SHA-256 separated by tabs and terminated by LF. A mismatched source was refused before output. An occupied destination was refused and its digest stayed unchanged.",
+      "source": "Historical script SHA-256 017edb5f58ba708839fd8e623769b357e3469273f34cb404922382e545067a87. The 14 payload digests were checked against generated/explainer-specs/batch_e.json (SHA-256 cefaa19d90b8f706cfcdbf4671064311c08dba7593ec989c58b94b4bf9157d24). Twelve source payloads match the historical preconditions. win_fw and win_w match only the catalogue's separately qualified cache reconstructions.",
+      "retained": "The historical executor still owns full-ISO baseline and emulator guards, batch-wide preflight, backup selection, CMB placement and per-member ISO readback. The independent race reference, the two differing input payloads and the remaining source-cache lineage limits preclude a full historical transaction claim."
+    },
     "tools/build_registry_csv.py": {
       "responsibility_proofs": {
         "state": "DRAFT binding only; existing partial status retained; no new credit",
@@ -797,8 +805,8 @@
     }
   },
   "fully_migrated_historical_paths": 8,
-  "partial_or_reference_paths": 18,
-  "other_paths": 364,
+  "partial_or_reference_paths": 19,
+  "other_paths": 363,
   "verified_recipe_cases": 164,
   "not_equivalent": [
     "recipe count != script count",
