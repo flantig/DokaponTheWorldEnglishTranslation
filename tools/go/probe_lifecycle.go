@@ -3788,7 +3788,7 @@ requests:
 				var observed ProbeProcessRecord
 				for time.Now().Before(readyDeadline) {
 					if profile.Flatpak == nil {
-						observed, err = observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_child", Root: profile.Root}, processes.Command.Process.Pid, nil, profile.Program.SHA256)
+						observed, err = observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_child", Root: profile.Root, Process: processes.Command.Process}, processes.Command.Process.Pid, nil, profile.Program.SHA256)
 						if err == nil && slices.Equal(observed.Cmdline, processes.Command.Args) {
 							processes.Launcher = &observed
 							break

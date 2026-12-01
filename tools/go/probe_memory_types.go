@@ -1,6 +1,9 @@
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"os"
+)
 
 // ProbeMemoryBundle is a finite source-specific acquisition/decoder plan.
 // Saved replies are wire packets, not caller-provided decoded values.
@@ -38,6 +41,9 @@ type ProbeMemoryRuntime struct {
 	Root       string         `json:"root"`
 	TimeoutMS  int            `json:"timeout_ms"`
 	Evidence   *RegistryInput `json:"evidence,omitempty"`
+
+	// The launcher supplies this handle directly for the first owned observation.
+	Process *os.Process `json:"-"`
 }
 
 type ProbeMemoryObservation struct {

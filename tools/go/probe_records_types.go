@@ -101,6 +101,18 @@ type ProbeProcessRecord struct {
 	ExecutableSize    int64    `json:"executable_size,omitempty"`
 	ExecutableMtimeNS int64    `json:"executable_mtime_ns,omitempty"`
 	ExecutableCtimeNS int64    `json:"executable_ctime_ns,omitempty"`
+
+	// Persisted process evidence uses Linux start ticks. Native Windows identity stays in memory.
+	Windows *ProbeWindowsProcess `json:"-"`
+}
+
+// ProbeWindowsProcess keeps native creation FILETIME and image facts separate
+// from Linux start ticks. Starttime remains zero for this explicit identity form.
+type ProbeWindowsProcess struct {
+	CreationFILETIME uint64        `json:"creation_filetime"`
+	Image            RegistryInput `json:"image"`
+	PINEPort         uint16        `json:"pine_port"`
+	Assurance        string        `json:"assurance"`
 }
 
 type ProbeHandshakeRecord struct {
