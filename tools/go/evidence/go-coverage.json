@@ -713,6 +713,20 @@
       "historical_disposition": "The completed apostrophe patch is retained in pinned current-mod font/executable artifacts and the verified isolated build. Ten historical helpers were removed; existing main refuses before I/O. Exact FONT_PAYLOAD_OFF remains for three layout-test imports. Original source is retained at Git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/patch_font_glyph.py. This withdraws the historical executor; it does not replace arbitrary glyph design or claim full-path Go parity.",
       "verification_state": "VERIFIED narrow withdrawal: independent final-source review and focused test pass; broad rerun 4041 passed/68 failed from separately classified existing fixture/snapshot debt."
     },
+    "tools/fix_short_job_descriptions_2026_10_07.py": {
+      "status": "partial behavior or reference evidence only",
+      "coverage": "F100 Job Center fit diagnostics. The 27 registry IDs and authored strings in the historical ROWS match all 27 report entries. The read-only Go profile enforces at most three lines and 400 native pen units with PAGE forbidden. The measured maximum was 394.",
+      "runtime": "--source <49ab69ac ISO> --registry <registry> --glyphmap <glyphmap> --fit-profile profiles/fit/job-center-summaries.json",
+      "evidence": "evidence/native-advance-exception-proof.json pins fit-job-center-native-advance-report.json. The baseline source SHA-256 is d3834db524ba14a75436f4c9d390490948e9e64f7165a618946a4adb83091bed.",
+      "retained": "The historical tool verifies old stream hashes and slot capacity and optionally replaces whole streams on a scratch ISO. Its apply path, refusal ordering, callers and visual acceptance remain outside this mapping."
+    },
+    "tools/fix_item_desc_condense_2026_09_30.py": {
+      "status": "partial behavior or reference evidence only",
+      "coverage": "F059 item description fit diagnostics. All 78 historical CSV IDs match the report. The Go profile enforces the original two-line ceiling for 16 IDs and three-line ceiling for 62, with a 530-unit maximum and PAGE forbidden. The measured maximum was 527. The registry report matches the historical new_en text for 55 rows and has different wording for 23.",
+      "runtime": "--source <49ab69ac ISO> --registry <registry> --glyphmap <glyphmap> --fit-profile profiles/fit/item-descriptions.json",
+      "evidence": "evidence/native-advance-exception-proof.json pins fit-items-native-advance-report.json. The fit profile pins the historical F059 CSV. The baseline source SHA-256 is d0212040477deddf2d37dde2e790290880d2ecc42a770878f45eb373ce326418.",
+      "retained": "Historical wording selection, CSV generation, JP argument/control validation, in-place or overflow patching, pointer and registry writes, refusals and callers remain outside this mapping."
+    },
     "tools/build_registry_csv.py": {
       "responsibility_proofs": {
         "state": "DRAFT binding only; existing partial status retained; no new credit",
@@ -783,8 +797,8 @@
     }
   },
   "fully_migrated_historical_paths": 8,
-  "partial_or_reference_paths": 16,
-  "other_paths": 366,
+  "partial_or_reference_paths": 18,
+  "other_paths": 364,
   "verified_recipe_cases": 164,
   "not_equivalent": [
     "recipe count != script count",
