@@ -2110,6 +2110,23 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 }
 
+func privateProbeTestRoot(t *testing.T) string {
+	t.Helper()
+	// The directory returned by t.TempDir inherits the process umask.
+	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0700 {
+		t.Fatalf("private probe root %s has mode %04o, want 0700", root, mode)
+	}
+	return root
+}
+
 // TestProbeLifecycle owns child creation/termination and durable side effects,
 // unlike saved-record and local memory-peer tables in TestProbeRecords.
 func TestProbeLifecycle(t *testing.T) {
@@ -2152,10 +2169,7 @@ func TestProbeLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := t.TempDir()
-	if err := os.Chmod(root, 0700); err != nil {
-		t.Fatal(err)
-	}
+	root := privateProbeTestRoot(t)
 	sources := t.TempDir()
 	profile := ProbeLifecycleProfile{Version: 1, SourceFormat: fixture.SourceFormat, Root: root, Session: "offline-lifecycle", Program: RegistryInput{Path: executable, Size: int64(len(programBytes)), SHA256: fmt.Sprintf("%x", sha256.Sum256(programBytes))}, ProgramArgs: []string{"-test.run=^TestProbeLifecycleChild$", "--"}, Inputs: map[string]RegistryInput{}, Requests: fixture.Requests, ReadyTimeoutMS: 2000, StopTimeoutMS: 2000, QuietMS: 20}
 	for role, content := range map[string]string{"iso": "synthetic-iso", "bios": "synthetic-bios", "card": fixture.SourceCard, "settings": fixture.Settings} {
@@ -2212,8 +2226,7 @@ func TestProbeLifecycle(t *testing.T) {
 		cacheGrants := row.Name == "flatpak-version-cache-grants"
 		candidate := profile
 		candidate.PadBackend = row.Backend
-		candidate.Root = t.TempDir()
-		_ = os.Chmod(candidate.Root, 0700)
+		candidate.Root = privateProbeTestRoot(t)
 		if !row.Flatpak {
 			if err := os.Mkdir(filepath.Join(candidate.Root, "profile"), 0700); err != nil {
 				t.Fatal(err)
@@ -2569,10 +2582,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		for _, variant := range []string{"retry", "handoff-wrong-peer", "handoff-wrong-current", "handoff-wrong-area", "unsupported-move", "receipt-bound", "unexplained-byte"} {
 			candidate := profile
-			candidate.Root = t.TempDir()
-			if err := os.Chmod(candidate.Root, 0700); err != nil {
-				t.Fatal(err)
-			}
+			candidate.Root = privateProbeTestRoot(t)
 			factsPath := filepath.Join(sources, "acquisition-facts-"+variant+".json")
 			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "acquisition-retry", "frame-no-trace", "acquisition-facts="+factsPath)
 			candidate.ReadyTimeoutMS = 10000
@@ -3011,8 +3021,7 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Fatal("real source ISO authority differs")
 		}
 		unsupported := profile
-		unsupported.Root = t.TempDir()
-		_ = os.Chmod(unsupported.Root, 0700)
+		unsupported.Root = privateProbeTestRoot(t)
 		unsupported.Storage = &storage
 		unsupportedRaw, _ := json.Marshal(unsupported)
 		if _, err := runProbeLifecycle(unsupportedRaw, time.Now()); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
@@ -3052,8 +3061,7 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 			}
 			selected := profile
-			selected.Root = t.TempDir()
-			_ = os.Chmod(selected.Root, 0700)
+			selected.Root = privateProbeTestRoot(t)
 			selected.Storage = &selectedStorage
 			selected.ProgramArgs = append(slices.Clone(profile.ProgramArgs), expected.Child)
 			selected.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "observe-storage", Phase: "requested", Nonce: "2-observe-storage"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
@@ -3231,8 +3239,7 @@ func TestProbeLifecycle(t *testing.T) {
 		probeObservationData, _ = json.Marshal(projected)
 		for _, expected := range capacityOracle.Cases {
 			selected := profile
-			selected.Root = t.TempDir()
-			_ = os.Chmod(selected.Root, 0700)
+			selected.Root = privateProbeTestRoot(t)
 			selected.Inputs = map[string]RegistryInput{}
 			for role, input := range profile.Inputs {
 				selected.Inputs[role] = input
@@ -3366,8 +3373,7 @@ func TestProbeLifecycle(t *testing.T) {
 		probeObservationData = bytes.Clone(originalFacts)
 		imageUnsupported := profile
 		imageUnsupported.Storage = &imageStorage
-		imageUnsupported.Root = t.TempDir()
-		_ = os.Chmod(imageUnsupported.Root, 0700)
+		imageUnsupported.Root = privateProbeTestRoot(t)
 		unsupportedImageRaw, _ := json.Marshal(imageUnsupported)
 		if _, err := runProbeLifecycle(unsupportedImageRaw, time.Now()); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
 			t.Fatal("real image source guard failed", err)
@@ -3432,8 +3438,7 @@ func TestProbeLifecycle(t *testing.T) {
 				table.Rows[imageOracle.ID] = asset
 				probeObservationData, _ = json.Marshal(table)
 				selected := profile
-				selected.Root = t.TempDir()
-				_ = os.Chmod(selected.Root, 0700)
+				selected.Root = privateProbeTestRoot(t)
 				selected.Storage = &imageStorage
 				selected.Inputs = map[string]RegistryInput{}
 				for role, input := range profile.Inputs {
@@ -3621,8 +3626,7 @@ func TestProbeLifecycle(t *testing.T) {
 					source.Bundle.Events[index].Data, _ = json.Marshal(facts)
 				}
 			}
-			priorRoot := t.TempDir()
-			_ = os.Chmod(priorRoot, 0700)
+			priorRoot := privateProbeTestRoot(t)
 			if err := os.MkdirAll(filepath.Join(priorRoot, "checkpoints", "screenshots"), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -3715,8 +3719,7 @@ func TestProbeLifecycle(t *testing.T) {
 				metadata[role] = RegistryInput{Path: path, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
 			}
 			candidate := profile
-			candidate.Root = t.TempDir()
-			_ = os.Chmod(candidate.Root, 0700)
+			candidate.Root = privateProbeTestRoot(t)
 			candidate.Session = "new-resume-session"
 			candidate.Seed = source.Receipt.Seed
 			candidate.Policy = &policyFixture.Policy
@@ -4291,8 +4294,7 @@ func TestProbeLifecycle(t *testing.T) {
 			args      []string
 		}{{"delay", 1000, []string{"verify-status-delay"}}, {"stuck", 250, []string{"verify-status-stuck"}}, {"exit", 1000, []string{"verify-status-exit"}}, {"pine-disappear", 1000, []string{"verify-status-stuck", "remove-peer"}}} {
 			candidate := profile
-			candidate.Root = t.TempDir()
-			_ = os.Chmod(candidate.Root, 0700)
+			candidate.Root = privateProbeTestRoot(t)
 			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), row.args...)
 			candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
 			candidate.ReadyTimeoutMS = row.timeoutMS
@@ -4564,8 +4566,7 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Fatal("failed-ready pre-output oracle")
 		}
 		failedProfile := profile
-		failedProfile.Root = t.TempDir()
-		_ = os.Chmod(failedProfile.Root, 0700)
+		failedProfile.Root = privateProbeTestRoot(t)
 		failedProfile.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "failed-ready")
 		failedProfile.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
 		failedProfile.ReadyTimeoutMS = 200
@@ -4697,8 +4698,7 @@ func TestProbeLifecycle(t *testing.T) {
 			SocketFault string
 		}{{}, {Extent: 48}, {Extent: 96}, {SocketFault: "removed"}, {SocketFault: "replaced"}} {
 			extent := row.Extent
-			padRoot := t.TempDir()
-			_ = os.Chmod(padRoot, 0700)
+			padRoot := privateProbeTestRoot(t)
 			ctx, cancel := context.WithCancel(context.Background())
 			ready, done := make(chan error, 1), make(chan error, 1)
 			var removed ProbeArtifactClaim
@@ -4899,8 +4899,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		for _, sample := range policyFixture.Cases {
 			candidate := profile
-			candidate.Root = t.TempDir()
-			_ = os.Chmod(candidate.Root, 0700)
+			candidate.Root = privateProbeTestRoot(t)
 			policy := policyFixture.Policy
 			if sample.MaxRecoveries > 0 {
 				policy.MaxRecoveries = sample.MaxRecoveries
@@ -5035,8 +5034,7 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Fatal("source scenario oracle")
 		}
 		scenarioProfile := profile
-		scenarioProfile.Root = t.TempDir()
-		_ = os.Chmod(scenarioProfile.Root, 0700)
+		scenarioProfile.Root = privateProbeTestRoot(t)
 		scenarioProfile.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save")
 		scenarioProfile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "scenario", Phase: "requested", Nonce: "2-scenario"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
 		glyphs := map[string]string{}
@@ -5144,8 +5142,7 @@ func TestProbeLifecycle(t *testing.T) {
 			{Name: "ordinary unavailable then explicit recovery", Fault: "frame-no-image", Recover: true},
 		} {
 			candidate := profile
-			candidate.Root = t.TempDir()
-			_ = os.Chmod(candidate.Root, 0700)
+			candidate.Root = privateProbeTestRoot(t)
 			candidate.Scenario = nil
 			candidate.ProgramArgs = slices.Clone(scenarioProfile.ProgramArgs)
 			if row.Fault != "" {
@@ -5357,10 +5354,7 @@ func TestProbeLifecycle(t *testing.T) {
 			{Name: "sampler checkpoint derivative preserves ordinary baseline", Checkpoint: true},
 		} {
 			candidate := profile
-			candidate.Root = t.TempDir()
-			if err := os.Chmod(candidate.Root, 0700); err != nil {
-				t.Fatal(err)
-			}
+			candidate.Root = privateProbeTestRoot(t)
 			candidate.ProgramArgs = append(slices.Clone(scenarioProfile.ProgramArgs), "frame-no-trace")
 			if row.Fault != "" {
 				candidate.ProgramArgs = append(candidate.ProgramArgs, row.Fault)
@@ -5666,8 +5660,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		for _, refusal := range scenarioFixture.Refusals {
 			candidate := scenarioProfile
-			candidate.Root = t.TempDir()
-			_ = os.Chmod(candidate.Root, 0700)
+			candidate.Root = privateProbeTestRoot(t)
 			candidate.ProgramArgs = append(slices.Clone(scenarioProfile.ProgramArgs), refusal.ID)
 			if refusal.ID == "read-budget" {
 				spec := *candidate.Scenario
@@ -5758,8 +5751,7 @@ func TestProbeLifecycle(t *testing.T) {
 			// Full source UI reads bracket quiescence; this cohort uses the existing
 			// bounded10s readiness policy, while the small legacy child retains2s.
 			pairedProfile.ReadyTimeoutMS = 10000
-			pairedProfile.Root = t.TempDir()
-			_ = os.Chmod(pairedProfile.Root, 0700)
+			pairedProfile.Root = privateProbeTestRoot(t)
 			pairedProfile.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-"+cohort)
 			pairedProfile.Inputs = map[string]RegistryInput{}
 			for role, input := range profile.Inputs {
@@ -6175,8 +6167,7 @@ func TestProbeLifecycle(t *testing.T) {
 					}
 				}
 				prefixProfile := pairedProfile
-				prefixProfile.Root = t.TempDir()
-				_ = os.Chmod(prefixProfile.Root, 0700)
+				prefixProfile.Root = privateProbeTestRoot(t)
 				prefixProfile.ProgramArgs = append(slices.Clone(pairedProfile.ProgramArgs), "tampered-prefix")
 				prefixProfile.Requests = append(slices.Clone(pairedProfile.Requests[:3]), ProbeLifecycleRequest{Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "4-stop"})
 				prefixRaw, _ := json.Marshal(prefixProfile)
@@ -6216,8 +6207,7 @@ func TestProbeLifecycle(t *testing.T) {
 				for _, variant := range []string{"wrong-carry-claim", "failed-first-run"} {
 					var mutant ProbeSequenceSpec
 					_ = json.Unmarshal(input, &mutant)
-					mutant.Root = t.TempDir()
-					_ = os.Chmod(mutant.Root, 0700)
+					mutant.Root = privateProbeTestRoot(t)
 					for index := range mutant.Profiles {
 						mutant.Profiles[index].Root = filepath.Join(mutant.Root, fmt.Sprintf("run-%d", index+1))
 						_ = os.Mkdir(mutant.Profiles[index].Root, 0700)
@@ -6315,10 +6305,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			candidate := profile
-			candidate.Root = t.TempDir()
-			if err := os.Chmod(candidate.Root, 0700); err != nil {
-				t.Fatal(err)
-			}
+			candidate.Root = privateProbeTestRoot(t)
 			if row.budget != 0 {
 				candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: row.budget, MaxRetainedFrames: 16, MaxManagedFiles: 256, MaxManagedBytes: 512 << 20, MaxJournalBytes: 1 << 20}
 				switch row.name {
