@@ -1650,7 +1650,7 @@
             "docs/probe-records.md"
           ],
           "evidence_qualification": "Scope and gap evidence only; no Go/native acceptance proof.",
-          "detail": "Offline serialized original-PNG capture and pure linkage prototype reviewed; native/stalled parity, owner-agreed limits and resize/JPEG equivalence remain held, credit0."
+          "detail": "The owner approved Linux capture qualification limits of 600 seconds per run, 512 retained frames including checkpoints, 2048 managed files, 2147483648 managed artifact bytes and 16777216 journal bytes. A reduced one-frame test exercises the shared retention guard. Native cap refusal and STOP, stalled/partial evidence, cross-session refusal and checkpoint PNG/JPEG parity still require verification. Credit remains zero."
         },
         {
           "id": "probe_orchestration_evidence.05",
@@ -1847,7 +1847,7 @@
         }
       ],
       "remaining_roadmap": "Two original offline groups accepted; original native .03-.06 and eight Windows platform acceptance groups remain uncredited. Windows native execution is owner-deferred until later handoff; implementation proceeds without that execution gate.",
-      "next_achievable_milestone": "Qualify Linux .04 capture/evidence linkage through owner-operated current-source native comparison and explicit agreed retention/resource limits, using the published final-epoch/gap and bounded-refusal owners. Continue independent offline reuse while native authority is held; Windows work is parked for its later handoff.",
+      "next_achievable_milestone": "Qualify Linux .04 capture/evidence linkage through owner-operated native comparison and verification of the approved limits recorded in .04. Continue independent offline reuse while native authority is held. Windows work is parked for its later handoff.",
       "dependencies": [
         "Existing Python runtime owner",
         "Owner-approved sanitized schema and oracle fixtures",
