@@ -5,16 +5,27 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // writeProbeArtifact applies lifecycle accounting to the shared exclusive writer.
 // Its parent descriptor pins actual creation/readback/cleanup; commit follows
 // writer close and parent durability, using the writer's verified inode facts.
 // A failed write/Sync/commit retains its reservation, including uncertain cleanup.
-// Nil budget preserves the historical writer behavior for unsampled callers.
+// Unbudgeted Windows children need an explicit private DACL even when their
+// private parent's ACEs do not propagate. Their caller still owns parent sync.
 func writeProbeArtifact(budget *ProbeArtifactBudget, class ProbeArtifactClass, path string, data io.Reader, size int64, digest string, mode os.FileMode) error {
 	if budget == nil {
-		_, err := writeNewFile(path, nil, data, size, digest, mode)
+		var parent *os.File
+		if runtime.GOOS == "windows" {
+			var err error
+			parent, err = openProbeDirectory(filepath.Dir(path), false)
+			if err != nil {
+				return err
+			}
+			defer parent.Close()
+		}
+		_, err := writeNewFile(path, parent, data, size, digest, mode)
 		return err
 	}
 	if size < 0 || size == 1<<63-1 {

@@ -84,8 +84,8 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 	if !ok {
 		return identity, 0, nil, fmt.Errorf("file owner or private access differs: %s", path)
 	}
-	// Linux postflush carry checks link count after an owned stop and verifies the bytes separately.
-	if access != probePostflushLinks {
+	// Card admission and event append validate content and modes at their call sites.
+	if access != probeLinkCount {
 		foreignWrite := access != probeOwnerAndLinks && info.Mode().Perm()&0022 != 0
 		if stat.Uid != owner || foreignWrite || access == probePrivateDirectory && info.Mode().Perm() != 0700 {
 			return identity, 0, nil, fmt.Errorf("file owner or private access differs: %s", path)

@@ -30,7 +30,7 @@ type probeFileAccess uint8
 
 const (
 	probeOwnerAndLinks probeFileAccess = iota
-	probePostflushLinks
+	probeLinkCount
 	probeNoForeignWrites
 	probePrivateFile
 	probePrivateDirectory

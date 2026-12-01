@@ -47,6 +47,51 @@ func exerciseProbeFileAccess(t *testing.T, root string) {
 	if err != nil || pinned == nil {
 		t.Fatal("private root authority", err)
 	}
+	// Lifecycle also accepts preexisting private receipt directories. Its own
+	// directory creator gives the directory a private, non-inheritable DACL.
+	receiptRoot, err := openProbeDirectory(root, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipts, err := openProbeFileAt(receiptRoot, "receipts", os.O_CREATE|os.O_EXCL, os.ModeDir|0700)
+	receiptRoot.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiptDir := receipts.Name()
+	receiptPin, err := receipts.Stat()
+	receipts.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget := ProbeArtifactBudget{MaxFiles: 10, MaxBytes: 1024, Roots: map[string]os.FileInfo{receiptDir: receiptPin}}
+	receiptData := []byte("receipt")
+	for _, name := range []string{"budgeted", "ordinary"} {
+		var accounting *ProbeArtifactBudget
+		if name == "budgeted" {
+			accounting = &budget
+		}
+		path := filepath.Join(receiptDir, name+".json")
+		err := writeProbeArtifact(accounting, probeArtifactNormal, path, bytes.NewReader(receiptData), int64(len(receiptData)), fmt.Sprintf("%x", sha256.Sum256(receiptData)), 0600)
+		if err != nil && (accounting == nil || err.Error() != "owned artifact parent durability unknown") {
+			t.Fatalf("%s receipt creation: %v", name, err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, links, _, err := probeFileAuthority(path, info, probePrivateFile); err != nil || links != 1 {
+			t.Fatal("private receipt authority", name, links, err)
+		}
+		sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		control, _, err := sd.Control()
+		if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
+			t.Fatal("receipt DACL depends on inheritance", name, err)
+		}
+	}
 	child := filepath.Join(root, "acl-fixture")
 	if err := os.Mkdir(child, 0700); err != nil {
 		t.Fatal(err)

@@ -203,7 +203,7 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 			report.Reason = "postflush card unavailable"
 			return report, nil
 		}
-		_, links, _, authorityErr := probeFileAuthority(cardPath, info, probePostflushLinks)
+		_, links, _, authorityErr := probeFileAuthority(cardPath, info, probeLinkCount)
 		if authorityErr != nil || links != 1 {
 			report.Reason = "postflush card is aliased"
 			return report, nil

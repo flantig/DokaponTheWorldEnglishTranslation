@@ -105,7 +105,7 @@ func TestPlatformFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, access := range []probeFileAccess{probeNoForeignWrites, probePostflushLinks} {
+	for _, access := range []probeFileAccess{probeNoForeignWrites, probeLinkCount} {
 		if _, links, _, err := probeFileAuthority(path, linked, access); err != nil || links != 2 {
 			t.Fatal("hardlink count hidden", access, links, err)
 		}

@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -277,29 +278,57 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	}
 	rootInfo, err := os.Lstat(profile.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(profile.Root)
-	if err != nil || resolveErr != nil || !filepath.IsAbs(profile.Root) || resolved != profile.Root || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
+	if err != nil || resolveErr != nil || !filepath.IsAbs(profile.Root) || resolved != profile.Root || !rootInfo.IsDir() || runtime.GOOS != "windows" && rootInfo.Mode().Perm() != 0700 {
 		return report, fmt.Errorf("lifecycle requires an explicit private0700 canonical root")
 	}
-	owner, ok := rootInfo.Sys().(*syscall.Stat_t)
-	if !ok || owner.Uid != uint32(os.Getuid()) {
+	_, _, rootInfo, err = probeFileAuthority(profile.Root, rootInfo, probePrivateDirectory)
+	if err != nil {
 		return report, fmt.Errorf("lifecycle root is not owned")
 	}
-	lock, err := os.OpenFile(filepath.Join(profile.Root, "lifecycle.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	anchor, err := openProbeDirectory(profile.Root, false)
+	if err != nil {
+		return report, err
+	}
+	defer anchor.Close()
+	openedRoot, err := anchor.Stat()
+	if err != nil || !os.SameFile(rootInfo, openedRoot) {
+		return report, fmt.Errorf("lifecycle root changed before acquiring ownership")
+	}
+	lock, err := openProbeFileAt(anchor, "lifecycle.lock", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return report, err
 	}
 	defer lock.Close()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockProbeFile(lock, true); err != nil {
 		return report, fmt.Errorf("lifecycle root already has a controller")
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer lockProbeFile(lock, false)
 	receiptDir := filepath.Join(profile.Root, "receipts")
-	if err := os.Mkdir(receiptDir, 0700); err != nil && !os.IsExist(err) {
+	created, err := openProbeFileAt(anchor, "receipts", os.O_CREATE|os.O_EXCL, os.ModeDir|0700)
+	if err != nil && !os.IsExist(err) {
 		return report, err
 	}
+	if created != nil {
+		defer created.Close()
+	}
 	receiptInfo, err := os.Lstat(receiptDir)
-	if err != nil || !receiptInfo.IsDir() || receiptInfo.Mode().Perm() != 0700 {
+	if err != nil || !receiptInfo.IsDir() || runtime.GOOS != "windows" && receiptInfo.Mode().Perm() != 0700 {
 		return report, fmt.Errorf("lifecycle receipts require a private directory")
+	}
+	if runtime.GOOS == "windows" {
+		if _, _, receiptInfo, err = probeFileAuthority(receiptDir, receiptInfo, probePrivateDirectory); err != nil {
+			return report, fmt.Errorf("lifecycle receipts require a private directory")
+		}
+	}
+	if created != nil {
+		opened, err := created.Stat()
+		if err != nil || !os.SameFile(opened, receiptInfo) {
+			return report, fmt.Errorf("lifecycle receipt directory changed during creation")
+		}
+	}
+	namedRoot, err := os.Lstat(profile.Root)
+	if err != nil || !os.SameFile(rootInfo, namedRoot) {
+		return report, fmt.Errorf("lifecycle root changed during receipt setup")
 	}
 	var table struct {
 		Version      int
@@ -914,8 +943,8 @@ requests:
 				break
 			}
 			if role == "card" {
-				stat, ok := info.Sys().(*syscall.Stat_t)
-				if !ok || stat.Nlink != 1 {
+				_, links, _, ownerErr := probeFileAuthority(input.Path, info, probeLinkCount)
+				if ownerErr != nil || links != 1 {
 					step.Reason = "source card is not exclusive"
 					sourceOK = false
 					break
@@ -1161,7 +1190,7 @@ requests:
 				}
 				stopPublicationErr = errors.Join(stopPublicationErr, err)
 			}
-			directory, err := os.Open(receiptDir)
+			directory, err := openProbeDirectory(receiptDir, true)
 			if err == nil {
 				err = directory.Sync()
 				_ = directory.Close()
@@ -3637,7 +3666,7 @@ requests:
 							break actions
 						}
 						parentInfo, err := os.Lstat(profileDir)
-						parent, openErr := os.Open(profileDir)
+						parent, openErr := openProbeDirectory(profileDir, true)
 						if err != nil || openErr != nil {
 							if parent != nil {
 								_ = parent.Close()
@@ -3646,33 +3675,31 @@ requests:
 							break actions
 						}
 						openedParent, statErr := parent.Stat()
-						if statErr != nil || !parentInfo.IsDir() || parentInfo.Mode().Perm() != 0700 || !os.SameFile(parentInfo, openedParent) || artifactBudget != nil && (artifactBudget.Roots[profileDir] == nil || !os.SameFile(artifactBudget.Roots[profileDir], openedParent)) {
+						if statErr != nil || !parentInfo.IsDir() || runtime.GOOS != "windows" && parentInfo.Mode().Perm() != 0700 || !os.SameFile(parentInfo, openedParent) || artifactBudget != nil && (artifactBudget.Roots[profileDir] == nil || !os.SameFile(artifactBudget.Roots[profileDir], openedParent)) {
 							_ = parent.Close()
 							step.Reason = "epoch log parent differs from its private pin"
 							break actions
 						}
-						parentOwner, ok := openedParent.Sys().(*syscall.Stat_t)
-						if !ok || parentOwner.Uid != uint32(os.Getuid()) {
+						if _, _, _, err := probeFileAuthority(profileDir, openedParent, probePrivateDirectory); err != nil {
 							_ = parent.Close()
 							step.Reason = "epoch log parent has another owner"
 							break actions
 						}
-						fd, err := syscall.Openat(int(parent.Fd()), filepath.Base(logPath), syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+						file, err := openProbeFileAt(parent, filepath.Base(logPath), os.O_RDONLY, 0)
 						if err != nil {
 							_ = parent.Close()
 							step.Reason = "epoch log cannot be opened through its pinned parent"
 							break actions
 						}
-						file := os.NewFile(uintptr(fd), logPath)
 						info, err := file.Stat()
-						if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() == 1<<63-1 || info.Mode().Perm()&0022 != 0 {
+						if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() == 1<<63-1 || runtime.GOOS != "windows" && info.Mode().Perm()&0022 != 0 {
 							_ = file.Close()
 							_ = parent.Close()
 							step.Reason = "epoch log is not a bounded regular file"
 							break actions
 						}
-						owner, ok := info.Sys().(*syscall.Stat_t)
-						if !ok || owner.Uid != uint32(os.Getuid()) || owner.Nlink != 1 || artifactBudget != nil && (artifactBudget.NativeFiles[logPath] == nil || !os.SameFile(artifactBudget.NativeFiles[logPath], info)) {
+						_, links, _, ownerErr := probeFileAuthority(logPath, info, probeNoForeignWrites)
+						if ownerErr != nil || links != 1 || artifactBudget != nil && (artifactBudget.NativeFiles[logPath] == nil || !os.SameFile(artifactBudget.NativeFiles[logPath], info)) {
 							_ = file.Close()
 							_ = parent.Close()
 							step.Reason = "epoch log lacks its exclusive prior native inode"
@@ -3712,8 +3739,9 @@ requests:
 							step.Reason = "epoch log no-replace rotation or parent durability is unknown"
 							break actions
 						}
-						archiveOwner, ok := archived.Sys().(*syscall.Stat_t)
-						if !ok || archiveOwner.Uid != uint32(os.Getuid()) || archiveOwner.Nlink != 1 || currentParent.Mode().Perm() != 0700 {
+						_, links, archived, ownerErr = probeFileAuthority(prior, archived, probeNoForeignWrites)
+						_, _, _, parentOwnerErr := probeFileAuthority(profileDir, currentParent, probePrivateDirectory)
+						if ownerErr != nil || links != 1 || parentOwnerErr != nil {
 							step.Reason = "epoch log archive ownership changed"
 							break actions
 						}
@@ -4556,7 +4584,7 @@ requests:
 				}
 				stopPublicationErr = errors.Join(stopPublicationErr, err)
 			}
-			directory, err = os.Open(receiptDir)
+			directory, err = openProbeDirectory(receiptDir, true)
 			if err == nil {
 				err = directory.Sync()
 				_ = directory.Close()
@@ -4713,7 +4741,7 @@ requests:
 			if err := writeProbeArtifact(artifactBudget, artifactClass, completePath, bytes.NewReader(completeData), int64(len(completeData)), fmt.Sprintf("%x", sha256.Sum256(completeData)), 0600); err != nil {
 				step.Status, step.Reason = "UNKNOWN", "operation completion publication failed"
 			} else {
-				directory, err := os.Open(receiptDir)
+				directory, err := openProbeDirectory(receiptDir, true)
 				if err == nil {
 					err = directory.Sync()
 					_ = directory.Close()
@@ -4927,18 +4955,22 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 		if err := accountProbeArtifacts(journal.Budget, probeArtifactReserve, []ProbeArtifactClaim{claim}); err != nil {
 			return published, err
 		}
+	}
+	// Windows applies the private file DACL through an anchored create even without a budget.
+	if journal.Budget != nil || runtime.GOOS == "windows" {
 		var err error
-		directory, err = os.Open(root)
+		directory, err = openProbeDirectory(root, true)
 		if err != nil {
 			return published, err
 		}
 		defer directory.Close()
+	}
+	if journal.Budget != nil {
 		opened, statErr := directory.Stat()
-		if pin := journal.Budget.Roots[root]; statErr != nil || pin == nil || !os.SameFile(pin, opened) || !opened.IsDir() || opened.Mode().Perm() != 0700 {
+		if pin := journal.Budget.Roots[root]; statErr != nil || pin == nil || !os.SameFile(pin, opened) || !opened.IsDir() || runtime.GOOS != "windows" && opened.Mode().Perm() != 0700 {
 			return published, fmt.Errorf("event journal parent authority differs")
 		}
-		stat, ok := opened.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) {
+		if _, _, _, err := probeFileAuthority(root, opened, probePrivateDirectory); err != nil {
 			return published, fmt.Errorf("event journal parent owner differs")
 		}
 	}
@@ -4954,22 +4986,22 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 	} else {
 		prior, err := readInput(logPath, int64(limit))
 		current, statErr := os.Lstat(logPath)
-		if err != nil || statErr != nil || info == nil || !os.SameFile(current, info) || !bytes.Equal(prior, journal.Bytes) || current.Mode().Perm() != 0600 {
+		if err != nil || statErr != nil || info == nil || !os.SameFile(current, info) || !bytes.Equal(prior, journal.Bytes) || runtime.GOOS != "windows" && current.Mode().Perm() != 0600 {
 			return published, fmt.Errorf("owned event prefix or identity changed")
 		}
-		stat, ok := current.Sys().(*syscall.Stat_t)
-		if !ok || stat.Nlink != 1 {
+		access := probeLinkCount
+		if runtime.GOOS == "windows" {
+			access = probePrivateFile
+		}
+		_, links, _, ownerErr := probeFileAuthority(logPath, current, access)
+		if ownerErr != nil || links != 1 {
 			return published, fmt.Errorf("owned event journal exceeds exclusive bounded contract")
 		}
 		var file *os.File
 		if directory == nil {
 			file, err = os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0600)
 		} else {
-			var fd int
-			fd, err = syscall.Openat(int(directory.Fd()), filepath.Base(logPath), syscall.O_WRONLY|syscall.O_APPEND|syscall.O_NOFOLLOW, 0600)
-			if err == nil {
-				file = os.NewFile(uintptr(fd), logPath)
-			}
+			file, err = openProbeFileAt(directory, filepath.Base(logPath), os.O_WRONLY|os.O_APPEND, 0600)
 		}
 		if err != nil {
 			return published, err
@@ -5006,6 +5038,13 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 	current, statErr := os.Lstat(logPath)
 	if err != nil || statErr != nil || !os.SameFile(info, current) || !bytes.Equal(readback, next) {
 		return published, fmt.Errorf("event append readback differs")
+	}
+	if runtime.GOOS == "windows" {
+		_, links, pinned, err := probeFileAuthority(logPath, current, probePrivateFile)
+		if err != nil || links != 1 {
+			return published, fmt.Errorf("event journal readback authority differs")
+		}
+		current = pinned
 	}
 	if journal.Budget != nil {
 		claim.ExpectedInfo, claim.ExpectedSHA256 = current, fmt.Sprintf("%x", sha256.Sum256(next))
