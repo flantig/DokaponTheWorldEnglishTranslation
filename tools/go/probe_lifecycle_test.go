@@ -247,6 +247,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	filePhaseStatic := choiceVariant == "card-checking-file-phase-static"
 	fileMenuSamples := 0
 	savingSamples := 0
+	completionCircles, completionSample, completionCircleAt := 0, 0, time.Time{}
 	terminalSave := strings.HasPrefix(choiceVariant, "terminal-")
 	unconfirmedCompletion := choiceVariant == "target-skipped-dialog" || choiceVariant == "target-lost-after-up"
 	fileSelectionAttempts := 0
@@ -783,8 +784,15 @@ func TestProbeLifecycleChild(t *testing.T) {
 								}
 								scenarioStage = 5
 							case 5:
-								if createFile2 && savingSamples <= 2 {
-									t.Fatal("File2 creation input before the settled Savecomplete", savingSamples)
+								if createFile2 {
+									// X178s: the first settled CIRCLE leaves Savecomplete showing. The second,
+									// at least a second later, dismisses it one read on. A third must never arrive.
+									completionCircles++
+									if savingSamples <= 2 || completionCircles > 2 || time.Since(completionCircleAt) < time.Second {
+										t.Fatal("File2 creation input before the settled Savecomplete, an early resend or a third CIRCLE", savingSamples, completionCircles)
+									}
+									completionSample, completionCircleAt = savingSamples, time.Now()
+									break
 								}
 								if terminalSave {
 									marker := filepath.Join(root, "terminal-savecomplete-circle.txt")
@@ -1456,6 +1464,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 							memory[address+b] = byte(value >> (8 * b))
 						}
 					}
+				}
+				if createFile2 && scenarioStage == 5 && completionCircles == 2 && savingSamples > completionSample && len(payload) == 5 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
+					scenarioStage = 6 // The read after the lingering one returns to the File menu.
 				}
 				showSaveChecking := scenarioStage == 2 && choiceVariant != "target-flags-false" && !slices.Contains(os.Args, "saved-select-dialog") && (savedResume && !saveCheckingAcknowledged || cardSaveChecking && (!saveCheckingAcknowledged || choiceVariant == "card-checking-repeat"))
 				showPhaseMenu := (filePhaseTransition || messageFileRows || createFile2) && scenarioStage == 2 && saveCheckingAcknowledged || createFile2 && scenarioStage == 6
@@ -4020,7 +4031,7 @@ func TestProbeLifecycle(t *testing.T) {
 							wantButtons = append(wantButtons, "CIRCLE")
 						}
 						if variant == "direct-human-loaded-file2-create" {
-							wantButtons = append(wantButtons, "CIRCLE")
+							wantButtons = append(wantButtons, "CIRCLE", "CIRCLE")
 						}
 						if !slices.Equal(buttons, wantButtons) {
 							t.Fatal("creation pad acknowledgements", buttons, wantButtons)

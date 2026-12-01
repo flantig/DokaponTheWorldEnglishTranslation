@@ -885,6 +885,7 @@ requests:
 		var creationChecking *ProbeUIState
 		var creationCard os.FileInfo
 		var creationRows, populatedRows string
+		var secondCompletionCircleDue time.Time // Zero when no second Savecomplete CIRCLE may be sent.
 		var observedSaveRows string
 		titleContinuationAcknowledged := false
 		startInputOrdinal := 0
@@ -2576,12 +2577,20 @@ requests:
 									step.Reason = "created File2 rows changed"
 									break actions
 								}
+								// X178s: one acknowledged CIRCLE left this exact screen showing until the
+								// deadline. The legacy routine pressed twice about a second apart, so the
+								// settled screen gets one more CIRCLE a second later, and never a third.
+								if phase == 3 && !secondCompletionCircleDue.IsZero() && !time.Now().Before(secondCompletionCircleDue) {
+									secondCompletionCircleDue = time.Time{}
+									command, repeatEffect = "CIRCLE", true
+									break
+								}
 								retryAfterIdlePoll = true
 								break
 							}
 							if phase != 3 {
 								// Phase 0 is Savecomplete before it settles. CIRCLE is only known to be
-								// consumed at phase 3, and this route never sends it twice.
+								// consumed at phase 3, and only the exact screen ever receives one.
 								if repeats >= row.CardAttempts {
 									step.Reason = "source card UI unavailable or timed out"
 									break actions
@@ -3034,6 +3043,7 @@ requests:
 						}
 						if acknowledgingSaveCompletion {
 							saveCompletionAcknowledged, saveCompleted = true, true
+							secondCompletionCircleDue = ackEnded.Add(time.Second)
 						}
 						if acknowledgingTitleContinuation {
 							titleContinuationAcknowledged = true
