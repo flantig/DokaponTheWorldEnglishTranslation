@@ -31,7 +31,7 @@ Global ViGEm exposure does not establish co-running emulator isolation; Windows
 owned HANDLE/creation/executable and TCP tuple assurance is a trusted-host
 accidental-target contract distinct from Unix peer credentials.
 
-The same15 core families now have98 acceptance groups. **86/98 proven (87.76%)**, with **13/15 full families (86.67%)**. Partial, held, unproven and reviewed-disposition groups earn zero. These equal-weight groups are not time, effort, code reuse or historical-script coverage.
+The same15 core families now have98 acceptance groups. **86/98 proven (87.76%)**, with **14/15 full families (93.33%)**. Image allocation and capacity is Full at 5/6 credited rows by owner decision of 2026-12-01; its sixth row stays a zero-credit reviewed disposition. Partial, held, unproven and reviewed-disposition groups earn zero. These equal-weight groups are not time, effort, code reuse or historical-script coverage.
 
 The [approved current-tooling amendment](current-tooling-scope-v3.json) changes exactly two obligations within the original90 groups. The other88 original rows and every Go credit are unchanged. The [exact accepted-834 v2 roadmap](migration-roadmap-v2-accepted834.json) preserves the previous requirements, statuses and zero-credit research goals. Probe is3/14, including Windows0/8, and Python remains its production owner. Offline typed reads, capture, lifecycle, Continue/New Game, paired reload/advance, a controlled three-recipe sequence and storage/image observations are documented in [the offline proof](../evidence/probe-records-proof.json); native Linux `.04` is credited by the owner decision of 2026-12-01 with the caveats in [its assessment](../evidence/probe-records-proof.json#native_capture_criterion_assessment_20261201); `.03`, `.05` and `.06` remain uncredited pending native/source/material, broader cohort and owner-policy gates. Optional native-pad wiring has fixed offline settings guards. Current-source Flatpak launch/adoption/namespace and exit integration is wired through shared owners with controlled component evidence; real Flatpak/global discovery/startup production, native qualification and handover remain held.
 
@@ -105,20 +105,20 @@ Next: Freeze remaining reads_arg/Tracerconsumer contracts before enhancing exist
 
 ## Image allocation and capacity
 
-`image_layout`: 5/6, family status partial.
+`image_layout`: 5/6, family status full. Full here is not 6 of 6: row .06 is a reviewed disposition with zero credit. Promoted on 2026-12-01 by owner decision after two independent assessments, a gap closure and a fresh re-review; see [the family assessment](image-layout-family-assessment.json).
 
 | Stable ID | Requirement | Status | Credit | Evidence |
 |---|---|---|---|---|
 | image_layout.01 | Map half-open ELF VMA ranges to file-backed/BSS/unmapped spans | proven | 1 | [elf-layout-proof.json](../evidence/elf-layout-proof.json), [elf-layout-review.json](../evidence/elf-layout-review.json) |
 | image_layout.02 | Map named disc files and self-consistent ISO extents | proven | 1 | [cmb-members-stage-proof.json](../evidence/cmb-members-stage-proof.json), [allocation-proof-status.json](../evidence/allocation-proof-status.json) |
-| image_layout.03 | Validate/grow declared initialized stream capacity with loader/window coherence | proven | 1 | [capacity-proof-status.json](../evidence/capacity-proof-status.json), [allocation-proof-status.json](../evidence/allocation-proof-status.json) |
+| image_layout.03 | Validate/grow declared initialized stream capacity with loader/window coherence | proven | 1 | [capacity-proof-status.json](../evidence/capacity-proof-status.json), [allocation-proof-status.json](../evidence/allocation-proof-status.json), [current dry runs](../evidence/image-layout-current-dry-run.json), [published receipts](../evidence/image-layout-published-receipts.json), [family assessment](image-layout-family-assessment.json) |
 | image_layout.04 | Enforce explicit reviewed reservations/ranges and preservation guards | proven | 1 | [allocation-proof-status.json](../evidence/allocation-proof-status.json), [capacity-proof-status.json](../evidence/capacity-proof-status.json) |
-| image_layout.05 | Derive independent safe-cave/landing ownership rather than infer it from zero bytes | proven | 1 | [reusability-coverage.json](reusability-coverage.json), [pattern-crawl-text_binary.json](pattern-crawl-text_binary.json), [accepted finite criteria](../evidence/name-policy-replay-proof.json#accepted_finite_f112_criteria) |
+| image_layout.05 | Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator. | proven | 1 | [F173 re-derivation](../evidence/image-layout-f173-ownership-rederivation.json), [accepted finite criteria](../evidence/name-policy-replay-proof.json#accepted_finite_f112_criteria), [scope amendment](image-layout-05-scope-amendment.json), [family assessment](image-layout-family-assessment.json) |
 | image_layout.06 | Preserve the retired static ELF segment and heap-cap design as a reviewed historical disposition; preserve current stream-loader metadata coherence through the active allocation responsibilities. | reviewed_disposition | 0 | [current-tooling-scope-v3.json](current-tooling-scope-v3.json), [proof](../evidence/current-tooling-scope-proof.json) |
 
-Remaining: Preserve active stream-loader metadata coherence and source-specific reservations. The retired static design is a resolved historical disposition with zero Go credit.
+Remaining: no creditable row is open. The retired static design is a resolved historical disposition with zero Go credit. Follow-ups that do not block Full: Go enforcement of the F173 landing and its neighbouring reservations; a widen-window operation in the build; a check that the game never references ZERO.BIN by name; a one-command build that reproduces the shipping image; and eleven intermediate source images that no longer exist and are unverified.
 
-Next: Preserve reviewed landing contracts for new inputs; no unused general ELF/BSS allocator is required.
+Next: declare the F173 landing and its neighbouring reservations in recipe data so Go refuses out-of-range or overlapping placements. No unused general ELF/BSS allocator is required.
 
 ## Registry authoring and import
 

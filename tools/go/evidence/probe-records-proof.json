@@ -1157,7 +1157,9 @@
     },
     "oracle": {
       "v1": "108155781ab2d255878742057a7df409a7a1af38d5c4b21448db97aa21f26255",
-      "v2": "31bd0bb1bf97242a3b356f7846e07e046171dc08351ac8a73c02d8f27ca9ee9f"
+      "v2": "31bd0bb1bf97242a3b356f7846e07e046171dc08351ac8a73c02d8f27ca9ee9f",
+      "v3": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",
+      "note_2026_12_01": "After native run X178t, commit 26b517c added two read-only loader seek words to testdata/probe-capacity.json (v3) and the two seek sites to profiles/probe/observations.json (sha256 81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc). v1 and v2 stay as dated history. The X178t run and its evidence predate the change and are unaffected by it."
     },
     "contract": "Strict lifecycle-only stream_capacity_observation reuses inspect for the actual initialized ISO artifact without consumer or patch claims. It admits only its exact read-only profile; plan/verifySource/patchCopy and public CLI write paths reject it, while ordinary initialized consumer-range gates remain unchanged. Source/hash qualification remains caller duty. Thirteen acquired scalar words independently derive loader bytes and translation minimum; no Expected substitution. BlobUsed and aligned BlobCursor derive from the inspected resident bytes and the same cursor now serves append planning.",
     "measurements": {

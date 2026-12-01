@@ -464,7 +464,7 @@
     {
       "id": "image_layout",
       "title": "Image allocation and capacity",
-      "accepted_family_status": "partial",
+      "accepted_family_status": "full",
       "verified_milestones": 5,
       "total_milestones": 6,
       "checklist_percent": 83.33,
@@ -496,8 +496,12 @@
           "credit": 1,
           "evidence": [
             "evidence/capacity-proof-status.json",
-            "evidence/allocation-proof-status.json"
-          ]
+            "evidence/allocation-proof-status.json",
+            "evidence/image-layout-current-dry-run.json",
+            "evidence/image-layout-published-receipts.json",
+            "analysis/image-layout-family-assessment.json"
+          ],
+          "detail": "Growth is refused beyond the translate window; a target equal to the window passes. The loader seek LSN must equal the blob start on every initialized profile, including the probe capacity observation, and the production test checks the same on the allocation plan that writes the constant. Commits 4ae674e and 26b517c. Eleven pinned intermediate source images no longer exist and are unverified."
         },
         {
           "id": "image_layout.04",
@@ -511,15 +515,16 @@
         },
         {
           "id": "image_layout.05",
-          "requirement": "Derive independent safe-cave/landing ownership rather than infer it from zero bytes",
+          "requirement": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",
           "status": "proven",
           "credit": 1,
           "evidence": [
-            "analysis/reusability-coverage.json",
-            "analysis/pattern-crawl-text_binary.json",
-            "evidence/name-policy-replay-proof.json"
+            "evidence/image-layout-f173-ownership-rederivation.json",
+            "evidence/name-policy-replay-proof.json",
+            "analysis/image-layout-05-scope-amendment.json",
+            "analysis/image-layout-family-assessment.json"
           ],
-          "detail": "Independent source-qualified ownership for the sole216Bnew F173placement, separately reviewed from maintenance/range enforcement; canonical accepted_finite_f112_criteria. No general cave allocator or global ownership claim."
+          "detail": "Owner-amended 2026-12-01 in two steps: a first wording, then this corrected one after the independent re-derivation showed that Go enforces only guarded old bytes and image pins for F173. The 216-byte landing was zero and unreferenced before, and sits above the F168 span and the earlier highwater. The original review is lost; only sha256 689bf5e6 survives. Not shown: a global reader census. Follow-up: declare the F173 landing and its neighbouring reservations in recipe data so Go refuses out-of-range or overlapping placements, after which the wording may be strengthened."
         },
         {
           "id": "image_layout.06",
@@ -533,8 +538,8 @@
           "detail": "Reviewed historical disposition only. Current stream-loader coherence remains required under .01 through .04; no Go capability or duplicate credit is claimed."
         }
       ],
-      "remaining_roadmap": "Preserve active stream-loader coherence. image_layout.06 is resolved historical retired-design disposition with zero Go credit, not a coding task to revive the retired allocator.",
-      "next_achievable_milestone": "No new image-layout implementation selected; preserve source-qualified ownership/reservation contracts for new inputs.",
+      "remaining_roadmap": "No creditable row remains open. image_layout.06 stays a reviewed historical disposition with zero Go credit, not a coding task. Follow-ups that do not block Full: Go enforcement of the F173 landing and its neighbouring reservations; a widen-window operation in the build; a check that the game never references ZERO.BIN by name; a one-command build that reproduces the shipping image 58c7d2a9 instead of 49ab69ac; and eleven intermediate source images that no longer exist and are unverified.",
+      "next_achievable_milestone": "Declare the F173 landing and its neighbouring reservations in recipe data so Go refuses out-of-range or overlapping placements, after which the image_layout.05 wording may be strengthened.",
       "dependencies": [
         "inspect",
         "isoFileExtent",
@@ -543,7 +548,8 @@
         "independent landing ownership"
       ],
       "acceptance_checks": [
-        "Keep the existing capacity, reservations, metadata and startup-window guards. Independently prove landing ownership for each new placement.",
+        "Keep the capacity, reservation, metadata, loader seek and translate-window guards.",
+        "The committed re-derivation reproduces from the pinned PRE and POST images. A new placement requires its own committed ownership derivation before a recipe declares it. Go keeps refusing appends outside declared landing ranges or disturbing reserved consumer spans.",
         "Preserve the historical static-stage source and parity boundaries as disposition, with no new Go credit or duplicate allocation credit."
       ],
       "original_requirement_crosswalk": [
@@ -557,7 +563,8 @@
           "pointer": "core_opportunities/image_layout",
           "contract": "Map VMA/file/ISO ranges and validate or grow ISO9660/ELF/stream capacity."
         }
-      ]
+      ],
+      "full_with_uncredited_row": "Full here is not 6 of 6. Five creditable rows are proven and image_layout.06 stays a reviewed disposition with zero credit, so the checklist stays at 5/6 (83.33%). Promoted on 2026-12-01 by owner decision after two independent assessments, a gap closure and a fresh re-review; see analysis/image-layout-family-assessment.json."
     },
     {
       "id": "registry_authoring",
@@ -1917,9 +1924,9 @@
     }
   ],
   "totals": {
-    "fully_verified_families": 13,
+    "fully_verified_families": 14,
     "core_families": 15,
-    "family_completion_percent": 86.67,
+    "family_completion_percent": 93.33,
     "verified_milestones": 86,
     "milestones": 98,
     "checklist_index_percent": 87.76,
@@ -1931,7 +1938,7 @@
     "status": "FLATPAK_SOURCE_WIRED_NATIVE_PRODUCER_QUALIFICATION_PENDING",
     "rule": "Current-source Flatpak launch/adoption/namespace/exit integration is wired and controlled components pass. Real Flatpak/global discovery/startup production remains unexecuted; native .03, .05 and .06, broader cohorts and owner resource/soak/handover remain held."
   },
-  "updated_at": "2026-12-01T21:56:29Z",
+  "updated_at": "2026-12-01T22:56:37Z",
   "latest_milestone": {
     "at": "2026-11-05T10:26:25.281316+00:00",
     "proof": "evidence/registry-pools-proof.json",
@@ -2799,12 +2806,31 @@
   },
   "latest_probe_capture_native_acceptance": {
     "proof": "evidence/probe-records-proof.json",
-    "proof_sha256": "ae53a139757331590d5f5ade244f4e868d2a825511d24fbca893759434c34c69",
+    "proof_sha256": "e0df38618af96d2bc63870721ebfdaaaaa6f8d15f10796a914944cf17a0876cf",
     "record": "native_capture_criterion_assessment_20261201",
     "milestone_credit": 1,
     "family_credit": 0,
     "before": "85/98 criteria, probe 2/14, 13/15 Full",
     "after": "86/98 criteria, probe 3/14, 13/15 Full",
     "scope": "Native Linux .04 only, by owner decision of 2026-12-01 after two independent audits; all caveats are in the proof record. No .03, .05, .06, Windows or family credit."
+  },
+  "latest_image_layout_promotion": {
+    "assessment": "analysis/image-layout-family-assessment.json",
+    "assessment_sha256": "4333189fe5a0d8943ee058cc7b65ecc8c7f9d05a8e94e69169add0d63443e459",
+    "amendment": "analysis/image-layout-05-scope-amendment.json",
+    "amendment_sha256": "53a0d76bce1b5e6e4dab3c4b178c8a1468ac90bbb64906735d8a95601e4d4965",
+    "rederivation": "evidence/image-layout-f173-ownership-rederivation.json",
+    "rederivation_sha256": "fb1a1679680a32768b71993ee484cf74baa7add958ecad0d4cd94affb4ab5b2b",
+    "milestone_credit": 0,
+    "family_credit": 1,
+    "before": "86/98 criteria, image_layout 5/6 partial, 13/15 Full",
+    "after": "86/98 criteria, image_layout 5/6 full, 14/15 Full",
+    "owner_decisions": [
+      "2026-12-01: Close the gaps, then promote, after two independent assessments.",
+      "2026-12-01: Amend the wording + reproducible re-derivation (image_layout.05 keeps its credit; counts unchanged).",
+      "2026-12-01: Both: commit the byte-level proof now and promote on the truthful wording, then add Go enforcement afterwards as a tracked follow-up that would let the wording be strengthened later."
+    ],
+    "basis": "This promotion rests on five proven creditable rows, two independent assessments, a gap closure in commits 4ae674e and 26b517c, a fresh independent re-review and explicit owner decisions. It does not follow from checklist arithmetic, which stays at 5/6, or from scope amendment. The scoring rule text is unchanged.",
+    "scope": "First Full family carrying a zero-credit row. image_layout.06 is unchanged. No criterion count changes."
   }
 }
