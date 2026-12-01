@@ -39,6 +39,8 @@ func run(args []string, stdout io.Writer) error {
 	probeCaptureRuntime := flags.String("probe-capture-runtime", "", "explicit owned capture roots/backend; requires --probe-capture")
 	probeLifecyclePath := flags.String("probe-lifecycle", "", "bounded owned lifecycle profile; direct-child/event-sink offline slice")
 	probeSequencePath := flags.String("probe-sequence", "", "three immutable source-recipe profiles with verified postflush card carry")
+	probeCardBefore := flags.String("probe-card-before", "", "read-only PS2 memory card image before a save; requires --probe-card-after")
+	probeCardAfter := flags.String("probe-card-after", "", "read-only PS2 memory card image after a save; reports both directory trees and their difference")
 	snapshot := flags.String("snapshot", "", "artifact snapshot operation: create, list or restore")
 	snapshotDir := flags.String("snapshot-dir", "", "directory of immutable tagged snapshots")
 	tag := flags.String("tag", "", "unique snapshot tag")
@@ -48,6 +50,16 @@ func run(args []string, stdout io.Writer) error {
 	apply := flags.Bool("apply", false, "create a patched copy after preflight")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *probeCardBefore != "" || *probeCardAfter != "" {
+		if *probeCardBefore == "" || *probeCardAfter == "" || flags.NFlag() != 2 || flags.NArg() != 0 {
+			return fmt.Errorf("probe card directory takes exactly its before and after images; nothing is written")
+		}
+		report, err := compareCardDirectories(*probeCardBefore, *probeCardAfter)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(report)
 	}
 	if *probeRuntimePath != "" && *probeMemoryPath == "" {
 		return fmt.Errorf("probe memory runtime requires its own read plan")
