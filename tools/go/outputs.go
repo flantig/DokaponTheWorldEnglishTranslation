@@ -8,13 +8,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
+	"runtime"
 )
 
 // writeNewFile streams a size/digest-bound artifact into an exclusive new file.
 // A nonnil parent anchors creation, entry readback and owned cleanup to that
 // caller-owned directory descriptor; nil preserves the original path behavior.
-// verified comes from the writer descriptor after stable readback and is cleared
+// verified comes from the readback handle and is cleared
 // on any failure, including deferred Close. Parent durability belongs to callers.
 func writeNewFile(path string, parent *os.File, data io.Reader, size int64, digest string, mode os.FileMode) (verified os.FileInfo, err error) {
 	expected, err := hex.DecodeString(digest)
@@ -25,11 +25,7 @@ func writeNewFile(path string, parent *os.File, data io.Reader, size int64, dige
 	if parent == nil {
 		file, err = os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, mode)
 	} else {
-		var fd int
-		fd, err = syscall.Openat(int(parent.Fd()), filepath.Base(path), syscall.O_RDWR|syscall.O_CREAT|syscall.O_EXCL|syscall.O_NOFOLLOW, uint32(mode.Perm()))
-		if err == nil {
-			file = os.NewFile(uintptr(fd), path)
-		}
+		file, err = openProbeFileAt(parent, filepath.Base(path), os.O_RDWR|os.O_CREATE|os.O_EXCL, mode)
 	}
 	if err != nil {
 		return nil, err
@@ -40,32 +36,19 @@ func writeNewFile(path string, parent *os.File, data io.Reader, size int64, dige
 		return nil, err
 	}
 	defer func() {
-		if closeErr := file.Close(); err == nil {
-			err = closeErr
+		if file != nil {
+			if closeErr := file.Close(); err == nil {
+				err = closeErr
+			}
 		}
 		if err == nil {
 			return
 		}
 		verified = nil
-		var current os.FileInfo
-		var statErr error
-		if parent == nil {
-			current, statErr = os.Lstat(path)
-		} else {
-			fd, openErr := syscall.Openat(int(parent.Fd()), filepath.Base(path), syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-			statErr = openErr
-			if openErr == nil {
-				entry := os.NewFile(uintptr(fd), path)
-				current, statErr = entry.Stat()
-				_ = entry.Close()
-			}
-		}
-		if statErr == nil && os.SameFile(owned, current) {
-			if parent == nil {
-				_ = os.Remove(path)
-			} else {
-				_ = syscall.Unlinkat(int(parent.Fd()), filepath.Base(path))
-			}
+		if parent != nil {
+			_ = removeProbeFileAt(parent, filepath.Base(path), owned)
+		} else if current, statErr := os.Lstat(path); statErr == nil && os.SameFile(owned, current) {
+			_ = os.Remove(path)
 		}
 	}()
 	hash := sha256.New()
@@ -79,7 +62,26 @@ func writeNewFile(path string, parent *os.File, data io.Reader, size int64, dige
 	if err = file.Sync(); err != nil {
 		return nil, err
 	}
-	if _, err = file.Seek(0, io.SeekStart); err != nil {
+	if runtime.GOOS == "windows" {
+		// Windows finalizes last-write time when the last writing handle closes.
+		err = file.Close()
+		file = nil
+		if err != nil {
+			return nil, err
+		}
+		name := path
+		if parent != nil {
+			name = filepath.Base(path)
+		}
+		file, err = openProbeFileAt(parent, name, os.O_RDONLY, 0)
+		if err != nil {
+			return nil, err
+		}
+		opened, err := file.Stat()
+		if err != nil || !opened.Mode().IsRegular() || !os.SameFile(owned, opened) {
+			return nil, fmt.Errorf("standalone output readback identity or type mismatch")
+		}
+	} else if _, err = file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
 	hash.Reset()
@@ -95,10 +97,9 @@ func writeNewFile(path string, parent *os.File, data io.Reader, size int64, dige
 	if parent == nil {
 		current, err = os.Lstat(path)
 	} else {
-		var fd int
-		fd, err = syscall.Openat(int(parent.Fd()), filepath.Base(path), syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+		var entry *os.File
+		entry, err = openProbeFileAt(parent, filepath.Base(path), os.O_RDONLY, 0)
 		if err == nil {
-			entry := os.NewFile(uintptr(fd), path)
 			current, err = entry.Stat()
 			closeErr := entry.Close()
 			if err == nil {
