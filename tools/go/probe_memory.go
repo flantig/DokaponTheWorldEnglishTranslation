@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -13,11 +14,11 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
+
+var errProbePINEPeer = errors.New("probe socket peer is not the exact owned process")
 
 // readProbeMemory separates admitted planning, bounded acquisition and finite
 // decoding. A saved transcript or synthetic peer never acquires live provenance.
@@ -120,8 +121,8 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 		if err != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
 			return report, fmt.Errorf("probe runtime root must be an owned private0700 directory")
 		}
-		stat, ok := rootInfo.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) {
+		_, _, _, ownerErr := probeFileAuthority(runtime.Root, rootInfo, probeOwnerAndLinks)
+		if ownerErr != nil {
 			return report, fmt.Errorf("probe runtime root must be owned by this user")
 		}
 		resolved, resolveErr := filepath.EvalSymlinks(runtime.Root)
@@ -206,36 +207,19 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 			if _, err := observeProbeProcess(runtime, owned.PID, &owned, plan.BuildSHA256); err != nil {
 				return ProbeMemoryReport{}, err
 			}
-			processRoot := filepath.Join("/proc", strconv.Itoa(owned.PID))
-			if runtime.Provenance == "synthetic_peer" {
-				processRoot = filepath.Join(runtime.Root, "proc", strconv.Itoa(owned.PID))
-			}
 			if phase == 0 {
-				socketPath := filepath.Join(processRoot, "root/run/user/1000/pcsx2.sock")
-				if runtime.Provenance == "owned_go" && records.GoOwner.Profile.Flatpak != nil {
-					if owned.PINESocket == "" || !filepath.IsAbs(owned.PINESocket) || filepath.Clean(owned.PINESocket) != owned.PINESocket {
-						return ProbeMemoryReport{}, fmt.Errorf("owned namespace endpoint is unavailable")
-					}
-					socketPath = filepath.Join(processRoot, "root", strings.TrimPrefix(owned.PINESocket, "/"))
-				} else if runtime.Provenance == "synthetic_peer" || runtime.Provenance == "owned_go" {
-					socketPath = filepath.Join(runtime.Root, "peer.sock")
+				if runtime.Provenance == "owned_go" && records.GoOwner.Profile.Flatpak != nil && (owned.PINESocket == "" || !filepath.IsAbs(owned.PINESocket) || filepath.Clean(owned.PINESocket) != owned.PINESocket) {
+					return ProbeMemoryReport{}, fmt.Errorf("owned namespace endpoint is unavailable")
 				}
-				connection, err = net.DialTimeout("unix", socketPath, time.Duration(runtime.TimeoutMS)*time.Millisecond)
+				connection, err = connectProbePINE(runtime, owned, plan.BuildSHA256, time.Duration(runtime.TimeoutMS)*time.Millisecond)
 				if err != nil {
-					return ProbeMemoryReport{}, fmt.Errorf("probe read-only connection failed: %w", err)
+					var op *net.OpError
+					if errors.As(err, &op) && op.Op == "dial" {
+						return ProbeMemoryReport{}, fmt.Errorf("probe read-only connection failed: %w", err)
+					}
+					return ProbeMemoryReport{}, err
 				}
 				defer connection.Close()
-				if runtime.Provenance == "live" || runtime.Provenance == "owned_go" {
-					file, fileErr := connection.(*net.UnixConn).File()
-					if fileErr != nil {
-						return ProbeMemoryReport{}, fileErr
-					}
-					credentials, credentialErr := syscall.GetsockoptUcred(int(file.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-					_ = file.Close()
-					if credentialErr != nil || int(credentials.Pid) != owned.PID || credentials.Uid != uint32(os.Getuid()) {
-						return ProbeMemoryReport{}, fmt.Errorf("probe socket peer is not the exact owned process")
-					}
-				}
 				if err := connection.SetDeadline(time.Now().Add(time.Duration(runtime.TimeoutMS) * time.Millisecond)); err != nil {
 					return ProbeMemoryReport{}, err
 				}

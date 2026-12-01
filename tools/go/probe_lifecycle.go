@@ -1836,29 +1836,15 @@ requests:
 					step.Reason = err.Error()
 					break actions
 				}
-				pinePath := filepath.Join(profile.Root, "peer.sock")
-				if processes.Native.PINESocket != "" {
-					pinePath = filepath.Join("/proc", strconv.Itoa(processes.Native.PID), "root", strings.TrimPrefix(processes.Native.PINESocket, "/"))
-				}
-				connection, err := net.DialTimeout("unix", pinePath, time.Second)
+				connection, err := connectProbePINE(ProbeMemoryRuntime{Root: profile.Root, Provenance: "owned_go"}, *processes.Native, profile.Program.SHA256, time.Second)
 				if err != nil {
 					step.Reason = err.Error()
+					if errors.Is(err, errProbePINEPeer) {
+						step.Reason = "named control transaction peer differs"
+					}
 					break actions
 				}
 				_ = connection.SetDeadline(time.Now().Add(time.Second))
-				peer, err := connection.(*net.UnixConn).File()
-				if err != nil {
-					_ = connection.Close()
-					step.Reason = err.Error()
-					break actions
-				}
-				credentials, credentialErr := syscall.GetsockoptUcred(int(peer.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-				_ = peer.Close()
-				if credentialErr != nil || int(credentials.Pid) != processes.Native.PID || credentials.Uid != uint32(os.Getuid()) {
-					_ = connection.Close()
-					step.Reason = "named control transaction peer differs"
-					break actions
-				}
 				status, err := exchangeProbeFrame(connection, []byte{5, 0, 0, 0, 15}, 9)
 				wantedStatus := uint32(1)
 				writeControl := byte(0)
@@ -3970,11 +3956,8 @@ requests:
 					}
 					step.Startup = processes.Startup
 					pinePath := filepath.Join(profile.Root, "peer.sock")
-					if processes.Native.PINESocket != "" {
-						pinePath = filepath.Join("/proc", strconv.Itoa(processes.Native.PID), "root", strings.TrimPrefix(processes.Native.PINESocket, "/"))
-					}
 					var peerSocket os.FileInfo
-					if pinePath == filepath.Join(profile.Root, "peer.sock") {
+					if processes.Native.Windows == nil && processes.Native.PINESocket == "" {
 						peerSocket, err = os.Lstat(pinePath)
 						if err != nil || peerSocket.Mode()&os.ModeSocket == 0 {
 							if effect == "verify" && step.LaunchVerifyAttempts > 0 {
@@ -3988,8 +3971,17 @@ requests:
 							continue
 						}
 					}
-					connection, err := net.DialTimeout("unix", pinePath, 100*time.Millisecond)
+					connection, err := connectProbePINE(ProbeMemoryRuntime{Root: profile.Root, Provenance: "owned_go"}, *processes.Native, profile.Program.SHA256, 100*time.Millisecond)
 					if err != nil {
+						if errors.Is(err, errProbePINEPeer) {
+							step.Reason = "PINE peer is not the owned child"
+							break actions
+						}
+						var op *net.OpError
+						if !errors.As(err, &op) || op.Op != "dial" {
+							step.Reason = "PINE peer identity unavailable"
+							break actions
+						}
 						if effect == "verify" && step.LaunchVerifyAttempts > 0 {
 							step.Reason = "owned PINE endpoint dial failed after launch status"
 							break actions
@@ -4001,19 +3993,6 @@ requests:
 						continue
 					}
 					_ = connection.SetDeadline(time.Now().Add(100 * time.Millisecond))
-					peerFile, peerErr := connection.(*net.UnixConn).File()
-					if peerErr != nil {
-						_ = connection.Close()
-						step.Reason = "PINE peer identity unavailable"
-						break actions
-					}
-					credentials, credentialErr := syscall.GetsockoptUcred(int(peerFile.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-					_ = peerFile.Close()
-					if credentialErr != nil || int(credentials.Pid) != processes.Native.PID || credentials.Uid != uint32(os.Getuid()) {
-						_ = connection.Close()
-						step.Reason = "PINE peer is not the owned child"
-						break actions
-					}
 					if peerSocket != nil {
 						current, statErr := os.Lstat(pinePath)
 						if statErr != nil || !os.SameFile(peerSocket, current) {
