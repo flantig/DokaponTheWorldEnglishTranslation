@@ -1649,8 +1649,8 @@
             "testdata/probe-capture.json",
             "docs/probe-records.md"
           ],
-          "evidence_qualification": "Read-only saved-evidence results on retained native inputs are recorded in evidence/probe-records-proof.json under native_saved_frame_consumer_20261130.",
-          "detail": "For Linux qualification the owner approved a 600-second sampling budget per run, 512 retained frames including checkpoints, 2048 managed files, 2147483648 managed artifact bytes and 16777216 journal bytes. The saved-evidence consumer accepted one retained A53b frame and refused substitutions of an A51 receipt and a different A53b epoch. The planned retention test sets the frame cap to one. Native cap refusal and STOP, stalled or partial acquisition, live cross-session and race behavior, and checkpoint PNG/JPEG parity remain open. Credit stays zero."
+          "evidence_qualification": "See native_one_frame_cap_20261130 and native_saved_frame_consumer_20261130 in evidence/probe-records-proof.json.",
+          "detail": "For Linux qualification the owner approved a 600-second sampling budget per run, 512 retained frames including checkpoints, 2048 managed files, 2147483648 managed artifact bytes and 16777216 journal bytes. The saved-evidence consumer accepted one retained A53b frame and refused substitutions of an A51 receipt and a different A53b epoch. The one-frame native run refused further sampling, completed explicit STOP and preserved both card hashes in 43.408 seconds through external cleanup. Qualification at 512 frames, positive File 2 checkpoint parity, stalled or partial acquisition and live cross-session/race behavior remain open. Credit stays zero."
         },
         {
           "id": "probe_orchestration_evidence.05",

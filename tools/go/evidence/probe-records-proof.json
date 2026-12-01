@@ -1732,6 +1732,67 @@
     ],
     "source_pin_scope": "Exact curated public projection; source and Records test members are identical to the private tested owner bytes."
   },
+  "native_one_frame_cap_20261130": {
+    "criterion": "probe_orchestration_evidence.04",
+    "result": "PASS for native Linux retained-frame refusal at one frame, explicit STOP, disposal and card preservation. Criterion credit stays zero.",
+    "session": "native04-cap1-8f50o0",
+    "epoch": 5,
+    "command": "/tmp/dokapon-c04-cap-lCUKZK/control/probe-lifecycle -probe-lifecycle /tmp/dokapon-c04-cap-lCUKZK/lifecycle-profile.final.json",
+    "binary": {
+      "revision": "04585f0c31e0e250628439271e16bb8f07a13378",
+      "sha256": "3ba9d03ace6fcfae1acbfafa44b89ec3bd9807d9eaf2a9568cfe280e1116c1e4",
+      "build": "nativex11, vcs.modified=false"
+    },
+    "policy": {
+      "max_run_seconds": 600,
+      "max_retained_frames": 1,
+      "max_managed_files": 2048,
+      "max_managed_bytes": 2147483648,
+      "max_journal_bytes": 16777216
+    },
+    "input_sha256": {
+      "native_program": "1b2b8be526c7f99bdba0ec32ef85b8bf9c046770bc75e0ced18702d0e0f45b3a",
+      "iso": "83cb765a441a78db8678105bee21b3a435462b11999f061091420d1b9f710b22"
+    },
+    "process": "PCSX2 PID 1796917, starttime 10605079, PINE 28107. Xephyr :171 PID 1779766, starttime 10562170.",
+    "report": "Exit 0, empty stderr, INCOMPLETE. 66101-resume COMPLETED. 66102-watch returned UNKNOWN with \"frame sampler retained-frame budget exhausted\". 66103-observe-frame returned REFUSED with \"frame sampler failed; only explicit stop remains admitted\". Both reported zero effects. 66104-stop COMPLETED with terminate and flush receipts.",
+    "frame": "One attempt and one selection. Capture frame-e5-a1 produced parent event 1, retained event 2 and health event 3. The authenticated F8/GUIDE witness matches epoch 5, the owned process and the journal bytes at offset zero. The emulator log records one screenshot. The 96,703-byte source PNG yielded a 26,920-byte ordinary Q82 JPEG. The operator independently reproduced it with Pillow 12.3.0. Zero capture errors and zero checkpoints.",
+    "timing": {
+      "controller_elapsed_ns": 43040609301,
+      "controller_cleanup_ns": 9538576838,
+      "external_invocation_s": 43.25854056701064,
+      "external_through_disposal_s": 43.407523805013625,
+      "scope": "CLOCK_MONOTONIC from invocation preflight through final inventory and Xephyr disposal. Neither the 570-second work cutoff nor the 600-second overall deadline was reached."
+    },
+    "inventory": "87 external observations at approximately 0.5-second intervals. Sampled maxima and final occupancy were 43 regular files, 18,369,075 bytes, one retained JPEG and 2,615 journal bytes. In-flight reservations and changes between samples have separate scope.",
+    "cleanup": "The launcher was reaped and the native process exited. The cleanup receipt reported no remaining or unqualified owned process and one post-signal observation error, \"1796917: owned emulator environment unavailable\". Independent post-run checks found both PIDs gone, the private pad and PINE socket paths absent, and the Xephyr socket, lock and abstract endpoint released.",
+    "card_sha256_prelaunch_stop_before_stop_after_and_postrun": "5b2a9365a9791c371550c3e7987a7a0904f8d301a814c110bd6c1d0e160162a4",
+    "card_checks": "The source card matched its prelaunch pin when rehashed after STOP. The private card matched the same hash in both STOP fields and an independent post-run read.",
+    "managed_root": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/c04cap-8f50o0",
+    "archive": {
+      "path": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/c04cap-8f50o0-evidence.tar.gz",
+      "sha256": "6323905bf8f3c3974698e6a82c8281d2067b47dab6168be975c318583674b7dc",
+      "bytes": 146438,
+      "contents": "Invocation, profile, verifier, stdout, timing, inventory, ordinary image witnesses, native log and STOP receipts."
+    },
+    "archive_member_sha256": {
+      "INVOCATION-04585f0c.md": "eb817965fed6c39e13fb5aaf23e45d7ac7a8cf8b1f66807199f90b67e2a1c64e",
+      "lifecycle-profile.final.json": "8089e26f6501aef2af3b6c7f7033b66adaa5c80aa4068b434c51e62bc4a05213",
+      "control/stdout.json": "0ec3ed1a0096c99cca840343b42c9ef14e6b15d6a8105403ca28913f00929bb3",
+      "control/external-timing.json": "5fd96178c21c5054a0bdadf0d0af31a94b9a028017bc21bc6667281a78462169",
+      "control/usage.tsv": "f0bec02892754bde5653d38d10c2191d6be10ec58fe9ab8ffb8ab16d4af1bbee",
+      "control/post-stop-files.tsv": "8b67eaba3236882955a7b5dba679e8d9b526bb71f06923a609ab35a7383c5dd2",
+      "control/ordinary-parity.jsonl": "ed5eba221eea8ab53507f4ad790f28ed4023ee116193d03bb08cbbee17a13cb7",
+      "verify.jq": "7ce8591ae56f26515128fdd2487fb82f5b82095a26eba8b62676e0110d12c2ba",
+      "events.jsonl": "159ea1dcf32142510404c1493f82e5f1e8fe9fc817aa90fbab769ab54d7db5e5",
+      "f0001.jpg": "ede793bc89c7c3053cd7f45958b6c6c755f54e26c6ccffac807e017a43c0f08f",
+      "f0001.source.png": "ed23bd15eda0c892e8f8f2fc0f79550cfda1d83ba713a0bf89b1d8888da1a572",
+      "f0001.source.json": "55a2f93faf7073366e232e183d5d5b6eaa54bda4a8c50d650cbf5310173db3a9",
+      "cleanup-epoch-5-1.json": "a9b35ef7ed9bbe0c91cc2886bcf7f57fb7d9fdb3e22652c21acfea25782f7e45",
+      "receipts/66104-stop.complete.json": "ff7e9c39aeaabb77a89784c242078581c4a77f1d50a844f66fabae428c6a2236"
+    },
+    "remaining": "Qualification at the approved 512-frame cap, other resource boundaries, positive File 2 checkpoint linkage and Q75 parity, stalled or partial native acquisition and live cross-session/race behavior remain open."
+  },
   "native_saved_frame_consumer_20261130": {
     "criterion": "probe_orchestration_evidence.04",
     "date": "2026-11-30",
