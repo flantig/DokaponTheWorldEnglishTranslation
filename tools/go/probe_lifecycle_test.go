@@ -739,10 +739,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 										overwriting = !bytes.Equal(card[offset:offset+2052], make([]byte, 2052))
 									}
 								}
-								if !createFile2 || fileCursor != 1 || createDowns != 1 {
+								if !(sequenceRun > 0 && fileCursor == expectedFile && !overwriting) && (!createFile2 || fileCursor != 1 || createDowns != 1) {
 									break
 								}
-								// On the empty row the selection CIRCLE creates the file with no question (X178r).
+								// On an empty row the selection CIRCLE saves with no question (X178r, X178s, X178t).
 								fallthrough
 							case 3:
 								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
@@ -6187,6 +6187,13 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				if cohort == "sequence" {
 					finalIndex = len(pairedResult.Steps) - 2
+					if runIndex == 2 {
+						second := pairedResult.Steps[8]
+						acquisition := []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}
+						if second.Request.Operation != "scenario" || len(second.Effects) < len(acquisition) || !slices.Equal(second.Effects[:len(acquisition)], acquisition) || slices.Contains(second.Effects, "handoff-human") {
+							t.Fatal("run3 resumed story did not reacquire its owned board")
+						}
+					}
 					for _, step := range pairedResult.Steps {
 						if (step.Request.Operation == "load" || step.Request.Operation == "prepare-load") && step.PreviewSamples != 40 {
 							t.Fatal("sequence Load without40samples")
@@ -6263,11 +6270,15 @@ func TestProbeLifecycle(t *testing.T) {
 					t.Fatal("paired full report bundle hash")
 				}
 				normalized["bundle_sha256"] = "NORMALIZED_BUNDLE_SHA256"
+				overwriteSeen := false
 				for _, value := range normalized["events"].([]any) {
 					row := value.(map[string]any)
 					row["offset"] = float64(0)
 					data := row["data"].(map[string]any)
 					data["time"] = "NORMALIZED_TIME"
+					if cohort == "sequence" && runIndex == 1 && data["event"] == "overwrite-confirmed" {
+						overwriteSeen = data["slot"] == float64(0) && data["display_file"] == float64(1)
+					}
 					if data["event"] == "card-data-created" || data["event"] == "overwrite-confirmed" {
 						choice, ok := data["prompt_yesno"].(map[string]any)
 						if !ok || choice["source"] != "header" || choice["selection"] != data["prompt_headers"].(map[string]any)["yesno"] || choice["widget"] != nil {
@@ -6276,6 +6287,18 @@ func TestProbeLifecycle(t *testing.T) {
 						// The frozen oracle predates the additive source observation.
 						delete(data, "prompt_yesno")
 					}
+					if cohort == "sequence" && data["event"] == "overwrite-confirmed" {
+						prompt, ok := data["prompt"].(map[string]any)
+						display, numbered := data["display_file"].(float64)
+						prefix := "OverwriteFile" + strconv.Itoa(int(display))
+						if !ok || !numbered || prompt["text"] != prefix+"andsave?" {
+							t.Fatal("current overwrite prompt differs from exact selected file", data)
+						}
+						prompt["text"] = prefix // The frozen oracle stores the historical short label.
+					}
+				}
+				if cohort == "sequence" && runIndex == 1 && !overwriteSeen {
+					t.Fatal("run2 lacks observed File1 overwrite witness")
 				}
 				for _, value := range normalized["captures"].([]any) {
 					value.(map[string]any)["receipt_sha256"] = "NORMALIZED_RECEIPT_SHA256"

@@ -1081,6 +1081,27 @@ requests:
 			report.Steps = append(report.Steps, step)
 			continue
 		}
+		if request.Operation == "scenario" && profile.Scenario != nil && profile.Scenario.Recipe != "" && len(report.Steps) > 0 {
+			prior := report.Steps[len(report.Steps)-1]
+			provedEntry := false
+			switch prior.Request.Operation {
+			case "newgame":
+				provedEntry = slices.Contains(prior.Effects, "boot-handoff")
+			case "restore":
+				provedEntry = prior.ControlReadback && slices.Contains(prior.Effects, "restore-control") && slices.Contains(prior.Effects, "report-checkpoint")
+			}
+			if prior.Status == "COMPLETED" && provedEntry && prior.Owned != nil && processes.Native != nil && prior.Epoch == epoch && prior.Owned.PID == processes.Native.PID && prior.Owned.Starttime == processes.Native.Starttime {
+				// A proved boot or restore handoff has a COM owner; reacquire that exact board.
+				prefix := []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running"}
+				if len(action.Effects) < len(prefix) || !slices.Equal(action.Effects[:len(prefix)], prefix) {
+					step.Reason = "recipe scenario handoff action changed"
+					report.Status, phase = "INCOMPLETE", "unknown"
+					report.Steps = append(report.Steps, step)
+					continue
+				}
+				action.Effects = action.Effects[len(prefix):]
+			}
+		}
 		if request.Operation == "stop" && phase == "unknown" && !processes.Launched {
 			step.Reason = "safe stop requires an established owned child"
 			report.Status = "INCOMPLETE"
@@ -2008,6 +2029,9 @@ requests:
 					break actions
 				}
 				step.UI = &fresh
+				if effect == "takeover-control" {
+					scenarioUI = fresh
+				}
 				if effect == "restore-control" {
 					if frameRun != nil {
 						frameRun.OrdinaryCaptureInhibited = false
@@ -2855,7 +2879,7 @@ requests:
 						}
 						fileMutationQuestion := directCardSave && (strings.HasPrefix(prompt.Text, "OverwriteFile") || strings.HasPrefix(prompt.Text, "Savetoanewfile"))
 						exactFileDialog := prompt.Text == "OverwriteFile"+strconv.Itoa(row.DisplayFile)+"andsave?"
-						provedFileTarget := directCardSave && exactFileDialog && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved)
+						provedFileTarget := (directCardSave || (effect == "card-save" && profile.Scenario.Recipe != "")) && exactFileDialog && fileSelected && reflect.DeepEqual(ui.Saved, scenarioUI.Saved)
 						if provedFileTarget {
 							fileDialogSeen = true
 							confirmingSave = ui.YesNo != nil && ui.YesNo.Selection != nil && *ui.YesNo.Selection == 0
