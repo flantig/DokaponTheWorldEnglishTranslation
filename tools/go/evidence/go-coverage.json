@@ -299,24 +299,46 @@
       "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_item_village_event_messages_2026-09-09.py"
     },
     "tools/migrate_board_event_ui_labels_2026-09-09.py": {
-      "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
+      "status": "reviewed completed/superseded historical workflow; execution retired",
+      "historical_disposition": "The 2026-09-09 board-event pass repointed and read back 16 labels with zero held back. All 16 IDs in the archived ledger have patched status, the recorded landing VMA and the original cohort patch_ref in the published registry. Human-maintained English still matches 12 authored strings and supersedes four.",
       "coverage": "No full Go migration credit; original native consumer/domain/reference/geometry and other duties remain outstanding.",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed 2026-09-09 authoring replay only; all69original candidates already patched,17canonicalwordings superseded. Direct dated main and existing generic legacy gate refuse; canonical registry remains sole wording source. No arbitrary reauthoring or broader consumer proof.",
       "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_board_event_ui_labels_2026-09-09.py",
       "evidence": [
-        "evidence/stale-authoring-retirement-checkpoint.json"
-      ]
+        "evidence/stale-authoring-retirement-checkpoint.json",
+        "analysis/pattern-crawl-text_binary.json"
+      ],
+      "provenance": {
+        "study_pointer": "/scripts/99",
+        "registry_sha256": "7ca467370b3b8a11a92cd2406c623cec80804bf164ae3335483766a06dea616e",
+        "archived_ledger": "generated/history/board_event_ui_labels_2026-09-09_sentinel_ledger.json",
+        "archived_ledger_sha256": "3a9acf28ec7da79aa059902e6c25769fe5efdbb2b209194074f92ea4007ff7ff",
+        "run_log": "docs/planning-log/2026-09-09-board-event-ui-labels-run-log.txt lines 63-70",
+        "run_log_sha256": "93b639e9bf97f5d5f256487f315b6808366cb048f33d32f5785118928cccc4e3",
+        "availability": "The registry and audit study are public. The project archive holds the dated ledger, run log and retirement checkpoint."
+      }
     },
     "tools/migrate_village_chief_event_2026-09-09.py": {
-      "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
+      "status": "reviewed completed/superseded historical workflow; execution retired",
+      "historical_disposition": "The 2026-09-09 village-chief pass repointed and read back 39 event streams with zero held back. All 39 IDs in the archived ledger have patched status, the recorded landing VMA and the original cohort patch_ref in the published registry. Human-maintained English still matches 27 authored strings and supersedes twelve.",
       "coverage": "No full Go migration credit; original native consumer/domain/reference/geometry and other duties remain outstanding.",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed 2026-09-09 authoring replay only; all69original candidates already patched,17canonicalwordings superseded. Direct dated main and existing generic legacy gate refuse; canonical registry remains sole wording source. No arbitrary reauthoring or broader consumer proof.",
       "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_village_chief_event_2026-09-09.py",
       "evidence": [
-        "evidence/stale-authoring-retirement-checkpoint.json"
-      ]
+        "evidence/stale-authoring-retirement-checkpoint.json",
+        "analysis/pattern-crawl-iso_registry_reports.json"
+      ],
+      "provenance": {
+        "study_pointer": "/scripts/106",
+        "registry_sha256": "7ca467370b3b8a11a92cd2406c623cec80804bf164ae3335483766a06dea616e",
+        "archived_ledger": "generated/history/village_chief_event_2026-09-09_sentinel_ledger.json",
+        "archived_ledger_sha256": "834d7e588050417a88dab0162f3e7db61876fb5cbc11658843b3a230d8a8118d",
+        "run_log": "docs/planning-log/2026-09-09-village-chief-event-run-log.txt lines 132-139",
+        "run_log_sha256": "1a4e58e7773b506ef9a771a0afe388b0c6ad2d97364f9e6c16db6d06bc9b5136",
+        "availability": "The registry and audit study are public. The project archive holds the dated ledger, run log and retirement checkpoint."
+      }
     },
     "tools/migrate_board_event_battle_status_2026-09-09.py": {
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
@@ -834,8 +856,8 @@
     }
   },
   "fully_migrated_historical_paths": 8,
-  "partial_or_reference_paths": 22,
-  "other_paths": 360,
+  "partial_or_reference_paths": 23,
+  "other_paths": 357,
   "verified_recipe_cases": 164,
   "not_equivalent": [
     "recipe count != script count",
@@ -895,7 +917,7 @@
     "evidence/text-shape-retirement-closure.json",
     "evidence/exploratory-executors-retirement-proof.json"
   ],
-  "explicit_reviewed_historical_dispositions": 20,
+  "explicit_reviewed_historical_dispositions": 22,
   "capabilities": [
     "same_length_stream and fixed_field through shared functions",
     "separate JSON tables compose into one guarded output",
