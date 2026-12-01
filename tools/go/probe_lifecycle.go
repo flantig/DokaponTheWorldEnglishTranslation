@@ -840,6 +840,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	scenarioCaptures := []ProbeCaptureObservation{}
 	var captureDirInfo os.FileInfo
 	loadMethod := ""
+	var loadedFile1Card os.FileInfo
 	warmVerified, coldVerified, restored := false, false, false
 	previewSamples := 0
 	lastFrontMode := uint64(0)
@@ -872,7 +873,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 	}
 	var checkpointDue, postClearSince time.Time
-	saveFileRows := regexp.MustCompile(`^File1[0-9]{1,2}/[0-9]{2,4}:[0-5][0-9]NewFile$`)
+	var createdCardBefore string
 	noncePattern := regexp.MustCompile(`^([1-9][0-9]*)-(initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame)$`)
 requests:
 	for requestIndex, request := range profile.Requests {
@@ -881,6 +882,10 @@ requests:
 		saveTargetConfirmed := false
 		waitingForFileReturn := false
 		var checkedSaveUI, pendingFileRows *ProbeUIState
+		var creationChecking *ProbeUIState
+		var creationCard os.FileInfo
+		var creationRows, populatedRows string
+		var observedSaveRows string
 		titleContinuationAcknowledged := false
 		startInputOrdinal := 0
 		var checkingAcknowledgedAt time.Time
@@ -2518,6 +2523,51 @@ requests:
 						}
 					}
 					phase := ui.Headers["mc_phase"]
+					if directCardSave && creationRows != "" {
+						// One DOWN was acknowledged. A stalled or divergent cursor cannot retry or confirm.
+						stage := "selected"
+						if fileSelected {
+							stage = "complete"
+						}
+						if saveCompletionAcknowledged && ui.Headers["mc_dialog"] == 0 {
+							stage = "returned"
+						}
+						if !ui.matchesFile2Creation(creationChecking, stage, creationRows, populatedRows, row.SaveFileSource) {
+							step.Reason = "File2 creation screen or target changed"
+							break actions
+						}
+						switch stage {
+						case "selected":
+							pin := profile.Inputs["card"]
+							src, srcErr := readInput(pin.Path, 64<<20)
+							card, cardErr := readInput(cardPath, 64<<20)
+							private, _ := os.Lstat(cardPath)
+							_, links, _, authErr := probeFileAuthority(cardPath, private, probePrivateFile)
+							source, statErr := os.Stat(pin.Path)
+							if srcErr != nil || cardErr != nil || authErr != nil || statErr != nil || links != 1 || !os.SameFile(private, creationCard) || os.SameFile(private, source) || fmt.Sprintf("%x", sha256.Sum256(src)) != pin.SHA256 || !bytes.Equal(src, card) {
+								step.Reason = "File2 creation private card or source changed"
+								break actions
+							}
+							step.CardBefore = pin.SHA256
+							command, selectingFile, repeatEffect = "CIRCLE", true, true
+						case "complete":
+							if saveCompletionAcknowledged {
+								if ui.Widgets[7].Text != populatedRows {
+									step.Reason = "created File2 rows changed"
+									break actions
+								}
+								retryAfterIdlePoll = true
+								break
+							}
+							populatedRows = ui.Widgets[7].Text
+							command, acknowledgingSaveCompletion, repeatEffect = "CIRCLE", true, true
+						case "returned":
+							saved := ui.Saved
+							scenarioSaved = &saved
+							createdCardBefore = step.CardBefore
+						}
+						break
+					}
 					passiveFilePhase := !fileSelected && ui.Headers["mc_dialog"] == 0 && phase == 3
 					if directCardSave && (passiveFilePhase || waitingForFileReturn) {
 						// The observed File 1 handoff changed only mc_phase across complete reads.
@@ -2532,6 +2582,22 @@ requests:
 							step.Reason = "source file menu owner changed"
 							break actions
 						}
+						if phase == 3 && stableFileMenu.Headers["mc_phase"] == 3 && creationChecking != nil && len(ui.Widgets) == 8 && ui.matchesFile2Creation(creationChecking, "source", ui.Widgets[7].Text, "", row.SaveFileSource) {
+							pin := profile.Inputs["card"]
+							if lastOwnedStep.Request.Operation != "load-saved" || lastOwnedStep.Epoch != epoch || lastOwnedStep.CardAfter != pin.SHA256 || loadMethod != "boot" || resumeFacts.Slot == nil || *resumeFacts.Slot != 0 || scenarioFileIndex != 1 || checkpointFileIndex != 1 || !reflect.DeepEqual(ui.Saved, scenarioUI.Saved) || ui.Headers["current"] != uint64(scenarioActor) || ui.Headers["board_cursor"] != row.DataCursor || ui.Headers["board_handle"] != 0 || ui.Headers["board_options"] != 5 {
+								step.Reason = "File2 creation lacks its owned File1 load"
+								break actions
+							}
+							creationCard, err = os.Lstat(cardPath)
+							_, links, _, authErr := probeFileAuthority(cardPath, creationCard, probePrivateFile)
+							if err != nil || authErr != nil || links != 1 || !os.SameFile(creationCard, loadedFile1Card) {
+								step.Reason = "File2 creation lacks its private card"
+								break actions
+							}
+							creationRows = ui.Widgets[7].Text
+							command, repeatEffect = "DOWN", true
+							break
+						}
 						// Keep checking the full UI until both consecutive reads are phase zero.
 						waitingForFileReturn = phase == 3 || stableFileMenu.Headers["mc_phase"] == 3
 					}
@@ -2545,10 +2611,10 @@ requests:
 								break actions
 							}
 							summary, menu := ui.Widgets[6], ui.Widgets[7]
-							icons := []string{"69636f6e3932", "69636f6e3932", "69636f6e3936", "69636f6e3934", "69636f6e3930"}
+							icons := probeSaveSummaryIcons
 							expectedSummary := ProbeUIWidget{Index: 6, Flags: 1, Source: scenarioData.Reload.BootMessageSource, Text: summary.Text, Unsupported: true, UnsupportedGlyphLabelHex: icons}
 							expectedMenu := ProbeUIWidget{Index: 7, Flags: 1, Source: row.SaveFileSource, Text: menu.Text, Selection: &rows, Rows: &rows}
-							if !reflect.DeepEqual(summary, expectedSummary) || !strings.HasPrefix(summary.Text, scenarioData.Reload.PreviewPrefix) || !reflect.DeepEqual(menu, expectedMenu) || !saveFileRows.MatchString(menu.Text) || len(ui.Unsupported) != len(icons) {
+							if !reflect.DeepEqual(summary, expectedSummary) || !strings.HasPrefix(summary.Text, scenarioData.Reload.PreviewPrefix) || !reflect.DeepEqual(menu, expectedMenu) || !probeOnlyFile1.MatchString(menu.Text) || len(ui.Unsupported) != len(icons) {
 								step.Reason = "source file menu owner changed"
 								break actions
 							}
@@ -2826,6 +2892,17 @@ requests:
 								step.Reason = "source file menu owner changed"
 								break actions
 							}
+							// Retain the list across navigation. DOWN changes the cursor, never the file inventory.
+							occupied := probeOccupiedFile2.MatchString(menu.Text)
+							if !occupied && !probeOnlyFile1.MatchString(menu.Text) || observedSaveRows != "" && observedSaveRows != menu.Text {
+								step.Reason = "source file menu owner changed"
+								break actions
+							}
+							observedSaveRows = menu.Text
+							if *menu.Selection == 1 && !occupied {
+								step.Reason = "File2 creation screen or target changed"
+								break actions
+							}
 							stable := phase == 0 && stableFileMenu != nil && reflect.DeepEqual(stableFileMenu.Headers, ui.Headers) && reflect.DeepEqual(stableFileMenu.Saved, ui.Saved)
 							if stable {
 								var previous *ProbeUIWidget
@@ -2922,7 +2999,7 @@ requests:
 							checkingAcknowledged = true
 							checkingAcknowledgedAt = ackEnded
 							if directCardSave {
-								checkedSaveUI = &ui
+								checkedSaveUI, creationChecking = &ui, &ui
 							}
 						}
 						if acknowledgingSaveCompletion {
@@ -2934,7 +3011,7 @@ requests:
 						if acknowledgingPostTitleChecking {
 							titleContinuationAcknowledged = false
 						}
-						if acknowledgingChecking || button == "START" {
+						if acknowledgingChecking || button == "START" || creationRows != "" && directCardSave {
 							acknowledgement := map[string]any{
 								"button":             button,
 								"tap_duration_ms":    tapMS,
@@ -4523,6 +4600,19 @@ requests:
 					break actions
 				}
 				step.CardAfter = post
+				if createdCardBefore != "" {
+					pin := profile.Inputs["card"]
+					source, err := readInput(pin.Path, 64<<20)
+					if err != nil || fmt.Sprintf("%x", sha256.Sum256(source)) != pin.SHA256 || post == createdCardBefore {
+						step.Reason = "created File2 lacks a changed flushed private card and unchanged source"
+						if request.Operation != "stop" {
+							break actions
+						}
+						stopPublicationErr = errors.Join(stopPublicationErr, errors.New(step.Reason))
+						step.Reason = ""
+					}
+					createdCardBefore = ""
+				}
 				lastSafeCardSHA = post
 				cardFlushPending = false
 				if artifactBudget != nil {
@@ -4791,6 +4881,9 @@ requests:
 		}
 		if step.Status == "COMPLETED" && step.Owned != nil {
 			lastOwnedStep = step
+			if request.Operation == "load-saved" && loadMethod == "boot" && resumeFacts.Slot != nil && *resumeFacts.Slot == 0 {
+				loadedFile1Card, _ = os.Lstat(cardPath)
+			}
 		}
 		if frameRun != nil {
 			frames := frameRun.Summary
