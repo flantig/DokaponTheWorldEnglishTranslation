@@ -159,11 +159,11 @@ func captureProbeEvidence(raw, runtimeRaw []byte, managed *ProbeFrameSample, bud
 	for _, directory := range dirs {
 		info, err := os.Lstat(directory)
 		resolved, resolveErr := filepath.EvalSymlinks(directory)
-		if err != nil || resolveErr != nil || !filepath.IsAbs(directory) || resolved != directory || !info.IsDir() || info.Mode().Perm() != 0700 {
+		if err != nil || resolveErr != nil || !filepath.IsAbs(directory) || resolved != directory || !info.IsDir() {
 			return receipt, fmt.Errorf("capture roots must be explicit private0700 directories without symlinks")
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) {
+		_, _, info, ownerErr := probeFileAuthority(directory, info, probePrivateDirectory)
+		if ownerErr != nil {
 			return receipt, fmt.Errorf("capture roots must be owned by this user")
 		}
 		for _, prior := range directoryInfo {
@@ -234,7 +234,12 @@ func captureProbeEvidence(raw, runtimeRaw []byte, managed *ProbeFrameSample, bud
 			return receipt, err
 		}
 	}
-	lock, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	lockParent, err := openProbeDirectory(filepath.Dir(lockPath), false)
+	if err != nil {
+		return receipt, err
+	}
+	lock, err := openProbeFileAt(lockParent, filepath.Base(lockPath), os.O_CREATE|os.O_RDWR, 0600)
+	lockParent.Close()
 	if err != nil {
 		return receipt, err
 	}
@@ -243,7 +248,7 @@ func captureProbeEvidence(raw, runtimeRaw []byte, managed *ProbeFrameSample, bud
 	if err != nil || !lockInfo.Mode().IsRegular() {
 		return receipt, fmt.Errorf("capture lock must be regular")
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	defer lockProbeFile(lock, false)
 	var imageData []byte
 	var pending ProbeFrameSample
 	managedIssue := ""
@@ -253,7 +258,7 @@ transaction:
 	for {
 		lockDeadline := time.Now().Add(time.Duration(profile.LockTimeoutMS) * time.Millisecond)
 		for {
-			err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+			err := lockProbeFile(lock, true)
 			if err == nil {
 				break
 			}
@@ -558,8 +563,8 @@ transaction:
 				break transaction
 			}
 			if managed != nil {
-				stat, ok := info.Sys().(*syscall.Stat_t)
-				if !ok || stat.Uid != uint32(os.Getuid()) || !info.IsDir() || info.Mode().Perm() != 0700 {
+				_, _, _, ownerErr := probeFileAuthority(path, info, probePrivateDirectory)
+				if ownerErr != nil || !info.IsDir() {
 					receipt.Status, receipt.Reason = "REFUSED", "managed capture root privacy changed"
 					break transaction
 				}
@@ -612,9 +617,9 @@ transaction:
 			break
 		}
 		if managed != nil {
-			stat, ok := current.Sys().(*syscall.Stat_t)
+			_, links, _, ownerErr := probeFileAuthority(path, current, probeOwnerAndLinks)
 			resolved, resolveErr := filepath.EvalSymlinks(path)
-			if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 || resolveErr != nil || resolved != path || !current.Mode().IsRegular() {
+			if ownerErr != nil || links != 1 || resolveErr != nil || resolved != path || !current.Mode().IsRegular() {
 				receipt.Status, receipt.Reason = "REFUSED", "managed snapshot deletion authority is unavailable"
 				break
 			}

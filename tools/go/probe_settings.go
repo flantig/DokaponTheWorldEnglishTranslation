@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // ProbeNativeSettings is a serialized, exact-path Flatpak writer handoff, never
@@ -80,7 +79,7 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 	if resolveErr != nil || statErr != nil || !filepath.IsAbs(path) || filepath.Clean(path) != path || resolved != parent || !info.IsDir() || info.Mode().Perm() != 0700 || !os.SameFile(settings.Parent, info) {
 		return nil, fmt.Errorf("native settings parent authority differs")
 	}
-	directory, err := os.OpenFile(parent, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	directory, err := openProbeDirectory(parent, false)
 	if err != nil {
 		return nil, err
 	}
@@ -89,12 +88,11 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 		directory.Close()
 		return nil, fmt.Errorf("native settings opened parent differs")
 	}
-	fd, openErr := syscall.Openat(int(directory.Fd()), filepath.Base(path), syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	file, openErr := openProbeFileAt(directory, filepath.Base(path), os.O_RDONLY, 0)
 	if openErr != nil {
 		directory.Close()
 		return nil, openErr
 	}
-	file := os.NewFile(uintptr(fd), path)
 	before, beforeErr := file.Stat()
 	boundedReason := ""
 	switch {
@@ -116,8 +114,8 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 		directory.Close()
 		return nil, fmt.Errorf("native settings are not their bounded exclusive file: %s", boundedReason)
 	}
-	stat, ok := before.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 {
+	_, links, _, ownerErr := probeFileAuthority(path, before, probeNoForeignWrites)
+	if ownerErr != nil || links != 1 {
 		file.Close()
 		directory.Close()
 		return nil, fmt.Errorf("native settings file ownership differs")
@@ -131,9 +129,9 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 	if readErr != nil || afterErr != nil || closeErr != nil || pathErr != nil || parentAfterErr != nil || parentCloseErr != nil || !os.SameFile(before, after) || !os.SameFile(before, pathAfter) || before.Size() != int64(len(data)) || before.Size() != after.Size() || before.ModTime() != after.ModTime() || before.Mode() != after.Mode() || after.Size() != pathAfter.Size() || after.ModTime() != pathAfter.ModTime() || after.Mode() != pathAfter.Mode() || !os.SameFile(settings.Parent, parentAfter) || parentAfter.Mode() != openedParent.Mode() {
 		return nil, fmt.Errorf("native settings stable readback differs")
 	}
-	statAfter, ok := pathAfter.Sys().(*syscall.Stat_t)
-	parentStat, parentOK := parentAfter.Sys().(*syscall.Stat_t)
-	if !ok || statAfter.Uid != uint32(os.Getuid()) || statAfter.Nlink != 1 || !parentOK || parentStat.Uid != uint32(os.Getuid()) {
+	_, links, _, ownerErr = probeFileAuthority(path, pathAfter, probeNoForeignWrites)
+	_, _, _, parentOwnerErr := probeFileAuthority(parent, parentAfter, probePrivateDirectory)
+	if ownerErr != nil || links != 1 || parentOwnerErr != nil {
 		return nil, fmt.Errorf("native settings final ownership differs")
 	}
 	if !settings.Armed && (!os.SameFile(settings.Prepared.ExpectedInfo, before) || settings.Prepared.ExpectedSHA256 != fmt.Sprintf("%x", sha256.Sum256(data))) {

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 // observeProbeStorage reads only explicit pinned private directories. It returns
@@ -34,14 +33,13 @@ func observeProbeStorage(budget *ProbeArtifactBudget, paths []string) (minimumFr
 		seen[path] = true
 		info, pathErr := os.Lstat(path)
 		canonical, canonicalErr := filepath.EvalSymlinks(path)
-		if pathErr != nil || canonicalErr != nil || canonical != path || !os.SameFile(pin, info) || !info.IsDir() || info.Mode().Perm() != 0700 {
+		if pathErr != nil || canonicalErr != nil || canonical != path || !os.SameFile(pin, info) || !info.IsDir() {
 			return 0, fmt.Errorf("storage observation path authority differs at %s", path)
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) {
+		if _, _, _, err := probeFileAuthority(path, info, probePrivateDirectory); err != nil {
 			return 0, fmt.Errorf("storage observation path owner differs at %s", path)
 		}
-		directory, err := os.Open(path)
+		directory, err := openProbeDirectory(path, false)
 		if err != nil {
 			return 0, err
 		}
@@ -50,15 +48,13 @@ func observeProbeStorage(budget *ProbeArtifactBudget, paths []string) (minimumFr
 			directory.Close()
 			return 0, fmt.Errorf("storage observation descriptor authority differs at %s", path)
 		}
-		openedStat, ok := opened.Sys().(*syscall.Stat_t)
-		if !ok || openedStat.Uid != uint32(os.Getuid()) {
+		if _, _, _, err := probeFileAuthority(path, opened, probePrivateDirectory); err != nil {
 			directory.Close()
 			return 0, fmt.Errorf("storage observation descriptor owner differs at %s", path)
 		}
-		var disk syscall.Statfs_t
-		spaceErr := syscall.Fstatfs(int(directory.Fd()), &disk)
+		available, spaceErr := probeAvailableStorage(directory)
 		closeErr := directory.Close()
-		if spaceErr != nil || closeErr != nil || disk.Bsize <= 0 || disk.Bavail > ^uint64(0)/uint64(disk.Bsize) {
+		if spaceErr != nil || closeErr != nil {
 			return 0, fmt.Errorf("storage observation unavailable at %s", path)
 		}
 		current, currentErr := os.Lstat(path)
@@ -66,11 +62,10 @@ func observeProbeStorage(budget *ProbeArtifactBudget, paths []string) (minimumFr
 		if currentErr != nil || resolveErr != nil || resolved != path || !os.SameFile(pin, current) || current.Mode() != opened.Mode() {
 			return 0, fmt.Errorf("storage observation path changed at %s", path)
 		}
-		currentStat, ok := current.Sys().(*syscall.Stat_t)
-		if !ok || currentStat.Uid != uint32(os.Getuid()) {
+		if _, _, _, err := probeFileAuthority(path, current, probePrivateDirectory); err != nil {
 			return 0, fmt.Errorf("storage observation owner changed at %s", path)
 		}
-		minimumFree = min(minimumFree, disk.Bavail*uint64(disk.Bsize))
+		minimumFree = min(minimumFree, available)
 	}
 	return minimumFree, nil
 }

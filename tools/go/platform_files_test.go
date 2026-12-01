@@ -6,11 +6,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"testing"
 )
 
+// This boundary test can compile independently of Linux process/device fixtures,
+// so the same actual file operations can be qualified by the Windows bundle.
 func TestPlatformFiles(t *testing.T) {
 	root := t.TempDir()
+	exerciseProbeFileAccess(t, root)
 	parent, err := os.Open(root)
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +28,11 @@ func TestPlatformFiles(t *testing.T) {
 	if err != nil || verified == nil {
 		t.Fatal("anchored writer", err)
 	}
-	if _, err := writeNewFile(path, parent, bytes.NewReader(payload), int64(len(payload)), digest, 0600); err == nil {
+	identity, links, _, err := probeFileAuthority(path, verified, probeNoForeignWrites)
+	if err != nil || links != 1 || identity == [2]uint64{} {
+		t.Fatal("kernel authority", identity, links, err)
+	}
+	if _, err := writeNewFile(path, parent, bytes.NewReader(payload), int64(len(payload)), digest, 0400); err == nil {
 		t.Fatal("exclusive writer replaced existing file")
 	}
 	data, err := os.ReadFile(path)
@@ -67,7 +76,20 @@ func TestPlatformFiles(t *testing.T) {
 			t.Fatal("unsafe anchored name accepted", name)
 		}
 	}
-	alias := filepath.Join(root, "alias")
+	alias := filepath.Join(root, "hardlink.bin")
+	if err := os.Link(path, alias); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, links, _, err := probeFileAuthority(path, linked, probeNoForeignWrites); err != nil || links != 2 {
+		t.Fatal("hardlink count hidden", links, err)
+	}
+	if err := os.Remove(alias); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(path, alias); err == nil {
 		file, err := openProbeFileAt(parent, filepath.Base(alias), os.O_RDONLY, 0)
 		if err == nil {
@@ -79,5 +101,83 @@ func TestPlatformFiles(t *testing.T) {
 		}
 	} else {
 		t.Log("symlink fixture unavailable on this host:", err)
+	}
+	first, err := openProbeFileAt(parent, "scope.lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	second, err := openProbeFileAt(parent, "scope.lock", os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	if err := lockProbeFile(first, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := lockProbeFile(second, true); err != syscall.EWOULDBLOCK && err != syscall.EAGAIN {
+		t.Fatal("second lock did not refuse", err)
+	}
+	if err := lockProbeFile(first, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := lockProbeFile(second, true); err != nil {
+		t.Fatal("lock not released", err)
+	}
+	if err := lockProbeFile(second, false); err != nil {
+		t.Fatal(err)
+	}
+	if free, err := probeAvailableStorage(parent); err != nil || free == 0 {
+		t.Fatal("descriptor space observation", free, err)
+	}
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, rootPin, err := probeFileAuthority(root, rootInfo, probePrivateDirectory)
+	if err != nil || rootPin == nil {
+		t.Fatal("private root admission", err)
+	}
+	durableParent, syncErr := openProbeDirectory(root, true)
+	if syncErr == nil {
+		opened, err := durableParent.Stat()
+		if err != nil || !os.SameFile(rootPin, opened) {
+			durableParent.Close()
+			t.Fatal("write-capable directory handle changed identity", err)
+		}
+		syncErr = durableParent.Sync()
+		if err := durableParent.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if syncErr == nil {
+		t.Log("PLATFORM_CAPABILITY parent_directory_sync=supported")
+	} else {
+		t.Logf("PLATFORM_CAPABILITY parent_directory_sync=unsupported error=%v", syncErr)
+		if runtime.GOOS != "windows" {
+			t.Fatal("Linux directory durability regressed", syncErr)
+		}
+	}
+	budget := ProbeArtifactBudget{MaxFiles: 64, MaxBytes: 4 << 20, FinalizerFiles: 1, FinalizerBytes: 1024, Roots: map[string]os.FileInfo{root: rootPin}}
+	budgetPath := filepath.Join(root, "budgeted.bin")
+	writeErr := writeProbeArtifact(&budget, probeArtifactNormal, budgetPath, bytes.NewReader(payload), int64(len(payload)), digest, 0600)
+	claimID := "artifact:" + budgetPath
+	if syncErr == nil {
+		if writeErr != nil || budget.active[claimID] || budget.observed[budgetPath] == nil {
+			t.Fatal("reserve/writer/durable commit failed", writeErr)
+		}
+		t.Log("PLATFORM_CAPABILITY budgeted_publication=committed")
+	} else {
+		if writeErr == nil || !budget.active[claimID] || budget.observed[budgetPath] != nil {
+			t.Fatal("unsupported durability did not hold reservation", writeErr)
+		}
+		t.Logf("PLATFORM_CAPABILITY budgeted_publication=held error=%v", writeErr)
+	}
+	failedPath := filepath.Join(root, "budget-digest.bin")
+	if err := writeProbeArtifact(&budget, probeArtifactNormal, failedPath, bytes.NewReader(payload), int64(len(payload)), fmt.Sprintf("%064x", 0), 0600); err == nil || !budget.active["artifact:"+failedPath] {
+		t.Fatal("failed budgeted writer released its reservation", err)
+	}
+	if _, err := os.Lstat(failedPath); !os.IsNotExist(err) {
+		t.Fatal("failed budgeted writer left its owned failed file", err)
 	}
 }

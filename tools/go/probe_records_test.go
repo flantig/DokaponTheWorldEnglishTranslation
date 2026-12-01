@@ -2163,6 +2163,9 @@ func TestProbeRecords(t *testing.T) {
 	}
 	peerCases = append(peerCases, captureFixture.Cases...)
 	compatibility := captureFixture.Cases[0]
+	compatibility.Name, compatibility.Fault = "unmanaged capture in search-only lock parent", "capture_search_only_parent"
+	peerCases = append(peerCases, compatibility)
+	compatibility = captureFixture.Cases[0]
 	compatibility.Name, compatibility.Fault = "positive checkpoint ignores ordinary-only field types", "capture_positive_extra_types"
 	peerCases = append(peerCases, compatibility)
 	compatibility = captureFixture.Cases[0]
@@ -2369,6 +2372,14 @@ func TestProbeRecords(t *testing.T) {
 			profile.CaptureID = test.CaptureID
 		}
 		snapshots, output := filepath.Join(root, "snaps"), filepath.Join(root, "captures")
+		if test.Fault == "capture_search_only_parent" {
+			parent := filepath.Join(root, "lock-parent")
+			if err := os.Mkdir(parent, 0300); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(parent, 0700) })
+			snapshots = filepath.Join(parent, "snaps")
+		}
 		capturePNG := originalPNG
 		if test.Managed {
 			snapshots = filepath.Join(root, "profile", "PCSX2", "snaps")

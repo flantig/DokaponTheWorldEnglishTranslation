@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 // writeProbeArtifact applies lifecycle accounting to the shared exclusive writer.
@@ -31,17 +30,16 @@ func writeProbeArtifact(budget *ProbeArtifactBudget, class ProbeArtifactClass, p
 	parent := filepath.Dir(path)
 	info, err := os.Lstat(parent)
 	resolved, resolveErr := filepath.EvalSymlinks(parent)
-	if err != nil || resolveErr != nil || resolved != parent || !info.IsDir() || info.Mode().Perm() != 0700 {
+	if err != nil || resolveErr != nil || resolved != parent || !info.IsDir() {
 		return fmt.Errorf("owned artifact parent is not a canonical private0700 directory")
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Getuid()) {
+	if _, _, _, err := probeFileAuthority(parent, info, probePrivateDirectory); err != nil {
 		return fmt.Errorf("owned artifact parent is not owned by this user")
 	}
 	if pin := budget.Roots[parent]; pin != nil && !os.SameFile(pin, info) {
 		return fmt.Errorf("owned artifact parent pin differs")
 	}
-	directory, err := os.Open(parent)
+	directory, err := openProbeDirectory(parent, true)
 	if err != nil {
 		return err
 	}

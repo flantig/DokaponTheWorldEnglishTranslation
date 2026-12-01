@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // openProbeFileAt anchors a child name, or opens a readonly path when parent is
@@ -45,4 +47,48 @@ func removeProbeFileAt(parent *os.File, name string, expected os.FileInfo) error
 		return fmt.Errorf("anchored removal identity differs")
 	}
 	return syscall.Unlinkat(int(parent.Fd()), name)
+}
+
+// openProbeDirectory uses a search-only anchor unless the caller must sync it.
+func openProbeDirectory(path string, forSync bool) (*os.File, error) {
+	flags := unix.O_PATH
+	if forSync {
+		flags = os.O_RDONLY
+	}
+	return os.OpenFile(path, flags|syscall.O_NOFOLLOW|syscall.O_DIRECTORY, 0)
+}
+
+// probeFileAuthority returns kernel identity/link facts only after ownership and
+// access checks. Private directories require 0700 and inventory forbids foreign writes.
+func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (identity [2]uint64, links uint64, pin os.FileInfo, err error) {
+	if info == nil || access > probePrivateDirectory {
+		return identity, 0, nil, fmt.Errorf("file authority unavailable: %s", path)
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || stat.Uid != uint32(os.Getuid()) || access != probeOwnerAndLinks && info.Mode().Perm()&0022 != 0 || access == probePrivateDirectory && info.Mode().Perm() != 0700 {
+		return identity, 0, nil, fmt.Errorf("file owner or private access differs: %s", path)
+	}
+	return [2]uint64{uint64(stat.Dev), stat.Ino}, uint64(stat.Nlink), info, nil
+}
+
+// lockProbeFile uses a nonblocking exclusive lifecycle/capture lock. All callers
+// lock a dedicated file, so the Windows byte range has the same ownership scope.
+func lockProbeFile(file *os.File, acquire bool) error {
+	operation := syscall.LOCK_UN
+	if acquire {
+		operation = syscall.LOCK_EX | syscall.LOCK_NB
+	}
+	return syscall.Flock(int(file.Fd()), operation)
+}
+
+// probeAvailableStorage observes the already-pinned directory, never its path.
+func probeAvailableStorage(directory *os.File) (uint64, error) {
+	var disk syscall.Statfs_t
+	if err := syscall.Fstatfs(int(directory.Fd()), &disk); err != nil {
+		return 0, err
+	}
+	if disk.Bsize <= 0 || disk.Bavail > ^uint64(0)/uint64(disk.Bsize) {
+		return 0, fmt.Errorf("storage observation exceeds available-byte range")
+	}
+	return disk.Bavail * uint64(disk.Bsize), nil
 }

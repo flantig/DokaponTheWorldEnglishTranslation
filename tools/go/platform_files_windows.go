@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -122,4 +123,129 @@ func removeProbeFileAt(parent *os.File, name string, expected os.FileInfo) error
 		err = errors.Join(err, file.Chmod(info.Mode()))
 	}
 	return errors.Join(err, file.Close())
+}
+
+// FILE_DELETE_CHILD is a directory mutation right not named by x/sys v0.38.0.
+const probeWindowsDeleteChild = 0x40
+
+// openProbeDirectory requests write access only for callers that sync the directory.
+func openProbeDirectory(path string, forSync bool) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	access := uint32(windows.FILE_TRAVERSE | windows.FILE_READ_ATTRIBUTES)
+	if forSync {
+		access = windows.GENERIC_READ | windows.GENERIC_WRITE
+	}
+	handle, err := windows.CreateFile(name, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(handle), path)
+	info, err := file.Stat()
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		file.Close()
+		return nil, fmt.Errorf("publication parent is not a directory")
+	}
+	return file, nil
+}
+
+// probeFileAuthority uses HANDLE identity, full link count and SID/DACL facts.
+// SYSTEM/Administrators retain normal Windows administrative authority. Unknown
+// ACE types refuse instead of interpreting complex conditional/object grants.
+func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (identity [2]uint64, links uint64, pin os.FileInfo, err error) {
+	if info == nil || access > probePrivateDirectory {
+		return identity, 0, nil, fmt.Errorf("file authority unavailable: %s", path)
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return identity, 0, nil, err
+	}
+	handle, err := windows.CreateFile(name, windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return identity, 0, nil, err
+	}
+	file := os.NewFile(uintptr(handle), path)
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return identity, 0, nil, fmt.Errorf("file authority identity changed: %s", path)
+	}
+	var facts windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &facts); err != nil || facts.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return identity, 0, nil, fmt.Errorf("file authority unavailable or reparse point: %s", path)
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return identity, 0, nil, err
+	}
+	security, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return identity, 0, nil, err
+	}
+	owner, _, err := security.Owner()
+	if err != nil || owner == nil || !owner.Equals(user.User.Sid) {
+		return identity, 0, nil, fmt.Errorf("file is not owned by current user: %s", path)
+	}
+	identity = [2]uint64{uint64(facts.VolumeSerialNumber), uint64(facts.FileIndexHigh)<<32 | uint64(facts.FileIndexLow)}
+	links = uint64(facts.NumberOfLinks)
+	dacl, _, err := security.DACL()
+	if err != nil || dacl == nil {
+		return identity, 0, nil, fmt.Errorf("file requires an explicit restricting DACL: %s", path)
+	}
+	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
+		var ace *windows.ACCESS_ALLOWED_ACE
+		if err := windows.GetAce(dacl, index, &ace); err != nil {
+			return identity, 0, nil, err
+		}
+		switch ace.Header.AceType {
+		case windows.ACCESS_DENIED_ACE_TYPE:
+			continue
+		case windows.ACCESS_ALLOWED_ACE_TYPE:
+		default:
+			return identity, 0, nil, fmt.Errorf("unsupported file access entry: %s", path)
+		}
+		if access != probePrivateDirectory && ace.Header.AceFlags&windows.INHERIT_ONLY_ACE != 0 {
+			continue
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+		if sid.Equals(user.User.Sid) || sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
+			continue
+		}
+		write := windows.ACCESS_MASK(windows.GENERIC_ALL | windows.GENERIC_WRITE | windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | probeWindowsDeleteChild | windows.FILE_WRITE_ATTRIBUTES | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER)
+		if access == probePrivateDirectory && ace.Mask != 0 || ace.Mask&write != 0 {
+			return identity, 0, nil, fmt.Errorf("file grants foreign access: %s", path)
+		}
+	}
+	return identity, links, opened, nil
+}
+
+// lockProbeFile locks the same dedicated byte for every Windows participant.
+func lockProbeFile(file *os.File, acquire bool) error {
+	var err error
+	if acquire {
+		err = windows.LockFileEx(windows.Handle(file.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
+	} else {
+		err = windows.UnlockFileEx(windows.Handle(file.Fd()), 0, 1, 0, &windows.Overlapped{})
+	}
+	if err == windows.ERROR_LOCK_VIOLATION {
+		return syscall.EWOULDBLOCK
+	}
+	return err
+}
+
+// probeAvailableStorage queries the final name of an already-open directory.
+// The common caller brackets this observation with its private identity checks.
+func probeAvailableStorage(directory *os.File) (uint64, error) {
+	name := make([]uint16, 32768)
+	n, err := windows.GetFinalPathNameByHandle(windows.Handle(directory.Fd()), &name[0], uint32(len(name)), 0)
+	if err != nil || n == 0 || n >= uint32(len(name)) {
+		return 0, fmt.Errorf("storage directory final name unavailable")
+	}
+	var available uint64
+	if err := windows.GetDiskFreeSpaceEx(&name[0], &available, nil, nil); err != nil {
+		return 0, err
+	}
+	return available, nil
 }

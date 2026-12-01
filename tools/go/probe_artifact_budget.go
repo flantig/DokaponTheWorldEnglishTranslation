@@ -8,8 +8,30 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
-	"syscall"
+)
+
+// Two bounded process cmdlines can expand under JSON escaping. Stop records do
+// not contain image/UI payloads; this ceiling is reserved per finalizer output.
+const probeFinalizerArtifactBytes uint64 = 16 << 20
+
+// PCSX2 2.8.2 Vulkan appends shader/index records and truncates pipeline data
+// in place. Invalid-cache deletion/recreation does not retain inode authority.
+var probeVulkanCacheFiles = [...]string{"vulkan_shaders.bin", "vulkan_shaders.idx", "vulkan_pipelines.bin"}
+
+// PCSX2 2.8.2 rewrites one fixed-width row for the one game in this fresh profile.
+const probePlaytimeFile = "playtime.dat"
+const probePlaytimeRowBytes = 75
+
+// Inventory admits shared reads. Linux snapshot cleanup uses owner and link count
+// within its private parent. Windows also rejects foreign write grants on the file.
+type probeFileAccess uint8
+
+const (
+	probeOwnerAndLinks probeFileAccess = iota
+	probeNoForeignWrites
+	probePrivateDirectory
 )
 
 type ProbeArtifactAction uint8
@@ -142,11 +164,10 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	for root, pin := range roots {
 		info, err := os.Lstat(root)
 		resolved, resolveErr := filepath.EvalSymlinks(root)
-		if err != nil || resolveErr != nil || !filepath.IsAbs(root) || filepath.Clean(root) != root || root == string(filepath.Separator) || resolved != root || pin == nil || !info.IsDir() || info.Mode().Perm() != 0700 || !os.SameFile(pin, info) {
+		if err != nil || resolveErr != nil || !filepath.IsAbs(root) || filepath.Clean(root) != root || filepath.Dir(root) == root || resolved != root || pin == nil || !info.IsDir() || !os.SameFile(pin, info) {
 			return fmt.Errorf("artifact root is not its pinned private0700 directory: %s", root)
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) {
+		if _, _, _, err := probeFileAuthority(root, info, probePrivateDirectory); err != nil {
 			return fmt.Errorf("artifact root is not owned by this user: %s", root)
 		}
 		queue = append(queue, root)
@@ -156,6 +177,9 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	visited := map[string]os.FileInfo{}
 	settingsPath, settingsTemp := "", ""
 	if settings := budget.NativeSettings; settings != nil {
+		if runtime.GOOS != "linux" {
+			return fmt.Errorf("native settings handoff requires Linux Flatpak")
+		}
 		reserved := budget.active[settings.Prepared.ID] && budget.claims[settings.Prepared.ID].MaxFinalBytes == 1<<20
 		for _, claim := range claims {
 			if action == probeArtifactReserve && claim.ID == settings.Prepared.ID && claim.Path == settings.Prepared.Path && claim.MaxFinalBytes == 1<<20 {
@@ -179,14 +203,13 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		}
 		info, err := os.Lstat(directory)
 		resolved, resolveErr := filepath.EvalSymlinks(directory)
-		if err != nil || resolveErr != nil || resolved != directory || !info.IsDir() || info.Mode().Perm()&0022 != 0 {
+		if err != nil || resolveErr != nil || resolved != directory || !info.IsDir() {
 			return fmt.Errorf("artifact inventory directory changed: %s", directory)
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) {
+		identity, _, info, err := probeFileAuthority(directory, info, probeNoForeignWrites)
+		if err != nil {
 			return fmt.Errorf("artifact inventory directory owner differs: %s", directory)
 		}
-		identity := [2]uint64{uint64(stat.Dev), stat.Ino}
 		if priorPath, alias := directoryIDs[identity]; alias && priorPath != directory {
 			return fmt.Errorf("artifact directory alias is not admitted: %s", directory)
 		}
@@ -231,7 +254,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				for _, name := range probeVulkanCacheFiles {
 					if entry.Name() == name {
 						parent := budget.Roots[directory]
-						if !info.Mode().IsRegular() || parent == nil || !os.SameFile(parent, visited[directory]) || parent.Mode().Perm() != 0700 {
+						_, _, _, privacyErr := probeFileAuthority(directory, parent, probePrivateDirectory)
+						if !info.Mode().IsRegular() || privacyErr != nil || !os.SameFile(parent, visited[directory]) {
 							return fmt.Errorf("native Vulkan cache is not its exclusive regular file and pinned parent: %s", path)
 						}
 					}
@@ -250,10 +274,10 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				}
 				continue
 			}
-			stat, ok := info.Sys().(*syscall.Stat_t)
 			_, native := budget.NativeFiles[path]
 			ownedSocket := native && info.Mode()&os.ModeSocket != 0
-			if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 || !info.Mode().IsRegular() && !ownedSocket || info.Mode().Perm()&0022 != 0 || info.Size() < 0 {
+			_, links, info, authorityErr := probeFileAuthority(path, info, probeNoForeignWrites)
+			if authorityErr != nil || links != 1 || !info.Mode().IsRegular() && !ownedSocket || info.Size() < 0 {
 				return fmt.Errorf("artifact is not an exclusive owned regular file: %s", path)
 			}
 			current[path] = info
@@ -511,17 +535,21 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if info == nil || !info.Mode().IsRegular() || claim.ExpectedInfo == nil || !os.SameFile(info, claim.ExpectedInfo) || info.Size() != claim.ExpectedInfo.Size() || info.ModTime() != claim.ExpectedInfo.ModTime() || uint64(info.Size()) > prior.MaxFinalBytes || err != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != claim.ExpectedSHA256 {
 				return fmt.Errorf("artifact commit lacks its writer identity/hash or exceeds reservation")
 			}
-			file, err := os.OpenFile(claim.Path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+			file, err := openProbeFileAt(nil, claim.Path, os.O_RDONLY, 0)
 			if err != nil {
 				return err
 			}
 			opened, openErr := file.Stat()
+			if openErr != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+				file.Close()
+				return fmt.Errorf("artifact commit opened identity differs")
+			}
 			hash := sha256.New()
 			count, readErr := io.Copy(hash, io.LimitReader(file, info.Size()+1))
 			after, afterErr := file.Stat()
 			closeErr := file.Close()
 			pathAfter, pathErr := os.Lstat(claim.Path)
-			if openErr != nil || readErr != nil || afterErr != nil || closeErr != nil || pathErr != nil || !os.SameFile(info, opened) || !os.SameFile(info, after) || !os.SameFile(info, pathAfter) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || after.Size() != pathAfter.Size() || after.ModTime() != pathAfter.ModTime() || count != info.Size() || fmt.Sprintf("%x", hash.Sum(nil)) != claim.ExpectedSHA256 {
+			if readErr != nil || afterErr != nil || closeErr != nil || pathErr != nil || !os.SameFile(info, opened) || !os.SameFile(info, after) || !os.SameFile(info, pathAfter) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || after.Size() != pathAfter.Size() || after.ModTime() != pathAfter.ModTime() || count != info.Size() || fmt.Sprintf("%x", hash.Sum(nil)) != claim.ExpectedSHA256 {
 				return fmt.Errorf("artifact commit stable readback differs")
 			}
 			claim.MaxFinalBytes = uint64(info.Size())
@@ -636,8 +664,11 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		if err != nil || resolveErr != nil || resolved != directory || !info.IsDir() || !os.SameFile(prior, info) || prior.Mode() != info.Mode() {
 			return fmt.Errorf("artifact directory authority changed during accounting: %s", directory)
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) {
+		access := probeNoForeignWrites
+		if _, privateRoot := roots[directory]; privateRoot {
+			access = probePrivateDirectory
+		}
+		if _, _, _, err := probeFileAuthority(directory, info, access); err != nil {
 			return fmt.Errorf("artifact directory owner changed during accounting: %s", directory)
 		}
 	}
@@ -667,8 +698,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if err != nil || !os.SameFile(current[settingsTemp], info) || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() < 0 || info.Size() > 1<<20 {
 				return fmt.Errorf("native settings staging identity changed before acknowledgment")
 			}
-			stat, ok := info.Sys().(*syscall.Stat_t)
-			if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 {
+			_, links, _, ownerErr := probeFileAuthority(settingsTemp, info, probeNoForeignWrites)
+			if ownerErr != nil || links != 1 {
 				return fmt.Errorf("native settings staging ownership changed before acknowledgment")
 			}
 			observed[settingsTemp] = info
@@ -678,8 +709,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		if err != nil || !os.SameFile(budget.NativeSettings.Parent, parent) || !parent.IsDir() || parent.Mode().Perm() != 0700 {
 			return fmt.Errorf("native settings parent changed before acknowledgment")
 		}
-		parentStat, ok := parent.Sys().(*syscall.Stat_t)
-		if !ok || parentStat.Uid != uint32(os.Getuid()) {
+		if _, _, _, err := probeFileAuthority(filepath.Dir(settingsPath), parent, probePrivateDirectory); err != nil {
 			return fmt.Errorf("native settings parent owner changed before acknowledgment")
 		}
 	}
@@ -692,8 +722,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		if err != nil || prior == nil || !os.SameFile(prior, info) || prior.Size() != info.Size() || prior.ModTime() != info.ModTime() || prior.Mode() != info.Mode() {
 			return fmt.Errorf("artifact rotation archive changed before acknowledgment")
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 {
+		_, links, _, ownerErr := probeFileAuthority(rotationArchive, info, probeNoForeignWrites)
+		if ownerErr != nil || links != 1 {
 			return fmt.Errorf("artifact rotation archive ownership changed before acknowledgment")
 		}
 	}

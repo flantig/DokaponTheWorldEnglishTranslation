@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// Two bounded process cmdlines can expand under JSON escaping. Stop records do
-// not contain image/UI payloads; this ceiling is reserved per finalizer output.
-const probeFinalizerArtifactBytes uint64 = 16 << 20
-
 // ProbeFramePolicy is an explicit cooperative-run budget, not owner acceptance
 // or a kernel quota. No finite capture-count default substitutes for a full run.
 type ProbeFramePolicy struct {
