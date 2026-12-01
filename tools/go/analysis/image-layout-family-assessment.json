@@ -2,9 +2,9 @@
   "kind": "FAMILY_COMPLETION_ASSESSMENT",
   "family": "image_layout",
   "at": "2026-12-01",
-  "status": "DRAFT_PENDING_REREVIEW",
-  "status_meaning": "This record does not claim Full. It states what is implemented, tested and evidenced after the gap-closure commits, and leaves two explicit pending entries. The family stays partial in the roadmap until the final re-review and the F173 re-derivation are recorded here and the promotion edit is made separately.",
-  "author_note": "Written by the implementing agent, not by an independent reviewer. The two prior assessments are recorded as their verdicts and gaps were relayed to this author; their full texts were not available here.",
+  "status": "ASSESSED_FULL_UNDER_AMENDED_05_WITH_EXPLICIT_LIMITS",
+  "status_meaning": "Rows .01 to .05 are proven under the amended .05 wording, the active coherence duty is enforced, and row .06 stays a zero-credit reviewed disposition. The final independent re-review and the F173 re-derivation are recorded below. This record recommends Full; the roadmap edit that applies it is separate.",
+  "author_note": "Written by the implementing agent. The two prior assessments and the final re-review are recorded as their verdicts and findings were relayed to this author; their full texts were not available here. The F173 results are the author's own reproduction.",
   "source_binding": {
     "branch": "work/image-layout-guards",
     "base": "e78a3e0c53146d9b49b1cb0d94dff038db77e5ff",
@@ -20,6 +20,10 @@
       {
         "sha": "7e98977",
         "subject": "Publish the dated image-layout receipts redacted and record current dry runs"
+      },
+      {
+        "sha": "7f1c8a2",
+        "subject": "Draft the image-layout family assessment and record the .05 amendment"
       }
     ],
     "pins": "See the pins object at the end of this record; every sha256 was computed at the tip that adds this file."
@@ -117,25 +121,34 @@
     },
     {
       "id": "image_layout.05",
-      "duty_as_amended": "Enforce source-qualified declared landing ownership and reservations for the sole F173 placement; no ownership derivation and no general cave allocator.",
-      "amendment": "analysis/image-layout-05-scope-amendment.json (owner decision 2026-12-01; not yet applied to the roadmap)",
-      "what_is_proven": "One 216-byte F173 placement, by recipe declaration and a document derivation recorded in evidence/name-policy-replay-proof.json. Go refuses targets outside declared landing ranges and protects reserved consumer spans.",
-      "what_is_not": "Go does not derive ownership. The append cursor is the zero-byte trim of the blob (patch.go:2449) raised by declared read spans (patch.go:1424). The original review is lost; only sha256 689bf5e6 survives.",
-      "f173_rederivation": {
-        "status": "PENDING",
-        "expected": "A committed, reproducible re-derivation by a fresh independent reviewer.",
-        "artifact": null,
-        "result": null
-      }
+      "duty_as_amended": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",
+      "amendment": "analysis/image-layout-05-scope-amendment.json (owner decisions of 2026-12-01, version 2, ready to apply)",
+      "what_is_proven": "The 216-byte F173 landing was zero and unreferenced in the PRE image, holds exactly the profile bytes in the POST image, and sits directly above the F168 span and the padded earlier highwater. Shown by evidence/image-layout-f173-ownership-rederivation.json and its script.",
+      "what_go_enforces_for_f173": "Only the guarded_words entry: the 216 expected old bytes and the full source and output pins. No landing range, no reservation, nothing about the earlier append or F168.",
+      "what_is_not": "Go does not derive ownership and has no placement-specific landing enforcement for F173. The landing range and reservation refusals apply to stream_append tables only. The append cursor is the zero-byte trim of the blob (patch.go:2449) raised by declared read spans (patch.go:1424). The original review is lost; only sha256 689bf5e6 survives.",
+      "correction_of_the_draft": "The draft of this record said Go enforced declared landing ownership and reservations for F173. That was wrong and is replaced here. The accepted contract text also reads as if 624 declared bytes were a landing range; they are the total of the 11 public F172 and F173 records, of which 216 bytes are the new F173 payload."
     }
   ],
   "row_05": {
     "f173_rederivation": {
-      "status": "PENDING",
-      "artifact": null,
-      "reviewer": null,
-      "result": null,
-      "blocks_promotion": true
+      "status": "DONE",
+      "verdict": "PARTIALLY RE-DERIVED",
+      "reviewer_confidence": "About 80% that byte-level ownership holds.",
+      "artifact": "evidence/image-layout-f173-ownership-rederivation.json",
+      "script": "evidence/image-layout-f173-ownership-rederivation.sh",
+      "reproduced_by_author": "Yes, in full. One path differed from the reviewer report; hashes and values matched.",
+      "holds": [
+        "Span zero in PRE, exact profile bytes in POST",
+        "No pointer-shaped reference in PRE; in POST only the F168 consumer, the F173 wrapper and the payload map",
+        "Contiguous above the F168 span and the padded PRE highwater"
+      ],
+      "not_shown": [
+        "The lost scratch reports",
+        "The label F19 for the earlier append",
+        "A global reader census: no consumer was found, which is weaker than none exists"
+      ],
+      "go_enforcement_finding": "Go enforces nothing specific to F173.",
+      "blocks_promotion": false
     }
   },
   "row_06": {
@@ -163,6 +176,7 @@
       "Reproduction of the executable from a frozen compiled bundle."
     ],
     "out_of_scope_or_follow_up": [
+      "Tracked follow-up: declare the F173 landing and its neighbouring reservations in recipe data so that Go refuses out-of-range or overlapping placements. Until then Go enforces nothing specific to F173, and the .05 wording says so.",
       "No widen-window operation exists in the build. recipes/bootstrap/consumer-stage/consumer-install.json can express the window words through its window_bytes and window_shift values, but build-current.sh does not use it. Until a reviewed recipe widens the window, growth beyond it is refused.",
       "No Go check that the game never references ZERO.BIN by name. Go checks only the record identity at the declared offset (patch.go:2567).",
       "The one-command build reproduces image 49ab69ac. The shipping image is 58c7d2a9.",
@@ -171,7 +185,8 @@
       "The dated receipts bind to older source and are published with home paths redacted.",
       "Historical recipe copies under evidence/ lack seek sites and would be refused if replayed.",
       "Eleven source images pinned by initialized tables are unverifiable because they no longer exist.",
-      "78 other evidence and analysis paths cited by evidence/go-coverage.json for other families remain unpublished."
+      "78 other evidence and analysis paths cited by evidence/go-coverage.json for other families remain unpublished.",
+      "Seek sites are not adjacency checked, no row covers a wrongly shaped seek word, and the allocation to loader composition is asserted only in a test."
     ]
   },
   "prior_independent_assessments": {
@@ -186,7 +201,7 @@
         {
           "id": "G1",
           "gap": "Evidence files cited by the ledger were missing from the published repository; the .05 review was lost.",
-          "disposition": "Closed for the ten allocation and capacity receipts: published redacted in 7e98977 with an index. The .05 review remains lost; handled by the .05 amendment and the pending re-derivation."
+          "disposition": "Closed for the ten allocation and capacity receipts: published redacted in 7e98977 with an index. The .05 review remains lost; it is replaced by the committed re-derivation."
         },
         {
           "id": "G2",
@@ -206,7 +221,7 @@
         {
           "id": "G5",
           "gap": "image_layout.05 was document-only for one placement, and the cursor uses zero-byte trim.",
-          "disposition": "Scoped by owner amendment: the row now claims enforcement of declared ownership and reservations only. Re-derivation pending. No code change."
+          "disposition": "Scoped by owner amendment in two steps. The row now claims a committed byte-level ownership derivation plus guarded old bytes and image pins, and states that Go has no placement-specific landing enforcement. The re-derivation is committed. No code change; Go enforcement is a tracked follow-up."
         },
         {
           "id": "G6",
@@ -256,19 +271,43 @@
   },
   "independent_reviews": {
     "final_rereview": {
-      "status": "PENDING",
-      "scope": "Fresh independent review of commits 4ae674e and 26b517c and of this record.",
-      "reviewer": null,
-      "findings": null,
-      "dispositions": null,
-      "blocks_promotion": true
+      "status": "DONE",
+      "date": "2026-12-01",
+      "reviewer": "A fresh independent reviewer, as relayed by the coordinating session; the full review text is not held by this author.",
+      "scope": "Part A: commits 4ae674e and 26b517c. Part B: F173 ownership.",
+      "part_a": {
+        "verdict": "SOUND WITH ISSUES (all minor)",
+        "confidence": "About 90%",
+        "confirmed": [
+          "The seek words against real machine code on 7 modded images",
+          "The blob start derivation",
+          "The exclusive window comparison",
+          "Each guard is load-bearing under the reviewer's own three mutations; refusing at equality breaks TestPilotHistoricalGoldenBytes"
+        ],
+        "minor_issues_kept_as_known_limits": [
+          "Seek sites are shape and value checked, not adjacency checked. The existing loader sites are treated the same way.",
+          "The equality-passes case is covered only by the 18-second golden test.",
+          "No row covers a wrongly shaped seek word.",
+          "The allocation to loader composition is asserted in a test, not at runtime, and borrows the site addresses from the growth recipe."
+        ]
+      },
+      "part_b": {
+        "verdict": "PARTIALLY RE-DERIVED",
+        "confidence": "About 80%",
+        "see": "row_05.f173_rederivation"
+      },
+      "dispositions": "No code change was requested. The minor issues are recorded as limits. The Part B finding changed the .05 wording and added a tracked follow-up.",
+      "blocks_promotion": false
     }
   },
   "first_full_with_credit0_row": {
     "applies_only_after_promotion": true,
-    "owner_decision": "2026-12-01: Close the gaps, then promote, after two independent assessments.",
     "meaning": "If promoted, image_layout would be the first Full family carrying a credit-0 row. Full would mean rows .01 to .05 proven plus the active coherence duty; row .06 stays visible at zero credit and the family checklist stays at 5 of 6.",
-    "rule_note": "The roadmap scoring rule says checklist arithmetic and scope amendment never automatically promote a family. A promotion here would rest on the independent assessments and the explicit owner decision, not on arithmetic."
+    "rule_note": "The roadmap scoring rule says checklist arithmetic and scope amendment never automatically promote a family. A promotion here would rest on the independent assessments and the explicit owner decision, not on arithmetic.",
+    "owner_decisions": [
+      "2026-12-01: Close the gaps, then promote, after two independent assessments.",
+      "2026-12-01: Both: commit the byte-level proof now and promote on the truthful wording, then add Go enforcement afterwards as a tracked follow-up that would let the wording be strengthened later."
+    ]
   },
   "verification_performed": {
     "tests": "All tests outside TestProbe, TestProbeLifecycle/storage, and the probe tests outside TestProbeLifecycle passed at 26b517c. TestProbeLifecycle as a whole and the race suite were not run.",
@@ -276,32 +315,38 @@
     "dry_runs": "evidence/image-layout-current-dry-run.json"
   },
   "not_claimed": [
-    "Full family status",
     "Runtime, emulator or gameplay behaviour",
     "Historical script retirement or code reduction",
     "Verification of source images that no longer exist",
-    "A fresh full-image application"
+    "A fresh full-image application",
+    "Go enforcement of the F173 landing",
+    "That no reader of the F173 span exists beyond those found"
   ],
   "pins": {
+    "analysis/current-tooling-scope-v3.json": "b2aeb6bc06c9396797b4c5b029abe887fda766544d33b9c8eb42728c28d51aa0",
+    "analysis/image-layout-05-scope-amendment.json": "53a0d76bce1b5e6e4dab3c4b178c8a1468ac90bbb64906735d8a95601e4d4965",
+    "analysis/retired-static-elf-design.json": "d9144484a62dd24eac7f38de1a3fdf1c119aba6afb3ccad789c98d6df833f8f2",
+    "build-current.sh": "441491872f9c6130e6dc37c067801acd8d76ec2e58087464909be1b8aa56c8a0",
+    "evidence/image-layout-current-dry-run.json": "c1511488145d4a7a30b4b836e8c308265804d366383ccac15de3410f439d271f",
+    "evidence/image-layout-f173-ownership-rederivation.json": "fb1a1679680a32768b71993ee484cf74baa7add958ecad0d4cd94affb4ab5b2b",
+    "evidence/image-layout-f173-ownership-rederivation.sh": "9dd62bf369a6e63584d09dab414c175fd6a88552044cc8f83d02332a6b7a25ef",
+    "evidence/image-layout-published-receipts.json": "d6410b4e485287d4b113eb1d1e65ab2fb69dedf213a7b139135c212aba98bb47",
+    "evidence/name-policy-replay-proof.json": "19e9ea3d29b1a3667becfb676d8d5721249f96a98f9e4aa582d20a8c7cd8f2bf",
     "patch.go": "a25a87918e85fe729f91bbdc7dd2616ba85925cecec7c645c18a1cb6d857f961",
     "patch_test.go": "3dec03976d512997c3fbb5a32ae951f4bd3591cc05e9ffe4335ee0f8cb4e621a",
-    "recipe_types.go": "c829a55f2d1e929a40b0a0ed03f5a5dab2440426f48713766051fc68d84d5aba",
     "probe_lifecycle_test.go": "5c1a30ab6f40952993800c529c6ffe4446f5a895d0d5e55e27c50ac7f3e86aba",
-    "recipes/capacity/initialized-growth.json": "12a2e4cacfc0a536b87dded296ad975eb092ed688fb17a3cb898400f328eefad",
-    "recipes/bootstrap/allocation.json": "f66f46d4b0ef6a890967d91bb4b20f5f23a72682397342e64895eee77f81432a",
-    "recipes/code/loader-code.json": "c7d9ecef16b94b8986741d33f5843a9674f12576f4ef99bb2724c8b387190bbd",
-    "recipes/bootstrap/consumer-stage/consumer-install.json": "33f0c2ec54b47b47bab68bd0353e7172dbfe75eb1934c202ac8dc2aed04e616d",
-    "testdata/initialized-growth.json": "27e881b599c3183bf2993880504b0d55d7c5e6ad8355ddb4dadee974b54e2638",
-    "testdata/allocation.json": "4051cad15378a487040da023a10c1d7591559b61f2b50a799c06e86023f34519",
-    "testdata/runtime-tables.json": "2789a831335093b5aab00f96aae996e2b795dbd8f3318b317c4b1cca13594874",
-    "testdata/probe-capacity.json": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",
     "profiles/probe/observations.json": "81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc",
-    "build-current.sh": "441491872f9c6130e6dc37c067801acd8d76ec2e58087464909be1b8aa56c8a0",
-    "evidence/name-policy-replay-proof.json": "19e9ea3d29b1a3667becfb676d8d5721249f96a98f9e4aa582d20a8c7cd8f2bf",
-    "evidence/image-layout-current-dry-run.json": "c1511488145d4a7a30b4b836e8c308265804d366383ccac15de3410f439d271f",
-    "evidence/image-layout-published-receipts.json": "d6410b4e485287d4b113eb1d1e65ab2fb69dedf213a7b139135c212aba98bb47",
-    "analysis/current-tooling-scope-v3.json": "b2aeb6bc06c9396797b4c5b029abe887fda766544d33b9c8eb42728c28d51aa0",
-    "analysis/retired-static-elf-design.json": "d9144484a62dd24eac7f38de1a3fdf1c119aba6afb3ccad789c98d6df833f8f2",
-    "analysis/image-layout-05-scope-amendment.json": "1c2dffa41293c15fa231379b45abc2189d79a695e98a0987330627faca416a61"
-  }
+    "recipes/bootstrap/allocation.json": "f66f46d4b0ef6a890967d91bb4b20f5f23a72682397342e64895eee77f81432a",
+    "recipes/bootstrap/consumer-stage/consumer-install.json": "33f0c2ec54b47b47bab68bd0353e7172dbfe75eb1934c202ac8dc2aed04e616d",
+    "recipes/capacity/initialized-growth.json": "12a2e4cacfc0a536b87dded296ad975eb092ed688fb17a3cb898400f328eefad",
+    "recipes/code/loader-code.json": "c7d9ecef16b94b8986741d33f5843a9674f12576f4ef99bb2724c8b387190bbd",
+    "recipes/layout/name-policy-2026-10-22-sent.json": "9dc0d0c41dbdcf5877c9e788acca497d0bbabe3c09b6cbdeeb04e87ee6d08ba6",
+    "recipe_types.go": "c829a55f2d1e929a40b0a0ed03f5a5dab2440426f48713766051fc68d84d5aba",
+    "testdata/allocation.json": "4051cad15378a487040da023a10c1d7591559b61f2b50a799c06e86023f34519",
+    "testdata/initialized-growth.json": "27e881b599c3183bf2993880504b0d55d7c5e6ad8355ddb4dadee974b54e2638",
+    "testdata/probe-capacity.json": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",
+    "testdata/runtime-tables.json": "2789a831335093b5aab00f96aae996e2b795dbd8f3318b317c4b1cca13594874"
+  },
+  "recommendation": "FULL",
+  "reviewer_bottom_line": "A Full is defensible only with the evidence committed and the .05 wording matched to it. The commit that finalizes this record does both."
 }
