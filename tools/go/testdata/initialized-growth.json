@@ -103,6 +103,16 @@
       "hex": "40010e24"
     },
     {
+      "label": "word at VMA0x399b78",
+      "offset": 3380216,
+      "hex": "0000043c"
+    },
+    {
+      "label": "word at VMA0x399b7c",
+      "offset": 3380220,
+      "hex": "b3098434"
+    },
+    {
       "label": "word at VMA0x4db4a0",
       "offset": 4697376,
       "hex": "1000093c"
@@ -148,5 +158,5 @@
       "hex": "021d0100"
     }
   ],
-  "bounded_fixture": "PVD, directory records and13loader/windowwords captured readonly fromsource817962e211e7d17fa2d04383c3b698a275ee41e114900743bf1fceca554226c3 understableidentity. RemainingELF/blob bytesare syntheticzero andtailis0xcc. This6MiBreader supportsproduction arithmetic/state/guards, notfullsourcehash/copy evidence."
+  "bounded_fixture": "PVD, directory records and13loader/window plus2 loader-seek words captured readonly fromsource817962e211e7d17fa2d04383c3b698a275ee41e114900743bf1fceca554226c3 understableidentity. RemainingELF/blob bytesare syntheticzero andtailis0xcc. This6MiBreader supportsproduction arithmetic/state/guards, notfullsourcehash/copy evidence."
 }

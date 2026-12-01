@@ -197,6 +197,15 @@ func fixture(t *testing.T, operation string) (Recipes, Registry, []byte, []byte)
 			copy(image[0x11000:0x12000], bytes.Repeat([]byte{0xcc}, 4096))
 			recipes.Operation, recipes.ISOELFOffset, recipes.Entries = "stream_grow", "0x10000", nil
 			recipes.Growth = &Growth{FromSectors: 1, ToSectors: 3, LoaderRange: AddressRange{Start: "0x10", End: "0x44"}}
+			// Growth needs an 8 KiB window for its three-sector target and a loader seek to blob LBA 33.
+			recipes.Stream.SeekLSNVMAs = []string{"0x48", "0x4c"}
+			binary.LittleEndian.PutUint32(image[0x10048:], 0x3c040000)
+			binary.LittleEndian.PutUint32(image[0x1004c:], 0x34840021)
+			for vma := range recipes.Stream.WindowSRLWords {
+				site, _ := number(vma)
+				recipes.Stream.WindowSRLWords[vma] = "0x00084b42"
+				binary.LittleEndian.PutUint32(image[0x10000+site:], 0x00084b42)
+			}
 			recipes.Stream.ELFRecordOffset, recipes.Stream.ZeroRecordOffset, recipes.Stream.ZeroEnd = "0x8844", "0x8872", "0x20000"
 			copy(image[0x8000:], []byte{1, 'C', 'D', '0', '0', '1', 1})
 			binary.LittleEndian.PutUint32(image[0x8050:], 64)
@@ -231,6 +240,7 @@ func fixture(t *testing.T, operation string) (Recipes, Registry, []byte, []byte)
 			recipes.Operation = operation
 			recipes.Growth = &Growth{ToSectors: 3}
 			recipes.Stream.LoaderVMAs, recipes.Stream.WindowLUIVMAs, recipes.Stream.WindowSRLWords = nil, nil, nil
+			recipes.Stream.SeekLSNVMAs = nil
 			recipes.Stream.AllowedPointers, recipes.Stream.AllowedLandings = nil, nil
 			for offset, value := range map[int]uint32{0x884e: 0x310, 0x8874: 33, 0x887c: 0xf800} {
 				binary.LittleEndian.PutUint32(image[offset:], value)
@@ -298,6 +308,18 @@ func TestPlanAndCopy(t *testing.T) {
 		state, err := inspect(file, nil, &profile)
 		if err != nil || state.BlobOffset != 4096 || state.Capacity != 2048 || state.BlobUsed != 6 || state.BlobCursor != 16 || fmt.Sprintf("%x", sha256.Sum256(state.Blob)) != "897dcc8b23187aaa661a363a464c52d3476b9e8f0c13dd949810eb53d1b1a73b" {
 			t.Fatalf("read-only capacity tuple: %+v %v", state, err)
+		}
+		// A declared seek LSN must name the blob's own sector even without growth.
+		seekStream, seekProfile, seekImage := stream, profile, slices.Clone(image)
+		seekStream.SeekLSNVMAs, seekProfile.Stream = []string{"0x48", "0x4c"}, &seekStream
+		binary.LittleEndian.PutUint32(seekImage[0x848:], 0x3c040000)
+		binary.LittleEndian.PutUint32(seekImage[0x84c:], 0x34840002)
+		if _, err := inspect(bytes.NewReader(seekImage), nil, &seekProfile); err != nil {
+			t.Fatal("declared seek LSN at the blob sector refused", err)
+		}
+		seekImage[0x84c] = 3
+		if _, err := inspect(bytes.NewReader(seekImage), nil, &seekProfile); err == nil || err.Error() != "loader seek LSN disagrees with stream blob position" {
+			t.Fatal("declared seek LSN away from the blob sector", err)
 		}
 		ordinary := original
 		ordinary.Stream = &stream
@@ -3387,15 +3409,29 @@ func TestPlanRefusals(t *testing.T) {
 		})
 	}
 	for _, operation := range []string{"stream_grow", "stream_allocate"} {
-		for _, mutation := range []string{"missing growth", "bootstrap", "equal target", "shrink", "signed target", "no margin", "entries", "layout", "mixed tables", "no source", "bad scan range", "omitted loader site", "stray LUI", "stray ORI", "stray ADDIU", "future loader", "torn disc", "oversized disc", "bad PVD", "bad block endian", "short root", "not directory root", "bad record length", "bad name length", "bad record endian", "bad sequence endian", "bad name identity", "missing allocation record", "nested extent overlap", "margin overlap", "extent outside source", "directory alias", "interleaved", "multiextent", "record padding", "duplicate name", "stale operand done", "bad self reference", "bad parent reference", "special file", "missing self", "volume endian", "volume size", "path size endian", "missing path table", "path outside volume", "path table overlap", "optional path overlap", "nonzero padding", "claimed padding", "readiness fields"} {
-			if operation == "stream_allocate" && slices.Contains([]string{"signed target", "no margin", "omitted loader site", "stray LUI", "stray ORI", "stray ADDIU", "future loader", "stale operand done", "margin overlap", "optional path overlap"}, mutation) {
+		for _, mutation := range []string{"missing growth", "bootstrap", "equal target", "shrink", "signed target", "no margin", "entries", "layout", "mixed tables", "no source", "bad scan range", "omitted loader site", "stray LUI", "stray ORI", "stray ADDIU", "future loader", "torn disc", "oversized disc", "bad PVD", "bad block endian", "short root", "not directory root", "bad record length", "bad name length", "bad record endian", "bad sequence endian", "bad name identity", "missing allocation record", "nested extent overlap", "margin overlap", "extent outside source", "directory alias", "interleaved", "multiextent", "record padding", "duplicate name", "stale operand done", "bad self reference", "bad parent reference", "special file", "missing self", "volume endian", "volume size", "path size endian", "missing path table", "path outside volume", "path table overlap", "optional path overlap", "nonzero padding", "claimed padding", "readiness fields", "window below target", "seek LSN mismatch", "missing seek sites", "duplicate seek site", "seek sites on stream_allocate"} {
+			if operation == "stream_allocate" && slices.Contains([]string{"signed target", "no margin", "omitted loader site", "stray LUI", "stray ORI", "stray ADDIU", "future loader", "stale operand done", "margin overlap", "optional path overlap", "window below target", "seek LSN mismatch", "missing seek sites", "duplicate seek site"}, mutation) || operation == "stream_grow" && mutation == "seek sites on stream_allocate" {
 				continue
 			}
 			t.Run(operation+"/"+mutation, func(t *testing.T) {
 				r, reg, glyphs, image := fixture(t, operation)
+				// Guards that share a failure path with older rows pin their own message.
+				message := map[string]string{"window below target": "growth exceeds translation window", "seek LSN mismatch": "loader seek LSN disagrees with stream blob position", "missing seek sites": "loader seek LSN needs both sites, and growth requires them", "duplicate seek site": "invalid loader seek LSN site", "seek sites on stream_allocate": "disc-only initialization forbids loader/window/consumer readiness data"}[mutation]
 				tables := []Recipes{r}
 				reader := io.ReaderAt(bytes.NewReader(image))
 				switch mutation {
+				case "window below target":
+					for vma := 0x28; vma <= 0x40; vma += 4 {
+						binary.LittleEndian.PutUint32(image[0x10000+vma:], 0x00084b02)
+					}
+				case "seek LSN mismatch":
+					binary.LittleEndian.PutUint32(image[0x1004c:], 0x34840022)
+				case "missing seek sites":
+					r.Stream.SeekLSNVMAs = nil
+				case "duplicate seek site":
+					r.Stream.SeekLSNVMAs = []string{"0x48", "0x20"}
+				case "seek sites on stream_allocate":
+					r.Stream.SeekLSNVMAs = []string{"0x48", "0x4c"}
 				case "nonzero padding":
 					image[0x10310] = 1
 				case "claimed padding":
@@ -3534,8 +3570,8 @@ func TestPlanRefusals(t *testing.T) {
 				}
 				r.SourceSHA256 = fmt.Sprintf("%x", sha256.Sum256(image))
 				tables[0] = r
-				if _, err := plan(tables, reg, glyphs, reader); err == nil {
-					t.Fatalf("accepted invalid growth %s", mutation)
+				if _, err := plan(tables, reg, glyphs, reader); err == nil || message != "" && err.Error() != message {
+					t.Fatalf("accepted invalid growth %s: %v", mutation, err)
 				}
 				dir := t.TempDir()
 				path, output := filepath.Join(dir, "source.iso"), filepath.Join(dir, "refused.iso")
@@ -20646,7 +20682,7 @@ func TestPilotHistoricalGoldenBytes(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if r.SourceSHA256 != reference.SourceSHA256 || r.SourceSize != reference.SourceSize || r.GlyphmapSHA256 != reference.GlyphmapSHA256 || r.Growth == nil || *r.Growth != reference.Growth || len(reference.ExpectedEdits) != metadataCount || len(reference.SourceBlocks) != 18 {
+			if r.SourceSHA256 != reference.SourceSHA256 || r.SourceSize != reference.SourceSize || r.GlyphmapSHA256 != reference.GlyphmapSHA256 || r.Growth == nil || *r.Growth != reference.Growth || len(reference.ExpectedEdits) != metadataCount || len(reference.SourceBlocks) != 20 {
 				t.Fatal("production growth recipe/reference identity differs")
 			}
 			image := make([]byte, reference.ZeroTail.Offset+int64(reference.ZeroTail.Length))
@@ -20683,6 +20719,37 @@ func TestPilotHistoricalGoldenBytes(t *testing.T) {
 				edit := edits[i]
 				if edit.Offset != gold.Offset || edit.Operation != "stream_capacity" || hex.EncodeToString(edit.Old) != gold.Old || hex.EncodeToString(edit.New) != gold.New {
 					t.Fatalf("production growth metadata differs at%#x", gold.Offset)
+				}
+			}
+			if r.Operation == "stream_allocate" {
+				// The one-command build composes this allocation with the loader words that write the
+				// seek LSN constant; no planner compares it with the blob sector allocation decides.
+				data, err := os.ReadFile("recipes/code/loader-code.json")
+				var loaderWords Recipes
+				if err != nil || json.Unmarshal(data, &loaderWords) != nil {
+					t.Fatal("production loader table unreadable", err)
+				}
+				loaderWords.GlyphmapSHA256 = r.GlyphmapSHA256
+				base, _ := number(r.ISOELFOffset)
+				delta, _ := number(r.ELFVMADelta)
+				pristine := slices.Clone(image)
+				for vma, entry := range loaderWords.Entries {
+					at, _ := number(vma)
+					clear(pristine[base+at-delta:][:len(entry.ExpectedHex)/2])
+				}
+				composed, err := plan([]Recipes{r, loaderWords}, Registry{}, glyphs, bytes.NewReader(pristine))
+				var seek []uint32
+				for _, vma := range []uint64{0x399b78, 0x399b7c} {
+					at := int64(base + vma - delta)
+					for _, edit := range composed {
+						if edit.Operation == "guarded_words" && edit.Offset <= at && at+4 <= edit.Offset+int64(len(edit.New)) {
+							seek = append(seek, binary.LittleEndian.Uint32(edit.New[at-edit.Offset:]))
+						}
+					}
+				}
+				zeroLBA := uint64(binary.LittleEndian.Uint32(edits[0].New))
+				if err != nil || len(seek) != 2 || seek[0]>>16 != 0x3c04 || seek[1]>>16 != 0x3484 || uint64(seek[0]&0xffff)<<16|uint64(seek[1]&0xffff) != zeroLBA-uint64(r.Growth.ToSectors) {
+					t.Fatalf("production loader seek LSN %x differs from allocated blob sector %d: %v", seek, zeroLBA-uint64(r.Growth.ToSectors), err)
 				}
 			}
 			if reference.Padding.Length != 0 {

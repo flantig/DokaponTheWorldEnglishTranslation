@@ -2015,7 +2015,7 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 			return Inspection{}, fmt.Errorf("capacity observation requires its initialized source profile")
 		}
 		stream := recipes.Stream
-		allowedStream := &Stream{RetailELFSize: stream.RetailELFSize, ELFRecordOffset: stream.ELFRecordOffset, ZeroRecordOffset: stream.ZeroRecordOffset, ZeroEnd: stream.ZeroEnd, LoaderVMAs: stream.LoaderVMAs, WindowLUIVMAs: stream.WindowLUIVMAs, WindowSRLWords: stream.WindowSRLWords}
+		allowedStream := &Stream{RetailELFSize: stream.RetailELFSize, ELFRecordOffset: stream.ELFRecordOffset, ZeroRecordOffset: stream.ZeroRecordOffset, ZeroEnd: stream.ZeroEnd, LoaderVMAs: stream.LoaderVMAs, WindowLUIVMAs: stream.WindowLUIVMAs, WindowSRLWords: stream.WindowSRLWords, SeekLSNVMAs: stream.SeekLSNVMAs}
 		allowed := Recipes{Operation: "stream_capacity_observation", SourceSize: recipes.SourceSize, SourceSHA256: recipes.SourceSHA256, Evidence: recipes.Evidence, ISOELFOffset: recipes.ISOELFOffset, ELFVMADelta: recipes.ELFVMADelta, Stream: allowedStream}
 		pin, pinErr := hex.DecodeString(recipes.SourceSHA256)
 		if image == nil || len(edits) != 0 || !reflect.DeepEqual(*recipes, allowed) || recipes.Evidence == "" || pinErr != nil || len(pin) != sha256.Size {
@@ -2290,11 +2290,13 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 				return Inspection{}, fmt.Errorf("incomplete initialized stream profile")
 			}
 			if allocationOnly {
-				if recipes.Growth == nil || recipes.Growth.FromSectors != 0 || recipes.Growth.LoaderRange != (AddressRange{}) || recipes.Layout != nil || len(profile.LoaderVMAs)+len(profile.WindowLUIVMAs)+len(profile.WindowSRLWords)+len(profile.AllowedPointers)+len(profile.AllowedLandings) != 0 {
+				if recipes.Growth == nil || recipes.Growth.FromSectors != 0 || recipes.Growth.LoaderRange != (AddressRange{}) || recipes.Layout != nil || len(profile.LoaderVMAs)+len(profile.WindowLUIVMAs)+len(profile.WindowSRLWords)+len(profile.SeekLSNVMAs)+len(profile.AllowedPointers)+len(profile.AllowedLandings) != 0 {
 					return Inspection{}, fmt.Errorf("disc-only initialization forbids loader/window/consumer readiness data")
 				}
 			} else if len(profile.LoaderVMAs) != 4 || len(profile.WindowLUIVMAs) != 2 || len(profile.WindowSRLWords) != 7 {
 				return Inspection{}, fmt.Errorf("incomplete initialized stream profile")
+			} else if len(profile.SeekLSNVMAs) != 2 && (recipes.Growth != nil || len(profile.SeekLSNVMAs) != 0) {
+				return Inspection{}, fmt.Errorf("loader seek LSN needs both sites, and growth requires them")
 			}
 			base, err := number(recipes.ISOELFOffset)
 			if err != nil || base%2048 != 0 || profile.RetailELFSize <= 0 || profile.RetailELFSize%4 != 0 || profile.RetailELFSize > recipes.SourceSize || base > uint64(recipes.SourceSize-profile.RetailELFSize) {
@@ -2376,6 +2378,7 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 					return Inspection{}, err
 				}
 				readinessSites := make(map[uint64]bool)
+				window := int64(1) << 32
 				var shifts []string
 				for vma := range profile.WindowSRLWords {
 					shifts = append(shifts, vma)
@@ -2395,15 +2398,17 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 						if word>>16 != 0x3c09 || word&0xffff == 0 {
 							return Inspection{}, fmt.Errorf("invalid translation-window LUI")
 						}
-						result.Capacity = min(result.Capacity, int64(word&0xffff)<<16)
+						// The following ORI is ignored: a nonzero low half only enlarges the true window, so this bound is conservative.
+						window = min(window, int64(word&0xffff)<<16)
 					default:
 						expected, err := number(profile.WindowSRLWords[text])
 						if err != nil || word>>21 != 0 || word&0x3f != 2 || word>>16&31 == 0 || word>>11&31 == 0 || uint64(word)&0xfffff83f != expected&0xfffff83f {
 							return Inspection{}, fmt.Errorf("invalid translation-window shift")
 						}
-						result.Capacity = min(result.Capacity, int64(1)<<((word>>6)&31))
+						window = min(window, int64(1)<<((word>>6)&31))
 					}
 				}
+				result.Capacity = min(result.Capacity, window)
 				sectors := loader[2] & 0xffff
 				if loader[0]>>16 != 0x3c05 || loader[1]>>16 != 0x34a5 || loader[2]>>16 != 0x240e || loader[2] != loader[3] || sectors == 0 || sectors > 0x7fff || (uint64(loader[0]&0xffff)<<16|uint64(loader[1]&0xffff)) != uint64(sectors)*2048 || sentinelBase+uint64(sectors)*2048 > 1<<32 {
 					return Inspection{}, fmt.Errorf("inconsistent initialized loader/allocation")
@@ -2411,10 +2416,28 @@ func inspect(image io.ReaderAt, edits []Edit, recipes *Recipes) (Inspection, err
 				if recipes.Growth == nil && uint64(sectors)*2048 != blobEnd-blobStart {
 					return Inspection{}, fmt.Errorf("inconsistent initialized loader/allocation")
 				}
+				// Declared seek sites prove the loader reads the sector where this disc places the blob.
+				// An ADDIU low half fails the ORI shape check, which is the safe direction.
+				var seek []uint32
+				for _, text := range profile.SeekLSNVMAs {
+					vma, err := number(text)
+					if err != nil || readinessSites[vma] || vma < delta || vma%4 != 0 || vma-delta > uint64(len(result.ELF))-4 {
+						return Inspection{}, fmt.Errorf("invalid loader seek LSN site")
+					}
+					readinessSites[vma] = true
+					seek = append(seek, binary.LittleEndian.Uint32(result.ELF[vma-delta:]))
+				}
+				if len(seek) == 2 && (seek[0]>>16 != 0x3c04 || seek[1]>>16 != 0x3484 || (uint64(seek[0]&0xffff)<<16|uint64(seek[1]&0xffff))*2048 != blobStart) {
+					return Inspection{}, fmt.Errorf("loader seek LSN disagrees with stream blob position")
+				}
 				if growth := recipes.Growth; growth != nil {
 					from, to, disc := uint64(growth.FromSectors), uint64(growth.ToSectors), (blobEnd-blobStart)/2048
 					if (uint64(sectors) != from && uint64(sectors) != to) || uint64(sectors) > disc {
 						return Inspection{}, fmt.Errorf("unsupported initialized growth state")
+					}
+					// Equality passes: a blob that exactly fills the window keeps every byte translatable.
+					if to*2048 > uint64(window) {
+						return Inspection{}, fmt.Errorf("growth exceeds translation window")
 					}
 				}
 				result.Capacity = min(result.Capacity, int64(sectors)*2048)

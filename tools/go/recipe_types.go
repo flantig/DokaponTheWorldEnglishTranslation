@@ -127,6 +127,7 @@ type Stream struct {
 	LoaderVMAs       []string          `json:"loader_vmas"`
 	WindowLUIVMAs    []string          `json:"window_lui_vmas"`
 	WindowSRLWords   map[string]string `json:"window_srl_words"`
+	SeekLSNVMAs      []string          `json:"seek_lsn_vmas,omitempty"`
 	AllowedPointers  []AddressRange    `json:"allowed_pointers"`
 	AllowedLandings  []AddressRange    `json:"allowed_landings"`
 }
