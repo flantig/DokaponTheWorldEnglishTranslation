@@ -735,6 +735,13 @@
       "source": "Historical script SHA-256 017edb5f58ba708839fd8e623769b357e3469273f34cb404922382e545067a87. The 14 payload digests were checked against generated/explainer-specs/batch_e.json (SHA-256 cefaa19d90b8f706cfcdbf4671064311c08dba7593ec989c58b94b4bf9157d24). Twelve source payloads match the historical preconditions. win_fw and win_w match only the catalogue's separately qualified cache reconstructions.",
       "retained": "The historical executor still owns full-ISO baseline and emulator guards, batch-wide preflight, backup selection, CMB placement and per-member ISO readback. The independent race reference, the two differing input payloads and the remaining source-cache lineage limits preclude a full historical transaction claim."
     },
+    "tools/make_weekday_labels_png.py": {
+      "status": "partial behavior or reference evidence only",
+      "coverage": "The shared bitmap-font renderer reproduces the five HUD labels ALL, CLOSED, SALE, JOBS and SHOP on the original 512 by 512 win_p texture. Running the historical script on the exported source PNG and decoding both outputs gave identical 1,048,576-byte RGBA rasters, SHA-256 c4b239ea67bf0b21f1d97b2e9c999d66cb70ae55acb9507310e30de3f68569d8. All 2,361 changed pixels are inside the five cells' 2,922-pixel union.",
+      "runtime": "--source <original win_p.txd> --texture-profile profiles/textures/hud-labels.json --apply --output <fresh TXD>. The 263,580-byte output matches GRAPHIC/SYSTEM.CMB/system/win_p.txd in assets/cmb-members.zip, SHA-256 6164eddb823f2d27cef1ea2b63e3940d7be0936db8d4713ee6c80a8943c521b3. Every byte outside the pixel payload stayed unchanged.",
+      "evidence": "testdata/bitmap-render.json pins the input, cells and output. Historical source SHA-256 1b4cdd363a159d6154e5d3f1b4a39b92bba8736c410975a276406b7f1ca8d716. Its fresh PNG matched the independently recorded PNG SHA-256 c1c0ccce9dee4356101fa39fb557f18c9f3fe0b095600adddf7c9b81b7b5a94e in analysis/raster-rendering-prototype-contract.json. A wrong source and an occupied output were refused.",
+      "retained": "The original accepts PNG inputs and writes Pillow-encoded PNG bytes. Its glyph and render functions also serve the historical seven-weekday preview. This mapping covers the five-label raster on the pinned native source. The PNG interface, byte encoding and imported helper API remain outside it."
+    },
     "tools/build_registry_csv.py": {
       "responsibility_proofs": {
         "state": "DRAFT binding only; existing partial status retained; no new credit",
@@ -805,8 +812,8 @@
     }
   },
   "fully_migrated_historical_paths": 8,
-  "partial_or_reference_paths": 19,
-  "other_paths": 363,
+  "partial_or_reference_paths": 20,
+  "other_paths": 362,
   "verified_recipe_cases": 164,
   "not_equivalent": [
     "recipe count != script count",
