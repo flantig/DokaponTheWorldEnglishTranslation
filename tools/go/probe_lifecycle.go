@@ -872,6 +872,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 	}
 	var checkpointDue, postClearSince time.Time
+	saveFileRows := regexp.MustCompile(`^File1[0-9]{1,2}/[0-9]{2,4}:[0-5][0-9]NewFile$`)
 	noncePattern := regexp.MustCompile(`^([1-9][0-9]*)-(initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame)$`)
 requests:
 	for requestIndex, request := range profile.Requests {
@@ -879,6 +880,7 @@ requests:
 		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
 		saveTargetConfirmed := false
 		waitingForFileReturn := false
+		var checkedSaveUI, pendingFileRows *ProbeUIState
 		titleContinuationAcknowledged := false
 		startInputOrdinal := 0
 		var checkingAcknowledgedAt time.Time
@@ -2533,7 +2535,52 @@ requests:
 						// Keep checking the full UI until both consecutive reads are phase zero.
 						waitingForFileReturn = phase == 3 || stableFileMenu.Headers["mc_phase"] == 3
 					}
-					if saveCheckingScreen {
+					if checkedSaveUI != nil && !saveCheckingScreen {
+						checked := checkedSaveUI
+						checkedSaveUI = nil
+						if ui.Headers["mc_dialog"] != 0 {
+							// X174 exposed the File rows before the two dialog headers changed.
+							if !reflect.DeepEqual(ui.Headers, checked.Headers) || ui.Headers["board_cursor"] != row.DataCursor || ui.Headers["board_handle"] != 0 || ui.Headers["board_options"] != 5 || !reflect.DeepEqual(ui.YesNo, checked.YesNo) || !reflect.DeepEqual(ui.Saved, scenarioUI.Saved) || !reflect.DeepEqual(ui.Saved, checked.Saved) || len(ui.Widgets) != 8 || !reflect.DeepEqual(ui.Widgets[:6], checked.Widgets[:6]) {
+								step.Reason = "source file menu owner changed"
+								break actions
+							}
+							summary, menu := ui.Widgets[6], ui.Widgets[7]
+							icons := []string{"69636f6e3932", "69636f6e3932", "69636f6e3936", "69636f6e3934", "69636f6e3930"}
+							expectedSummary := ProbeUIWidget{Index: 6, Flags: 1, Source: scenarioData.Reload.BootMessageSource, Text: summary.Text, Unsupported: true, UnsupportedGlyphLabelHex: icons}
+							expectedMenu := ProbeUIWidget{Index: 7, Flags: 1, Source: row.SaveFileSource, Text: menu.Text, Selection: &rows, Rows: &rows}
+							if !reflect.DeepEqual(summary, expectedSummary) || !strings.HasPrefix(summary.Text, scenarioData.Reload.PreviewPrefix) || !reflect.DeepEqual(menu, expectedMenu) || !saveFileRows.MatchString(menu.Text) || len(ui.Unsupported) != len(icons) {
+								step.Reason = "source file menu owner changed"
+								break actions
+							}
+							for _, warning := range ui.Unsupported {
+								if warning != "native glyph label is not charN" {
+									step.Reason = "source file menu owner changed"
+									break actions
+								}
+							}
+							pendingFileRows = &ui
+						}
+					}
+					if pendingFileRows != nil {
+						expected := *pendingFileRows
+						if ui.Headers["mc_dialog"] == 0 {
+							expected.Headers = maps.Clone(expected.Headers)
+							expected.Headers["mc_dialog"], expected.Headers["file_widget"], expected.YesNo = 0, 7, nil
+						}
+						if !reflect.DeepEqual(ui, expected) {
+							step.Reason = "source file menu owner changed"
+							break actions
+						}
+						if repeats >= row.CardAttempts {
+							step.Reason = "source File menu transition timed out"
+							break actions
+						}
+						if ui.Headers["mc_dialog"] == 0 {
+							// The first quiet read seeds the existing full-read phase/ownership check.
+							pendingFileRows, waitingForFileReturn = nil, true
+						}
+					}
+					if saveCheckingScreen || pendingFileRows != nil {
 						if !checkingAcknowledged {
 							command, acknowledgingChecking = "CIRCLE", true
 						} else if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
@@ -2874,6 +2921,9 @@ requests:
 						if acknowledgingChecking {
 							checkingAcknowledged = true
 							checkingAcknowledgedAt = ackEnded
+							if directCardSave {
+								checkedSaveUI = &ui
+							}
 						}
 						if acknowledgingSaveCompletion {
 							saveCompletionAcknowledged, saveCompleted = true, true

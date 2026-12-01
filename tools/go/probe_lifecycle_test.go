@@ -241,6 +241,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 	cardSaveChecking := strings.HasPrefix(choiceVariant, "card-checking")
 	filePhaseTransition := strings.HasPrefix(choiceVariant, "card-checking-file-phase")
+	messageFileRows := strings.HasPrefix(choiceVariant, "card-checking-message-rows")
 	filePhaseStatic := choiceVariant == "card-checking-file-phase-static"
 	fileMenuSamples := 0
 	terminalSave := strings.HasPrefix(choiceVariant, "terminal-")
@@ -597,7 +598,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if directAfterLoad && (choiceVariant == "target-wrong-file" && scenarioStage == 3 || unconfirmedCompletion && scenarioStage == 5) && (kind == 1 || kind == 3) && value != 0 {
 						_ = os.WriteFile(filepath.Join(root, "wrong-dialog-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
 					}
-					if filePhaseTransition && saveCheckingAcknowledged && scenarioStage == 2 && (fileMenuSamples < 5 || choiceVariant != "card-checking-file-phase") && (kind == 1 || kind == 3) && value != 0 {
+					forbidFileInput := filePhaseTransition && (fileMenuSamples < 5 || choiceVariant != "card-checking-file-phase") || messageFileRows && (fileMenuSamples < 4 || choiceVariant != "card-checking-message-rows")
+					if forbidFileInput && saveCheckingAcknowledged && scenarioStage == 2 && (kind == 1 || kind == 3) && value != 0 {
 						_ = os.WriteFile(filepath.Join(root, "early-file-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
 						t.Fatal("pad input before two fresh phase-0 File samples", fileMenuSamples, code)
 					}
@@ -1421,7 +1423,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 				}
 				showSaveChecking := scenarioStage == 2 && choiceVariant != "target-flags-false" && !slices.Contains(os.Args, "saved-select-dialog") && (savedResume && !saveCheckingAcknowledged || cardSaveChecking && (!saveCheckingAcknowledged || choiceVariant == "card-checking-repeat"))
-				showPhaseMenu := filePhaseTransition && scenarioStage == 2 && saveCheckingAcknowledged
+				showPhaseMenu := (filePhaseTransition || messageFileRows) && scenarioStage == 2 && saveCheckingAcknowledged
 				if showSaveChecking || showPhaseMenu {
 					texts = map[int]string{0: "InfoListHelpOptsSave", 1: "", 2: "", 3: "", 4: "", 5: "", 6: "NODATANODATA", 7: "Checkingthememorycard(PS2).Donotremovethememorycard(PS2).", 8: "MemoryCardSlot1"}
 					selections = map[int]int{0: 4}
@@ -1434,10 +1436,22 @@ func TestProbeLifecycleChild(t *testing.T) {
 						delete(texts, 8)
 						selections[7], sources[7], ready[7] = fileCursor, 0x184f560, 0
 						dialog, fileWidget = 0, 7
-						if len(payload) == 5 && binary.LittleEndian.Uint32(payload[1:]) == 0x570108 {
+						sampleAddress := uint32(0x570108)
+						if messageFileRows {
+							sampleAddress = 0x56b192 // area is the first acquired header, before file_widget and mc_dialog.
+						}
+						if len(payload) == 5 && binary.LittleEndian.Uint32(payload[1:]) == sampleAddress {
 							fileMenuSamples++
 						}
-						if fileMenuSamples >= 2 && (fileMenuSamples <= 3 || filePhaseStatic) {
+						if messageFileRows {
+							texts[6] = "StorySouthAmericaWeek38(Tue)'sturn.1stCologneLV.282ndT-BombLV.313rdPuddingLV.334thAAAAAAAALV.28"
+							if fileMenuSamples <= 2 || choiceVariant == "card-checking-message-rows-static" {
+								dialog, fileWidget = 1, 0xffffffff
+							}
+							if fileMenuSamples == 4 && choiceVariant == "card-checking-message-rows-changed" {
+								texts[7] = "File112/144:00NewFile"
+							}
+						} else if fileMenuSamples >= 2 && (fileMenuSamples <= 3 || filePhaseStatic) {
 							phase = 3
 						}
 						if fileMenuSamples == 4 && choiceVariant == "card-checking-file-phase-changed" || fileMenuSamples == 5 && choiceVariant == "card-checking-file-phase-late-text" {
@@ -3564,6 +3578,7 @@ func TestProbeLifecycle(t *testing.T) {
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-loaded-file2", "direct-human-loaded-file2-wrong-dialog", "direct-human-loaded-file2-skipped-dialog", "direct-human-loaded-file2-lost-after-up")
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-file-phase", "direct-human-save-dialog-card-checking-file-phase-static", "direct-human-save-dialog-card-checking-file-phase-changed")
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-file-phase-late-text", "direct-human-save-dialog-card-checking-file-phase-late-dialog")
+	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-message-rows", "direct-human-save-dialog-card-checking-message-rows-static", "direct-human-save-dialog-card-checking-message-rows-changed")
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
 	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
@@ -3820,7 +3835,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if variant == "boot-populated-load-transition" {
 				candidate.Requests = append(candidate.Requests[:4:4], candidate.Requests[len(candidate.Requests)-1])
 			}
-			if variant == "boot-quiet-file-message-stale" {
+			if variant == "boot-quiet-file-message-stale" || strings.HasSuffix(variant, "-message-rows-static") {
 				original := probeScenarioData
 				probeScenarioData = bytes.Replace(original, []byte(`"card_attempts": 360`), []byte(`"card_attempts": 3`), 1)
 				if bytes.Equal(original, probeScenarioData) {
@@ -3929,6 +3944,39 @@ func TestProbeLifecycle(t *testing.T) {
 					}
 					if variant == "direct-human-save-dialog-card-checking-warning" {
 						expectedStatus, expectedReason, expectedAck, expectedAttempts = "INCOMPLETE", "unrecognized source card prompt", "", ""
+					}
+					if strings.Contains(variant, "-message-rows") {
+						// Independent X174 projection, retaining only its card UI fields.
+						raw, err := os.ReadFile("testdata/probe-save-file-handoff.json")
+						var witness ProbeUIState
+						if err != nil || json.Unmarshal(raw, &witness) != nil {
+							t.Fatal("X174 handoff fixture", err)
+						}
+						samples := 4
+						switch {
+						case strings.HasSuffix(variant, "-static"):
+							samples, expectedStatus, expectedReason, expectedAttempts = 2, "INCOMPLETE", "source File menu transition timed out", ""
+						case strings.HasSuffix(variant, "-changed"):
+							samples, expectedStatus, expectedReason, expectedAttempts = 3, "INCOMPLETE", "source file menu owner changed", ""
+						}
+						for sample := 1; sample <= samples; sample++ {
+							if sample == 3 {
+								witness.Headers["mc_dialog"], witness.Headers["file_widget"], witness.YesNo = 0, 7, nil
+							}
+							name := fmt.Sprintf("2-scenario-10-card-save-repeat%d.complete.json", sample)
+							data, err := os.ReadFile(filepath.Join(candidate.Root, "receipts", name))
+							var receipt ProbeLifecycleEffect
+							var observed ProbeLifecycleStep
+							if err != nil || json.Unmarshal(data, &receipt) != nil || json.Unmarshal(receipt.Details, &observed) != nil || observed.UI == nil || !reflect.DeepEqual(observed.UI.Headers, witness.Headers) || !reflect.DeepEqual(observed.UI.Widgets, witness.Widgets) || !reflect.DeepEqual(observed.UI.YesNo, witness.YesNo) || !slices.Equal(observed.UI.Unsupported, witness.Unsupported) {
+								t.Fatalf("X174 handoff sample %d mismatch in %s: %v, scenario reason %q", sample, name, err, scenario.Reason)
+							}
+						}
+						if code, err := os.ReadFile(filepath.Join(candidate.Root, "early-file-input.txt")); !os.IsNotExist(err) {
+							t.Fatal("input before stable quiet File rows", string(code), err)
+						}
+						if expectedStatus == "INCOMPLETE" && (scenario.Capture != nil || scenario.Checkpoint != nil || slices.Contains(scenario.Effects, "card-save")) {
+							t.Fatal("unsettled File rows earned Save credit")
+						}
 					}
 					if strings.Contains(variant, "-file-phase") {
 						phases := []uint64{0, 3, 3}

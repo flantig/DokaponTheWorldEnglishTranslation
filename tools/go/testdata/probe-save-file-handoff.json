@@ -1,0 +1,15 @@
+{
+  "headers": {"area":5,"board_cursor":4,"board_handle":0,"board_options":5,"current":0,"data_context":0,"data_focus":1,"day":1,"file_widget":4294967295,"mc_dialog":1,"mc_phase":0,"message_widget":7,"mode":736,"save_kind":1,"story":26,"week":37,"yesno":0},
+  "widgets": [
+    {"index":0,"Flags":17,"Kind":6,"Source":67570368,"Ready":0,"Page":0,"text":"InfoListHelpOptsSave","selection":4,"rows":0},
+    {"index":1,"Flags":1,"Kind":0,"Source":0,"Ready":0,"Page":0},
+    {"index":2,"Flags":1,"Kind":0,"Source":0,"Ready":0,"Page":0},
+    {"index":3,"Flags":1,"Kind":0,"Source":0,"Ready":0,"Page":0},
+    {"index":4,"Flags":1,"Kind":0,"Source":0,"Ready":0,"Page":0},
+    {"index":5,"Flags":1,"Kind":0,"Source":0,"Ready":0,"Page":0},
+    {"index":6,"Flags":1,"Kind":0,"Source":5462176,"Ready":0,"Page":0,"text":"StorySouthAmericaWeek38(Tue)'sturn.1stCologneLV.282ndT-BombLV.313rdPuddingLV.334thAAAAAAAALV.28","unsupported":true,"unsupported_glyph_label_hex":["69636f6e3932","69636f6e3932","69636f6e3936","69636f6e3934","69636f6e3930"]},
+    {"index":7,"Flags":1,"Kind":0,"Source":25490784,"Ready":0,"Page":0,"text":"File111/144:00NewFile","selection":0,"rows":0}
+  ],
+  "yesno": {"source":"header","selection":0},
+  "unsupported": ["native glyph label is not charN","native glyph label is not charN","native glyph label is not charN","native glyph label is not charN","native glyph label is not charN"]
+}
