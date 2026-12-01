@@ -2235,13 +2235,21 @@ requests:
 						if quietLoadFileScreen {
 							break
 						}
-						if quietLoadFileWidgets && quietLoadFileMenu != nil && checkingAcknowledged && headerOnlyChoice && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["save_kind"] == 0 && ui.Headers["mc_dialog"] == 1 && ui.Headers["mc_phase"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.Headers["message_widget"] == uint64(quietLoadFileMenu.Index) {
-							repeatEffect = true
-							if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
-								step.Reason = err.Error()
+						if quietLoadFileWidgets && quietLoadFileMenu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["save_kind"] == 0 && ui.Headers["mc_phase"] == 0 && ui.Headers["file_widget"] == 0xffffffff && ui.Headers["message_widget"] == uint64(quietLoadFileMenu.Index) {
+							postChecking := checkingAcknowledged && headerOnlyChoice && ui.Headers["mc_dialog"] == 1
+							messageOwnedFile := effect == "select-continue" && ui.Headers["mc_dialog"] == 0 && ui.Headers["yesno"] == 0 && ui.YesNo == nil && quietLoadFileMenu.Rows != nil && *quietLoadFileMenu.Rows == 0 && *quietLoadFileMenu.Selection == 0
+							if messageOwnedFile && repeats >= row.CardAttempts {
+								step.Reason = "source File menu transition timed out"
 								break actions
 							}
-							break
+							if postChecking || messageOwnedFile {
+								repeatEffect = true
+								if err := waitProbeFrame(profile, &journal, frameRun, time.Duration(row.IdlePollMS)*time.Millisecond); err != nil {
+									step.Reason = err.Error()
+									break actions
+								}
+								break
+							}
 						}
 					}
 					if request.Operation == "load-saved" && (checkingAcknowledged && !checkingScreen && !(menu != nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && !startup) && command == "" || !startup && menu == nil && ui.Headers["mode"] == scenarioData.Reload.BootMode && ui.Headers["file_widget"] != 0) {

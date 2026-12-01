@@ -254,6 +254,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	tutorialFlag := byte(1)
 	yesNoCursor := uint32(0)
 	introSamples := 0
+	quietFileObserved := false
 	postCheckingTitle := slices.Contains(os.Args, "saved-post-checking-title") || slices.Contains(os.Args, "saved-post-checking-title-repeat") || slices.Contains(os.Args, "saved-post-checking-title-mixed")
 	postCheckingRepeat := slices.Contains(os.Args, "saved-post-checking-title-repeat")
 	titleFirstCheckingRepeat := slices.Contains(os.Args, "saved-title-first-checking-repeat")
@@ -849,6 +850,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 							name = "GUIDE"
 						}
 					}
+					if quietFileObserved && savedResume && scenarioStage == 9 && slices.Contains(os.Args, "saved-quiet-file-message") && name != "" {
+						_ = os.WriteFile(filepath.Join(root, "saved-quiet-file-input.txt"), []byte(name), 0600)
+						t.Fatal("input while File1 is message-owned", name)
+					}
 					if name != "" {
 						scenarioTrace = append(scenarioTrace, name)
 					}
@@ -858,12 +863,15 @@ func TestProbeLifecycleChild(t *testing.T) {
 					_ = os.WriteFile(filepath.Join(root, "scenario-inputs.json"), trace, 0600)
 				}
 				if savedResume && scenarioStage == 9 && introSamples > 0 && introSamples < 4 && len(payload) == 5 && payload[0] == 0 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
+					if introSamples == 3 && slices.Contains(os.Args, "saved-quiet-file-message") {
+						quietFileObserved = true
+					}
 					if introSamples == 1 && passiveCheckingSamples == 0 && slices.Contains(os.Args, "saved-passive-checking") {
 						passiveCheckingSamples++
 					} else if introSamples == 2 && slices.Contains(os.Args, "saved-empty-checking") {
 					} else if introSamples == 3 && titleSkeletonSamples < 3 && slices.Contains(os.Args, "saved-title-skeleton") {
 						titleSkeletonSamples++
-					} else {
+					} else if introSamples != 3 || !slices.Contains(os.Args, "saved-quiet-file-message-stale") {
 						introSamples++
 					}
 					entries, _ := os.ReadDir(filepath.Join(root, "receipts"))
@@ -882,6 +890,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					trace, _ := os.ReadFile(filepath.Join(root, "saved-handoff-observations.txt"))
 					trace = append(trace, []byte(fmt.Sprintf("%d:%d\n", currentLoad, introSamples))...)
 					_ = os.WriteFile(filepath.Join(root, "saved-handoff-observations.txt"), trace, 0600)
+				}
+				if savedResume && scenarioStage == 9 && introSamples == 4 && len(payload) == 5 && payload[0] == 0 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 && slices.Contains(os.Args, "saved-quiet-file-message") {
+					quietFileObserved = false
 				}
 				if startupVariant != "" && !startupAcknowledged && len(payload) == 5 && payload[0] <= 3 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
 					startupReads++
@@ -1406,6 +1417,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 						texts[3], selections[3], sources[3] = "YesNo", 0, 0x535908
 					}
 				}
+				if savedResume && scenarioStage == 9 && introSamples == 3 && slices.Contains(os.Args, "saved-quiet-file-message") {
+					texts = map[int]string{0: "", 1: "StorySouthAmericaWeek38(Tue)'sturn.1stCologneLV.282ndT-BombLV.313rdPuddingLV.334thAAAAAAAALV.28", 2: "File111/144:00"}
+					selections = map[int]int{2: 0}
+					sources = map[int]uint32{1: 0x5358a0, 2: 0x1024ed0}
+					ready = map[int]byte{}
+					memory[0x570108] = 0
+				}
 				if savedResume && scenarioStage == 9 && introSamples == 3 && slices.Contains(os.Args, "saved-title-skeleton") {
 					texts = map[int]string{}
 					selections = map[int]int{}
@@ -1575,7 +1593,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						if widget == 3 && slices.Contains(os.Args, "saved-handoff-choice") {
 							memory[base], memory[base+4] = 17, 10
 						}
-						if (widget == 1 || widget == 2 && slices.Contains(os.Args, "saved-handoff-file-warning")) && !postCheckingTitle && !slices.Contains(os.Args, "saved-post-checking-title-near") && !slices.Contains(os.Args, "saved-post-checking-title-wrong-mode") {
+						if (widget == 1 && !slices.Contains(os.Args, "saved-quiet-file-message") || widget == 2 && slices.Contains(os.Args, "saved-handoff-file-warning")) && !postCheckingTitle && !slices.Contains(os.Args, "saved-post-checking-title-near") && !slices.Contains(os.Args, "saved-post-checking-title-wrong-mode") {
 							count := len(text)
 							memory[base+0x58] = byte(count + 1)
 							node := nodes + uint32(count)*32
@@ -1594,7 +1612,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						memory[cursor] = 1
 						memory[cursor+4] = 8
-						if savedResume && text == "File1File2" || showSaveChecking || slices.Contains(os.Args, "direct-human-file-menu") && scenarioStage == 2 && widget == 1 || terminalSave && scenarioStage == 5 && (widget == 0 || widget == 7) {
+						if savedResume && (text == "File1File2" || widget == 2 && slices.Contains(os.Args, "saved-quiet-file-message")) || showSaveChecking || slices.Contains(os.Args, "direct-human-file-menu") && scenarioStage == 2 && widget == 1 || terminalSave && scenarioStage == 5 && (widget == 0 || widget == 7) {
 							memory[cursor+4] = 0
 						}
 						if choiceVariant == "terminal-wrong-rows" && widget == 7 {
@@ -1636,6 +1654,19 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						if (widget == 0 && !slices.Contains(os.Args, "scenario-first-save") || widget == 5 && slices.Contains(os.Args, "scenario-first-save")) && index == 0 && (slices.Contains(os.Args, "unsupported-ui") || acquisitionUnsupported && scenarioControl != 0 && acquisitionPauses > 0 || acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 4)) {
 							for b, value := range []byte("char2047\x00") {
+								memory[node+0x10+uint32(b)] = value
+							}
+						}
+					}
+					if savedResume && scenarioStage == 9 && introSamples == 3 && widget == 1 && slices.Contains(os.Args, "saved-quiet-file-message") {
+						memory[base+0x58] = byte(len(text) + 5)
+						for index, label := range []string{"icon92", "icon92", "icon96", "icon94", "icon90"} {
+							offset := len(text) + index
+							node := nodes + uint32(offset)*32
+							for b := uint32(0); b < 4; b++ {
+								memory[glyphs+uint32(offset)*96+0x18+b] = byte(node >> (8 * b))
+							}
+							for b, value := range []byte(label) {
 								memory[node+0x10+uint32(b)] = value
 							}
 						}
@@ -3456,7 +3487,7 @@ func TestProbeLifecycle(t *testing.T) {
 	}
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-menu-text"}, resumeNames.Refusals...)
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
-	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -3629,6 +3660,9 @@ func TestProbeLifecycle(t *testing.T) {
 				if variant != "boot" && !strings.HasPrefix(variant, "direct-human") {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-"+strings.TrimPrefix(variant, "boot-"))
 				}
+				if variant == "boot-quiet-file-message-stale" {
+					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-quiet-file-message")
+				}
 				if variant == "boot" || variant == "boot-post-checking-title" || variant == "boot-post-checking-title-repeat" || variant == "boot-post-checking-title-mixed" || variant == "boot-post-checking-title-near" || variant == "boot-post-checking-title-wrong-mode" || variant == "boot-title-first-checking-repeat" || variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" || variant == "boot-skeleton-checking-source" || variant == "boot-partial-checking-source" || variant == "boot-empty-checking-story" {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-partial-checking", "saved-passive-checking", "saved-empty-checking", "saved-skeleton-checking", "saved-title-skeleton")
 				}
@@ -3659,6 +3693,9 @@ func TestProbeLifecycle(t *testing.T) {
 					// Match the real saved-load allowance; independent refusal clocks stay shorter.
 					candidate.Scenario.TimeoutMS = 180000
 				}
+				if variant == "boot-quiet-file-message-stale" {
+					candidate.Scenario.TimeoutMS = 15000
+				}
 				candidate.Requests = nil
 				for ordinal, operation := range []string{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"} {
 					if strings.HasPrefix(variant, "direct-human") && operation == "restore-saved" {
@@ -3670,7 +3707,7 @@ func TestProbeLifecycle(t *testing.T) {
 					candidate.Requests = []ProbeLifecycleRequest{{Session: candidate.Session, Operation: "resume", Phase: "requested", Nonce: "1-resume"}, {Session: candidate.Session, Operation: "scenario", Phase: "requested", Nonce: "2-scenario"}, {Session: candidate.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
 				}
 			}
-			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" && variant != "boot-post-checking-title" {
+			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" && variant != "boot-post-checking-title" && variant != "boot-quiet-file-message" {
 				last := 4
 				if variant == "boot-navigation-stale" || variant == "boot-select-dialog" {
 					last = 5
@@ -3679,6 +3716,14 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if variant == "boot-populated-load-transition" {
 				candidate.Requests = append(candidate.Requests[:4:4], candidate.Requests[len(candidate.Requests)-1])
+			}
+			if variant == "boot-quiet-file-message-stale" {
+				original := probeScenarioData
+				probeScenarioData = bytes.Replace(original, []byte(`"card_attempts": 360`), []byte(`"card_attempts": 3`), 1)
+				if bytes.Equal(original, probeScenarioData) {
+					t.Fatal("scenario card-attempt fixture differs")
+				}
+				defer func() { probeScenarioData = original }()
 			}
 			input, _ := json.Marshal(candidate)
 			outcome, runErr := runProbeLifecycle(input)
@@ -3815,6 +3860,25 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				if string(titleCircles) != "3" || string(postTitleCheckingCircles) != "3" || !file1 {
 					t.Fatal("post-Checking title did not CIRCLE through second Checking into existing File1 path", titleCircles, postTitleCheckingCircles, file1)
+				}
+				return
+			}
+			if variant == "boot-quiet-file-message" {
+				trace, traceErr := os.ReadFile(filepath.Join(candidate.Root, "saved-handoff-observations.txt"))
+				_, quietInput := os.Lstat(filepath.Join(candidate.Root, "saved-quiet-file-input.txt"))
+				if runErr != nil || outcome.Status != "COMPLETED" || len(outcome.Steps) != len(candidate.Requests) || outcome.Steps[3].Status != "COMPLETED" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || traceErr != nil || !bytes.Contains(trace, []byte(":4\n")) || !os.IsNotExist(quietInput) {
+					t.Fatalf("message-owned File1 transition did not reach existing saved lifecycle: status=%s load=%s reason=%q ui=%v stop=%s trace=%q run=%v", outcome.Status, outcome.Steps[3].Status, outcome.Steps[3].Reason, outcome.Steps[3].UI, outcome.Steps[len(outcome.Steps)-1].Status, trace, runErr)
+				}
+				return
+			}
+			if variant == "boot-quiet-file-message-stale" {
+				failure := outcome.Steps[len(outcome.Steps)-2]
+				trace, traceErr := os.ReadFile(filepath.Join(candidate.Root, "saved-handoff-observations.txt"))
+				_, forbidden := os.Lstat(filepath.Join(candidate.Root, "saved-forbidden-confirm.txt"))
+				_, quietInput := os.Lstat(filepath.Join(candidate.Root, "saved-quiet-file-input.txt"))
+				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
+				if runErr != nil || outcome.Status != "INCOMPLETE" || failure.Request.Operation != "load-saved" || failure.Status != "UNKNOWN" || failure.Reason != "source File menu transition timed out" || failure.UI == nil || failure.UI.Headers["mode"] != 0x260 || failure.UI.Headers["file_widget"] != 0xffffffff || failure.UI.Headers["message_widget"] != 2 || len(failure.UI.Widgets) != 3 || failure.UI.Widgets[2].Text != "File111/144:00" || failure.UI.Widgets[2].Selection == nil || *failure.UI.Widgets[2].Selection != 0 || traceErr != nil || !bytes.Contains(trace, []byte(":3\n")) || !os.IsNotExist(forbidden) || !os.IsNotExist(quietInput) || len(written) != 0 && string(written) != "0" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" {
+					t.Fatalf("static message-owned File1 emitted input or escaped its bound: status=%s failure=%s reason=%q ui=%v trace=%q stop=%s run=%v", outcome.Status, failure.Status, failure.Reason, failure.UI, trace, outcome.Steps[len(outcome.Steps)-1].Status, runErr)
 				}
 				return
 			}
