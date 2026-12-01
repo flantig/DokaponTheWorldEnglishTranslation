@@ -33,6 +33,9 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	if spec.Version != 1 || spec.SourceFormat != report.SourceFormat || len(spec.Profiles) != 3 || spec.Seed > ^uint64(0)-2 {
 		return report, fmt.Errorf("sequence requires exactly three bounded source recipes")
 	}
+	if probePadUnavailable != "" {
+		return report, errors.New(probePadUnavailable)
+	}
 	root, err := os.Lstat(spec.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(spec.Root)
 	if err != nil || resolveErr != nil || resolved != spec.Root || !filepath.IsAbs(spec.Root) || !root.IsDir() || root.Mode().Perm() != 0700 {

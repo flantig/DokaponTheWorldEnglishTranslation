@@ -192,6 +192,9 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	default:
 		return report, fmt.Errorf("unsupported owned pad backend")
 	}
+	if probePadUnavailable != "" {
+		return report, errors.New(probePadUnavailable)
+	}
 	lastRequestIndex := len(profile.Requests) - 1
 	// Terminal recovery records a refusal; an unspent budget cannot launch without a later stop.
 	terminalRecovery := profile.Requests[lastRequestIndex].Operation == "recover" &&
