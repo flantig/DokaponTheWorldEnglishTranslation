@@ -1,13 +1,17 @@
 # Offline probe records
 
-The current [migration checklist](../analysis/migration-roadmap.md) is **85/98**,
-probe **2/14**, including **0/8 native-qualified Windows requirements**. The eight
+The current [migration checklist](../analysis/migration-roadmap.md) is **86/98**,
+probe **3/14**, including **0/8 native-qualified Windows requirements**. The eight
 Windows rows track filesystem, process, PINE, input, diagnostics, capture,
 preflight and handover in the existing probe family. Component implementation,
 selected compilation and Linux tests are separate from native qualification;
 the whole Windows module is not yet buildable. Windows native execution is
 owner-deferred until later handoff. Earlier dated assessments and their 85/90
 or probe2/6 counters below preserve the scope at those historical checkpoints.
+Native Linux `.04` was credited on 2026-12-01 by owner decision after two
+independent audits; the run, hashes and all caveats are in
+[the assessment](../evidence/probe-records-proof.json#native_capture_criterion_assessment_20261201).
+Statements below that `.04` is uncredited or held are dated to their checkpoints.
 
 The current event-sink, uinput and private X11 pad services require Linux. The acknowledgement validator uses only the saved payload, server and process facts. Windows controller qualification requires a supported device backend, bounded input and neutralization, and a verified single-owner policy.
 Windows testers can [run the file component check and return its reports](windows-file-check.md).

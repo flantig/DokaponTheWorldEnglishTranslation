@@ -1581,9 +1581,9 @@
       "id": "probe_orchestration_evidence",
       "title": "Probe orchestration and evidence",
       "accepted_family_status": "partial",
-      "verified_milestones": 2,
+      "verified_milestones": 3,
       "total_milestones": 14,
-      "checklist_percent": 14.29,
+      "checklist_percent": 21.43,
       "milestones": [
         {
           "id": "probe_orchestration_evidence.01",
@@ -1639,8 +1639,8 @@
           "id": "probe_orchestration_evidence.04",
           "requirement": "Capture and evidence linkage",
           "acceptance": "Serialized captures tie frame tags, decoded UI, image paths, logs and checkpoint outcome to one process/session; timeout, partial and cross-session/race cases are preserved/refused; owner-operated native comparison confirms parity. Bounded evidence retention and resource budgets are agreed with the probe owner and verified, including stalled/partial capture behavior.",
-          "credit": 0,
-          "status": "unproven_in_Go",
+          "credit": 1,
+          "status": "proven",
           "initial_zero_reason": "No verified Go capture pipeline or owner-exported exact capture contract.",
           "evidence": [
             "analysis/probe-family-contract-v2.json",
@@ -1649,8 +1649,8 @@
             "testdata/probe-capture.json",
             "docs/probe-records.md"
           ],
-          "evidence_qualification": "See native_one_frame_cap_20261130 and native_saved_frame_consumer_20261130 in evidence/probe-records-proof.json.",
-          "detail": "For Linux qualification the owner approved a 600-second sampling budget per run, 512 retained frames including checkpoints, 2048 managed files, 2147483648 managed artifact bytes and 16777216 journal bytes. The saved-evidence consumer accepted one retained A53b frame and refused substitutions of an A51 receipt and a different A53b epoch. The one-frame native run refused further sampling, completed explicit STOP and preserved both card hashes in 43.408 seconds through external cleanup. Qualification at 512 frames, positive File 2 checkpoint parity, stalled or partial acquisition and live cross-session/race behavior remain open. Credit stays zero."
+          "evidence_qualification": "See native_capture_criterion_assessment_20261201 in evidence/probe-records-proof.json for the run, hashes, owner decisions, both audit verdicts and all eleven caveats in full; native_one_frame_cap_20261130 and native_saved_frame_consumer_20261130 there remain as dated component evidence.",
+          "detail": "Accepted 2026-12-01 by owner decision after two independent audits found no blocker. Native Linux run X178t (published commit 120ea05b, session native04-f2next-tnnCVV) linked one File 2 save checkpoint: capture receipt, checkpoint PNG, Q75 JPEG and journal events 87 and 88 in one process, session and epoch; the frozen comparison passed on both lanes; the source card was unchanged. Approved Linux limits stay 600 seconds, 512 retained frames, 2048 managed files, 2147483648 managed bytes and 16777216 journal bytes. Caveats: (1) the comparison was agent-run and owner-accepted as owner-operated; (2) File 2 post-save evidence is a card parse with an empirical 180-byte record layout, with no reload from File 2; (3) partial-file and cross-session or race clauses rest on synthetic-peer tests, and stock PCSX2 stalling mid-capture is unobserved; (4) no ceiling was saturated (322 s, 24 frames, 176 files, 21.3 MB, 60 KB journal) and the 512-frame boundary is unqualified; (5) one successful run after two bounded refusals on one card and save state, with a creation route that is not yet general; (6) the second Savecomplete CIRCLE rests on an exact screen match plus a one-second rule, so the first press's effect is inferred; (7) the save-complete event is controller-authored and the receipt's decoded UI is the preceding read; (8) two unexplained ordinary-sampler capture errors (attempts 2 and 24); (9) the save report is UNKNOWN (unpaired) by design, with no warm, cold or advancement claim; (10) gates were focused tests, builds, vet and gofmt, the full race suite was not run and TestProbeLifecycle/save-dialog/delayed-selection fails on main with a pre-existing EOF; (11) the capture receipt carries stale wording. Owner follow-ups that do not block this credit: 512-frame boundary qualification and stock PCSX2 stalled or partial capture reproduction."
         },
         {
           "id": "probe_orchestration_evidence.05",
@@ -1846,8 +1846,8 @@
           "remaining": "Native Windows execution is deferred by the user until handoff after implementation; no full stories, soak or handover qualification."
         }
       ],
-      "remaining_roadmap": "Two original offline groups accepted; original native .03-.06 and eight Windows platform acceptance groups remain uncredited. Windows native execution is owner-deferred until later handoff; implementation proceeds without that execution gate.",
-      "next_achievable_milestone": "Qualify Linux .04 capture/evidence linkage through owner-operated native comparison and verification of the approved limits recorded in .04. Continue independent offline reuse while native authority is held. Windows work is parked for its later handoff.",
+      "remaining_roadmap": "Two original offline groups and native Linux .04 capture and evidence linkage are accepted; original native .03, .05 and .06 and eight Windows platform acceptance groups remain uncredited. Two .04 owner follow-ups stay open without blocking its credit: 512-frame retention boundary qualification, and reproduction of a stalled or partial capture inside stock PCSX2. Windows native execution is owner-deferred until later handoff; implementation proceeds without that execution gate.",
+      "next_achievable_milestone": "Linux .04 was credited on 2026-12-01. Remaining Linux rows are .03, .05 and .06 as stated in their own entries, plus the two .04 owner follow-ups listed under remaining_roadmap. Continue independent offline reuse while native authority is held. Windows work is parked for its later handoff.",
       "dependencies": [
         "Existing Python runtime owner",
         "Owner-approved sanitized schema and oracle fixtures",
@@ -1913,25 +1913,25 @@
         "runtime_platform",
         "runtime_scenarios"
       ],
-      "classification": "Partial: 2/14 current acceptance groups; no Windows-qualified group. Original 2/6 is dated prior scope. Source-component, compile, Linux-test and review facts remain separate from native acceptance."
+      "classification": "Partial: 3/14 current acceptance groups; no Windows-qualified group. Original 2/6 is dated prior scope. Source-component, compile, Linux-test and review facts remain separate from native acceptance."
     }
   ],
   "totals": {
     "fully_verified_families": 13,
     "core_families": 15,
     "family_completion_percent": 86.67,
-    "verified_milestones": 85,
+    "verified_milestones": 86,
     "milestones": 98,
-    "checklist_index_percent": 86.73,
+    "checklist_index_percent": 87.76,
     "warning": "Checklist index is a planning aid; equal-weight groups differ in effort and do not measure reuse or script migration."
   },
   "next_target": {
     "family": "probe_orchestration_evidence",
     "milestone": "probe_orchestration_evidence.06",
     "status": "FLATPAK_SOURCE_WIRED_NATIVE_PRODUCER_QUALIFICATION_PENDING",
-    "rule": "Current-source Flatpak launch/adoption/namespace/exit integration is wired and controlled components pass. Real Flatpak/global discovery/startup production remains unexecuted; native .03-.06, broader cohorts and owner resource/soak/handover remain held."
+    "rule": "Current-source Flatpak launch/adoption/namespace/exit integration is wired and controlled components pass. Real Flatpak/global discovery/startup production remains unexecuted; native .03, .05 and .06, broader cohorts and owner resource/soak/handover remain held."
   },
-  "updated_at": "2026-11-23T01:14:47Z",
+  "updated_at": "2026-12-01T21:56:29Z",
   "latest_milestone": {
     "at": "2026-11-05T10:26:25.281316+00:00",
     "proof": "evidence/registry-pools-proof.json",
@@ -2796,5 +2796,15 @@
         "review_record": "Process slice review pending"
       }
     }
+  },
+  "latest_probe_capture_native_acceptance": {
+    "proof": "evidence/probe-records-proof.json",
+    "proof_sha256": "ae53a139757331590d5f5ade244f4e868d2a825511d24fbca893759434c34c69",
+    "record": "native_capture_criterion_assessment_20261201",
+    "milestone_credit": 1,
+    "family_credit": 0,
+    "before": "85/98 criteria, probe 2/14, 13/15 Full",
+    "after": "86/98 criteria, probe 3/14, 13/15 Full",
+    "scope": "Native Linux .04 only, by owner decision of 2026-12-01 after two independent audits; all caveats are in the proof record. No .03, .05, .06, Windows or family credit."
   }
 }

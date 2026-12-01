@@ -2620,5 +2620,226 @@
       "Windows native execution user-deferred; wholeWindowsmodule unbuildable; Go1.26 minimum module alignment separate"
     ],
     "owner_coordination": "Retained owner notes from Nov15/16 are stale; current story state/socket/display/window authority unknown, no release inferred"
+  },
+  "native_capture_criterion_assessment_20261201": {
+    "status": "OWNER_ACCEPTED_NATIVE_LINUX_CAPTURE_04_WITH_STATED_CAVEATS",
+    "criterion": "probe_orchestration_evidence.04",
+    "date": "2026-12-01",
+    "milestone_credit": 1,
+    "family_credit": 0,
+    "scope": "Native Linux capture and evidence linkage for one File 2 save checkpoint in run X178t, joined with the earlier timeout, partial-file, cross-session and limit evidence listed under supporting_evidence. Credit follows the owner decisions below after two independent audits found no blocker. Every caveat in the caveats list qualifies the credit. No Windows, lifecycle (.05), scenario or handover (.06) credit follows.",
+    "run": {
+      "id": "X178t",
+      "date": "2026-12-01",
+      "session": "native04-f2next-tnnCVV",
+      "epoch": 5,
+      "invocations": 1,
+      "published_commit": "120ea05b10ef01c16ccc641ad898f932d339855b",
+      "binary_sha256": "c67cb4230feb2f8b144d1d34ac0aa6476df0c12e8e4d67277cf0af967fe9aa53",
+      "binary_build": "go build -tags nativex11 from a clean worktree at the published commit, go1.26.6; hash reproduced by an auditor from that commit",
+      "report": "Exit 0, empty stderr, status COMPLETED. Requests 66901-resume, 66902-load-saved, 66903-scenario and 66904-stop all COMPLETED.",
+      "controller_report_sha256": "4a367d85c7b21f853b718597e3e4224d8090fe7df62e9676ca7da6c82e404679",
+      "final_profile_sha256": "ac9f78ef4af8cae38692a10c783e361c70b767453d59074c80d53d0717340f29",
+      "usage_against_owner_limits": {
+        "seconds": "322.382 of 600",
+        "retained_jpeg_frames": "24 of 512 (23 ordinary plus 1 checkpoint)",
+        "managed_files": "176 of 2048",
+        "managed_bytes": "21273817 of 2147483648",
+        "journal_bytes": "59966 of 16777216 (88 events)"
+      },
+      "capture_errors": "2 ordinary-sampler capture errors, attempts 2 and 24; no reason recorded; the same two attempt numbers as X178s",
+      "pine_errors": 0
+    },
+    "checkpoint_evidence": {
+      "capture_receipt": {
+        "path": "captures/save-66903-scenario.json",
+        "sha256": "f57765115fcc6e631a39a67ca07d96037f2b72194841380526cc71501d6bfcc0",
+        "content": "CAPTURED, checkpoint 1, event 87, epoch 5, PID 2492461, starttime 16880775, frame tags [736,26,37] before and after"
+      },
+      "checkpoint_png": {
+        "path": "captures/save-66903-scenario.png",
+        "bytes": 169862,
+        "sha256": "3e00d3b513a76f46d551e8bc5989a37813c7d9c1e3b2f839a75720291ecce672"
+      },
+      "checkpoint_q75_jpeg": {
+        "path": "checkpoint-frames/save-66903-scenario.jpg",
+        "bytes": 38040,
+        "sha256": "e13135a916b3019a024ebe1f2f707642b0fdae2e30a9d2220ffcbf6534481d94"
+      },
+      "journal_event_87": {
+        "event": "save-complete",
+        "checkpoint": 1,
+        "slot": 1,
+        "display_file": 2,
+        "journal_offset": 57749,
+        "slice_sha256": "6b05b9dfe5fc5a969e46ea8ed203bfefe1395b6e0a7c4235e86a75f5bfabf037"
+      },
+      "journal_event_88": {
+        "event": "go-checkpoint-jpeg",
+        "parent_event_id": 87,
+        "capture_id": "save-66903-scenario",
+        "jpeg_quality": 75,
+        "slice_sha256": "7f8693d8080efb4766bf96ee3d7416d416befebd61a1e0522e2b108805ebfaa3"
+      },
+      "save_report": {
+        "path": "save-report.json",
+        "sha256": "13e121bd37cbb99f7510c3b582ffc445b7d0d6b2a7ddfce2912b2844443c23ef",
+        "content": "Status UNKNOWN, row paired-checkpoint UNKNOWN (missing required comparison); capture ACCEPTED with the same event and image hash. Expected for a save-only report."
+      },
+      "returned_menu_read_sha256": "74b0609f3ae14df0b2259199892c47a96b82a4c3187d7fc29151c18ac344248c"
+    },
+    "cards": {
+      "source_sha256_unchanged": "5b2a9365a9791c371550c3e7987a7a0904f8d301a814c110bd6c1d0e160162a4",
+      "private_after_stop_and_flush_sha256": "331fe33ad30c791b2508d140de9d35ceef7b88109767e9d157fc54c823996b51",
+      "difference_from_source": "2259 bytes in 22 pages"
+    },
+    "frozen_comparison": {
+      "handoff_sha256": "25edff040a0e7b944c2a21f6993e69e9548f2ce817d19f01350e4c72eac076c4",
+      "block_sha256": "987d7cc7bc38c1a9acd4a8a5d66ad4a0d4d19cb9b53117c91ae6e287c8fa4af4",
+      "operator": "Agent-run; accepted by the owner as the owner-operated native comparison (owner decision 1).",
+      "tools": "jq 1.8.1, Python 3.14.7, Pillow 12.3.0, libjpeg-turbo 3.1.3",
+      "lanes": [
+        {
+          "lane": "file2",
+          "exit": 0,
+          "quality": 75,
+          "normalized_rgb_sha256": "c5e68101b21b93da160b00b222c4507f26a50f097cdd1b26c237fb3dfd7bbd00",
+          "jpeg_bytes": 38040,
+          "jpeg_sha256": "e13135a916b3019a024ebe1f2f707642b0fdae2e30a9d2220ffcbf6534481d94",
+          "linked_event": "88, parent 87, save-66903-scenario, checkpoint 1, epoch 5"
+        },
+        {
+          "lane": "ordinary-rehearsal",
+          "exit": 0,
+          "quality": 82,
+          "normalized_rgb_sha256": "eec6c8a47b34d83c24a34fbeb498c6812532ba88e75999803aed5763911f8b9f",
+          "jpeg_bytes": 26920,
+          "jpeg_sha256": "ede793bc89c7c3053cd7f45958b6c6c755f54e26c6ccffac807e017a43c0f08f",
+          "linked_event": "2, parent 1, frame-e5-a1, checkpoint 0, epoch 5"
+        }
+      ],
+      "meaning_of_exit_0": "Report step, receipt and save report agree; journal slice hash and content; PNG and JPEG hashes; normalized RGB; JPEG bytes equal the independent Pillow encode; decoded pixels equal. A second run against the archived copy gave identical output."
+    },
+    "card_parse": {
+      "tool": "registry-patch --probe-card-before <image> --probe-card-after <image> (probe_card.go, read-only; inputs are the two card image files only)",
+      "tool_commits": [
+        "e0891f9f029a384d2ffd8ba3dd2afbca9231dbf6",
+        "8ccf2ecacb8a21246020f61b3d09504c2fed63dc"
+      ],
+      "tool_binary_sha256": "51ef19797ef90cee9a0312ef33054e8b06a1214f05fb215056eccecfdd477139",
+      "focused_gate_on_credit_branch": "TestCardDirectory PASS; go vet PASS; gofmt clean; core and nativefonts builds PASS (outputs outside the tree)",
+      "directory_result": "Source versus X178t: 0 added, 0 removed, 2 changed entries (the game directory and its single 370644-byte data file). Data file created 2026-12-02T06:15:50 and modified 2026-12-02T06:15:51 in card time.",
+      "record_result": "File 1 record byte-identical before and after (sha256 a3c87aec91a32a06f2bd6a68526c6bb14ff702d3f9e3c2a2e75b9a8b04f78611). File 2 record went from 180 zero bytes to occupied with stamp 12/2 6:15 (sha256 4e923ada1d729a08814f54acfc1fb9dcc0e4866a932ea1fe8123f3e0c0a16cfd), the date and time the game screen showed. Slots 3 to 20 unchanged and all zero.",
+      "layout_status": "EMPIRICAL. 180-byte records derived on 2026-12-01 from four images of one card lineage (source, X178r, X178s, X178t); not confirmed against the game's save routine.",
+      "outputs": "run/card-directory/ in the durable archive: SUMMARY.txt (sha256 5257f984646b20177ce2514798a4319981ae4ce20329806df3ef3d9e67a88d73), source-vs-x178t-records.json (sha256 896e40e044bf8834c9582350ead86447a02182722e215446a5a542090d0b3051) and SHA256SUMS (sha256 e2490dadbce07b2d0991f279f875e62d1ee787d6659c9d350be5ab74675c76dd)"
+    },
+    "durable_archive": {
+      "note": "Outside this repository, in the private project tree. Not published. Large artifacts are intentionally not copied into the repository.",
+      "path": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/native04-qualification/20261201/x178t/",
+      "result_md_sha256": "900515631c2ccd6c0a60db6fab976b2f12b7a5d071fb630db3ed82d5c1322b96",
+      "manifest": "run/SHA256SUMS, 205 files (29 staging, 176 root)",
+      "manifest_sha256": "630b6f77ae1c8561d8cfa3a29ab00cbf202c4cedefb940092a2426e5b1b790ab",
+      "comparison": "run/comparison/",
+      "card_directory": "run/card-directory/",
+      "supporting": "supporting/ (copies of earlier temporary evidence, each with its own SHA256SUMS; see supporting_evidence)"
+    },
+    "earlier_refusals": [
+      {
+        "run": "X178r",
+        "session": "native04-f2next-EaKxZF",
+        "controller_commit": "7b8967fd177cc3a847e236c33f9bb1c1cb4f27ba",
+        "outcome": "INCOMPLETE; 66703-scenario UNKNOWN with reason \"unrecognized source card prompt\" on the Savecomplete phase",
+        "result_md": "../x178r/RESULT.md",
+        "result_md_sha256": "a417b83fe227d4b7730930b367d4bab20f1e083f54872214fee87c992f89d611"
+      },
+      {
+        "run": "X178s",
+        "session": "native04-f2next-DkU1W8",
+        "controller_commit": "6eaeedaf8f16dc919055aaa3517466ec3f2eca18",
+        "outcome": "INCOMPLETE; 66803-scenario UNKNOWN with reason \"source scenario deadline expired\"; one Savecomplete press was insufficient",
+        "result_md": "../x178s/RESULT.md",
+        "result_md_sha256": "f08902f7d0ab374311d5141d0381505a971cea9bc06c58eb4408132f7bf6122d"
+      }
+    ],
+    "supporting_evidence": [
+      {
+        "clause": "Ordinary one-frame native witness and retention refusal",
+        "location": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/c04cap-8f50o0-evidence.tar.gz",
+        "sha256": "6323905bf8f3c3974698e6a82c8281d2067b47dab6168be975c318583674b7dc",
+        "disposition": "already durable",
+        "record": "native_one_frame_cap_20261130"
+      },
+      {
+        "clause": "Timeout preserved or refused (X181 capture-lock timeout)",
+        "location": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/c04lock-vLw0T9-rv04-evidence.tar.gz",
+        "sha256": "81d9f894de1247a18d1ec55e215748af0685ddeae32d2864a9a64769814d1c66",
+        "disposition": "already durable"
+      },
+      {
+        "clause": "Partial file preserved or refused (synthetic peer writers)",
+        "location": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/c04writer-DzZgZQ-evidence.tar.gz",
+        "sha256": "b5f11d16f7236e1832007200b4f16c68eb305efb7170c6e41688f1303a0885e8",
+        "disposition": "already durable; the working directory /tmp/dokapon-c04-writer-DzZgZQ was also copied to supporting/dokapon-c04-writer-DzZgZQ/ (50 files, its clean clone at 0d369dd6c41f5ebbf527c720d925faecd16636e7 excluded because that commit is an ancestor of main)"
+      },
+      {
+        "clause": "Cross-session and race refusal (two-session acquisition tests, synthetic peer)",
+        "location": "/tmp/dokapon-acq-sessions-l3wySP",
+        "disposition": "copied to supporting/dokapon-acq-sessions-l3wySP/ (7 log files; its clean clone at 90b1dcd8b66b8bad8e8e2901a376622296bc2bb6 excluded because that commit is an ancestor of main and holds the cited probe_records_test.go)"
+      },
+      {
+        "clause": "Cross-session saved native consumer cases and one-frame run working directory",
+        "location": "/tmp/dokapon-c04-cap-lCUKZK",
+        "disposition": "copied to supporting/dokapon-c04-cap-lCUKZK/ (1404 files including its two local clones; the X authority cookie excluded)",
+        "record": "native_saved_frame_consumer_20261130"
+      },
+      {
+        "clause": "Ordinary Q82 parity (X176)",
+        "location": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/f2-lwhakx-evidence.tar.gz",
+        "sha256": "b72f0dede93d0fd67005cb6112178b4eca7913c22e21c7bb6ecffc8fdb5d99e1",
+        "disposition": "already durable"
+      },
+      {
+        "clause": "Historical A52 held packet (not relied on for credit)",
+        "location": "/tmp/dokapon-a52-native-20261130-packet",
+        "disposition": "copied to supporting/dokapon-a52-native-20261130-packet/ (7 files; the X authority cookie excluded). The A52 source clone /tmp/dokapon-a52b-CkoUH7 was not copied: clean clone at d6b2b436b63f90aed86c6b08580ad9d9c8979dfb, an ancestor of main."
+      }
+    ],
+    "owner_decisions": {
+      "date": "2026-12-01",
+      "decisions": [
+        "Accepts the agent-run frozen comparison as the \"owner-operated native comparison\".",
+        "Chose a card directory parse as the \"independently observed post-save evidence for File 2\".",
+        "The 512-frame ceiling qualification and stock-PCSX2 stalled or partial capture reproduction do not block .04 and are tracked as follow-ups.",
+        "\"Two fresh reviewers, then update: if they find no blocker, update the roadmap, coverage file and Desktop ledger and publish.\""
+      ],
+      "source": "Relayed by the coordinating session on 2026-12-01."
+    },
+    "independent_audits": {
+      "count": 2,
+      "verdicts": [
+        "CREDIT SUPPORTED WITH STATED CAVEATS",
+        "LEGITIMATE WITH STATED CAVEATS"
+      ],
+      "blockers": 0,
+      "source": "Verdicts relayed by the coordinating session; the audit reports are not stored in this repository."
+    },
+    "caveats": [
+      "1. The parity comparison was agent-run and accepted by the owner as satisfying \"owner-operated\".",
+      "2. File 2 post-save evidence is a card parse using an empirically derived 180-byte record layout (four images of one card lineage), not confirmed against the game's save routine; no reload from File 2 was performed.",
+      "3. Partial-file and cross-session or race clauses rest on synthetic-peer tests; stock PCSX2 stalling mid-capture is unobserved (owner follow-up).",
+      "4. No retention or resource ceiling was saturated: the run used 322 s of 600 s, 24 of 512 frames, 176 of 2,048 files, 21.3 MB of 2 GiB, 60 KB of 16 MiB; the 512-frame boundary remains unqualified (owner follow-up).",
+      "5. One successful native run after two bounded refusals, on one card and one save state; the creation route pins this save's summary shape and icon labels and is not yet a general capability.",
+      "6. The second Savecomplete CIRCLE is authorised by an exact screen match plus a one-second rule; the decoded UI cannot distinguish the dialog's two pages, so the effect of the first press is inferred.",
+      "7. The save-complete event is controller-authored at capture time, and the decoded UI in the capture receipt is the preceding read (about 1 to 2 s earlier), not a fresh read at capture.",
+      "8. Two unexplained ordinary-sampler capture errors (attempts 2 and 24), recurring across runs.",
+      "9. The save report is UNKNOWN (unpaired) by design; no warm, cold or advancement claim.",
+      "10. Gates at the run commit were focused tests, builds, vet and gofmt; the full race suite was not run, and TestProbeLifecycle/save-dialog/delayed-selection fails on main with a pre-existing EOF unrelated to this route.",
+      "11. The capture receipt carries stale wording (\"native owner retention/resource agreement pending\", \"no derivative produced\")."
+    ],
+    "follow_ups": [
+      "Qualify the 512-frame retention boundary (owner follow-up; does not block .04).",
+      "Reproduce a stalled or partial capture inside stock PCSX2 (owner follow-up; does not block .04)."
+    ],
+    "supersedes": "The zero-credit statements in native_one_frame_cap_20261130 and native_saved_frame_consumer_20261130 are dated 2026-11-30 and remain as history."
   }
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "status": "VERIFIED_OFFLINE_PROBE_EVIDENCE_85_OF_90",
+  "status": "VERIFIED_NATIVE_LINUX_CAPTURE_EVIDENCE_86_OF_98",
   "measured_at": "2026-11-13T03:55:26.084576+00:00",
   "metric": "Verified shared Go workflow-family coverage",
   "baseline_version": "workflow-families-v3",
@@ -1014,15 +1014,15 @@
         "testdata/probe-records.json",
         "testdata/probe-evidence.json"
       ],
-      "verified_support": "Offline admission and deterministic saved-evidence reporting accepted in probe-records-proof. Existing shared owners also implement typed reads, capture, lifecycle, Continue/New Game, paired reload/advance, controlled three-recipe sequence and fixed/narrative/grid/capacity/image observations. Optional native-pad source wiring and settings guards do not qualify the actual device.",
-      "remaining_gap": "See the canonical probe milestone rows for component implementation, selected compilation, Linux tests, review and native qualification. Linux capture/evidence linkage still requires owner-operated current-source native comparison and agreed retention/resource limits. Complete lifecycle, source/device/input qualification, required scenarios/soak and handover remain. Windows work is parked until its later handoff.",
-      "milestone_credit": 2,
+      "verified_support": "Offline admission and deterministic saved-evidence reporting accepted in probe-records-proof. Existing shared owners also implement typed reads, capture, lifecycle, Continue/New Game, paired reload/advance, controlled three-recipe sequence and fixed/narrative/grid/capacity/image observations. Optional native-pad source wiring and settings guards do not qualify the actual device. Native Linux capture and evidence linkage (.04) was accepted on 2026-12-01 by owner decision from run X178t, with the caveats recorded in native_capture_criterion_assessment_20261201 of probe-records-proof.",
+      "remaining_gap": "See the canonical probe milestone rows for component implementation, selected compilation, Linux tests, review and native qualification. Linux .04 is credited; its two owner follow-ups (512-frame retention boundary, stock PCSX2 stalled or partial capture) stay open without blocking it. Complete lifecycle, source/device/input qualification, required scenarios/soak and handover remain. Windows work is parked until its later handoff.",
+      "milestone_credit": 3,
       "legacy_facets": [
         "diagnostic_instrumentation",
         "runtime_platform",
         "runtime_scenarios"
       ],
-      "classification": "Inherited static diagnostic Go support is Partial; operational platform/scenario support remains unproven. All six milestone credits are zero. No new Go probe module or controller owner."
+      "classification": "Inherited static diagnostic Go support is Partial; operational platform/scenario support remains unproven. Three of fourteen milestone credits are accepted: .01 and .02 offline, and .04 native Linux by owner decision of 2026-12-01. No new Go probe module or controller owner."
     }
   ],
   "scoped_pins": {
@@ -1031,8 +1031,8 @@
     ".goal/USAGE-CHECK.md": "3e444f3c4f4f29184b12eb9592fba2eb0f92c1e168af7fd0f4eb79ef7948954a",
     "ARCHITECTURE.html": "8683b76ec216457b63dd05ce6563fcdb3104986337fd3b36868de5d6b2c85d3e",
     "ARCHITECTURE.md": "cbf64303ff13b86b9ede98dcae476541c7ec9694bac828cf5c05150b9d45dfb0",
-    "MIGRATION.md": "1a58c164f14433c97c814abd42373a5297006861aca1c486a34665ea3a782f26",
-    "README.md": "296922660933b764601795f899f6aba6f24edd5f04c9b87d593c0d8f8bc02e37",
+    "MIGRATION.md": "fd842fa8563931eaa74680667eba5218e8627761ccfb8ccb22f089b1a92b5da8",
+    "README.md": "560a09a01f3a737de66466485737b60e3815879dfc889d1e893d6ab4eeda4c45",
     "analysis/approximate-palette-reuse-contract.json": "57fa301877ddfacfa3888ae5172fc4e5c2ae5fe2163377e7d173b1c1a3487e07",
     "analysis/approximate-palette-reuse-decision.json": "00d5294ee9153938a6f23f399f93e428cc1ed56003a128947d2a6d0d994d0838",
     "analysis/asset-comparison-decision.json": "a5c804100d12ea1e2ef63903ee58b273f5ca5b0b2075c2758dcc2972c0a40096",
@@ -1060,7 +1060,7 @@
     "analysis/guarded-transaction-coverage-reassessment.json": "841d24a962fcf0eeb89a31bf7948064f419192a3c9b0401923d6e6884a37cad3",
     "analysis/guarded-transaction-coverage-review.json": "74c188a329fa6949642cad2329349f6b9148593fcf29c9d0cd3c5ca3adecee1b",
     "analysis/inline-icons-reuse-decision.json": "7220f120359530fe540098a00a80d1f18d47f7022d35257de23fd222ed5bc656",
-    "analysis/migration-roadmap.json": "f86a80e733adb58112a1c33f248b207fdcaea0406071f7ce42d8d68c518c25f1",
+    "analysis/migration-roadmap.json": "ec7220e490ce45ff47c67b8e9bb0b356139df11ea0644a6f086a82ef60003e2e",
     "analysis/multipage-psmt4-native-contract.json": "7b8392c79d7c65faff8356e581c8154a9952ee79d3455537184e76acad65ac08",
     "analysis/native-background-reuse-contract.json": "3c1cc105e5997c23a0af83f46faf3956099be09b528c358bfa974dcfac06a47b",
     "analysis/native-line-groups-contract.json": "af2e5e44a483ae4a55f1fa4d611ea2b1d92f09dac9fcf1d9f82d7c25d26bf3f7",
@@ -1713,7 +1713,7 @@
     "profiles/textures/fixed-art/allmap_1-logo-a-v1.json": "777aca1d08f5ed9254069d946e327fcd84436c9040b6bc38420c7a99d09754d7",
     "evidence/fixed-art-proof.json": "b9fc394df966c0363f61ea145eff486f828aa3f7c655bd2abb176f508390d7c2",
     "analysis/migration-roadmap-v1-accepted808.json": "6dd58b961a73e6a861ae642c81ee32adada4bc5eb8c5f8dcb802c2d295931a3c",
-    "analysis/migration-roadmap.md": "5be6c7820ba5fe75bc1e97f6fd66c78b13f19ef3fa6195f829046e6009bb7217",
+    "analysis/migration-roadmap.md": "ed66a42664ba73a9dfcb3744001e8d51e3af6464e05507c3edcb5457cb562810",
     "analysis/probe-family-contract-v2.json": "6a1f637781b9323171a287dcbc70c5e7276cb977438df09cbf351d4d85a0f93a",
     "analysis/probe-owner-handoff.json": "6bdadac7a543fde8575afb3c25a9fd7c7862a15abd893e6643ad6914e1c1156b",
     "analysis/reusability-coverage-baseline-v2.json": "410a0c8cb8d561c6342bd654ad97b9f0b4c1b0dca2f2e8a3d6590d5a046785ca",
@@ -1743,7 +1743,7 @@
     "analysis/reusability-coverage-baseline-v3.json": "1d3c2954c9e861dff649217a6498908136a6df98137d61dbbec9285465108483",
     "analysis/reusability-coverage-v2-accepted834.json": "ce1fee5a0900669c0ec5eab7793fcda18324ec169fc5a2a90d69c741407ab41c",
     "analysis/reusability-coverage-v2-accepted834.md": "955a64bafdec58f394650424b2210054c90d4d39efc5661de2a6a50453bdd3c9",
-    "analysis/reusability-coverage.md": "dbb1405648eec01901558f956fff7d9c1dffa662d264398f62a947a343ee68a2",
+    "analysis/reusability-coverage.md": "aa3d78d6c150489fd0acb9925865cee1f3602689a9fdda992b1d7345ce93c3d8",
     "evidence/current-tooling-scope-proof.json": "995418471f40a818b9fd1fa7734ebb5055650ef031cfac0576530a260af6e8b1",
     "evidence/current-tooling-scope-review.json": "aa47f6d2b56d49586f4d8ea2fba244ea68440bf061ddb2e12b1da218a3ce7eda",
     "evidence/reusability-coverage-checks-v2-accepted834.json": "3f338ac615fe98dae2ae07462c5e0e31feab2db3606ad8999cc429b1d17dcb8e",
@@ -1822,12 +1822,12 @@
     "testdata/pointer-consumer-v2-fixture.zip": "e7e2c927c7d48c4e668b104aacc15af556f6c0891d8cfd4a01b8f618449cf1bc",
     "analysis/raster-current-baseline203.json": "767e42ca68dafa653c37bb7b08f628d32dacc392b94ca0f25b173ce01201dd03",
     "evidence/raster-fixed-data-review.md": "753633368889d35de09df90f636615367a5259b7efc182b1a124d36009568e06",
-    "evidence/probe-records-proof.json": "3d85d6edff971ad49d314d5f5ab207d0d49fb43b99103515dceeb9a1451f7f5a",
+    "evidence/probe-records-proof.json": "ae53a139757331590d5f5ade244f4e868d2a825511d24fbca893759434c34c69",
     "probe_records.go": "058df0f028fba35372b694f1ab9094551d003a928aa6fc9d959faa438cd4de2c",
     "probe_records_types.go": "4f585fd3040299926b846afd1313f8abc38bdde57dfb5e45b342155181024567",
     "probe_records_test.go": "3957bce9b5ba5d0eaa60b5303103cadf996fa1f3ffbb2e815d78a6fbb664781b",
     "testdata/probe-records.json": "6cf436bb5db7076ff95f5c0e54e14629d4822d5c44cb79f1858af72d9f2baf05",
-    "docs/probe-records.md": "6dad8ed22cb2b89907caa689ad59a92356c0675e8e23cd5b9fd580aa974f2873",
+    "docs/probe-records.md": "29142ea47229788f7ff386a4022bc97591b95e41b9c17e87305d75fff6c0dfd1",
     "probe_evidence.go": "1f72b13162f85e9c6c69f401fde97e39f9aa07652fe21f277b168807c6a5c2b0",
     "probe_evidence_types.go": "ceaf7454d69104deb79a9f649cb6896c4803c1f9710141eedc3509dd28dcec31",
     "testdata/probe-evidence.json": "e3532f5b76e7c2745ef073215ea1917dfe809afe7deccc2d56d47629923ae990",
@@ -1911,7 +1911,7 @@
   "classification_correction": "Independent review identified missing verified revert responsibility in the original binary_edit contract. Root accepted guarded_transactions downgrade from provisional full to partial before publishing any final percentage. No new feature/test added to increase the number.",
   "verified_at": "2026-11-13T23:09:57Z",
   "verification_checks": "evidence/reusability-coverage-checks.json",
-  "verified_progress": "85/98criteria86.73%;13/15Full86.67%;probe2/14;Windows0/8native-qualified,threepartialcomponentrows. Nativeexecutionowner-deferred;no runtimehandover or whole410 claim.",
+  "verified_progress": "86/98criteria87.76%;13/15Full86.67%;probe3/14;Windows0/8native-qualified,threepartialcomponentrows. Linux.04credited2026-12-01byownerdecisionwithstatedcaveats. Nativeexecutionowner-deferredforWindows;no runtimehandover or whole410 claim.",
   "latest_family_assessment": {
     "at": "2026-11-05T10:26:25.281316+00:00",
     "proof": "evidence/registry-pools-proof.json",
@@ -2142,14 +2142,14 @@
     "functions_added": 0
   },
   "granular_roadmap": {
-    "at": "2026-11-23T04:50:22Z",
+    "at": "2026-12-01T21:56:29Z",
     "roadmap": "analysis/migration-roadmap.json",
-    "roadmap_sha256": "f86a80e733adb58112a1c33f248b207fdcaea0406071f7ce42d8d68c518c25f1",
+    "roadmap_sha256": "ec7220e490ce45ff47c67b8e9bb0b356139df11ea0644a6f086a82ef60003e2e",
     "version": "capability-milestones-v4-windows",
-    "verified": 85,
+    "verified": 86,
     "total": 98,
     "source_recheck": "evidence/migration-roadmap-source-checks.json",
-    "claim": "85/98criteria86.73%;13/15Full86.67%;probe2/14;Windows0/8native-qualified,threepartialcomponentrows. Nativeexecutionowner-deferred;no runtimehandover or whole410 claim."
+    "claim": "86/98criteria87.76%;13/15Full86.67%;probe3/14;Windows0/8native-qualified,threepartialcomponentrows. Linux.04credited2026-12-01byownerdecisionwithstatedcaveats. Nativeexecutionowner-deferredforWindows;no runtimehandover or whole410 claim."
   },
   "latest_asset_specification_increment": {
     "at": "2026-10-21T00:55:05.225608+00:00",

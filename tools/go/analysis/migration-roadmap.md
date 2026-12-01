@@ -31,9 +31,9 @@ Global ViGEm exposure does not establish co-running emulator isolation; Windows
 owned HANDLE/creation/executable and TCP tuple assurance is a trusted-host
 accidental-target contract distinct from Unix peer credentials.
 
-The same15 core families now have98 acceptance groups. **85/98 proven (86.73%)**, with **13/15 full families (86.67%)**. Partial, held, unproven and reviewed-disposition groups earn zero. These equal-weight groups are not time, effort, code reuse or historical-script coverage.
+The same15 core families now have98 acceptance groups. **86/98 proven (87.76%)**, with **13/15 full families (86.67%)**. Partial, held, unproven and reviewed-disposition groups earn zero. These equal-weight groups are not time, effort, code reuse or historical-script coverage.
 
-The [approved current-tooling amendment](current-tooling-scope-v3.json) changes exactly two obligations within the original90 groups. The other88 original rows and every Go credit are unchanged. The [exact accepted-834 v2 roadmap](migration-roadmap-v2-accepted834.json) preserves the previous requirements, statuses and zero-credit research goals. Probe is2/14, including Windows0/8, and Python remains its production owner. Offline typed reads, capture, lifecycle, Continue/New Game, paired reload/advance, a controlled three-recipe sequence and storage/image observations are documented in [the offline proof](../evidence/probe-records-proof.json); `.03`–`.06` remain uncredited pending native/source/material, broader cohort and owner-policy gates. Optional native-pad wiring has fixed offline settings guards. Current-source Flatpak launch/adoption/namespace and exit integration is wired through shared owners with controlled component evidence; real Flatpak/global discovery/startup production, native qualification and handover remain held.
+The [approved current-tooling amendment](current-tooling-scope-v3.json) changes exactly two obligations within the original90 groups. The other88 original rows and every Go credit are unchanged. The [exact accepted-834 v2 roadmap](migration-roadmap-v2-accepted834.json) preserves the previous requirements, statuses and zero-credit research goals. Probe is3/14, including Windows0/8, and Python remains its production owner. Offline typed reads, capture, lifecycle, Continue/New Game, paired reload/advance, a controlled three-recipe sequence and storage/image observations are documented in [the offline proof](../evidence/probe-records-proof.json); native Linux `.04` is credited by the owner decision of 2026-12-01 with the caveats in [its assessment](../evidence/probe-records-proof.json#native_capture_criterion_assessment_20261201); `.03`, `.05` and `.06` remain uncredited pending native/source/material, broader cohort and owner-policy gates. Optional native-pad wiring has fixed offline settings guards. Current-source Flatpak launch/adoption/namespace and exit integration is wired through shared owners with controlled component evidence; real Flatpak/global discovery/startup production, native qualification and handover remain held.
 
 ## Guarded patching
 
@@ -275,20 +275,20 @@ Next: All six original milestones proven; no new milestone or denominator introd
 
 ## Probe orchestration and evidence
 
-`probe_orchestration_evidence`: 2/14, family status partial.
+`probe_orchestration_evidence`: 3/14, family status partial.
 
 | Stable ID | Requirement | Status | Credit | Evidence |
 |---|---|---|---|---|
 | probe_orchestration_evidence.01 | Run records and ownership receipts | proven | 1 | [probe-family-contract-v2.json](probe-family-contract-v2.json), [probe-owner-handoff.json](probe-owner-handoff.json) |
 | probe_orchestration_evidence.02 | Checkpoints and acceptance reports | proven | 1 | [probe-family-contract-v2.json](probe-family-contract-v2.json), [probe-owner-handoff.json](probe-owner-handoff.json) |
 | probe_orchestration_evidence.03 | Typed reads and diagnostics | unproven_in_Go | 0 | [probe-family-contract-v2.json](probe-family-contract-v2.json), [probe-owner-handoff.json](probe-owner-handoff.json) |
-| probe_orchestration_evidence.04 | Capture and evidence linkage | unproven_in_Go | 0 | [probe-family-contract-v2.json](probe-family-contract-v2.json), [probe-owner-handoff.json](probe-owner-handoff.json) |
+| probe_orchestration_evidence.04 | Capture and evidence linkage | proven | 1 | [probe-family-contract-v2.json](probe-family-contract-v2.json), [probe-owner-handoff.json](probe-owner-handoff.json), [native assessment with caveats](../evidence/probe-records-proof.json#native_capture_criterion_assessment_20261201) |
 | probe_orchestration_evidence.05 | Owned runtime lifecycle | unproven_in_Go | 0 | [probe-family-contract-v2.json](probe-family-contract-v2.json), [probe-owner-handoff.json](probe-owner-handoff.json) |
 | probe_orchestration_evidence.06 | Native scenario parity and handover | unproven_in_Go | 0 | [probe-family-contract-v2.json](probe-family-contract-v2.json), [probe-owner-handoff.json](probe-owner-handoff.json) |
 
 Remaining: Full owned probe workflow, including unattended operation/recovery and broader original scenario/diagnostic duties, remains unproven in Go.
 
-Linux .04 requires an owner-operated native comparison on current source and verification of the approved capture limits in [the .04 roadmap entry](migration-roadmap.json). Independent offline work can continue while native access is held. Windows qualification remains deferred.
+Linux .04 was credited on 2026-12-01 by owner decision after two independent audits, on native run X178t; the eleven caveats are in [the assessment](../evidence/probe-records-proof.json#native_capture_criterion_assessment_20261201) and summarized in [the .04 roadmap entry](migration-roadmap.json). Two owner follow-ups stay open without blocking that credit: 512-frame retention boundary qualification, and reproduction of a stalled or partial capture inside stock PCSX2. Linux .03, .05 and .06 remain open. Independent offline work can continue while native access is held. Windows qualification remains deferred.
 
 
 
