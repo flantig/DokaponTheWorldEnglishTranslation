@@ -1,0 +1,22 @@
+{
+  "kind": "two fresh independent ordinary reviews before isolated growth application",
+  "reviewed_snapshot": {
+    "patch.go": "7bf40d36b724c7b9e5497eea49a55efc029869a08e82fa33ace13390828e8e04",
+    "patch_test.go": "b42a0221aa62428153a8a8e60645c8a5323a52787a0c6dc2faf4cec172a8aa67",
+    "recipes/capacity/initialized-growth.json": "2e0e2ed410aef1d54ce3066790bcddb2d0570eff496d2877f2fce8a9b6c70069",
+    "testdata/initialized-growth.json": "9b67fe1d15678935a46b1df179376cfb6ce95618fbf0d070a43c686b4430f38c",
+    "analysis/capacity-growth.json": "bbbe1f1d03f6d3cf30b2aa08ac92f958a08ed3b238655926acba5d69b803c8da"
+  },
+  "code_reviewer": "/root/go_field_review",
+  "data_reviewer": "/root/go_field_facts",
+  "code_status": "PASS",
+  "data_status": "PASS",
+  "findings_fixed": [
+    "Both From/To operand scans to detect stale completed-state limit",
+    "Exact self/parent directory extent and presence checks",
+    "PVD mandatory/optional path-table extents and volume guards",
+    "Removed unjustified sector-multiple directory-size refusal; added positive partial-directory tests"
+  ],
+  "scope": "Initialized320\u2192512 only; no bootstrap/manifestrestore/gameplay claim. These reviewers are separate from hourly purely adversarial Astra.",
+  "actual_copy_status": "PASS: exclusive copy/full-image containment/done replan; capacity-isolated-run.json"
+}

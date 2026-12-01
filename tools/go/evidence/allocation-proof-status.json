@@ -19,5 +19,6 @@
     "testdata/loader-code.json": "be2ed42c9f7120315cd2e33ca50b83bfeb74b6471782aec6f3d29526ddd17090"
   },
   "owned_analysis_pid": 254386,
-  "output_sha256": "7ed45000fada45f969b79074ee2a4061353a604aa43c90bda58dc018def1f9bf"
+  "output_sha256": "7ed45000fada45f969b79074ee2a4061353a604aa43c90bda58dc018def1f9bf",
+  "note_2026_12_01": "The /var/tmp scratch directory named here no longer exists. The dated receipts are now published alongside with home paths redacted; see evidence/image-layout-published-receipts.json."
 }

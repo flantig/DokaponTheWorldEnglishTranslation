@@ -1,0 +1,16 @@
+{
+  "kind": "read-only initialized-source identity; not relocation readiness",
+  "source": "<HOME>/Documents/Dokapon World Mod/iso/modded/modded-sentinel-bypass-fix.iso",
+  "source_size": 4243259392,
+  "source_sha256": "817962e211e7d17fa2d04383c3b698a275ee41e114900743bf1fceca554226c3",
+  "device": 34,
+  "inode": 23381467,
+  "mtime_ns": 1792175160983924924,
+  "ctime_ns": 1792175160983924924,
+  "descriptor_stable": true,
+  "writes": false,
+  "limitations": [
+    "Full source identity alone does not prove loader, directory, hooks, consumers or relocation readiness.",
+    "Shipping image read-only; source will be copied only to isolated paths after fresh reviews."
+  ]
+}

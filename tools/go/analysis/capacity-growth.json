@@ -1,0 +1,68 @@
+{
+  "kind": "initialized capacity growth facts; no bootstrap/restore/gameplay claim",
+  "source_identity": "initialized-source-identity.json",
+  "historical_reference": "../../grow_stream_capacity_2026_09_30.py",
+  "transition": {
+    "from_sectors": 320,
+    "to_sectors": 512,
+    "old_blob_bytes": 655360,
+    "target_blob_bytes": 1048576,
+    "additional_bytes": 393216,
+    "old_blob_iso_start": "0x4d9800",
+    "new_tail": [
+      "0x579800",
+      "0x5d9800"
+    ],
+    "overlap_end_with_margin": "0x5e1800"
+  },
+  "target": {
+    "elf_size": 5480448,
+    "zero_lba": 2995,
+    "zero_size": 535822336,
+    "zero_end": "0x204d9800"
+  },
+  "memory_projection": {
+    "baseline_without_stream": "0x1c33000",
+    "target_cursor": "0x1d33000",
+    "policy_ceiling": "0x1f00000",
+    "policy_room": "0x1cd000",
+    "exact_stack_reserve_ceiling": "0x1efed60",
+    "exact_stack_reserve_room": "0x1cbd60",
+    "strict_gate": "0x1e00000",
+    "strict_gate_room": "0xcd000",
+    "measured_now": false,
+    "historical_enforcement": "Printed only; generic allocation may exceed usable translation window. This exact reviewed target fits the existing1MiB window."
+  },
+  "state_contract": {
+    "accepted_loader_disc": [
+      [
+        320,
+        320
+      ],
+      [
+        320,
+        512
+      ],
+      [
+        512,
+        512
+      ]
+    ],
+    "refused_loader_disc": [
+      [
+        512,
+        320
+      ]
+    ],
+    "new_tail": "Zero only for disc growth; preserve allocated tail in partial/done states.",
+    "parent": "Read-only source retained exactly; no in-place backup required.",
+    "repeat": "New source hash required for output-image dry run; completed transition emits only six NOOP metadata edits."
+  },
+  "not_implemented": [
+    "pristine bootstrap or loader/hook installation",
+    "manifest-based restore after later edits",
+    "generic shrinking",
+    "new emulator/runtime measurement"
+  ],
+  "accounting": "Shared capability extension, not whole-codebase reduction or script retirement."
+}
