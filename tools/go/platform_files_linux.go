@@ -12,6 +12,9 @@ import (
 // openProbeFileAt anchors a child name, or opens a readonly path when parent is
 // nil. NOFOLLOW/nonblocking readback cannot follow or wait on a replacement.
 func openProbeFileAt(parent *os.File, name string, flag int, mode os.FileMode) (*os.File, error) {
+	if mode.IsDir() && (parent == nil || flag != os.O_CREATE|os.O_EXCL || mode != os.ModeDir|0700) {
+		return nil, fmt.Errorf("directory creation requires an exclusive private child")
+	}
 	if parent == nil {
 		if flag != os.O_RDONLY {
 			return nil, fmt.Errorf("unanchored file opening is readonly")
@@ -24,6 +27,12 @@ func openProbeFileAt(parent *os.File, name string, flag int, mode os.FileMode) (
 	}
 	if name == "." || name == ".." || filepath.Base(name) != name {
 		return nil, fmt.Errorf("anchored file requires a parent and one child name")
+	}
+	if mode.IsDir() {
+		if err := syscall.Mkdirat(int(parent.Fd()), name, 0700); err != nil {
+			return nil, &os.PathError{Op: "mkdirat", Path: name, Err: err}
+		}
+		flag = syscall.O_DIRECTORY
 	}
 	fd, err := syscall.Openat(int(parent.Fd()), name, flag|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, uint32(mode.Perm()))
 	if err != nil {
@@ -61,11 +70,18 @@ func openProbeDirectory(path string, forSync bool) (*os.File, error) {
 // probeFileAuthority returns kernel identity/link facts only after ownership and
 // access checks. Private directories require 0700 and inventory forbids foreign writes.
 func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (identity [2]uint64, links uint64, pin os.FileInfo, err error) {
-	if info == nil || access > probePrivateDirectory {
+	if info == nil || access > probeLinuxSystemFile {
 		return identity, 0, nil, fmt.Errorf("file authority unavailable: %s", path)
 	}
+	owner := uint32(os.Getuid())
+	if access == probeLinuxSystemFile {
+		owner = 0
+	}
+	if access == probePrivateFile && (!info.Mode().IsRegular() || info.Mode().Perm() != 0600) {
+		return identity, 0, nil, fmt.Errorf("private file must be a writable 0600 regular file: %s", path)
+	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || stat.Uid != uint32(os.Getuid()) || access != probeOwnerAndLinks && info.Mode().Perm()&0022 != 0 || access == probePrivateDirectory && info.Mode().Perm() != 0700 {
+	if !ok || stat.Uid != owner || access != probeOwnerAndLinks && info.Mode().Perm()&0022 != 0 || access == probePrivateDirectory && info.Mode().Perm() != 0700 {
 		return identity, 0, nil, fmt.Errorf("file owner or private access differs: %s", path)
 	}
 	return [2]uint64{uint64(stat.Dev), stat.Ino}, uint64(stat.Nlink), info, nil

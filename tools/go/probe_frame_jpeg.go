@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"runtime"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -87,8 +86,7 @@ func (encoder *ProbeJPEGEncoder) encode(frame *image.NRGBA, quality int) ([]byte
 		if err != nil || !info.Mode().IsRegular() || info.Size() != input.Size || info.Mode().Perm()&0022 != 0 {
 			return nil, "", fmt.Errorf("JPEG artifact differs from its packaged file: %s", input.Path)
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != 0 {
+		if _, _, _, err := probeFileAuthority(input.Path, info, probeLinuxSystemFile); err != nil {
 			return nil, "", fmt.Errorf("JPEG artifact must belong to the system installation: %s", input.Path)
 		}
 		hash := sha256.New()

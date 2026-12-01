@@ -16,6 +16,9 @@ import (
 // permits only readonly path opening without following the final reparse point.
 // A private DACL applies to anchored creation; child alternate streams refuse.
 func openProbeFileAt(parent *os.File, name string, flag int, mode os.FileMode) (*os.File, error) {
+	if mode.IsDir() && (parent == nil || flag != os.O_CREATE|os.O_EXCL || mode != os.ModeDir|0700) {
+		return nil, fmt.Errorf("directory creation requires an exclusive private child")
+	}
 	if parent == nil {
 		if flag != os.O_RDONLY {
 			return nil, fmt.Errorf("unanchored file opening is readonly")
@@ -72,8 +75,14 @@ func openProbeFileAt(parent *os.File, name string, flag int, mode os.FileMode) (
 	if flag&os.O_APPEND != 0 {
 		access = access&^windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA
 	}
+	options := uint32(windows.FILE_NON_DIRECTORY_FILE | windows.FILE_OPEN_REPARSE_POINT | windows.FILE_SYNCHRONOUS_IO_NONALERT)
+	if mode.IsDir() {
+		// FILE_CREATE and OBJ_DONT_REPARSE bind a new directory to this exact parent.
+		options = windows.FILE_DIRECTORY_FILE | windows.FILE_SYNCHRONOUS_IO_NONALERT
+		access = windows.READ_CONTROL | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
+	}
 	var handle windows.Handle
-	err = windows.NtCreateFile(&handle, access, &attributes, &windows.IO_STATUS_BLOCK{}, nil, fileAttrs, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, disposition, windows.FILE_NON_DIRECTORY_FILE|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
+	err = windows.NtCreateFile(&handle, access, &attributes, &windows.IO_STATUS_BLOCK{}, nil, fileAttrs, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, disposition, options, 0, 0)
 	if err != nil {
 		if status, ok := err.(windows.NTStatus); ok {
 			err = status.Errno()
@@ -158,6 +167,9 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 	if info == nil || access > probePrivateDirectory {
 		return identity, 0, nil, fmt.Errorf("file authority unavailable: %s", path)
 	}
+	if access == probePrivateFile && (!info.Mode().IsRegular() || info.Mode().Perm()&0200 == 0) {
+		return identity, 0, nil, fmt.Errorf("private file must be a writable regular file: %s", path)
+	}
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return identity, 0, nil, err
@@ -214,7 +226,7 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 			continue
 		}
 		write := windows.ACCESS_MASK(windows.GENERIC_ALL | windows.GENERIC_WRITE | windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | probeWindowsDeleteChild | windows.FILE_WRITE_ATTRIBUTES | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER)
-		if access == probePrivateDirectory && ace.Mask != 0 || ace.Mask&write != 0 {
+		if (access == probePrivateDirectory || access == probePrivateFile) && ace.Mask != 0 || ace.Mask&write != 0 {
 			return identity, 0, nil, fmt.Errorf("file grants foreign access: %s", path)
 		}
 	}

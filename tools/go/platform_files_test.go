@@ -21,6 +21,24 @@ func TestPlatformFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer parent.Close()
+	created, err := openProbeFileAt(parent, "checkpoint-frames", os.O_CREATE|os.O_EXCL, os.ModeDir|0700)
+	if err != nil {
+		t.Fatal("private child directory", err)
+	}
+	childInfo, err := created.Stat()
+	closeErr := created.Close()
+	if err != nil || closeErr != nil || !childInfo.IsDir() {
+		t.Fatal("private directory handle", err, closeErr)
+	}
+	if _, _, _, err := probeFileAuthority(filepath.Join(root, "checkpoint-frames"), childInfo, probePrivateDirectory); err != nil {
+		t.Fatal("created checkpoint directory is not private", err)
+	}
+	if again, err := openProbeFileAt(parent, "checkpoint-frames", os.O_CREATE|os.O_EXCL, os.ModeDir|0700); !os.IsExist(err) {
+		if again != nil {
+			again.Close()
+		}
+		t.Fatal("exclusive checkpoint directory creation", err)
+	}
 	payload := []byte("owned platform file, \u96ea")
 	digest := fmt.Sprintf("%x", sha256.Sum256(payload))
 	path := filepath.Join(root, "owned.bin")
@@ -31,6 +49,9 @@ func TestPlatformFiles(t *testing.T) {
 	identity, links, _, err := probeFileAuthority(path, verified, probeNoForeignWrites)
 	if err != nil || links != 1 || identity == [2]uint64{} {
 		t.Fatal("kernel authority", identity, links, err)
+	}
+	if _, _, _, err := probeFileAuthority(path, verified, probePrivateFile); err == nil {
+		t.Fatal("read-only file accepted for private append")
 	}
 	if _, err := writeNewFile(path, parent, bytes.NewReader(payload), int64(len(payload)), digest, 0400); err == nil {
 		t.Fatal("exclusive writer replaced existing file")
@@ -107,6 +128,13 @@ func TestPlatformFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer first.Close()
+	info, err := first.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, links, _, err := probeFileAuthority(first.Name(), info, probePrivateFile); err != nil || links != 1 {
+		t.Fatal("exclusive writable file rejected", links, err)
+	}
 	second, err := openProbeFileAt(parent, "scope.lock", os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		t.Fatal(err)

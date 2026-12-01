@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -70,14 +69,13 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	rootInfo, err := os.Lstat(profile.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(profile.Root)
 	rootPin := state.Budget.Roots[profile.Root]
-	if err != nil || resolveErr != nil || !filepath.IsAbs(profile.Root) || resolved != profile.Root || rootPin == nil || !os.SameFile(rootPin, rootInfo) || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
+	if err != nil || resolveErr != nil || !filepath.IsAbs(profile.Root) || resolved != profile.Root || rootPin == nil || !os.SameFile(rootPin, rootInfo) || !rootInfo.IsDir() {
 		return fmt.Errorf("frame publication root authority differs")
 	}
-	rootStat, ok := rootInfo.Sys().(*syscall.Stat_t)
-	if !ok || rootStat.Uid != uint32(os.Getuid()) {
+	if _, _, _, err := probeFileAuthority(profile.Root, rootInfo, probePrivateDirectory); err != nil {
 		return fmt.Errorf("frame publication root owner differs")
 	}
-	rootDirectory, err := os.Open(profile.Root)
+	rootDirectory, err := openProbeDirectory(profile.Root, true)
 	if err != nil {
 		return err
 	}
@@ -111,23 +109,29 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	}
 	if checkpoint {
 		directory := filepath.Join(profile.Root, "checkpoint-frames")
-		createErr := syscall.Mkdirat(int(rootDirectory.Fd()), "checkpoint-frames", 0700)
+		created, createErr := openProbeFileAt(rootDirectory, "checkpoint-frames", os.O_CREATE|os.O_EXCL, os.ModeDir|0700)
+		if created != nil {
+			defer created.Close()
+		}
 		info, statErr := os.Lstat(directory)
 		canonical, canonicalErr := filepath.EvalSymlinks(directory)
-		if createErr != nil && !os.IsExist(createErr) || statErr != nil || canonicalErr != nil || canonical != directory || !info.IsDir() || info.Mode().Perm() != 0700 {
+		if createErr != nil && !os.IsExist(createErr) || statErr != nil || canonicalErr != nil || canonical != directory || !info.IsDir() {
 			return fmt.Errorf("checkpoint JPEG directory is not private and canonical")
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
+		_, _, verified, authorityErr := probeFileAuthority(directory, info, probePrivateDirectory)
 		pin := state.Budget.Roots[directory]
-		if !ok || stat.Uid != uint32(os.Getuid()) || pin != nil && !os.SameFile(pin, info) {
+		if authorityErr != nil || pin != nil && !os.SameFile(pin, verified) {
 			return fmt.Errorf("checkpoint JPEG directory authority differs")
 		}
-		state.Budget.Roots[directory] = info
-		if createErr == nil {
+		if created != nil {
+			if opened, err := created.Stat(); err != nil || !os.SameFile(verified, opened) {
+				return fmt.Errorf("checkpoint JPEG created directory changed")
+			}
 			if err := rootDirectory.Sync(); err != nil {
 				return fmt.Errorf("checkpoint JPEG directory durability unknown")
 			}
 		}
+		state.Budget.Roots[directory] = verified
 	}
 	jpegSHA := fmt.Sprintf("%x", sha256.Sum256(jpegBytes))
 	jpegPath := filepath.Join(profile.Root, relative)
@@ -135,7 +139,7 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	if err := accountProbeArtifacts(state.Budget, probeArtifactReserve, []ProbeArtifactClaim{jpegClaim}); err != nil {
 		return fmt.Errorf("frame JPEG reservation: %w", err)
 	}
-	directory, err := os.Open(filepath.Dir(jpegPath))
+	directory, err := openProbeDirectory(filepath.Dir(jpegPath), true)
 	if err != nil {
 		return err
 	}
@@ -220,14 +224,14 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 		}
 		prior, readErr := readInput(csvPath, int64(state.Policy.MaxJournalBytes))
 		info, statErr := os.Lstat(csvPath)
-		if readErr != nil || statErr != nil || state.CSVInfo == nil || !os.SameFile(state.CSVInfo, info) || !bytes.Equal(prior, state.CSV) || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 {
+		if readErr != nil || statErr != nil || state.CSVInfo == nil || !os.SameFile(state.CSVInfo, info) || !bytes.Equal(prior, state.CSV) || !info.Mode().IsRegular() {
 			return fmt.Errorf("frame CSV owned prefix or identity changed")
 		}
-		stat, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || stat.Uid != uint32(os.Getuid()) || stat.Nlink != 1 {
+		_, links, _, authorityErr := probeFileAuthority(csvPath, info, probePrivateFile)
+		if authorityErr != nil || links != 1 {
 			return fmt.Errorf("frame CSV is not its exclusive owned file")
 		}
-		file, err := os.OpenFile(csvPath, os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, 0)
+		file, err := openProbeFileAt(rootDirectory, filepath.Base(csvPath), os.O_WRONLY|os.O_APPEND, 0)
 		if err != nil {
 			return err
 		}

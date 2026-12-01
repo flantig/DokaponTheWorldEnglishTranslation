@@ -31,7 +31,9 @@ type probeFileAccess uint8
 const (
 	probeOwnerAndLinks probeFileAccess = iota
 	probeNoForeignWrites
+	probePrivateFile
 	probePrivateDirectory
+	probeLinuxSystemFile
 )
 
 type ProbeArtifactAction uint8
