@@ -191,7 +191,12 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	default:
 		return report, fmt.Errorf("unsupported owned pad backend")
 	}
-	if profile.Requests[len(profile.Requests)-1].Operation != "stop" {
+	lastRequestIndex := len(profile.Requests) - 1
+	// Terminal recovery records a refusal; an unspent budget cannot launch without a later stop.
+	terminalRecovery := profile.Requests[lastRequestIndex].Operation == "recover" &&
+		lastRequestIndex > 0 && profile.Requests[lastRequestIndex-1].Operation == "stop" &&
+		profile.Policy != nil && profile.Policy.MaxRecoveries > 0
+	if profile.Requests[lastRequestIndex].Operation != "stop" && !terminalRecovery {
 		return report, fmt.Errorf("bounded lifecycle slice must end with an explicit stop request")
 	}
 	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2) {
@@ -1013,6 +1018,8 @@ requests:
 		if request.Operation == "recover" {
 			if profile.Policy == nil || recoveryAttempts >= profile.Policy.MaxRecoveries {
 				step.Reason = "explicit Go recovery budget exhausted"
+			} else if terminalRecovery && requestIndex == lastRequestIndex {
+				step.Reason = "terminal recovery requires exhausted budget"
 			} else if !readFailure || ambiguousFailure || lastSafeCardSHA == "" || processes.Command != nil || processes.Native != nil {
 				step.Reason = "recovery requires proved disposal after a read-only failure"
 			} else if padBackend == "private-x11" && (len(report.Steps) == 0 || report.Steps[len(report.Steps)-1].Request.Operation != "stop" || report.Steps[len(report.Steps)-1].Status != "COMPLETED" || !padStarted || privateNative.Load() != nil) {

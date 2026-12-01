@@ -6080,6 +6080,116 @@ func TestProbeLifecycle(t *testing.T) {
 	}
 }
 
+func TestProbeLifecycleRecoveryBudget(t *testing.T) {
+	t.Setenv("DOKAPON_PROBE_LIFECYCLE_CHILD", "1")
+	var source struct {
+		SourceFormat string `json:"source_format"`
+		Settings     string `json:"settings"`
+		SourceCard   string `json:"source_card"`
+	}
+	raw, err := os.ReadFile("testdata/probe-lifecycle.json")
+	if err != nil || json.Unmarshal(raw, &source) != nil {
+		t.Fatal("lifecycle source fixture", err)
+	}
+	var policyFixture struct {
+		Policy ProbeLifecyclePolicy `json:"go_policy"`
+	}
+	raw, err = os.ReadFile("testdata/probe-lifecycle-policy.json")
+	if err != nil || json.Unmarshal(raw, &policyFixture) != nil || policyFixture.Policy.MaxRecoveries != 1 {
+		t.Fatal("bounded recovery policy fixture", err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable, err = filepath.EvalSymlinks(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := ProbeLifecycleProfile{
+		Version: 1, SourceFormat: source.SourceFormat, Session: "offline-recovery-budget",
+		Program:     RegistryInput{Path: executable, Size: int64(len(program)), SHA256: fmt.Sprintf("%x", sha256.Sum256(program))},
+		ProgramArgs: []string{"-test.run=^TestProbeLifecycleChild$", "--", "watch-stall"},
+		Inputs:      map[string]RegistryInput{}, Policy: &policyFixture.Policy,
+		ReadyTimeoutMS: 2000, StopTimeoutMS: 2000, QuietMS: 20,
+	}
+	sources := t.TempDir()
+	for role, content := range map[string]string{"iso": "synthetic-iso", "bios": "synthetic-bios", "card": source.SourceCard, "settings": source.Settings} {
+		path := filepath.Join(sources, role+".bin")
+		if err := os.WriteFile(path, []byte(content), 0400); err != nil {
+			t.Fatal(err)
+		}
+		profile.Inputs[role] = RegistryInput{Path: path, Size: int64(len(content)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(content)))}
+	}
+	for _, row := range []struct {
+		name, reason string
+		operations   []string
+		statuses     []string
+		noPolicy     bool
+		attempts     int
+	}{
+		{name: "non-stop-tail", operations: []string{"initial", "stop", "watch"}},
+		{name: "recover-without-stop", operations: []string{"initial", "recover"}},
+		{name: "recover-without-budget", operations: []string{"initial", "stop", "recover"}, noPolicy: true},
+		{name: "unspent-budget", operations: []string{"initial", "stop", "recover"}, statuses: []string{"COMPLETED", "COMPLETED", "REFUSED"}, reason: "terminal recovery requires exhausted budget"},
+		{name: "exhausted-budget", operations: []string{"initial", "watch", "stop", "recover", "watch", "stop", "recover"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED"}, reason: "explicit Go recovery budget exhausted", attempts: 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			candidate := profile
+			candidate.Root = t.TempDir()
+			if err := os.Chmod(candidate.Root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if row.noPolicy {
+				candidate.Policy = nil
+			}
+			for index, operation := range row.operations {
+				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+			}
+			input, _ := json.Marshal(candidate)
+			outcome, err := runProbeLifecycle(input)
+			for _, step := range outcome.Steps {
+				if step.Owned != nil {
+					if _, observed := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); observed == nil {
+						_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
+						var status syscall.WaitStatus
+						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+					}
+				}
+			}
+			if row.statuses == nil {
+				entries, _ := os.ReadDir(candidate.Root)
+				if err == nil || err.Error() != "bounded lifecycle slice must end with an explicit stop request" || len(entries) != 0 {
+					t.Fatalf("invalid terminal request reached effects: %v %v", err, entries)
+				}
+				return
+			}
+			if err != nil || len(outcome.Steps) != len(row.statuses) {
+				t.Fatalf("terminal recovery steps: %+v %v", outcome, err)
+			}
+			for index, step := range outcome.Steps {
+				if step.Status != row.statuses[index] {
+					t.Errorf("step %d status: %+v", index, step)
+				}
+			}
+			last := outcome.Steps[len(outcome.Steps)-1]
+			stopped := outcome.Steps[len(outcome.Steps)-2]
+			card, cardErr := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
+			if last.Reason != row.reason || last.RecoveryAttempts != row.attempts || last.RecoveryAttempts != stopped.RecoveryAttempts || last.Epoch != stopped.Epoch || last.Owned != nil || len(last.Effects) != 0 || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != stopped.CardAfter {
+				t.Errorf("terminal recovery changed stopped state/card: %+v %v", last, cardErr)
+			}
+			sourceCard, sourceErr := os.ReadFile(candidate.Inputs["card"].Path)
+			if sourceErr != nil || fmt.Sprintf("%x", sha256.Sum256(sourceCard)) != candidate.Inputs["card"].SHA256 {
+				t.Errorf("terminal recovery changed source card: %v", sourceErr)
+			}
+		})
+	}
+}
+
 func TestProbeRendererTransitionGatesOrdinaryCapture(t *testing.T) {
 	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
 	policy := ProbeFramePolicy{MaxRunSeconds: 90}
