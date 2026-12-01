@@ -1732,6 +1732,64 @@
     ],
     "source_pin_scope": "Exact curated public projection; source and Records test members are identical to the private tested owner bytes."
   },
+  "native_saved_frame_consumer_20261130": {
+    "criterion": "probe_orchestration_evidence.04",
+    "date": "2026-11-30",
+    "scope": "Read-only saved-evidence consumer on retained native inputs. Live acquisition race, checkpoint linkage, stall/partial and capacity behavior remain separate. Milestone credit stays zero.",
+    "controller": {
+      "revision": "b6a92e01a0af4cf1bbb5b795d68519689c8f1e64",
+      "modified": false,
+      "build_tag": "nativex11",
+      "sha256": "bde94e5fa1a3e3c534f74258ecda395f16b85935e4da6b23a709c139eaca1873"
+    },
+    "working_directory": "/tmp/dokapon-c04-cap-lCUKZK/consumer",
+    "assembly": "Used the go-frame-only-v1 cohort. Embedded the original admission bytes, parent event 1 at byte 0 and retained event 2 at byte 118, receipt, original PNG hex and Q82 JPEG hex. Requested the first-frame comparison for frame-e5-a1. Neither receipt nor journal row was reserialized. Both sessions produced the same PNG SHA-256 and epoch 5. A53b PID/starttime was 1624640/10196626 and A51 was 1402250/8933754.",
+    "source_sha256_before_and_after": {
+      "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/l05a53b-63401/go-records-frame-epoch5.json": "dc7f9218db97b8434f500ec00b205afad31a368efa978f75a469ffb807e4480a",
+      "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/l05a53b-63401/go-records-frame-epoch6.json": "d17332c34ddaad4b3ff44a4de1a62997a4745566616e2b3b9e1e55a824b9d324",
+      "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/l05a53b-63401/f0001.source.json": "33c13111444cb1bfdc4f705f7d5b962e34193209f224867d32e4a101f7251122",
+      "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/l05a53b-63401/f0001.source.png": "ed23bd15eda0c892e8f8f2fc0f79550cfda1d83ba713a0bf89b1d8888da1a572",
+      "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/l05a53b-63401/f0001.jpg": "ede793bc89c7c3053cd7f45958b6c6c755f54e26c6ccffac807e017a43c0f08f",
+      "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/l05a53b-63401/events.jsonl": "6c3c5429463e7ae19265e6198042c1feb923275a33e54ef54ac8387c1669434e",
+      "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/l05a51-34/f0001.source.json": "1f03aec9892812a826d838be584823da06bb9b904c34c5c811f56c75251513c0"
+    },
+    "cases": [
+      {
+        "name": "same-session",
+        "change": "A53b epoch 5 admission and its original frame witness",
+        "command": "/tmp/dokapon-a53-native-20261130-packet.a8brIr/probe-lifecycle -probe-evidence same-session.json",
+        "bundle_sha256": "2d7960bbae09570aea1a2c6b198bc42fe455dfefee13fc75aadfc8d95882ba8a",
+        "exit": 0,
+        "stdout_bytes": 1812,
+        "stderr": "",
+        "stdout_sha256": "331a3ad39cc349413142db25f57905d5a5bff406935e99c67f2f6a9baadfd4bd",
+        "status": "PASS",
+        "capture_status": "ACCEPTED",
+        "accepted_captures": 1,
+        "checkpoints": 0,
+        "live_ownership": false
+      },
+      {
+        "name": "other-session-receipt",
+        "change": "Replaced only the receipt with the original A51 receipt for the same capture ID, event, epoch and PNG",
+        "command": "/tmp/dokapon-a53-native-20261130-packet.a8brIr/probe-lifecycle -probe-evidence other-session-receipt.json",
+        "bundle_sha256": "2cbb02d86962a87c9e83c492ba255b089ddb5a0daa309c36441f2d1f2dd0dbdc",
+        "exit": 1,
+        "stdout_bytes": 0,
+        "stderr": "capture receipt differs from admitted identity or source event"
+      },
+      {
+        "name": "other-epoch-admission",
+        "change": "Replaced only the admission with the original A53b epoch 6 admission",
+        "command": "/tmp/dokapon-a53-native-20261130-packet.a8brIr/probe-lifecycle -probe-evidence other-epoch-admission.json",
+        "bundle_sha256": "970d8614cdd7576b6abf0cb2951d6a5d825dec4c205ce2d99435be94a09b799b",
+        "exit": 1,
+        "stdout_bytes": 0,
+        "stderr": "probe evidence identity differs from admitted records"
+      }
+    ],
+    "limits": "These A53b inputs predate the ten-minute decision. Their frame policy was 1200s, 512 retained frames, 2048 files, 2 GiB and a 16 MiB journal. The saved consumer checks linkage. This run measures no live resource limit."
+  },
   "ordinary_capture_offline_assessment": {
     "status": "VERIFIED_ORDINARY_CAPTURE_PRIMITIVE_AND_SELECTED_INTEGRITY_REPORT_ONLY",
     "criterion_credit": 0,
