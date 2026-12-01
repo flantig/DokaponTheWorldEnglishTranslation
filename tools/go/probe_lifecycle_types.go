@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"sync/atomic"
+	"time"
 )
 
 // ProbeEventJournal is serialized lifecycle-owned publication state. Projection
 // into checkpoint or managed frame evidence belongs to its caller.
 type ProbeEventJournal struct {
+	timing     *ProbeLifecycleTiming
 	Bytes      []byte
 	Info       os.FileInfo
 	Events     []ProbeEvidenceEvent
@@ -117,7 +119,16 @@ type ProbeUIAttempt struct {
 	ScenarioRemainingMS int    `json:"scenario_remaining_ms"`
 }
 
+type ProbeInputAcknowledgement struct {
+	EffectID string    `json:"effect_id"`
+	Command  string    `json:"command"`
+	At       time.Time `json:"ack_at"`
+}
+
 type ProbeLifecycleStep struct {
+	UnsettledInputs []ProbeInputAcknowledgement `json:"acknowledged_unsettled_inputs,omitempty"`
+
+	TimingReceipt           bool                  `json:"requires_controller_timing,omitempty"`
 	Frames                  *ProbeFrameSummary    `json:"frame_sampling,omitempty"`
 	ProfileSHA256           string                `json:"profile_sha256"`
 	Request                 ProbeLifecycleRequest `json:"request"`
@@ -161,16 +172,31 @@ type ProbeLifecycleStep struct {
 	Evidence                *RegistryInput        `json:"evidence,omitempty"`
 }
 
+// ProbeLifecycleTiming measures this controller invocation through owned cleanup.
+type ProbeLifecycleTiming struct {
+	LimitSeconds  uint64 `json:"limit_seconds"`
+	StopReserveNS int64  `json:"stop_reserve_ns"`
+	ElapsedNS     int64  `json:"elapsed_ns"`
+	CleanupNS     int64  `json:"cleanup_ns"`
+	WorkExpired   bool   `json:"work_cutoff_reached"`
+	Overrun       bool   `json:"overall_deadline_reached"`
+	workDeadline  time.Time
+}
+
 type ProbeLifecycleReport struct {
-	Frames          *ProbeFrameSummary   `json:"frame_sampling,omitempty"`
-	Version         int                  `json:"version"`
-	SourceFormat    string               `json:"source_format"`
-	Session         string               `json:"session"`
-	Status          string               `json:"status"`
-	Steps           []ProbeLifecycleStep `json:"steps"`
-	SourceSHA256    map[string]string    `json:"source_sha256"`
-	PadLayoutSHA256 string               `json:"pad_layout_sha256"`
-	Limits          string               `json:"limits"`
+	TimingReceiptError          string                `json:"controller_timing_publication_error,omitempty"`
+	OriginalReturnTimingUnknown bool                  `json:"original_return_timing_unknown,omitempty"`
+	DisposalTiming              *ProbeLifecycleTiming `json:"recorded_disposal_timing,omitempty"`
+	Timing                      *ProbeLifecycleTiming `json:"controller_timing,omitempty"`
+	Frames                      *ProbeFrameSummary    `json:"frame_sampling,omitempty"`
+	Version                     int                   `json:"version"`
+	SourceFormat                string                `json:"source_format"`
+	Session                     string                `json:"session"`
+	Status                      string                `json:"status"`
+	Steps                       []ProbeLifecycleStep  `json:"steps"`
+	SourceSHA256                map[string]string     `json:"source_sha256"`
+	PadLayoutSHA256             string                `json:"pad_layout_sha256"`
+	Limits                      string                `json:"limits"`
 }
 
 type ProbeLifecycleEffect struct {

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // runProbeSequence only succeeds across three fresh immutable lifecycle profiles.
@@ -114,6 +115,7 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	}
 	carry := spec.Profiles[0].Inputs["card"]
 	for index, declared := range spec.Profiles {
+		started := time.Now()
 		profile := declared
 		profile.Inputs = map[string]RegistryInput{}
 		for role, input := range declared.Inputs {
@@ -135,7 +137,7 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		if err != nil {
 			return report, err
 		}
-		result, runErr := runProbeLifecycle(profileRaw)
+		result, runErr := runProbeLifecycle(profileRaw, started)
 		row := ProbeSequenceRun{Recipe: recipes[index], Profile: RegistryInput{Path: profilePath, Size: int64(len(profileRaw)), SHA256: profileSHA}, InitialCardSHA256: carry.SHA256, Lifecycle: result}
 		report.Runs = append(report.Runs, row)
 		if runErr != nil || result.Status != "COMPLETED" || len(result.Steps) != len(profile.Requests) {

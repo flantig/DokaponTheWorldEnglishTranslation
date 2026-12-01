@@ -9,15 +9,57 @@ import (
 	"time"
 )
 
+const probeControllerCutoff = "controller work deadline reached; orderly stop reserved"
+
+// bound keeps the original local limit for routes without a controller budget.
+func (timing *ProbeLifecycleTiming) bound(local time.Time) time.Time {
+	if timing != nil && timing.workDeadline.Before(local) {
+		return timing.workDeadline
+	}
+	return local
+}
+
+// expired is checked at work admission points. STOP and disposal never use it.
+func (timing *ProbeLifecycleTiming) expired(now time.Time) bool {
+	if timing == nil || now.Before(timing.workDeadline) {
+		return false
+	}
+	timing.WorkExpired = true
+	return true
+}
+
+// snapshot observes one monotonic instant without changing the live cutoff.
+func (timing ProbeLifecycleTiming) snapshot(started, cleanupStarted time.Time) *ProbeLifecycleTiming {
+	now := time.Now()
+	timing.workDeadline = time.Time{}
+	timing.ElapsedNS = now.Sub(started).Nanoseconds()
+	if !cleanupStarted.IsZero() {
+		timing.CleanupNS += now.Sub(cleanupStarted).Nanoseconds()
+	}
+	timing.Overrun = timing.ElapsedNS >= (time.Duration(timing.LimitSeconds) * time.Second).Nanoseconds()
+	return &timing
+}
+
 // waitProbeFrame preserves the caller's original monotonic wait barrier while
 // servicing the same cooperative tick. Acquisition work can extend a wait, never
 // shorten it; absent/unadmitted sampling retains the historical sleep behavior.
 func waitProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal, state *ProbeFrameRun, duration time.Duration) error {
-	if state == nil || !state.Ready || state.Finalizing {
+	if state == nil || state.Finalizing {
 		time.Sleep(duration)
 		return nil
 	}
-	deadline := time.Now().Add(duration)
+	var timing *ProbeLifecycleTiming
+	if journal != nil {
+		timing = journal.timing
+	}
+	deadline := timing.bound(time.Now().Add(duration))
+	if !state.Ready {
+		time.Sleep(time.Until(deadline))
+		if timing.expired(time.Now()) {
+			return fmt.Errorf(probeControllerCutoff)
+		}
+		return nil
+	}
 	for time.Now().Before(deadline) {
 		if err := sampleProbeFrame(profile, journal, state, time.Now()); err != nil {
 			return err
@@ -42,6 +84,9 @@ func waitProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal, s
 // health even when filtered; retained state advances only in publishProbeFrame.
 // Finalization reuses the same capture-gap policy without acquiring or publishing.
 func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal, state *ProbeFrameRun, now time.Time) error {
+	if state != nil && !state.Finalizing && journal != nil && journal.timing.expired(now) {
+		return fmt.Errorf(probeControllerCutoff)
+	}
 	if profile.Frames == nil || state == nil || state.Started.IsZero() && !state.Finalizing {
 		return nil
 	}
@@ -158,7 +203,7 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		state.Summary.Attempts++
 		attempted = true
 		var sample ProbeFrameSample
-		receipt, captureErr := captureProbeEvidence(planRaw, runtimeRaw, &sample, state.Budget)
+		receipt, captureErr := captureProbeEvidence(planRaw, runtimeRaw, &sample, state.Budget, journal.timing)
 		completed := time.Now()
 		if !receipt.ManagedPineAt.IsZero() {
 			state.LastPine = receipt.ManagedPineAt
@@ -229,6 +274,9 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		state.NextAttempt = time.Now().Add(4 * time.Second)
 	}
 	state.NextWake = state.Started.Add(time.Duration(state.Policy.MaxRunSeconds) * time.Second)
+	if journal != nil && !state.Finalizing {
+		state.NextWake = journal.timing.bound(state.NextWake)
+	}
 	wakes := []time.Time{state.NextHealth, state.NextStorage}
 	if !state.OrdinaryCaptureInhibited {
 		wakes = append(wakes, state.NextAttempt)

@@ -50,7 +50,7 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 		return state, fmt.Errorf("invalid built-in UI source layout")
 	}
 	state = ProbeUIState{AdmissionSHA256: fmt.Sprintf("%x", sha256.Sum256(plan.Admission)), Session: admission.Session, Epoch: admission.Epoch, PID: admission.PID, Headers: map[string]uint64{}, Saved: ProbeSavedState{Players: make([]ProbeSavedPlayer, 4)}, PlayerRecords: make([][]byte, 4), Widgets: []ProbeUIWidget{}, Unsupported: []string{}}
-	deadline := time.Now().Add(time.Duration(plan.TimeoutMS) * time.Millisecond)
+	deadline := runtime.timing.bound(time.Now().Add(time.Duration(plan.TimeoutMS) * time.Millisecond))
 	phases := []probeUIPhase{{Kind: "header"}, {Kind: "queue"}}
 	for index := 0; index < 4; index++ {
 		phases = append(phases, probeUIPhase{Kind: "player", Index: index, Base: source.PlayerBase + uint32(index)*source.PlayerStride})

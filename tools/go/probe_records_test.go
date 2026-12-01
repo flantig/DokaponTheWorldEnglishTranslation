@@ -2163,6 +2163,9 @@ func TestProbeRecords(t *testing.T) {
 	}
 	peerCases = append(peerCases, captureFixture.Cases...)
 	compatibility := captureFixture.Cases[0]
+	compatibility.Name, compatibility.Fault = "admitted GUIDE ACK crosses the controller work cutoff", "capture_ack_after_cutoff"
+	peerCases = append(peerCases, compatibility)
+	compatibility = captureFixture.Cases[0]
 	compatibility.Name, compatibility.Fault = "unmanaged capture in search-only lock parent", "capture_search_only_parent"
 	peerCases = append(peerCases, compatibility)
 	compatibility = captureFixture.Cases[0]
@@ -2496,6 +2499,7 @@ func TestProbeRecords(t *testing.T) {
 			}
 		}
 		peerResult := make(chan error, 1)
+		guideCutoff := make(chan time.Time, 1)
 		var guideCommands []string
 		memoryPackets := 0
 		go func() {
@@ -2622,6 +2626,9 @@ func TestProbeRecords(t *testing.T) {
 						return
 					}
 					ack := "ok"
+					if test.Fault == "capture_ack_after_cutoff" {
+						time.Sleep(time.Until(<-guideCutoff) + 10*time.Millisecond)
+					}
 					if test.Fault == "capture_bad_ack" {
 						ack = "no"
 					}
@@ -2750,7 +2757,12 @@ func TestProbeRecords(t *testing.T) {
 						managed = ProbeFrameSample{Normalized: image.NewNRGBA(image.Rect(0, 0, 1, 1)), Sample: []byte{255}, Facts: ProbeFrameComparisonResult{Status: "poison"}}
 						outputSample = &managed
 					}
-					captured, readErr = captureProbeEvidence(profileRaw, captureRuntime, outputSample, nil)
+					var timing *ProbeLifecycleTiming
+					if test.Fault == "capture_ack_after_cutoff" {
+						timing = &ProbeLifecycleTiming{workDeadline: time.Now().Add(400 * time.Millisecond)}
+						guideCutoff <- timing.workDeadline
+					}
+					captured, readErr = captureProbeEvidence(profileRaw, captureRuntime, outputSample, nil, timing)
 					if test.Managed {
 						if readErr != nil || captured.Status != "SAMPLED" {
 							if !reflect.DeepEqual(managed, ProbeFrameSample{}) {

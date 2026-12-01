@@ -24,7 +24,7 @@ import (
 // A nil managed output preserves original PNGs/partials and the raw contract.
 // Internal managed callers reserve transient input/working bytes before calling;
 // only fully checked, unlinked samples populate the output. This is no run quota.
-func captureProbeEvidence(raw, runtimeRaw []byte, managed *ProbeFrameSample, budget *ProbeArtifactBudget) (ProbeCaptureReceipt, error) {
+func captureProbeEvidence(raw, runtimeRaw []byte, managed *ProbeFrameSample, budget *ProbeArtifactBudget, timing *ProbeLifecycleTiming) (ProbeCaptureReceipt, error) {
 	var receipt ProbeCaptureReceipt
 	if managed != nil {
 		*managed = ProbeFrameSample{}
@@ -256,7 +256,7 @@ func captureProbeEvidence(raw, runtimeRaw []byte, managed *ProbeFrameSample, bud
 	outputAdmitted := false
 transaction:
 	for {
-		lockDeadline := time.Now().Add(time.Duration(profile.LockTimeoutMS) * time.Millisecond)
+		lockDeadline := timing.bound(time.Now().Add(time.Duration(profile.LockTimeoutMS) * time.Millisecond))
 		for {
 			err := lockProbeFile(lock, true)
 			if err == nil {
@@ -274,7 +274,8 @@ transaction:
 			time.Sleep(min(20*time.Millisecond, remaining))
 		}
 		// The second budget starts only after this request acquires the shared lock.
-		deadline := time.Now().Add(time.Duration(profile.CaptureTimeoutMS) * time.Millisecond)
+		captureDeadline := time.Now().Add(time.Duration(profile.CaptureTimeoutMS) * time.Millisecond)
+		deadline := timing.bound(captureDeadline)
 		// Check capacity under the shared lock so queued captures cannot all
 		// reserve the same remaining space before an earlier capture publishes.
 		if managed == nil {
@@ -401,6 +402,13 @@ transaction:
 			receipt.Status, receipt.Reason = "REFUSED", "capture backend is not the declared owned peer"
 			break
 		}
+		if timing.expired(time.Now()) {
+			_ = pad.Close()
+			receipt.Reason = probeControllerCutoff
+			break
+		}
+		// Once admitted, finish the original bounded GUIDE transaction, including its ACK.
+		deadline = captureDeadline
 		_ = pad.SetDeadline(deadline)
 		receipt.GuideCommand = "tap GUIDE 0.05"
 		if privateX11 {

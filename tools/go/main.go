@@ -12,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // run dispatches image, registry and report operations from reviewed recipe tables.
 // Dry runs verify their source; apply requires a new output path. Reports stay read-only.
 func run(args []string, stdout io.Writer) error {
+	started := time.Now()
 	flags := flag.NewFlagSet("registry-patch", flag.ContinueOnError)
 	sourcePath := flags.String("source", "", "source file; always read-only")
 	registryPath := flags.String("registry", "", "registry supplying canonical English")
@@ -112,9 +114,13 @@ func run(args []string, stdout io.Writer) error {
 			if readErr != nil {
 				return readErr
 			}
-			report, err = captureProbeEvidence(data, runtimeData, nil, nil)
+			report, err = captureProbeEvidence(data, runtimeData, nil, nil, nil)
 		case "lifecycle":
-			report, err = runProbeLifecycle(data)
+			result, runErr := runProbeLifecycle(data, started)
+			if runErr != nil && result.Timing != nil && result.Status == "INCOMPLETE" && result.Session != "" {
+				return errors.Join(runErr, json.NewEncoder(stdout).Encode(result))
+			}
+			report, err = result, runErr
 		case "sequence":
 			report, err = runProbeSequence(data)
 		}

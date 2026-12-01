@@ -153,11 +153,24 @@ func validateProbeStartup(log []byte, dataRoot string) (paths map[string]string,
 	return paths, len(seen) == len(paths), nil
 }
 
+// Source verification can span a multi-GiB ISO. Stop between reads, never during
+// a file operation. The explicit STOP passes nil so its full identity check runs.
+type probeLifecycleSourceReader struct {
+	io.Reader
+	timing *ProbeLifecycleTiming
+}
+
+func (r probeLifecycleSourceReader) Read(p []byte) (int, error) {
+	if r.timing.expired(time.Now()) {
+		return 0, errors.New(probeControllerCutoff)
+	}
+	return r.Reader.Read(p)
+}
+
 // runProbeLifecycle owns one bounded direct-child session. Immutable pending
 // receipts are directory-synced before effects; incomplete effects never replay.
 // Native pad selection validates a fixed settings contract, without qualifying hardware.
-func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
-	var report ProbeLifecycleReport
+func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleReport, resultErr error) {
 	if len(raw) == 0 || len(raw) > 1<<20 {
 		return report, fmt.Errorf("lifecycle profile exceeds1MiB")
 	}
@@ -205,6 +218,20 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	}
 	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2) {
 		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
+	}
+	var timing *ProbeLifecycleTiming
+	var cleanupStarted time.Time
+	if frames := profile.Frames; frames != nil {
+		limit := time.Duration(frames.MaxRunSeconds) * time.Second
+		// A53b took 14.52s from the last UI request through durable STOP, including ISO rehash.
+		reserve := min(30*time.Second, limit/20)
+		timing = &ProbeLifecycleTiming{LimitSeconds: frames.MaxRunSeconds, StopReserveNS: reserve.Nanoseconds(), workDeadline: started.Add(limit - reserve)}
+		defer func() {
+			report.Timing = timing.snapshot(started, cleanupStarted)
+			if report.Timing.WorkExpired || report.Timing.Overrun {
+				report.Status = "INCOMPLETE"
+			}
+		}()
 	}
 	if profile.CheckingTapMS == 0 {
 		profile.CheckingTapMS = 100
@@ -486,6 +513,9 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 			inputs["storage-recipe"] = *profile.Storage.Recipe
 		}
 		for role, input := range inputs {
+			if timing.expired(time.Now()) {
+				return report, nil
+			}
 			sourceInputs[role] = input
 			roleOrder = append(roleOrder, role)
 			loaded[role], err = readInput(input.Path, 64<<20)
@@ -615,6 +645,9 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 		}
 		loaded := map[string][]byte{}
 		for _, role := range []string{"run", "sequence", "events", "card"} {
+			if timing.expired(time.Now()) {
+				return report, nil
+			}
 			input, ok := resumeFacts.Artifacts[role]
 			resolved, err := filepath.EvalSymlinks(input.Path)
 			rel, relErr := filepath.Rel(resumeRoot, input.Path)
@@ -721,6 +754,7 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	recoveryAttempts := 0
 	readFailure, ambiguousFailure := false, false
 	lastSafeCardSHA := ""
+	cardFlushPending := false
 	resumeVerified, gameplayStarted := false, false
 	scheduledIntervals := []int{}
 	var lastOwnedStep ProbeLifecycleStep
@@ -728,7 +762,7 @@ func runProbeLifecycle(raw []byte) (ProbeLifecycleReport, error) {
 	var scenarioRuntime ProbeMemoryRuntime
 	var scenarioSaved *ProbeSavedState
 	var scenarioEvent json.RawMessage
-	journal := ProbeEventJournal{Events: []ProbeEvidenceEvent{}}
+	journal := ProbeEventJournal{timing: timing, Events: []ProbeEvidenceEvent{}}
 	var frameRun *ProbeFrameRun
 	var artifactBudget *ProbeArtifactBudget
 	artifactClass := probeArtifactNormal
@@ -820,12 +854,36 @@ requests:
 		var checkingAcknowledgedAt time.Time
 		artifactClass = probeArtifactNormal
 		journal.Finalizing = false
+		workTiming := timing
+		if request.Operation != "stop" && !cleanupStarted.IsZero() {
+			timing.CleanupNS += time.Since(cleanupStarted).Nanoseconds()
+			cleanupStarted = time.Time{}
+		}
+		if frameRun != nil {
+			frameRun.Finalizing = request.Operation == "stop"
+		}
 		if request.Operation == "stop" {
+			workTiming = nil
+			if timing != nil && cleanupStarted.IsZero() {
+				cleanupStarted = time.Now()
+			}
+			outstanding := processes.Launched && (cardFlushPending || !processes.NativeExited || !processes.LauncherReaped || len(processes.Unqualified) != 0)
+			if timing.expired(time.Now()) && !outstanding && !sampledReplay {
+				step.Reason = "safe stop requires an established owned child"
+				report.Status = "INCOMPLETE"
+				report.Steps = append(report.Steps, step)
+				continue
+			}
 			artifactClass = probeArtifactFinalizer
 			journal.Finalizing = true
 			if frameRun != nil {
-				frameRun.Ready, frameRun.Finalizing = false, true
+				frameRun.Ready = false
 			}
+		} else if workTiming.expired(time.Now()) {
+			step.Reason = probeControllerCutoff
+			report.Status = "INCOMPLETE"
+			report.Steps = append(report.Steps, step)
+			continue
 		} else if frameRun != nil && frameRun.Summary.Failure != "" {
 			step.Reason = "frame sampler failed; only explicit stop remains admitted"
 			report.Status = "INCOMPLETE"
@@ -841,6 +899,10 @@ requests:
 		// Current source bytes and role identities precede effects, not supplied claims.
 		sourceOK := true
 		for _, role := range roleOrder {
+			if workTiming.expired(time.Now()) {
+				step.Reason, sourceOK = probeControllerCutoff, false
+				break
+			}
 			input := sourceInputs[role]
 			info, statErr := os.Lstat(input.Path)
 			canonical, canonicalErr := filepath.EvalSymlinks(input.Path)
@@ -864,7 +926,7 @@ requests:
 				break
 			}
 			hasher := sha256.New()
-			count, hashErr := io.Copy(hasher, io.LimitReader(file, input.Size+1))
+			count, hashErr := io.Copy(hasher, probeLifecycleSourceReader{io.LimitReader(file, input.Size+1), workTiming})
 			after, afterErr := file.Stat()
 			_ = file.Close()
 			if hashErr != nil || afterErr != nil || count != input.Size || !os.SameFile(info, after) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || fmt.Sprintf("%x", hasher.Sum(nil)) != input.SHA256 {
@@ -873,6 +935,9 @@ requests:
 				break
 			}
 			report.SourceSHA256[role] = input.SHA256
+		}
+		if workTiming.expired(time.Now()) {
+			step.Reason, sourceOK = probeControllerCutoff, false
 		}
 		if !sourceOK {
 			report.Status = "INCOMPLETE"
@@ -1053,9 +1118,17 @@ requests:
 		var acquisitionDeadline time.Time
 		retryAcquisition := false
 		effectVisits := map[int]int{}
+		var pendingRow ProbeLifecycleEffect
+		var effectBase string
+		var acknowledged []ProbeInputAcknowledgement
 	actions:
 		for index, repeats := 0, 0; index < len(action.Effects); {
+			acknowledged = acknowledged[:0]
 			effect := action.Effects[index]
+			if workTiming.expired(time.Now()) {
+				step.Reason = probeControllerCutoff
+				break actions
+			}
 			if frameRun != nil && frameRun.Ready && !frameRun.Finalizing {
 				if err := sampleProbeFrame(profile, &journal, frameRun, time.Now()); err != nil {
 					step.Reason = err.Error()
@@ -1063,7 +1136,7 @@ requests:
 				}
 			}
 			repeatEffect := false
-			pendingRow := ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "pending"}
+			pendingRow = ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "pending"}
 			if checkingAcknowledged && effect == "select-file" {
 				started := time.Now()
 				pendingRow.Details, _ = json.Marshal(map[string]any{"ui_acquisition": map[string]any{
@@ -1073,7 +1146,7 @@ requests:
 				}})
 			}
 			pendingData, _ := json.Marshal(pendingRow)
-			effectBase := fmt.Sprintf("%s-%02d-%s", request.Nonce, index, effect)
+			effectBase = fmt.Sprintf("%s-%02d-%s", request.Nonce, index, effect)
 			visit := effectVisits[index]
 			effectVisits[index] = visit + 1
 			if visit > 0 {
@@ -1099,6 +1172,10 @@ requests:
 				stopPublicationErr = errors.Join(stopPublicationErr, err)
 			}
 			receiptSyncReturnedAt := time.Now()
+			if workTiming.expired(receiptSyncReturnedAt) {
+				step.Reason = probeControllerCutoff
+				break actions
+			}
 			// Prompt observations share the same serialized journal publisher. The
 			// admitted planned effect remains card-save, including across repeats.
 			plannedEffect := effect
@@ -1183,7 +1260,7 @@ requests:
 						step.Reason = err.Error()
 						break actions
 					}
-					scenarioRuntime = ProbeMemoryRuntime{Provenance: "owned_go", Root: profile.Root, TimeoutMS: 1000, Evidence: &RegistryInput{Path: path, Size: int64(len(scenarioAdmission)), SHA256: digest}}
+					scenarioRuntime = ProbeMemoryRuntime{timing: workTiming, Provenance: "owned_go", Root: profile.Root, TimeoutMS: 1000, Evidence: &RegistryInput{Path: path, Size: int64(len(scenarioAdmission)), SHA256: digest}}
 				}
 				admitted, err := admitProbeRecords(scenarioAdmission, probeRecordsCurrent)
 				if err != nil {
@@ -1239,7 +1316,7 @@ requests:
 						}
 						opened, err := file.Stat()
 						hasher := sha256.New()
-						count, hashErr := io.Copy(hasher, io.LimitReader(file, input.Size+1))
+						count, hashErr := io.Copy(hasher, probeLifecycleSourceReader{io.LimitReader(file, input.Size+1), workTiming})
 						if err != nil || !before.Mode().IsRegular() || !os.SameFile(before, opened) || count != input.Size || hashErr != nil || fmt.Sprintf("%x", hasher.Sum(nil)) != input.SHA256 {
 							_ = file.Close()
 							step.Reason = sourceKind + " source identity/hash differs"
@@ -1793,6 +1870,11 @@ requests:
 				packet := []byte{10, 0, 0, 0, 4, 0, 0, 0, 0, 0}
 				binary.LittleEndian.PutUint32(packet[5:], address)
 				packet[9] = writeControl
+				if workTiming.expired(time.Now()) {
+					_ = connection.Close()
+					step.Reason = probeControllerCutoff
+					break actions
+				}
 				if effect == "restore-control" {
 					step.ControlWrites++
 				}
@@ -2756,6 +2838,11 @@ requests:
 						}
 						_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
 						submitStarted := time.Now()
+						if workTiming.expired(submitStarted) {
+							_ = connection.Close()
+							step.Reason = probeControllerCutoff
+							break actions
+						}
 						tapMS := 100
 						if acknowledgingChecking {
 							tapMS = profile.CheckingTapMS
@@ -2772,6 +2859,9 @@ requests:
 						if err != nil || ackErr != nil || string(ack) != "ok\n" {
 							step.Reason = "source input acknowledgement unknown"
 							break actions
+						}
+						if workTiming != nil {
+							acknowledged = append(acknowledged, ProbeInputAcknowledgement{EffectID: effectBase, Command: "tap " + button + " " + seconds, At: ackEnded.UTC()})
 						}
 						if acknowledgingChecking {
 							checkingAcknowledged = true
@@ -3048,7 +3138,7 @@ requests:
 				}
 				captureRaw, _ := json.Marshal(captureProfile)
 				runtimeRaw, _ := json.Marshal(captureRuntime)
-				receipt, err := captureProbeEvidence(captureRaw, runtimeRaw, nil, artifactBudget)
+				receipt, err := captureProbeEvidence(captureRaw, runtimeRaw, nil, artifactBudget, workTiming)
 				step.Capture = &receipt
 				if ordinary {
 					if receipt.Version != 1 || receipt.CaptureID != captureID || receipt.EventID != len(journal.Events) || receipt.Checkpoint != 0 || receipt.LogOffset != int64(logOffset) || receipt.LogSHA256 != captureProfile.LogSHA256 {
@@ -3514,7 +3604,7 @@ requests:
 						step.Reason = "source native owner already exists or is uncertain"
 						break actions
 					}
-					queryContext, queryCancel := context.WithTimeout(ctx, 10*time.Second)
+					queryContext, queryCancel := context.WithDeadline(ctx, workTiming.bound(time.Now().Add(10*time.Second)))
 					query := exec.CommandContext(queryContext, native.Launcher.Path, append(slices.Clone(native.LauncherArgs), "ps", "--columns=application")...)
 					var listing bytes.Buffer
 					query.Stdout = &listing
@@ -3579,7 +3669,7 @@ requests:
 							break actions
 						}
 						hash := sha256.New()
-						count, readErr := io.Copy(hash, io.LimitReader(file, info.Size()+1))
+						count, readErr := io.Copy(hash, probeLifecycleSourceReader{io.LimitReader(file, info.Size()+1), workTiming})
 						after, afterErr := file.Stat()
 						closeErr := file.Close()
 						if readErr != nil || afterErr != nil || closeErr != nil || count != info.Size() || !os.SameFile(info, after) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || info.Mode() != after.Mode() {
@@ -3665,6 +3755,12 @@ requests:
 					break actions
 				}
 				processes.Command.Stdout, processes.Command.Stderr = log, log
+				if workTiming.expired(time.Now()) {
+					_ = log.Close()
+					processes.Command = nil
+					step.Reason = probeControllerCutoff
+					break actions
+				}
 				if err := processes.Command.Start(); err != nil {
 					_ = log.Close()
 					processes.Command = nil
@@ -3676,6 +3772,7 @@ requests:
 					artifactBudget.NativeSettings.Armed = true
 				}
 				processes.Launched = true
+				cardFlushPending = true
 				processes.BootstrapPending = true
 				readyDeadline = time.Now().Add(time.Duration(profile.ReadyTimeoutMS) * time.Millisecond)
 				var observed ProbeProcessRecord
@@ -4226,6 +4323,11 @@ requests:
 					command, settle = table.PauseCommand, table.PauseSettleMS
 				}
 				submitStarted := time.Now()
+				if workTiming.expired(submitStarted) {
+					_ = connection.Close()
+					step.Reason = probeControllerCutoff
+					break actions
+				}
 				_, sendErr := io.Copy(connection, strings.NewReader(command))
 				_ = connection.(*net.UnixConn).CloseWrite()
 				submitEnded := time.Now()
@@ -4236,6 +4338,9 @@ requests:
 				if sendErr != nil || ackErr != nil || strings.TrimSpace(string(ack)) != "ok" {
 					step.Reason = "warm reset effect is ambiguous"
 					break actions
+				}
+				if workTiming != nil {
+					acknowledged = append(acknowledged, ProbeInputAcknowledgement{EffectID: effectBase, Command: command, At: ackEnded.UTC()})
 				}
 				acquire, takeover := slices.Index(action.Effects, "acquire-board"), slices.Index(action.Effects, "takeover-control")
 				wait := acquire - 4
@@ -4369,6 +4474,7 @@ requests:
 				}
 				step.CardAfter = post
 				lastSafeCardSHA = post
+				cardFlushPending = false
 				if artifactBudget != nil {
 					if minimum, err := observeProbeStorage(artifactBudget, []string{profile.Root, filepath.Join(dataRoot, "snaps"), filepath.Dir(cardPath)}); err != nil || minimum < 2<<30 {
 						spaceErr := fmt.Errorf("frame sampler final storage unavailable or below2GiB reserve: %v", err)
@@ -4494,6 +4600,23 @@ requests:
 				repeats = 0
 			}
 		}
+		if workTiming.expired(time.Now()) {
+			if step.Reason == "" {
+				step.Reason = probeControllerCutoff
+			}
+			if len(acknowledged) != 0 && pendingRow.Phase == "pending" {
+				pendingRow.Phase = "acknowledged"
+				step.UnsettledInputs = acknowledged
+				data, _ := json.Marshal(struct {
+					ProbeLifecycleEffect
+					Inputs []ProbeInputAcknowledgement `json:"acknowledged_unsettled_inputs"`
+				}{pendingRow, acknowledged})
+				path := filepath.Join(receiptDir, effectBase+".acknowledged.json")
+				if err := writeProbeArtifact(artifactBudget, artifactClass, path, bytes.NewReader(data), int64(len(data)), fmt.Sprintf("%x", sha256.Sum256(data)), 0400); err != nil {
+					step.Reason += "; input acknowledgement publication failed: " + err.Error()
+				}
+			}
+		}
 		if stopPublicationErr != nil && step.Reason == "" {
 			step.Reason = "stop evidence publication is unknown: " + stopPublicationErr.Error()
 		}
@@ -4573,6 +4696,9 @@ requests:
 				frames := frameRun.Summary
 				step.Frames = &frames
 			}
+			if frameRun != nil && request.Operation == "stop" && requestIndex == lastRequestIndex {
+				step.TimingReceipt = true
+			}
 			completeData, _ := json.Marshal(step)
 			if err := writeProbeArtifact(artifactBudget, artifactClass, completePath, bytes.NewReader(completeData), int64(len(completeData)), fmt.Sprintf("%x", sha256.Sum256(completeData)), 0600); err != nil {
 				step.Status, step.Reason = "UNKNOWN", "operation completion publication failed"
@@ -4623,6 +4749,9 @@ requests:
 		}
 		report.Steps = append(report.Steps, step)
 	}
+	if cleanupStarted.IsZero() {
+		cleanupStarted = time.Now()
+	}
 	if frameRun != nil {
 		frameRun.Finalizing = true
 		if err := sampleProbeFrame(profile, &journal, frameRun, time.Now()); err != nil {
@@ -4639,7 +4768,7 @@ requests:
 	if !padStarted {
 		retirement = &retiredPad
 	}
-	if !processes.Launched && retirement != nil && retirement.ExpectedInfo != nil || processes.BootstrapPending || frameRun != nil && frameRun.Summary.Failure != "" && (processes.Command != nil || processes.Native != nil || len(processes.Candidates) != 0) {
+	if !processes.Launched && retirement != nil && retirement.ExpectedInfo != nil || processes.BootstrapPending || frameRun != nil && (frameRun.Summary.Failure != "" || timing.WorkExpired) && (processes.Command != nil || processes.Native != nil || len(processes.Candidates) != 0) {
 		processes.ArtifactClass = probeArtifactFinalizer
 		_, cleanupErr := terminateProbeProcesses(&processes, ProbeMemoryRuntime{Root: profile.Root}, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
 		runErr = errors.Join(runErr, cleanupErr)
@@ -4652,10 +4781,16 @@ requests:
 		}
 		// Completed disposal has no writers left; retain any unresolved exposure
 		// rather than turn an already reported artifact refusal into a lost report.
-		if !processes.Launched && retiredPad.ExpectedInfo != nil {
+		if retiredPad.ExpectedInfo != nil && (!processes.Launched || processes.NativeExited && processes.LauncherReaped && len(processes.Unqualified) == 0) {
 			processes.ArtifactClass = probeArtifactFinalizer
 			_, cleanupErr := terminateProbeProcesses(&processes, ProbeMemoryRuntime{Root: profile.Root}, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, &retiredPad)
-			runErr = errors.Join(runErr, cleanupErr)
+			if processes.Launched && cleanupErr != nil {
+				// Exit/reap are already proven. A missing artifact release blocks only the new timing receipt.
+				report.TimingReceiptError = "final pad artifact retirement: " + cleanupErr.Error()
+				report.Status = "INCOMPLETE"
+			} else {
+				runErr = errors.Join(runErr, cleanupErr)
+			}
 		}
 	}
 	if processes.Command != nil || processes.Native != nil || len(processes.Candidates) > 0 || len(processes.Unqualified) > 0 || runErr != nil {
@@ -4676,6 +4811,56 @@ requests:
 		}
 		frames := frameRun.Summary
 		report.Frames = &frames
+	}
+	if timing != nil {
+		// This immutable observation ends after the pad and process finalizers.
+		// The returned invocation timing additionally includes publishing this file.
+		receiptPath := filepath.Join(receiptDir, "controller-timing.json")
+		canonical, _ := json.Marshal(profile)
+		profileSHA := fmt.Sprintf("%x", sha256.Sum256(canonical))
+		receipt := struct {
+			ProfileSHA256 string                `json:"profile_sha256"`
+			Status        string                `json:"status"`
+			Timing        *ProbeLifecycleTiming `json:"timing"`
+		}{ProfileSHA256: profileSHA}
+		if sampledReplay {
+			raw, err := readInput(receiptPath, 4096)
+			required := len(report.Steps) > 0 && report.Steps[len(report.Steps)-1].TimingReceipt
+			if err == nil {
+				receipt.ProfileSHA256 = ""
+				err = checkJSON(checkedJSON{raw: raw, allObjects: true, text: true, nonNull: true})
+				if err == nil {
+					err = json.Unmarshal(raw, &receipt)
+				}
+				saved := receipt.Timing
+				if err != nil || saved == nil || receipt.ProfileSHA256 != profileSHA || saved.LimitSeconds != timing.LimitSeconds || saved.StopReserveNS != timing.StopReserveNS || saved.ElapsedNS <= 0 || saved.CleanupNS < 0 || saved.CleanupNS > saved.ElapsedNS || saved.Overrun != (saved.ElapsedNS >= (time.Duration(saved.LimitSeconds)*time.Second).Nanoseconds()) || receipt.Status != "COMPLETED" && receipt.Status != "INCOMPLETE" {
+					report.Status = "INCOMPLETE"
+					return report, fmt.Errorf("invalid recorded controller timing")
+				}
+				report.DisposalTiming = saved
+				// The disposition precedes its own fsync and lock release. Only the
+				// original returned report covers both, even for a timely disposal.
+				report.OriginalReturnTimingUnknown = true
+				report.Status = "INCOMPLETE"
+			} else if required || !os.IsNotExist(err) {
+				report.Status = "INCOMPLETE"
+				return report, fmt.Errorf("recorded controller timing unavailable: %w", err)
+			}
+		} else if report.TimingReceiptError == "" {
+			saved := timing.snapshot(started, cleanupStarted)
+			if saved.WorkExpired || saved.Overrun {
+				report.Status = "INCOMPLETE"
+			}
+			receipt.Status, receipt.Timing = report.Status, saved
+			data, _ := json.Marshal(receipt)
+			err := writeProbeArtifact(artifactBudget, probeArtifactFinalizer, receiptPath, bytes.NewReader(data), int64(len(data)), fmt.Sprintf("%x", sha256.Sum256(data)), 0400)
+			if err != nil {
+				report.Status = "INCOMPLETE"
+				report.TimingReceiptError = err.Error()
+			} else {
+				report.DisposalTiming = saved
+			}
+		}
 	}
 	return report, runErr
 }

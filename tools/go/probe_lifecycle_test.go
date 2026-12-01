@@ -144,6 +144,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	replacePeer := slices.Contains(os.Args, "replace-peer")
 	removePeer := slices.Contains(os.Args, "remove-peer")
 	toggleTimeout := slices.Contains(os.Args, "toggle-timeout")
+	fillAfterPause := slices.Contains(os.Args, "exhaust-after-pause")
 	watchSample, modeReads, seenPause := 0, 0, 0
 	vmStatus := uint32(0)
 	verifyStatusDelay := slices.Contains(os.Args, "verify-status-delay")
@@ -345,6 +346,25 @@ func TestProbeLifecycleChild(t *testing.T) {
 			fmt.Fprintf(os.Stderr, "controlled child return: parent_loss=%t expected_parent=%d actual_parent=%d expired=%t expires=%s\n", parentLost, parentPID, currentParent, expired, expires.Format(time.RFC3339Nano))
 			return
 		}
+		if fillAfterPause {
+			events, err := os.ReadFile(filepath.Join(root, "pad-events.bin"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for offset := 0; offset+24 <= len(events); offset += 24 {
+				if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 317 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+					path := filepath.Join(root, "controlled-ordinary-extent")
+					if err := os.WriteFile(path, nil, 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Truncate(path, 512<<20); err != nil {
+						t.Fatal(err)
+					}
+					fillAfterPause = false
+					break
+				}
+			}
+		}
 		if scenario {
 			// The controlled VM observes input independently, as a real renderer
 			// would; capture must not need another memory request to create PNG.
@@ -443,6 +463,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 		select {
 		case <-stopped:
+			if slices.Contains(os.Args, "delayed-final-flush") {
+				time.Sleep(2 * time.Second)
+			}
 			if latePNG != nil {
 				// Finish the first GUIDE after its full acquisition window, even
 				// if owned shutdown begins before this delayed producer completes.
@@ -2243,7 +2266,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
 		input, _ := json.Marshal(candidate)
-		result, err := runProbeLifecycle(input)
+		result, err := runProbeLifecycle(input, time.Now())
 		if row.Error != "" {
 			if err == nil || err.Error() != row.Error {
 				t.Fatalf("%s early refusal: %v", row.Name, err)
@@ -2411,7 +2434,7 @@ func TestProbeLifecycle(t *testing.T) {
 			candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
 		}
 		input, _ := json.Marshal(candidate)
-		result, err := runProbeLifecycle(input)
+		result, err := runProbeLifecycle(input, time.Now())
 		if err != nil || len(result.Steps) != 3 || result.Steps[0].Status != "COMPLETED" || result.Steps[2].Status != "COMPLETED" {
 			t.Fatal("startup fixture lifecycle", variant, result, err)
 		}
@@ -2564,7 +2587,7 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
 			}
 			input, _ := json.Marshal(candidate)
-			result, err := runProbeLifecycle(input)
+			result, err := runProbeLifecycle(input, time.Now())
 			if variant == "handoff-wrong-peer" || variant == "handoff-wrong-current" || variant == "handoff-wrong-area" {
 				_, writeErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
 				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "held board handoff owner changed" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) {
@@ -2797,7 +2820,7 @@ func TestProbeLifecycle(t *testing.T) {
 			candidate := profile
 			candidate.CheckingTapMS = tapMS
 			input, _ := json.Marshal(candidate)
-			if _, err := runProbeLifecycle(input); err == nil || err.Error() != "Checking tap duration is outside 10..1000ms" {
+			if _, err := runProbeLifecycle(input, time.Now()); err == nil || err.Error() != "Checking tap duration is outside 10..1000ms" {
 				t.Fatal("invalid Checking tap duration admitted", tapMS, err)
 			}
 		}
@@ -2848,7 +2871,7 @@ func TestProbeLifecycle(t *testing.T) {
 					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
 				}
 				input, _ := json.Marshal(candidate)
-				result, err := runProbeLifecycle(input)
+				result, err := runProbeLifecycle(input, time.Now())
 				status := "COMPLETED"
 				if row.Reason != "" {
 					status = "INCOMPLETE"
@@ -2974,7 +2997,7 @@ func TestProbeLifecycle(t *testing.T) {
 		_ = os.Chmod(unsupported.Root, 0700)
 		unsupported.Storage = &storage
 		unsupportedRaw, _ := json.Marshal(unsupported)
-		if _, err := runProbeLifecycle(unsupportedRaw); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
+		if _, err := runProbeLifecycle(unsupportedRaw, time.Now()); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
 			t.Fatal("real source guard must refuse unsupported ISO before acquisition", err)
 		}
 		if _, err := os.Lstat(filepath.Join(unsupported.Root, "profile")); !os.IsNotExist(err) {
@@ -2984,12 +3007,12 @@ func TestProbeLifecycle(t *testing.T) {
 		unsupportedStorage.ID, unsupportedStorage.Recipe = "0x4755f0", nil
 		unsupported.Storage = &unsupportedStorage
 		unsupportedRaw, _ = json.Marshal(unsupported)
-		if _, err := runProbeLifecycle(unsupportedRaw); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
+		if _, err := runProbeLifecycle(unsupportedRaw, time.Now()); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
 			t.Fatal("real narrative source guard must refuse unsupported ISO", err)
 		}
 		unsupportedStorage.ID = "0x47ea90"
 		unsupportedRaw, _ = json.Marshal(unsupported)
-		if _, err := runProbeLifecycle(unsupportedRaw); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
+		if _, err := runProbeLifecycle(unsupportedRaw, time.Now()); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
 			t.Fatal("real grid source guard must refuse unsupported ISO", err)
 		}
 		// Cleanup owns restoration even on Fatal; no other test uses this global concurrently.
@@ -3017,7 +3040,7 @@ func TestProbeLifecycle(t *testing.T) {
 			selected.ProgramArgs = append(slices.Clone(profile.ProgramArgs), expected.Child)
 			selected.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "observe-storage", Phase: "requested", Nonce: "2-observe-storage"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
 			input, _ := json.Marshal(selected)
-			outcome, err := runProbeLifecycle(input)
+			outcome, err := runProbeLifecycle(input, time.Now())
 			wantedStatus, wantedStep := "COMPLETED", "COMPLETED"
 			if expected.Refusal != "" {
 				wantedStatus, wantedStep = "INCOMPLETE", "UNKNOWN"
@@ -3201,7 +3224,7 @@ func TestProbeLifecycle(t *testing.T) {
 			selected.ProgramArgs = append(slices.Clone(profile.ProgramArgs), expected.Child)
 			selected.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "observe-storage", Phase: "requested", Nonce: "2-observe-storage"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
 			input, _ := json.Marshal(selected)
-			outcome, err := runProbeLifecycle(input)
+			outcome, err := runProbeLifecycle(input, time.Now())
 			if err != nil || outcome.Status != "COMPLETED" || len(outcome.Steps) != 3 || outcome.Steps[1].Checkpoint == nil {
 				t.Fatalf("%s capacity acquisition: %+v %v", expected.Name, outcome, err)
 			}
@@ -3328,7 +3351,7 @@ func TestProbeLifecycle(t *testing.T) {
 		imageUnsupported.Root = t.TempDir()
 		_ = os.Chmod(imageUnsupported.Root, 0700)
 		unsupportedImageRaw, _ := json.Marshal(imageUnsupported)
-		if _, err := runProbeLifecycle(unsupportedImageRaw); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
+		if _, err := runProbeLifecycle(unsupportedImageRaw, time.Now()); err == nil || err.Error() != "storage address is unqualified for this ISO input" {
 			t.Fatal("real image source guard failed", err)
 		}
 		// Literal ISO9660/CMB envelope: root17, GRAPHIC18, archive19; member
@@ -3401,7 +3424,7 @@ func TestProbeLifecycle(t *testing.T) {
 				selected.Inputs["iso"] = input
 				selected.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "observe-storage", Phase: "requested", Nonce: "2-observe-storage"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
 				inputRaw, _ := json.Marshal(selected)
-				outcome, err := runProbeLifecycle(inputRaw)
+				outcome, err := runProbeLifecycle(inputRaw, time.Now())
 				if err != nil || len(outcome.Steps) != 3 || outcome.Steps[2].Status != "COMPLETED" {
 					t.Fatalf("%s image lifecycle: %+v %v", expected.Name, outcome, err)
 				}
@@ -3753,7 +3776,7 @@ func TestProbeLifecycle(t *testing.T) {
 				defer func() { probeScenarioData = original }()
 			}
 			input, _ := json.Marshal(candidate)
-			outcome, runErr := runProbeLifecycle(input)
+			outcome, runErr := runProbeLifecycle(input, time.Now())
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
@@ -4186,7 +4209,7 @@ func TestProbeLifecycle(t *testing.T) {
 			candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
 			candidate.ReadyTimeoutMS = row.timeoutMS
 			input, _ := json.Marshal(candidate)
-			result, runErr := runProbeLifecycle(input)
+			result, runErr := runProbeLifecycle(input, time.Now())
 			if runErr != nil || len(result.Steps) != 2 {
 				t.Fatalf("launch verify %s lifecycle: %+v %v", row.name, result, runErr)
 			}
@@ -4442,7 +4465,7 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Logf("split fixture controller_loss=%t launcher=%d native=%d native_exited=%t launcher_reaped=%t card_sha256=%x", controllerLoss, launcherIdentity.PID, native.PID, state.NativeExited, state.LauncherReaped, sha256.Sum256(card))
 		}
 		requestRaw, _ := json.Marshal(profile)
-		report, err := runProbeLifecycle(requestRaw)
+		report, err := runProbeLifecycle(requestRaw, time.Now())
 		var failedExpected struct {
 			InitialStatus string `json:"initial_status"`
 			InitialReason string `json:"initial_reason"`
@@ -4459,7 +4482,7 @@ func TestProbeLifecycle(t *testing.T) {
 		failedProfile.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
 		failedProfile.ReadyTimeoutMS = 200
 		failedRaw, _ := json.Marshal(failedProfile)
-		failedReport, failedErr := runProbeLifecycle(failedRaw)
+		failedReport, failedErr := runProbeLifecycle(failedRaw, time.Now())
 		for _, outcome := range []ProbeLifecycleReport{report, failedReport} {
 			for _, step := range outcome.Steps {
 				if strings.HasPrefix(step.Reason, "launched child identity differs") {
@@ -4557,7 +4580,7 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Errorf("durable effects%d/%d", pendingCount, completeCount)
 		}
 		beforeEntries := len(entries)
-		replay, err := runProbeLifecycle(requestRaw)
+		replay, err := runProbeLifecycle(requestRaw, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -4576,7 +4599,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		profile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "warm", Phase: "requested", Nonce: "5-warm"}, fixture.Requests[len(fixture.Requests)-1]}
 		pendingRaw, _ := json.Marshal(profile)
-		pendingReport, err := runProbeLifecycle(pendingRaw)
+		pendingReport, err := runProbeLifecycle(pendingRaw, time.Now())
 		if err != nil || pendingReport.Steps[0].Status != "UNKNOWN" || pendingReport.Steps[0].Reason != "durable pending effect prevents replay" || !pendingReport.Steps[1].Replayed {
 			t.Errorf("pending cannot retry: %+v %v", pendingReport, err)
 		}
@@ -4814,7 +4837,7 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: nonce})
 			}
 			input, _ := json.Marshal(candidate)
-			outcome, err := runProbeLifecycle(input)
+			outcome, err := runProbeLifecycle(input, time.Now())
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
@@ -4939,7 +4962,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		scenarioProfile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
 		scenarioInput, _ := json.Marshal(scenarioProfile)
-		scenarioResult, scenarioErr := runProbeLifecycle(scenarioInput)
+		scenarioResult, scenarioErr := runProbeLifecycle(scenarioInput, time.Now())
 		for _, step := range scenarioResult.Steps {
 			if step.Owned != nil {
 				if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, profile.Program.SHA256); err == nil {
@@ -5054,7 +5077,7 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", i+1, operation)})
 			}
 			input, _ := json.Marshal(candidate)
-			result, err := runProbeLifecycle(input)
+			result, err := runProbeLifecycle(input, time.Now())
 			wantStatus := "COMPLETED"
 			if row.Fault != "" {
 				wantStatus = "INCOMPLETE"
@@ -5293,7 +5316,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := runProbeLifecycle(input)
+			result, err := runProbeLifecycle(input, time.Now())
 			wantStatus := "COMPLETED"
 			if row.InnerWait || row.Fault != "" || row.FinalEpochEmpty {
 				wantStatus = "INCOMPLETE"
@@ -5440,8 +5463,8 @@ func TestProbeLifecycle(t *testing.T) {
 			stopStatus := "COMPLETED"
 			if row.Fault == "frame-csv-conflict" {
 				stopStatus = "UNKNOWN"
-				if last.Reason == "" {
-					t.Fatal(row.Name, "CSV authority refusal lost its stop evidence error")
+				if last.Reason == "" || result.TimingReceiptError == "" {
+					t.Fatal(row.Name, "CSV authority refusal lost its stop or timing evidence error")
 				}
 			}
 			if last.Request.Operation != "stop" || last.Status != stopStatus || !slices.Equal(last.Effects, []string{"terminate", "flush"}) || last.ExitedBeforeStop || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != last.CardAfter {
@@ -5461,8 +5484,11 @@ func TestProbeLifecycle(t *testing.T) {
 				var inventories [2]map[string]string
 				for pass := range inventories {
 					if pass == 1 {
-						replayed, err := runProbeLifecycle(input)
-						if err != nil || replayed.Status != result.Status || !reflect.DeepEqual(replayed.Frames, result.Frames) || len(replayed.Steps) != len(result.Steps) {
+						replayed, err := runProbeLifecycle(input, time.Now())
+						if result.Status == "COMPLETED" && (result.DisposalTiming == nil || result.DisposalTiming.Overrun || result.Timing == nil || result.Timing.Overrun) {
+							t.Fatal(row.Name, "expected a live timely disposal and controller return")
+						}
+						if err != nil || replayed.Status != "INCOMPLETE" || !replayed.OriginalReturnTimingUnknown || !reflect.DeepEqual(replayed.DisposalTiming, result.DisposalTiming) || !reflect.DeepEqual(replayed.Frames, result.Frames) || len(replayed.Steps) != len(result.Steps) {
 							t.Fatal(row.Name, "completed sampled replay changed final facts", replayed, err)
 						}
 						for index, step := range replayed.Steps {
@@ -5566,7 +5592,7 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.Scenario = &spec
 			}
 			input, _ := json.Marshal(candidate)
-			outcome, runErr := runProbeLifecycle(input)
+			outcome, runErr := runProbeLifecycle(input, time.Now())
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
@@ -5805,7 +5831,7 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 			} else {
 				pairedInput, _ := json.Marshal(pairedProfile)
-				result, err := runProbeLifecycle(pairedInput)
+				result, err := runProbeLifecycle(pairedInput, time.Now())
 				pairedErr = err
 				cardFixture := "testdata/probe-paired-card-saved.bin"
 				if cohort == "newgame" {
@@ -6066,7 +6092,7 @@ func TestProbeLifecycle(t *testing.T) {
 				prefixProfile.ProgramArgs = append(slices.Clone(pairedProfile.ProgramArgs), "tampered-prefix")
 				prefixProfile.Requests = append(slices.Clone(pairedProfile.Requests[:3]), ProbeLifecycleRequest{Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "4-stop"})
 				prefixRaw, _ := json.Marshal(prefixProfile)
-				prefixResult, prefixErr := runProbeLifecycle(prefixRaw)
+				prefixResult, prefixErr := runProbeLifecycle(prefixRaw, time.Now())
 				for _, step := range prefixResult.Steps {
 					if step.Owned != nil {
 						if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, prefixProfile.Program.SHA256); err == nil {
@@ -6184,7 +6210,15 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		statuses     []string
 		noPolicy     bool
 		attempts     int
+		budget       uint64
+		elapsed      time.Duration
 	}{
+		{name: "deadline-during-cold-terminate", operations: []string{"initial", "cold", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED"}, budget: 2},
+		{name: "deadline-during-stop", operations: []string{"initial", "stop"}, statuses: []string{"COMPLETED", "COMPLETED"}, budget: 2},
+		{name: "deadline-during-settle-exhausted", operations: []string{"initial", "pause", "stop", "recover", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, budget: 2},
+		{name: "deadline-during-settle", operations: []string{"initial", "pause", "stop", "recover", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, budget: 2},
+		{name: "deadline-before-launch", operations: []string{"initial", "stop"}, statuses: []string{"REFUSED", "REFUSED"}, budget: 2, elapsed: 3 * time.Second},
+		{name: "deadline-during-owned-startup", operations: []string{"initial", "watch", "stop"}, statuses: []string{"UNKNOWN", "REFUSED", "COMPLETED"}, budget: 2},
 		{name: "non-stop-tail", operations: []string{"initial", "stop", "watch"}},
 		{name: "recover-without-stop", operations: []string{"initial", "recover"}},
 		{name: "recover-without-budget", operations: []string{"initial", "stop", "recover"}, noPolicy: true},
@@ -6197,6 +6231,24 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 			if err := os.Chmod(candidate.Root, 0700); err != nil {
 				t.Fatal(err)
 			}
+			if row.budget != 0 {
+				candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: row.budget, MaxRetainedFrames: 16, MaxManagedFiles: 256, MaxManagedBytes: 512 << 20, MaxJournalBytes: 1 << 20}
+				switch row.name {
+				case "deadline-during-settle", "deadline-during-settle-exhausted":
+					if row.name == "deadline-during-settle-exhausted" {
+						candidate.ProgramArgs = append(slices.Clone(candidate.ProgramArgs), "exhaust-after-pause")
+					}
+					// Widen only the controlled settling window so CPU scheduling cannot miss it.
+					original := probeLifecycleActions
+					probeLifecycleActions = bytes.Replace(original, []byte(`"pause_settle_ms": 50,`), []byte(`"pause_settle_ms": 5000,`), 1)
+					t.Cleanup(func() { probeLifecycleActions = original })
+				case "deadline-during-stop", "deadline-during-cold-terminate":
+					candidate.ProgramArgs = append(slices.Clone(candidate.ProgramArgs), "delayed-final-flush")
+				default:
+					candidate.ProgramArgs = append(slices.Clone(candidate.ProgramArgs), "verify-status-stuck")
+				}
+				candidate.ReadyTimeoutMS, candidate.StopTimeoutMS = 8000, 5000
+			}
 			if row.noPolicy {
 				candidate.Policy = nil
 			}
@@ -6204,7 +6256,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 			}
 			input, _ := json.Marshal(candidate)
-			outcome, err := runProbeLifecycle(input)
+			outcome, err := runProbeLifecycle(input, time.Now().Add(-row.elapsed))
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, observed := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); observed == nil {
@@ -6230,6 +6282,83 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 				}
 			}
 			last := outcome.Steps[len(outcome.Steps)-1]
+			if row.budget != 0 {
+				timing := outcome.Timing
+				if row.name == "deadline-during-cold-terminate" {
+					cold := outcome.Steps[1]
+					before := candidate.Inputs["card"].SHA256
+					card, cardErr := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
+					original, sourceErr := os.ReadFile(candidate.Inputs["card"].Path)
+					logs, logErr := filepath.Glob(filepath.Join(candidate.Root, "child-epoch-*.log"))
+					if outcome.Status != "INCOMPLETE" || timing == nil || !timing.WorkExpired || !timing.Overrun || cold.Reason != probeControllerCutoff || !slices.Equal(cold.Effects, []string{"terminate"}) || cold.CardBefore != before || cold.CardAfter != "" {
+						t.Fatalf("interrupted cold termination: %+v", outcome)
+					}
+					if !slices.Equal(last.Effects, []string{"terminate", "flush"}) || last.CardAfter == before || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != last.CardAfter || sourceErr != nil || string(original) != source.SourceCard || logErr != nil || len(logs) != 1 {
+						t.Fatalf("cold relaunch or missing stable flush: %+v %v %v %v %v", last, logs, cardErr, sourceErr, logErr)
+					}
+					return
+				}
+				if strings.HasPrefix(row.name, "deadline-during-settle") {
+					exhausted := row.name == "deadline-during-settle-exhausted"
+					pause, stopped := outcome.Steps[1], outcome.Steps[2]
+					if timing == nil || !timing.WorkExpired || !slices.Equal(pause.Effects, []string{"status-running"}) || !strings.HasPrefix(pause.Reason, probeControllerCutoff) || stopped.CardAfter == "" || outcome.Steps[3].Reason != probeControllerCutoff || last.Reason != "safe stop requires an established owned child" || len(last.Effects) != 0 {
+						t.Fatalf("expired settle, recovery or redundant STOP: %+v", outcome)
+					}
+					path := filepath.Join(candidate.Root, "receipts", "2-pause-01-toggle-pause")
+					var ack struct {
+						ProbeLifecycleEffect
+						Inputs []ProbeInputAcknowledgement `json:"acknowledged_unsettled_inputs"`
+					}
+					data, readErr := os.ReadFile(path + ".acknowledged.json")
+					if len(pause.UnsettledInputs) != 1 || pause.UnsettledInputs[0].EffectID != filepath.Base(path) || pause.UnsettledInputs[0].Command != "tap L3 0.1" || pause.UnsettledInputs[0].At.IsZero() {
+						t.Fatal("returned report lost the acknowledged command", pause.UnsettledInputs)
+					}
+					if exhausted {
+						if !os.IsNotExist(readErr) || !strings.Contains(pause.Reason, "input acknowledgement publication failed: artifact ordinary capacity exceeded") {
+							t.Fatalf("unacknowledged publication result: %v %s", readErr, pause.Reason)
+						}
+					} else if readErr != nil || json.Unmarshal(data, &ack) != nil || ack.Phase != "acknowledged" || !reflect.DeepEqual(ack.Inputs, pause.UnsettledInputs) {
+						t.Fatalf("lost independently acknowledged tap: %s %v", data, readErr)
+					}
+					if _, err := os.Lstat(path + ".complete.json"); !os.IsNotExist(err) {
+						t.Fatal("interrupted settle credited a completed effect", err)
+					}
+					return
+				}
+				expiredWork := row.name != "deadline-during-stop"
+				if outcome.Status != "INCOMPLETE" || timing == nil || timing.WorkExpired != expiredWork || !timing.Overrun || timing.StopReserveNS != int64(100*time.Millisecond) || timing.ElapsedNS < int64(2*time.Second) || timing.CleanupNS <= 0 || timing.CleanupNS > timing.ElapsedNS || expiredWork && outcome.Steps[0].Reason != probeControllerCutoff {
+					t.Fatalf("deadline timing or refusal: %+v %+v", timing, outcome.Steps)
+				}
+				if outcome.DisposalTiming == nil || !outcome.DisposalTiming.Overrun || outcome.DisposalTiming.ElapsedNS > timing.ElapsedNS {
+					t.Fatal("missing disposal timing", outcome.DisposalTiming, timing)
+				}
+				if row.elapsed != 0 {
+					if len(outcome.Steps[0].Effects) != 0 || last.Owned != nil || last.CardAfter != "" {
+						t.Fatalf("expired before launch: %+v", outcome)
+					}
+					if _, err := os.Stat(filepath.Join(candidate.Root, "child-epoch-0.log")); !os.IsNotExist(err) {
+						t.Fatalf("expired launch created a child log: %v", err)
+					}
+				} else {
+					if last.Owned == nil || !slices.Equal(last.Effects, []string{"terminate", "flush"}) || last.CardBefore == "" || last.CardAfter == "" || last.CardBefore == last.CardAfter || expiredWork && (outcome.Steps[1].Reason != probeControllerCutoff || len(outcome.Steps[1].Effects) != 0) {
+						t.Fatalf("expired startup failed orderly stop: %+v", outcome)
+					}
+					card, err := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
+					if err != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != last.CardAfter || timing.CleanupNS < int64(250*time.Millisecond) {
+						t.Fatalf("stable post-exit card or cleanup measurement missing: %v %+v", err, timing)
+					}
+				}
+				if !expiredWork {
+					replay, err := runProbeLifecycle(input, time.Now())
+					if err != nil || replay.Status != "INCOMPLETE" || !replay.OriginalReturnTimingUnknown || replay.Timing == nil || replay.Timing.Overrun || replay.DisposalTiming == nil || *replay.DisposalTiming != *outcome.DisposalTiming {
+						t.Fatalf("replay lost original overrun: %+v %v", replay, err)
+					}
+				}
+				if data, err := os.ReadFile(candidate.Inputs["card"].Path); err != nil || string(data) != source.SourceCard {
+					t.Fatal("deadline changed the original card", err)
+				}
+				return
+			}
 			stopped := outcome.Steps[len(outcome.Steps)-2]
 			card, cardErr := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
 			if last.Reason != row.reason || last.RecoveryAttempts != row.attempts || last.RecoveryAttempts != stopped.RecoveryAttempts || last.Epoch != stopped.Epoch || last.Owned != nil || len(last.Effects) != 0 || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != stopped.CardAfter {
