@@ -713,6 +713,20 @@
       "historical_disposition": "The completed apostrophe patch is retained in pinned current-mod font/executable artifacts and the verified isolated build. Ten historical helpers were removed; existing main refuses before I/O. Exact FONT_PAYLOAD_OFF remains for three layout-test imports. Original source is retained at Git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/patch_font_glyph.py. This withdraws the historical executor; it does not replace arbitrary glyph design or claim full-path Go parity.",
       "verification_state": "VERIFIED narrow withdrawal: independent final-source review and focused test pass; broad rerun 4041 passed/68 failed from separately classified existing fixture/snapshot debt."
     },
+    "tools/ps2_tex.py": {
+      "status": "partial behavior or reference evidence only",
+      "coverage": "Standalone PSMT8 pixel-index and CLUT decode/encode. On vsm_015.txd, the historical export and Go export produced the same 256 by 128 RGBA pixels. The historical roundtrip reported both pixels and CLUT OK. Go reimport of its own exported PNG reproduced all 34,212 source bytes.",
+      "runtime": "--source <vsm_015.txd> --texture-profile <pinned texture export or import profile> --apply --output <new PNG or TXD>",
+      "evidence": "The source member in testdata/exact-palette.zip has SHA-256 71ca2db3c9e7a0b58e25085f5927b99f8c9f3672917c99df1fba873f52e71ffc. The decoded RGBA digest is 70ba700d204e16f04e653d4ba1f7ef0402a58b6c1df709cd439af366ec212c2c. The baseline script SHA-256 is 5f84c9cbe02499d60218b6e70da6f4f00073e1f82169bfc1279c754bceab9733.",
+      "retained": "The historical CLI selects an export texture by ordinal and walks every texture for roundtrip. Its Python helper API, nine audited importing scripts, printed diagnostics, refusal behavior and other layouts remain outside this single-member comparison."
+    },
+    "tools/cmb_tex_patch.py": {
+      "status": "partial behavior or reference evidence only",
+      "coverage": "The historical cmd_repalette calls quantize_new_palette and ps2_tex index/CLUT encoders. Go standalone quantize import reproduced seven preimplementation vsm_015.txd oracles, including the 1,513-color Goku image. Each full TXD, palette, stored pixels, decoded RGBA and changed-byte count matched. Bytes outside the declared pixel and palette ranges were preserved.",
+      "runtime": "--source <vsm_015.txd> --texture-profile <pinned PNG import profile with palette_policy quantize> --apply --output <new TXD>",
+      "evidence": "testdata/textures.json, exact_palette.cases with palette_policy quantize, pins the seven inputs and expected outputs. evidence/approximate-palette-review.json records the independent historical oracle. The baseline script SHA-256 is 5a9aa60826293f65108ee4424246fa0f373e1f6d97526f93f87da31e6040f849.",
+      "retained": "ISO/CMB selection, sharing checks, shipping and preimage guards, optional resize, direct disc writes, historical refusals and twelve audited importing scripts remain outside this standalone conversion."
+    },
     "tools/fix_short_job_descriptions_2026_10_07.py": {
       "status": "partial behavior or reference evidence only",
       "coverage": "F100 Job Center fit diagnostics. The 27 registry IDs and authored strings in the historical ROWS match all 27 report entries. The read-only Go profile enforces at most three lines and 400 native pen units with PAGE forbidden. The measured maximum was 394.",
@@ -812,8 +826,8 @@
     }
   },
   "fully_migrated_historical_paths": 8,
-  "partial_or_reference_paths": 20,
-  "other_paths": 362,
+  "partial_or_reference_paths": 22,
+  "other_paths": 360,
   "verified_recipe_cases": 164,
   "not_equivalent": [
     "recipe count != script count",
