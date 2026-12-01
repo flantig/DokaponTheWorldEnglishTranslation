@@ -2231,7 +2231,7 @@ func TestProbeRecords(t *testing.T) {
 		{Name: "managed late ambiguous PNG preserved", Fault: "capture_ambiguous", Status: "UNKNOWN", Reason: "ambiguous fresh snapshots", Failure: probeCaptureAuthority},
 		{Name: "managed source log mutation preserved", Fault: "capture_changed_log", Status: "REFUSED", Reason: "capture source log changed", Failure: probeCaptureAuthority},
 		{Name: "managed selected PNG mutation preserved", Fault: "capture_changed_image", Status: "REFUSED", Reason: "captured PNG changed before publication", Failure: probeCaptureAuthority},
-		{Name: "managed epoch admission mutation preserved", Fault: "capture_cross_session", Status: "REFUSED", Reason: "capture post-read: probe runtime admitted session evidence changed", Failure: probeCaptureAuthority},
+		{Name: "managed cross-session capture refused", Fault: "capture_cross_session", Status: "REFUSED", Reason: "capture post-read: probe runtime admitted session evidence changed", Failure: probeCaptureAuthority},
 		{Name: "managed native hardlink preserved", Fault: "managed_hardlink", Status: "REFUSED", Reason: "managed snapshot deletion authority is unavailable", Failure: probeCaptureAuthority},
 		{Name: "managed frame tag drift preserved", Fault: "managed_tag_drift", Status: "UNKNOWN", Reason: "frame tags changed across sequential capture", Failure: probeCaptureObservation},
 		{Name: "managed authority takes precedence over tag drift", Fault: "managed_tag_log_drift", Status: "REFUSED", Reason: "capture source log changed", Failure: probeCaptureAuthority},
@@ -2337,6 +2337,15 @@ func TestProbeRecords(t *testing.T) {
 				if err := json.Unmarshal(record.Data, &owned); err != nil {
 					t.Fatal(err)
 				}
+			}
+		}
+		var otherAdmission []byte
+		if test.Fault == "capture_cross_session" {
+			const otherSession = "112233445566778899aabbccddeeff00"
+			otherAdmission = bytes.ReplaceAll(plan.Admission, []byte(strconv.Quote(owned.Session)), []byte(strconv.Quote(otherSession)))
+			admitted, err := admitProbeRecords(otherAdmission, probeRecordsCurrent)
+			if err != nil || admitted.Status != "recorded-cold-ready" || admitted.Session != otherSession || admitted.Session == owned.Session {
+				t.Fatal(test.Name, "second session failed independent admission", err)
 			}
 		}
 		processRoot := filepath.Join(root, "proc", strconv.Itoa(owned.PID))
@@ -2515,7 +2524,7 @@ func TestProbeRecords(t *testing.T) {
 			for round := 0; round < rounds; round++ {
 				connection, err := listener.AcceptUnix()
 				if err != nil {
-					if test.Fault == "stale_before" || test.NoGuide {
+					if test.Fault == "stale_before" || test.NoGuide || (test.Fault == "capture_cross_session" && round == 1 && errors.Is(err, net.ErrClosed)) {
 						peerResult <- nil
 					} else {
 						peerResult <- err
@@ -2646,6 +2655,13 @@ func TestProbeRecords(t *testing.T) {
 						time.Sleep(650 * time.Millisecond)
 					}
 					data := capturePNG
+					if test.Fault == "capture_cross_session" {
+						// Replace A after its GUIDE ACK and before exposing the PNG for the post-read.
+						if err := os.WriteFile(filepath.Join(root, "records.json"), otherAdmission, 0600); err != nil {
+							peerResult <- err
+							return
+						}
+					}
 					if test.Fault == "capture_partial_timeout" || test.Fault == "capture_partial_then_complete" {
 						data = capturePNG[:8]
 					}
@@ -2669,14 +2685,6 @@ func TestProbeRecords(t *testing.T) {
 							peerResult <- err
 							return
 						}
-					}
-					if test.Fault == "capture_cross_session" {
-						if err := os.WriteFile(filepath.Join(root, "records.json"), []byte("{}"), 0600); err != nil {
-							peerResult <- err
-							return
-						}
-						peerResult <- nil
-						return
 					}
 				}
 			}
@@ -2867,6 +2875,19 @@ func TestProbeRecords(t *testing.T) {
 		}
 		if captured.Status != test.Status || captured.Reason != test.Reason {
 			t.Fatalf("%s: outcome %s/%s, want %s/%s", test.Name, captured.Status, captured.Reason, test.Status, test.Reason)
+		}
+		if test.Fault == "capture_cross_session" {
+			current, err := os.ReadFile(filepath.Join(root, "records.json"))
+			if err != nil || !bytes.Equal(current, otherAdmission) {
+				t.Fatal(test.Name, "runtime receipt differs from admitted second session", err)
+			}
+			if captured.MemoryBefore == nil || captured.MemoryBefore.Session != owned.Session || captured.GuideAckHex != "6f6b" || captured.MemoryAfter != nil || memoryPackets != len(plan.Requests) {
+				t.Fatal(test.Name, "expected only session A's pre-read and acknowledged GUIDE", memoryPackets)
+			}
+			source, err := os.ReadFile(filepath.Join(snapshots, "new.png"))
+			if err != nil || !bytes.Equal(source, capturePNG) || !captured.SnapshotPreserved || captured.ImagePath != "" {
+				t.Fatal(test.Name, "cross-session snapshot was changed or promoted", err)
+			}
 		}
 		started, startErr := time.Parse(time.RFC3339Nano, captured.StartedAt)
 		finished, finishErr := time.Parse(time.RFC3339Nano, captured.FinishedAt)
