@@ -7,6 +7,19 @@ to shared engines and purpose-grouped profiles/recipes. The [verified crawl](ana
 checked all 410 source hashes and disjoint memberships at its discovery snapshot. Static similarity
 identifies review candidates, not semantic equivalence or safe deletion.
 
+**Record wording and pin note (2026-12-02).** The wording of records, documents and fixtures was neutralised and
+the audit record files were renamed to `evidence/independent-audit-NNN.*`. Dated
+sha256 values recorded before that date (per-audit pin files, `previous_*` and
+`historical_*` views, increment source pins and proofs of past states) describe
+the bytes as they were before this change. They were not recomputed and no longer
+match the edited files; only the path names in those records were updated so they
+still name existing files. Live pins (the scoped pins, the final report pins, the
+`latest_*` blocks and the image layout assessment pins) were recomputed for the
+files this change touched. Entries that were already stale for unrelated files
+were left as they were, so this is not a full reseal. The string registry's
+provenance notes were reworded as part of the same change: its sha256 moved from
+7ca46737 to fa03ec23, and records dated before the change cite the earlier value.
+
 The current [coverage](analysis/reusability-coverage.md) is **14/15 fully verified core families (93.33%)**, with one Partial and none Unsupported. Image allocation and capacity is Full with 5/6 credited rows; its sixth row is a reviewed retired disposition at zero credit. The [granular roadmap](analysis/migration-roadmap.md) exposes all **98 acceptance groups: 86 proven (87.76%)**, including eight Windows requirements within the existing probe family. Probe orchestration and evidence is Partial with **3/14** groups proven in Go; Windows is **0/8 native-qualified**, with partial component implementation and tests recorded separately. These are capability/checklist counts, not code reuse, effort, time or script migration percentages.
 
 The original14 authoring families retain their scoped usable operations. The new full probe workflow has no verified Go orchestration owner. Existing Python remains the sole production owner until identical native acceptance and explicit handover. Starting a story probe, unattended crash/stall detection, bounded recovery, safe stop/resume, preservation and bounded evidence/resource use are required. The probe owner must agree the soak duration, recovery outcomes and budgets before acceptance; earlier three-story tests do not prove unattended acceptance.

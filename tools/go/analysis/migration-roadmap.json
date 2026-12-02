@@ -2639,25 +2639,25 @@
     "proof": "evidence/name-policy-replay-proof.json",
     "credit": 0,
     "scope": "Synthetic exact-byte replay of eleven dated F172/F173 records through unchanged guarded-word owners; native maintenance remains held.",
-    "proof_sha256": "19e9ea3d29b1a3667becfb676d8d5721249f96a98f9e4aa582d20a8c7cd8f2bf"
+    "proof_sha256": "5d861acf6a7fcb00c5137bb39afc74dd335f0798030900f8be1612eb435f7f74"
   },
   "latest_finite_f112_criteria": {
     "proof": "evidence/name-policy-replay-proof.json",
-    "proof_sha256": "19e9ea3d29b1a3667becfb676d8d5721249f96a98f9e4aa582d20a8c7cd8f2bf",
+    "proof_sha256": "5d861acf6a7fcb00c5137bb39afc74dd335f0798030900f8be1612eb435f7f74",
     "record": "accepted_finite_f112_criteria",
     "credit": 2,
     "family_credit": 0
   },
   "latest_native_ink_criterion": {
     "proof": "evidence/native-ink-proof.json",
-    "proof_sha256": "4ae4b1aa640e1033e281018d3d2be972b4695aca7112c24ac00de7faf2fd37b9",
+    "proof_sha256": "8db600bba63f756c13855c30e2c8efd4201a5b0c917d9361e75b75ee84d679a8",
     "record": "current_criterion_assessment",
     "credit": 1,
     "family_credit": 0
   },
   "latest_conditional_geometry_completion": {
     "proof": "analysis/consumer-layout-facts.json",
-    "proof_sha256": "54a3eee0c565828837a01952822f59b641923c5e394ca90ca0a1cdd17de87eb3",
+    "proof_sha256": "39439b7ae381e49cbf214286995d2264da4966cdd14cf991cf7795fb549323c1",
     "record": "current_conditional_diagnostics_assessment",
     "milestone_credit": 1,
     "family_credit": 1
@@ -2667,18 +2667,18 @@
     "record": "current_criterion_assessment",
     "milestone_credit": 1,
     "family_credit": 0,
-    "proof_sha256": "61ca38212cdb11b9fd73816fc1674a75adef8d3dd2071d5c2866403b13de2f52"
+    "proof_sha256": "b1e7abad2f6aca3f20bf2fa04018fcb85bc2d7ba359479372e115b7d7d483d24"
   },
   "latest_binary_hook_completion": {
     "proof": "evidence/register-flow-proof.json",
-    "proof_sha256": "61ca38212cdb11b9fd73816fc1674a75adef8d3dd2071d5c2866403b13de2f52",
+    "proof_sha256": "b1e7abad2f6aca3f20bf2fa04018fcb85bc2d7ba359479372e115b7d7d483d24",
     "record": "current_hook_criterion_assessment",
     "milestone_credit": 1,
     "family_credit": 1
   },
   "latest_raster_criterion_completion": {
     "proof": "evidence/reconstruction-row-proof.json",
-    "proof_sha256": "02f879bf92096d387fee98d3d19169a8b4c2b9282bd52cb349acb39a74984b47",
+    "proof_sha256": "c7ce88a4b31889a99da3d2d5c66a5ab2890d45f9836e53a33d54891016f7a6ac",
     "record": "current_raster_criterion_assessment",
     "milestone_credit": 1,
     "family_credit": 1
@@ -2806,7 +2806,7 @@
   },
   "latest_probe_capture_native_acceptance": {
     "proof": "evidence/probe-records-proof.json",
-    "proof_sha256": "1d885e65084e13b2dad926655a6f82972da4d52dafd0e9bb3025a69259598318",
+    "proof_sha256": "29599e118dacfaac995dfc37c5587985980a3c86b2d27af427145ead0f2a5031",
     "record": "native_capture_criterion_assessment_20261201",
     "milestone_credit": 1,
     "family_credit": 0,
@@ -2816,9 +2816,9 @@
   },
   "latest_image_layout_promotion": {
     "assessment": "analysis/image-layout-family-assessment.json",
-    "assessment_sha256": "44450c6e42340fdf386357a3d21bf6268a818ddffe6d426fa2144e92a0ea2332",
+    "assessment_sha256": "6b1a8813169fe04b94dfcc73e7da1c09df7cad77ef20c1239cb6581efe3c172d",
     "amendment": "analysis/image-layout-05-scope-amendment.json",
-    "amendment_sha256": "1e9b77538ff8d0d99157de884304e1eed78222d68cb9a3c0eff4b9c02c795ea5",
+    "amendment_sha256": "d8bdc23bdd21b781920c950ce8d8799f81e23d8d5416b83a7ec61b57d2935ed9",
     "rederivation": "evidence/image-layout-f173-ownership-rederivation.json",
     "rederivation_sha256": "ad238f016afc14a999624505d554e6bc1d356b1582a9ca839cbbf8f0c174f5be",
     "milestone_credit": 0,

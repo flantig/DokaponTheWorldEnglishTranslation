@@ -356,14 +356,14 @@
   ],
   "pins": {
     "analysis/current-tooling-scope-v3.json": "b2aeb6bc06c9396797b4c5b029abe887fda766544d33b9c8eb42728c28d51aa0",
-    "analysis/image-layout-05-scope-amendment.json": "1e9b77538ff8d0d99157de884304e1eed78222d68cb9a3c0eff4b9c02c795ea5",
+    "analysis/image-layout-05-scope-amendment.json": "d8bdc23bdd21b781920c950ce8d8799f81e23d8d5416b83a7ec61b57d2935ed9",
     "analysis/retired-static-elf-design.json": "d9144484a62dd24eac7f38de1a3fdf1c119aba6afb3ccad789c98d6df833f8f2",
     "build-current.sh": "441491872f9c6130e6dc37c067801acd8d76ec2e58087464909be1b8aa56c8a0",
-    "evidence/image-layout-current-dry-run.json": "e3ba728b20011907c0f73baaf69dea52982bf45c746a5d6c6c6d9d1afe18cc00",
+    "evidence/image-layout-current-dry-run.json": "d2255256bfb77b04367716fd87fe9ecce9ca3cd894e1719dede01d22339bcc1f",
     "evidence/image-layout-f173-ownership-rederivation.json": "ad238f016afc14a999624505d554e6bc1d356b1582a9ca839cbbf8f0c174f5be",
     "evidence/image-layout-f173-ownership-rederivation.sh": "9dd62bf369a6e63584d09dab414c175fd6a88552044cc8f83d02332a6b7a25ef",
     "evidence/image-layout-published-receipts.json": "d6410b4e485287d4b113eb1d1e65ab2fb69dedf213a7b139135c212aba98bb47",
-    "evidence/name-policy-replay-proof.json": "19e9ea3d29b1a3667becfb676d8d5721249f96a98f9e4aa582d20a8c7cd8f2bf",
+    "evidence/name-policy-replay-proof.json": "5d861acf6a7fcb00c5137bb39afc74dd335f0798030900f8be1612eb435f7f74",
     "patch.go": "a25a87918e85fe729f91bbdc7dd2616ba85925cecec7c645c18a1cb6d857f961",
     "patch_test.go": "3dec03976d512997c3fbb5a32ae951f4bd3591cc05e9ffe4335ee0f8cb4e621a",
     "probe_lifecycle_test.go": "5c1a30ab6f40952993800c529c6ffe4446f5a895d0d5e55e27c50ac7f3e86aba",
@@ -377,7 +377,7 @@
     "testdata/allocation.json": "4051cad15378a487040da023a10c1d7591559b61f2b50a799c06e86023f34519",
     "testdata/initialized-growth.json": "27e881b599c3183bf2993880504b0d55d7c5e6ad8355ddb4dadee974b54e2638",
     "testdata/probe-capacity.json": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",
-    "testdata/runtime-tables.json": "2789a831335093b5aab00f96aae996e2b795dbd8f3318b317c4b1cca13594874"
+    "testdata/runtime-tables.json": "7783c1805fecdecedba940374d249ee77331f956f3a1195b75418d3c77bfd985"
   },
   "recommendation": "FULL",
   "reviewer_bottom_line": "A Full is defensible only with the evidence committed and the .05 wording matched to it. The commit that finalizes this record does both."
