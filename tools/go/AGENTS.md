@@ -72,8 +72,8 @@ still contend for the shared GPU; no visual/gameplay claim follows from RAM matc
 
 The latest owner instruction on2026-10-21 explicitly revokes the10% allowance
 pause: continue migration past that threshold. Respect actual system limits.
-`.goal/work-limit.json` records this override; `.goal/USAGE-CHECK.md` retains
-the optional verified read-only usage query. Never change account settings or
+`.goal/work-limit.json` records this override. Checking remaining usage before
+long work is optional and must stay read-only. Never change account settings or
 stop a shared daemon. Native goal counters are not account quota.
 
 ## Resume and scope
