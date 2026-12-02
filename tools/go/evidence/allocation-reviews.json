@@ -13,6 +13,6 @@
     "testdata/loader-code.json": "be2ed42c9f7120315cd2e33ca50b83bfeb74b6471782aec6f3d29526ddd17090"
   },
   "closed_finding": "HIGH: composed word edits could invalidate previously inspected directory metadata. One allocation profile, retail bounds and same-walk metadata spans now guard final composed plan; exact OTHER LBA35 regression and hostile metadata-in-ELF variants refuse.",
-  "astra": "Separate hourly purely adversarial read-only challenger; no approval authority.",
+  "independent_audit": "Separate hourly purely adversarial read-only challenger; no approval authority.",
   "scope": "Disc reservation and inactive payloads only; no activation/readiness/runtime claim."
 }

@@ -43,7 +43,7 @@
       "manifest_sha256": "6ed816bd8911127a6e359b55b94c5c91761aa07e190eeaddf35caebd62449bb5",
       "new": [
         "analysis/raw-reader-compatibility-frontier.json",
-        "evidence/astra-audit-037.json"
+        "evidence/independent-audit-037.json"
       ],
       "runtime": {
         "files": 170,
@@ -77,7 +77,7 @@
     "manifest_sha256": "6ed816bd8911127a6e359b55b94c5c91761aa07e190eeaddf35caebd62449bb5",
     "new": [
       "analysis/raw-reader-compatibility-frontier.json",
-      "evidence/astra-audit-037.json"
+      "evidence/independent-audit-037.json"
     ],
     "runtime": {
       "files": 170,
@@ -98,7 +98,7 @@
     "patch_test.go": "31b273a68abb635aeaee7e920c2863f0a07a4170a5e8a874affcca11117da471",
     "testdata/pinned-raw-audit.json": "31375539c2046c0fbe8e8f7ba5b0515bef12107138496766c9d312a21255bf2e",
     "analysis/raw-reader-compatibility-frontier.json": "fe8cac815267cde1fbd8a763c57f81cfcd1ef655befb8e1ae7fc6ad56100f3a1",
-    "evidence/astra-audit-037.json": "21768e2a10e7f435bf745dc2710aa70831ef3157e27a8bd5197940dd9d0959ac"
+    "evidence/independent-audit-037.json": "21768e2a10e7f435bf745dc2710aa70831ef3157e27a8bd5197940dd9d0959ac"
   },
   "coverage": {
     "full_families": "6/14 unchanged",

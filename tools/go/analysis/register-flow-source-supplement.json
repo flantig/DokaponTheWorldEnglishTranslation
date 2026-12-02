@@ -12,7 +12,7 @@
     "manifest_sha256": "92c5dd9195fb0263544c011cc25475f2443384462bf94a0aa3e0aab5690c2077",
     "all16members_unchanged": true
   },
-  "change_reason": "Astra041 preflight requested path-specific likely-delay handling and explicit entry state with backedge, before graph implementation. This source supplement does not implement a graph engine.",
+  "change_reason": "Independent audit 041 preflight requested path-specific likely-delay handling and explicit entry state with backedge, before graph implementation. This source supplement does not implement a graph engine.",
   "contract_clarifications": [
     "A raw control row may retain a physical unsupported delay_error even when a statically false likely branch annuls that instruction on every feasible path. Graph incompleteness belongs only to paths that actually execute the delay.",
     "Unknown likely condition preserves useful false-path consumer facts while separately retaining taken-path unsupported-delay incompleteness. Always-taken likely condition cannot establish the false-path consumer.",

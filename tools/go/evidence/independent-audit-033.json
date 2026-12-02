@@ -3,7 +3,7 @@
   "at": "2026-10-21T05:36:45.159877+00:00",
   "role": "Adversarial read-only findings; no implementation or approval authority",
   "scope": {
-    "snapshot": "/var/tmp/dokapon-astra033-bzf6nk3i/source",
+    "snapshot": "/var/tmp/dokapon-audit033-bzf6nk3i/source",
     "manifest_sha256": "5301c9fb82e2886c0b0119698e2316a4aa47ecc2cc44e1d07508e9953f2bcde2",
     "members_verified": 95,
     "member_verification": "All95 byte sizes and SHA256 identities match manifest. AUDIT-SCOPE.json read before sources.",

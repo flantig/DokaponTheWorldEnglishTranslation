@@ -46,7 +46,7 @@
     "core_CLI": "PASS16.852s wall",
     "build_vet": "Native and default pass; reviewer also CGO_ENABLED=0 with nativefonts tag.",
     "selection_correction": "Root initial combined regex named nonexistent TestGoldenPlans: count those runs CLI-only. Actual TestPilotHistoricalGoldenBytes separately executed with race; no broad or nonexistent-test credit.",
-    "four_Astra_original_replays": "PASSfullRGB; all68 immutable probes preserved.",
+    "four_audit_original_replays": "PASSfullRGB; all68 immutable probes preserved.",
     "gofmt_whitespace_credentials": "PASS2patterns/2positive selfchecks; no hardcodedsecret found in scopedchangedfiles.",
     "documented_example": "Projectroot go -C tools/go run -tags nativefonts command PASS13rows2pages,appliedfalse,bundle80dd4584edbeefd5ac945881a1892d576df1163e45a56f25ba94accdd50276cd.",
     "architecture": "Playwright1440x900/390x844 keyboard/ARIA/scroll/textcontainment PASS3SVGs; rootviewedbothscreenshots. MissingdefaultChromium1234 setupfailure preserved; installed1243used,noinstall."
@@ -57,8 +57,8 @@
     "final": "evidence/asset-contact-integration-final-review.json",
     "final_sha256": "f1b90aaaf51cc9924eb87c3c917e343cf5b2d53f0e42ea4f8ee60dfa69a7a132",
     "private_artifacts_root_verified": 27,
-    "scope": "Prior fullintegration positivechecks+fresh delta closure. BothAstra findings and localtypeclarity closed; no approvalauthority. See reports for own commands,20legacycaptureparity/sourcepreservation/cache/11cutsets/4inputdrifts.",
-    "additional_pixels": "4frozenAstra+3newindependentcompleteRGBpages incl4848lines; postimplementationexpectations frozen before candidate on newcollections."
+    "scope": "Prior fullintegration positivechecks+fresh delta closure. Bothaudit findings and localtypeclarity closed; no approvalauthority. See reports for own commands,20legacycaptureparity/sourcepreservation/cache/11cutsets/4inputdrifts.",
+    "additional_pixels": "4frozenaudit+3newindependentcompleteRGBpages incl4848lines; postimplementationexpectations frozen before candidate on newcollections."
   },
   "metrics": {
     "production": {
@@ -133,7 +133,7 @@
       "bytes": 440,
       "sha256": "12ddb1f4baffb000784788cb9e8cfb1462a85abed7c2a1af1a77898eab618495"
     },
-    "/var/tmp/dokapon-contact-integration-ul2hqxg_/astra032-root-fix-replay.json": {
+    "/var/tmp/dokapon-contact-integration-ul2hqxg_/audit032-root-fix-replay.json": {
       "bytes": 1221,
       "sha256": "c4bfea80c242ee789bc8dadd0e73c6470fdc15452fc6bba949388255e59e4c37"
     },

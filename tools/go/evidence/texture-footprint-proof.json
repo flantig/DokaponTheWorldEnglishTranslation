@@ -3,9 +3,9 @@
   "status": "VERIFIED A024-1 correction insharedtexture parser",
   "change": "Storednativeinfo0x38 allocationwordsmustexactlymatchcalibratedmode:fullpagePSMT8 count/4+2048;fixed4bit2048;direct32count. Explicit128x64fullpage8geometry supportsformula;allcurrent1508bit fit. No newfunction/schema/handler/codec/writer.",
   "evidence": {
-    "evidence/astra-audit-024-pins.json": "d55341e5a647860da3212bb7a81d8d39bbf746f70ea47085030ddbe521fc71f3",
-    "evidence/astra-audit-024.json": "3f1122096096605b3ec0637ab48418f2c7cde063150d027e47c5fe7039027015",
-    "evidence/astra-audit-024.md": "016414e277ecfc54bf444f30bb8f99601d4a502d67f617f8f64347938153a72a",
+    "evidence/independent-audit-024-pins.json": "d55341e5a647860da3212bb7a81d8d39bbf746f70ea47085030ddbe521fc71f3",
+    "evidence/independent-audit-024.json": "3f1122096096605b3ec0637ab48418f2c7cde063150d027e47c5fe7039027015",
+    "evidence/independent-audit-024.md": "016414e277ecfc54bf444f30bb8f99601d4a502d67f617f8f64347938153a72a",
     "analysis/native-texture-footprint-contract.json": "02b3728368f6d287c58bfcb342932dcfe7bd9d2aac7368fe18666ed725295a39",
     "analysis/texture-footprint-reuse-decision.json": "0c19ecdf71ff0c5efddaafc1fc0b6759675b0b1a895d0f7b79d18790ed4aa51d",
     "evidence/texture-footprint-review.json": "afafc4ce37b8a55b3385c655e0f49a1bc279ec4648fe67e002afea438f0ed8c7",

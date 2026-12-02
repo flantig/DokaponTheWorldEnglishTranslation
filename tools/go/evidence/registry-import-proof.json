@@ -54,7 +54,7 @@
     "wrap.go": "d31e7d02af42f9f06baebc9ea362f42d49f0280cc7b807edfa908a734d46c6e1",
     "go.mod": "9fcf0307ecc4f0b5d14e495cb1631647dd35e220744c3dfe4786b95531d5aad9",
     "README.md": "912a58af391efc9b20b027ebd56041e4bcb519c30f4bce0107e6f55c4180c5a7",
-    "evidence/astra-audit-046.json": "09fa12a8a820b4920057c7ff5aa4dc5a9a13cc889f6e34ffd17dfc484be0b26b",
+    "evidence/independent-audit-046.json": "09fa12a8a820b4920057c7ff5aa4dc5a9a13cc889f6e34ffd17dfc484be0b26b",
     "testdata/registry-serialization.json": "93b6066af283ef5a79266542b5b4a0148a2e9047eebad5971367c799f97b68aa",
     "testdata/registry-import.json": "8d9c844d0ee5e5814db1b8b92ac5274bb3216e2da41aa7fda390cd5ee7d9056a",
     "testdata/registry-import-provenance.json": "cfb379c7c79a0c75637fe23f7209e13e2e2a65a29fcb8d3aa5df263a180ac5a1",

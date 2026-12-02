@@ -4,13 +4,13 @@
   "role": "Purely adversarial read-only challenger; findings only, no approval authority",
   "status": "COMPLETE_NO_CONFIRMED_NEW_FINDING",
   "scope": {
-    "snapshot": "/var/tmp/dokapon-astra034-r395l8vv/source",
+    "snapshot": "/var/tmp/dokapon-audit034-r395l8vv/source",
     "manifest_sha256": "7f6e8e165bab45d7a40694ecd830893143569a6afff40b3bef9a97b5d0742053",
     "members_verified": 503,
     "baseline": "/var/tmp/dokapon-row-reconstruction-dawakf88/sealed-final",
     "baseline_manifest_sha256": "bb17decd69f4dc0e7344a1dcecfb673a02529fa837c477612c0877e021ff1c3a",
     "baseline_members_verified": 503,
-    "previous_snapshot": "/var/tmp/dokapon-astra033-bzf6nk3i/source",
+    "previous_snapshot": "/var/tmp/dokapon-audit033-bzf6nk3i/source",
     "previous_manifest_sha256": "5301c9fb82e2886c0b0119698e2316a4aa47ecc2cc44e1d07508e9953f2bcde2",
     "previous_members_verified": 95,
     "original_mask_pack": "/var/tmp/dokapon-reconstruction-mask-frontier-zvx1bc19",
@@ -117,8 +117,8 @@
   },
   "limits": "No confirmed new defect found within this frozen bounded review; this is neither approval nor proof of complete reconstruction. New selector refusal/alias/work-bound cases are not present in the frozen repository test delta (only fixture-loop extension); parent development is ongoing. Independent scratch guards cover six numerical/boundary cases, not permanent regression coverage. OR, morphology, PDE, exemplar, plate, radial and material behavior remain separate held responsibilities.",
   "artifacts": {
-    "/var/tmp/dokapon-astra034-probe-ectv3p_z/verification.txt": "2946d806c1acea1bb0d39e262417897fda87db0b71b2c6933057f8c13288d6bb",
-    "/var/tmp/dokapon-astra034-probe-ectv3p_z/source/patch_test.go": "aa85f2af75d4df277fed1ce80fc9a9d3fade5c1e7e54140690023fd0fd2996b4",
+    "/var/tmp/dokapon-audit034-probe-ectv3p_z/verification.txt": "2946d806c1acea1bb0d39e262417897fda87db0b71b2c6933057f8c13288d6bb",
+    "/var/tmp/dokapon-audit034-probe-ectv3p_z/source/patch_test.go": "aa85f2af75d4df277fed1ce80fc9a9d3fade5c1e7e54140690023fd0fd2996b4",
     "testdata/reconstruction-masks.zip": "a47c0a072e1b10d4d80a6e2a1d97f889643ddd7594dffcdea6d44f8507e5aa13"
   },
   "safety": "Only this requested report and new owned scratch artifacts written. No frozen/live source changes; no subagents or other-person messaging."

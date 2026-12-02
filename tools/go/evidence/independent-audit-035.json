@@ -7,7 +7,7 @@
     "snapshot": "/var/tmp/dokapon-mask-selection-arokvmrg/review-source",
     "manifest_sha256": "f4b514420c518c4fb810959540a077694e6e5f565bfb62a0006d6699017f1e79",
     "verified_members": 506,
-    "previous_snapshot": "/var/tmp/dokapon-astra034-r395l8vv/source",
+    "previous_snapshot": "/var/tmp/dokapon-audit034-r395l8vv/source",
     "previous_manifest_sha256": "7f6e8e165bab45d7a40694ecd830893143569a6afff40b3bef9a97b5d0742053",
     "previous_members_reverified": 503,
     "accepted_baseline": "/var/tmp/dokapon-row-reconstruction-dawakf88/sealed-final",
@@ -83,7 +83,7 @@
   "coverage": "Unchanged6/14 full families; planning65/84; raster.06 partial credit0;410 historical paths=8FullGo+20reviewed+16partial+366outstanding.84 direct source operation roots are not84 migrated scripts.",
   "evidence": {
     "own_assertion_receipt": {
-      "path": "/var/tmp/dokapon-astra035-evidence-l4_0nml3/checks.json",
+      "path": "/var/tmp/dokapon-audit035-evidence-l4_0nml3/checks.json",
       "sha256": "6bfbff5caf56cc3f72d16b9b68c8a900e3f87805bc2d76ebd4437c76153b409b"
     },
     "ordinary_review": {

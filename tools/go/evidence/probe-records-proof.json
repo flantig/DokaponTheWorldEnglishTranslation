@@ -10,7 +10,7 @@
     "files_sha256": "ba6e328de89f830f33904f60f37d06a9bb6a6a37b9e1bfca7ad621aa078c72a0"
   },
   "independent_review": {
-    "path": "/var/tmp/dokapon-probe01-final-astra-WxooqKb7/review.md",
+    "path": "/var/tmp/dokapon-probe01-final-audit-WxooqKb7/review.md",
     "sha256": "7e7408af9d970ebf57c14049fb0af8d44a68c1064deb2ca874d92059271b7a60"
   },
   "source_contract": {
@@ -85,7 +85,7 @@
       "sha256": "f87f8b09d5c279d5758c7bbc1c7e0e0a5e748f9b6e0dd4c6cd38b7f51d4f47ae"
     },
     "independent_review": {
-      "path": "/var/tmp/dokapon-probe02-final-astra-Zy4TkYPT/review.md",
+      "path": "/var/tmp/dokapon-probe02-final-audit-Zy4TkYPT/review.md",
       "sha256": "6a59997c940dd976ecd4eb521d888c8d41f017bd93d1785c49423c849f23cf1a"
     },
     "owners": [
@@ -171,7 +171,7 @@
         "sha256": "c72fe1965a8c4e33a2701893bca6523c351a34c6fbae7ac4c17ac0f108ef4088"
       },
       "review": {
-        "path": "/var/tmp/dokapon-astra-audit063-EvteKlr9/review.md",
+        "path": "/var/tmp/dokapon-independent-audit063-EvteKlr9/review.md",
         "sha256": "6fb03b16c1bd511ffaa2b659328efcd284e4a59dceffff389e5e691d6d173bc8"
       },
       "owners": [
@@ -205,7 +205,7 @@
         "sha256": "5405dfafbee0b0e7fc5c0c4121198517a947c30f63d420005ef4d252e80f84c7"
       },
       "review": {
-        "path": "/var/tmp/dokapon-probe04-final-astra-bCr6kJO4/review.md",
+        "path": "/var/tmp/dokapon-probe04-final-audit-bCr6kJO4/review.md",
         "sha256": "857da48b9e61a95d51a4ed67dcd2eead5bb47ffdd309dcc0997f1b6f954f943d"
       },
       "owners": [
@@ -281,7 +281,7 @@
       "source_manifest_sha256": "e1e764082d4a3e49e3c0949df6e0ff2aafce689d89edd090c6f41bd0f6ee341c"
     },
     "review": {
-      "path": "/var/tmp/dokapon-probe05-first-final-astra-LOVBdWrs/review.md",
+      "path": "/var/tmp/dokapon-probe05-first-final-audit-LOVBdWrs/review.md",
       "sha256": "ab80d5d82ece44b30b3d6926d92668cb4ba06a0ab9528ff69e5d7ead5885d184"
     },
     "owners": [
@@ -367,7 +367,7 @@
       "source_manifest_sha256": "8df83dea55a808800dfe16280d1eee84d77b3dccdaf3ee02d175cdbc4d7d61e8"
     },
     "review": {
-      "path": "/var/tmp/dokapon-probe05-remaining-final-astra-QNYxB65L/review.md",
+      "path": "/var/tmp/dokapon-probe05-remaining-final-audit-QNYxB65L/review.md",
       "sha256": "1b12efd8d49b01c26ae73956812d8f2acbfef84df93ac29927b3f306955b1985"
     },
     "owners": [
@@ -461,7 +461,7 @@
       "members_sha256": "0fbf5fdb5d42d87cf9bf94eb3f5ccd9d6bf0662a42780a71ea1f5f243411d3ca"
     },
     "review": {
-      "path": "/var/tmp/dokapon-probe06-first-final-astra-yqlM3xgc/review.md",
+      "path": "/var/tmp/dokapon-probe06-first-final-audit-yqlM3xgc/review.md",
       "sha256": "302c79071544daf0986d411df7d40d5fe8e4bd7bc951334f442003f8950c2615"
     },
     "owners": [
@@ -572,7 +572,7 @@
       "owned_snapshots": 10
     },
     "review": {
-      "path": "/var/tmp/dokapon-probe06-paired-final-astra-ArDwip3v/review.md",
+      "path": "/var/tmp/dokapon-probe06-paired-final-audit-ArDwip3v/review.md",
       "sha256": "5979fd1efe43f91d8ae719a0bb474ee2db1d22d0c54eb59f3cd67d82870d00f5"
     },
     "contract": "Actual controlled-VM File2 Save, same-owner warm and changed-owner cold Continue/Load, forty independently enforced preview exchanges each, complete restored SAVE_FIELDS/four508B fingerprints, source-guarded original-control Write8/readback, observed changed square, resumed, seven source-owned captures and actual .02 report PASS. Synthetic4112B card is not PS2 format or native gameplay.",
@@ -694,7 +694,7 @@
       "owned_snapshots": 8
     },
     "review": {
-      "path": "/var/tmp/dokapon-astra-audit067-BFRHUGlq/review.md",
+      "path": "/var/tmp/dokapon-independent-audit067-BFRHUGlq/review.md",
       "sha256": "5e54cbb7b5898e0d61e2cf10d050783e42a6550e3bd2ac31738f3976c5353412",
       "audit_manifest_sha256": "27c88a91b37e0cebb0c98fcfcbb780be734f07b0fc099b97a2ee5425ee640326"
     },
@@ -793,7 +793,7 @@
       "live_snapshot_final_checks": "PASS"
     },
     "review": {
-      "path": "/var/tmp/dokapon-astra-audit068-Fe1hmnor/review.md",
+      "path": "/var/tmp/dokapon-independent-audit068-Fe1hmnor/review.md",
       "sha256": "adb7ecedb4339f8a52bae10ccd4d26a3e801ea159e3f278ba432259a431e4bd9",
       "manifest_sha256": "e28ee1fc66d089c67a49451d9beccbcbab8fdd579dd868a56bd5cc798096c766",
       "scope": "Frozen production/runtime source; final shared verification binds the unchanged source"
@@ -934,7 +934,7 @@
     "source_qualification_sha256": "87358b4d123b138a2ec7f02f6341467a60c07802cdcfbb592add0220e18bb722",
     "pre_output_oracle_sha256": "eb8b393ded0ab52ea79e297d40c44b15ac6f483931d62b9558637e0271e22cd3",
     "review": {
-      "path": "/var/tmp/dokapon-probe06-storage-review-astra-Vhs1NPEg/review.md",
+      "path": "/var/tmp/dokapon-probe06-storage-review-audit-Vhs1NPEg/review.md",
       "sha256": "c4aff425f2a517ab597b58cd3d7ee9f55db370fd05a35a9c5c2528f09ceab718",
       "scope": "Exact e1adb1 source snapshot; no unresolved material finding. No native/fullcriterion acceptance."
     },
@@ -1000,7 +1000,7 @@
     "selection_sha256": "8e26624a431e6d05d909923303721dbc45243c688c85e9613ff388b8307f7d53",
     "approach_sha256": "bb4137944d064cd92c9ea2f1191d235dd5d05acdc89b7eebc8c51c04eb18379d",
     "review": {
-      "path": "/var/tmp/dokapon-probe06-narrative-review-astra-nO8Z847v/review.md",
+      "path": "/var/tmp/dokapon-probe06-narrative-review-audit-nO8Z847v/review.md",
       "sha256": "98b8941afee96ccecbd17d5cff770304405fa4f6de8a7f2130dac2f518c26b84"
     },
     "pre_output_oracle_sha256": "a63fdd35b89a962cf91aa7a5c0e6f40f91a360dda5c5651d2ba5472a7513037d",
@@ -1073,7 +1073,7 @@
     "selection_sha256": "f6ba91fd09aa3a9e4f05619d9f92838e844d34af1b2e296c163029ea7760fef0",
     "approach_sha256": "6436b1819442c4f143f2e4adb0e43662efd4c2f9c99d5493f69984df36546141",
     "review": {
-      "path": "/var/tmp/dokapon-astra-audit069-ppjlVwBA/review.md",
+      "path": "/var/tmp/dokapon-independent-audit069-ppjlVwBA/review.md",
       "sha256": "32358cf8823ba533f8bad57f14789ee30d95d74a28f3466221b67d4543cc6957",
       "manifest_sha256": "e57acc8c055303cac1f773c4683d2f6fe7a396037901f98a975ea9041c6be79f",
       "actual_start": "2026-11-14T09:41:42Z",
@@ -1152,7 +1152,7 @@
     "source_approach_sha256": "f43338bbd0206baf85ed64055b925e7ad7344893a1e1fd8427504978f1f91771",
     "boundary_review_sha256": "a9a3f83a8f74363c7c666b2ce844b72ddda9c8e3982789d4ae9e34f796d633b1",
     "review": {
-      "path": "/var/tmp/dokapon-capacity-source-review-astra-EFqgwSVE/review.md",
+      "path": "/var/tmp/dokapon-capacity-source-review-audit-EFqgwSVE/review.md",
       "sha256": "3d80028f4b967f7d0b2c5ed66ca249401c280b059bfd21a27d1601d40756c3de"
     },
     "oracle": {
@@ -1283,7 +1283,7 @@
       "original_review": "86b2227140365efc82800b6cced31f1e9744c8c35c0ddcd371900a588f0341ad"
     },
     "review": {
-      "path": "/var/tmp/dokapon-image-closure-astra-EZ6ps0pD/review.md",
+      "path": "/var/tmp/dokapon-image-closure-audit-EZ6ps0pD/review.md",
       "sha256": "b7d2ae0416caa6fa84ebea99bfd457a80d178894d56c6eda0774c7963a647a17"
     },
     "contract": "Existing lifecycle acquires one approved catalog asset through normal isoFileExtent/cmbIndex/indexTextures/texture owners. Current83cb source/member/selector and index8772 are qualified; independent approvedPNG and rawCLUT supply Expected, acquired full native member supplies Actual. Stable baseline203 asset identity is used, never a fabricated numeric string-registry ID. Existing image report accepts mutually exclusive standard[]byte/base64 and legacyhex while retaining completeRGBA/geometry/rawCLUT/source equality and the same4MiB whole-bundle bound; historical BatchEhex behavior is unchanged.",
@@ -1458,7 +1458,7 @@
       "core": "build/vet PASS",
       "nativefonts": "build/vet PASS",
       "fixture_preservation": "Independent byte-prefix check confirms every original memory fixture byte before final root brace remains identical to publica71177e; only exit_cases appended. No old uint64 literal/golden changed.",
-      "failure_history": "Initial fixture JSON reserialization rounded uint64 literals and failed existing golden before new cases. Restored exact original fixture text. Subsequent baseline FAIL71.009s exposed an existing timing witness:10connections*500ms onlyguarantees5s against6s assertion. Astra independently reviewed700ms delay, now7s aggregate,<1s perconnection,<10s UI;6s threshold/verify-human/continued assertions retained.",
+      "failure_history": "Initial fixture JSON reserialization rounded uint64 literals and failed existing golden before new cases. Restored exact original fixture text. Subsequent baseline FAIL71.009s exposed an existing timing witness:10connections*500ms onlyguarantees5s against6s assertion. The independent reviewer reviewed700ms delay, now7s aggregate,<1s perconnection,<10s UI;6s threshold/verify-human/continued assertions retained.",
       "failure_receipt": "/var/tmp/dokapon-exit-boundary/failed-check-history.json",
       "elapsed_witness_correction": "Only existing TestProbeLifecycleChild delay500ms→700ms. No production timeout/budget altered."
     },
@@ -1725,7 +1725,7 @@
       },
       "qualification": "Capability growth, not deletion/retirement. Recipe/import/config included; tests/independentreference/evidence overhead separate."
     },
-    "review": "Existing-owner/types/mode/lineage/cache plan, provisionalsource and exactportablepackage reviewed byAstra with no material finding. Finalexactpublication disposition recorded separately.",
+    "review": "Existing-owner/types/mode/lineage/cache plan, provisionalsource and exactportablepackage reviewed by independent reviewer with no material finding. Finalexactpublication disposition recorded separately.",
     "limits": [
       "No acquisition, retention scheduling/selection, prev-retained advancement, threshold verdict, JPEG encoder/output parity or capturebudget change.",
       "No native/current installed source/device/Guide/UI/soak/resource/retention/handover acceptance.",
@@ -2033,9 +2033,9 @@
       "core_nativefonts": "Core/nativefonts build and vet PASS on exact public projection; final vet includes released76c0efdb test source."
     },
     "review": {
-      "approach": "Astra read-only pre-edit disposition accepts existing owners with unknown-receipt persistence and read-only failure corrections.",
-      "provisional": "Astra found no material source issue on immutable1509e5e2/a99612b7. Exact final artifact closure is recorded in the publication receipt, separately from periodic075 timing.",
-      "test_source": "Astra no material assertion/reuse finding on19c58 source; ACK-only correction76c0efdb matches source contract. Interleaving executes Recipe-empty single-event report-save actual-offset path. Cumulative pair/checkpoint/story projection is source-reviewed, not executed by those new interleaving rows."
+      "approach": "Independent audit read-only pre-edit disposition accepts existing owners with unknown-receipt persistence and read-only failure corrections.",
+      "provisional": "The independent reviewer found no material source issue on immutable1509e5e2/a99612b7. Exact final artifact closure is recorded in the publication receipt, separately from periodic075 timing.",
+      "test_source": "Independent audit no material assertion/reuse finding on19c58 source; ACK-only correction76c0efdb matches source contract. Interleaving executes Recipe-empty single-event report-save actual-offset path. Cumulative pair/checkpoint/story projection is source-reviewed, not executed by those new interleaving rows."
     },
     "holds": [
       "Real Flatpak/global collision discovery/adoption/startup production and native device/PINE/gameplay execution remain unqualified.",
@@ -2182,7 +2182,7 @@
       "runtime_and_imports_adapter_bytes": 6577,
       "test_bytes": 15368
     },
-    "review": "Astra exact MC1-3 source closure145464 and test/evidence closure0a146efd/469efc71 no new material finding. Final artifact closure is recorded separately in publication receipt; periodic076 timing remains07:46:23–07:47:24, next09:46:23.",
+    "review": "Independent audit exact MC1-3 source closure145464 and test/evidence closure0a146efd/469efc71 no new material finding. Final artifact closure is recorded separately in publication receipt; periodic076 timing remains07:46:23–07:47:24, next09:46:23.",
     "remaining": "Cooperative4s+work sampler across watch and ALL waits including acquire-board; lastSELECTED/minchange2/visual1/epoch/health/storage/gap policy; whole managed artifact/nativegrowth/reservation/lifetime bounds; JPEG82+CSV/default75 checkpoint/bypass and successful-publication acknowledgements; all native/fullstory/soak/resource/handover duties remain. No JPEG equivalence threshold or PNG-only retirement accepted."
   },
   "sampler_offline_assessment": {

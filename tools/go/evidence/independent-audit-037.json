@@ -175,7 +175,7 @@
   },
   "artifacts": {
     "own_checks": {
-      "path": "/var/tmp/dokapon-astra037-evidence-nui7r8dn/checks.json",
+      "path": "/var/tmp/dokapon-audit037-evidence-nui7r8dn/checks.json",
       "sha256": "fb95dfb5a69556f9d445b8fe6fbcc9e3072b0b895ee6d4a412d5384644378e11"
     },
     "raw_source_helper_sha256": "43598024c933f89d29c9fd64592674120815f3638c32b988f4b4969733325a5a",

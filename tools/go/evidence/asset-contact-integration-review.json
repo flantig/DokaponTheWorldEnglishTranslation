@@ -1,5 +1,5 @@
 {
-  "scope": "Ordinary read-only contact integration review; V2 candidate before pending Astra LF/paint-order fixes",
+  "scope": "Ordinary read-only contact integration review; V2 candidate before pending independent audit LF/paint-order fixes",
   "at_utc": "2026-10-21T03:40:49.277240+00:00",
   "result": "NEEDS REVISION: two material fidelity findings remain OPEN. Positive old-candidate checks below do not approve pending changes.",
   "candidate": {
@@ -15,7 +15,7 @@
       "status": "OPEN; root accepted correction pending",
       "source": "texture_contacts.go label collection/textMasks call",
       "finding": "Admitted archive/name/texture strings can contain LF. Whole formatted labels currently reach the single-line backend, whereas original ImageDraw splits LF, including blank and trailing lines.",
-      "counterexample": "Astra032/root report archive UI followed by LF and SECOND differs2942 channels; space control matches. This reviewer independently confirms the source-control mismatch but has not reproduced the new pixel counterexample.",
+      "counterexample": "Independent audit 032/root report archive UI followed by LF and SECOND differs2942 channels; space control matches. This reviewer independently confirms the source-control mismatch but has not reproduced the new pixel counterexample.",
       "minimal_direction": "Within contactSheets derive original line step from A bbox.bottom+4, split completed labels and retain per-physical-line position and logical-label ink. No font kernel change or new helper is needed."
     },
     {
@@ -24,7 +24,7 @@
       "status": "OPEN; root accepted correction pending",
       "source": "texture_contacts.go thumbnail loop followed by global mask paint loop",
       "finding": "All thumbnails are painted before all labels. Original _sheet paints thumbnail then two labels for each item before proceeding. Whole-page clipping permits a prior label to overlap a later item thumbnail, so these orders differ.",
-      "counterexample": "Astra032/root report archive A plus U+0325 repeated16, no LF, seven UI64x40 dark images differs207 channels. This reviewer confirms original/current ordering statically; pixel counterexample not independently reproduced here.",
+      "counterexample": "Independent audit 032/root report archive A plus U+0325 repeated16, no LF, seven UI64x40 dark images differs207 channels. This reviewer confirms original/current ordering statically; pixel counterexample not independently reproduced here.",
       "minimal_direction": "Retain each item thumbnail and physical-label range; shape once, then paint each item thumbnail followed by its labels in source item order."
     },
     {

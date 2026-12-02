@@ -297,7 +297,7 @@ to the existing test ZIP. No new fixture file or loader was added.
 Root race tests pass in53.320s and independent tests in84.913s, including the227
 prior rasters and21 direct regressions. Native joins, alpha/capacity limits,
 idempotence, sibling containment, publication and coherent refusals pass.
-[Astra026](evidence/astra-audit-026.json) found no actionable issue and independently
+[Independent audit 026](evidence/independent-audit-026.json) found no actionable issue and independently
 passed focused tests in6.286s; it grants no approval or coverage credit. Production
 grows341 bytes, tests392 bytes and fixtures701,725 bytes separately. All new
 layouts share existing functions; this is capability growth, not a net source
@@ -324,7 +324,7 @@ bytes and fixtures add 149,573 bytes separately. This is capability growth; the
 texture family remains partial. Approximate quantization and ISO palette-sharing
 checks are separate responsibilities. No new artwork or ISO was applied.
 
-The [footprint validation](evidence/texture-footprint-proof.json) closes Astra024's
+The [footprint validation](evidence/texture-footprint-proof.json) closes independent audit 024's
 malformed-size acceptance in the same codec. All225 supported cases remain exact;
 48 malformed export/import preview/apply attempts refuse without output or source
 changes. This adds no function or alternate writer.
@@ -819,12 +819,12 @@ sealed in the [markup closure](evidence/markup-retirement-closure.json). [Equal-
 records 6,987 fewer active runtime/data bytes in this increment, including final
 ledger growth. This is not a whole-workspace savings claim.
 
-[Astra009](evidence/astra-audit-009.md) separately found an inherited receipt
+[Independent audit 009](evidence/independent-audit-009.md) separately found an inherited receipt
 validation bug when primary role paths collide. None of the current 54 receipts
 contain that condition. The [root fix](evidence/receipt-collision-checkpoint.json)
 now preserves every role's hash, including repeated paths. Independent review,
 targeted checks and the terminal 9,207-case regression (the same 69 known failures)
-seal the fix. It adds 21 runtime bytes and no function or coverage credit. Astra
+seal the fix. It adds 21 runtime bytes and no function or coverage credit. The independent reviewer
 is solely an adversarial challenger and supplies no approval.
 
 ## Retired dated authoring replay
@@ -1266,7 +1266,7 @@ savings is claimed.
 The writer requires an explicit source pin and an exclusive new output, complete
 Old/New guards, source verification, readback and containment. Completed-state
 inspection uses a reviewed output pin. Original/shipping/custom-art images, canonical
-registry and the story probe remain protected. [Astra every two hours](.goal/astra-audits.json)
+registry and the story probe remain protected. [Independent audit every two hours](.goal/independent-audits.json)
 is strictly adversarial/read-only with no implementation or approval role; root owns
 fixes. Registry, caller, restoration, font and all remaining 410-path work stay active.
 
@@ -1280,7 +1280,7 @@ recipe tables, tests and fixtures remain maintenance costs. No net savings claim
 
 ## Registry key-preservation correction
 
-[Astra008](evidence/astra-audit-008.md) reproduced silent loss when distinct escaped
+[Independent audit 008](evidence/independent-audit-008.md) reproduced silent loss when distinct escaped
 lone-surrogate keys decode to the same Go map key. The shared CLI now refuses
 these keys at the root/entry levels it rewrites. Nested RawMessage keys/values
 remain opaque; ordinary Unicode, valid surrogate pairs, U+FFFD and literal escape
@@ -1290,7 +1290,7 @@ text are preserved. No function, schema, table or dependency was added.
 [exact original three-case reproduction](evidence/surrogate-key-repro.json) pass.
 Canonical Controller/GP previews retain the prior output hash and preserve source
 bytes/stats. These are previews, not new actual-copy/image/RAM proofs. Ordinary
-independent review remains tracked separately from Astra's challenge.
+independent review remains tracked separately from the independent reviewer's challenge.
 
 [Current accounting](evidence/surrogate-key-accounting.json): 138,696 Go bytes,
 2,656,180 bridge bytes, 2,794,876 combined; Go tests 134,256 bytes. The 1,637-byte
@@ -1322,7 +1322,7 @@ failure IDs. Pytest returned 1; this is not an all-green suite. The 247 removed
 and four added testcase IDs exactly match the reviewed inventory, with no
 unplanned changes. Both fresh ordinary code/data/caller reviews are sealed in
 [the closure](evidence/report-policy-closure.json): independent 182-case and
-210-case route matrices plus original-data/provenance checks. No Astra approval.
+210-case route matrices plus original-data/provenance checks. No independent audit approval.
 
 [Final same-population accounting](evidence/report-policy-accounting.json) removes
 7,346 bytes from the active bridge, including the complete promoted ledger.
@@ -1346,8 +1346,8 @@ existing `controls` and `run`, retaining strict patch validation. The later
 [full markup closure](evidence/markup-retirement-closure.json) retires Python
 mutation callers after two independent caller reviews, a fresh exclusive registry
 copy, complete Go checks and 9,076 Python cases: 9,007 passed, the same 69 failures.
-Astra010's positive-offset defect was [fixed by root](evidence/astra-audit-010-disposition.json)
-in the shared guard; Astra remains an adversarial challenger with no approval role.
+Independent audit 010's positive-offset defect was [fixed by root](evidence/independent-audit-010-disposition.json)
+in the shared guard; the independent reviewer remains an adversarial challenger with no approval role.
 Older scanner/consumer checkpoints retain their original source and proof scopes.
 
 The [combined text-shape consumer](evidence/text-shape-consumer-checkpoint.json)
@@ -1368,7 +1368,7 @@ bytes: a net reduction of **11,806 bytes** in the selected runtime dependency
 population. All 15 recursive recipes and the selector are included. Tests and
 fixtures are 155,985 and 576,992 bytes respectively; docs/evidence/archives/external
 harnesses are additional costs. No whole-workspace reduction is claimed. The
-[actual Astra010 snapshot comparison](analysis/text-shape-astra010-comparison.json)
+[actual independent audit 010 snapshot comparison](analysis/text-shape-audit010-comparison.json)
 is separately **−11,280 bytes**; that earlier baseline predates the 5-byte address
 fix and 521-byte final markup ledger growth.
 
@@ -1431,7 +1431,7 @@ The [original formatter census](analysis/source-context-reference-wrapping.json)
 changes51of69encodings from context-only output and inserts19automatic pages across
 18entries. Full migration needs shared wrapping/page contracts, proven substituted
 value domains and actual consumer geometry, reference origins and caller/metadata
-closure. Literal/context equivalence alone does not establish physical fit. Astra
+closure. Literal/context equivalence alone does not establish physical fit. The independent reviewer
 continues as a strictly adversarial reviewer every two hours; the user quota stop
 policy is recorded in [.goal/work-limit.json](.goal/work-limit.json).
 
@@ -1681,7 +1681,7 @@ and fixtures are unchanged. run737->258lines is relocation; full source/import/t
 overhead is568B/1file, not deletion/savings. Native94files/731,954B and28named
 functions. All14 areas have bounded entrypoints, with an owner/extension map.
 Core full coverage remains4/14; no new historical/full-family or ISO credit.
-Astra028 is an independent adversarial challenge, not approval.
+Independent audit 028 is an independent adversarial challenge, not approval.
 
 ### Snapshot family completion under the unchanged baseline (2026-10-20)
 
@@ -1753,7 +1753,7 @@ verification and accounting are in [the proof](evidence/asset-manifest-proof.jso
 
 ### Reuse parsed dictionaries across batch selection (2026-10-21)
 
-Astra031 found that the new manifest parsed each complete TXD for every native.
+Independent audit 031 found that the new manifest parsed each complete TXD for every native.
 The existing codec now accepts the already validated, read-only source index from
 manifest/specification callers; foreign buffers refuse reuse. Standalone calls
 and artifact verification still parse fresh, preserving the original refusal
@@ -2157,7 +2157,7 @@ Existing RasterRender binds pinned permission data beside font resources; existi
 
 ## Shared source-pixel permission pipeline - 2026-11-05
 
-Current erases and immutable original permissions now use one finite predicate constructor, selectRaster. Erase growth, font counter filling and footprint morphology share transformRasterMask. Existing callers keep image choice, current donor application, styling, global ordering and publication. Two numerical functions were justified through existing-owner Serena analysis and read-only Astra preflight before implementation. No provider-specific handlers or runtime Python were added.
+Current erases and immutable original permissions now use one finite predicate constructor, selectRaster. Erase growth, font counter filling and footprint morphology share transformRasterMask. Existing callers keep image choice, current donor application, styling, global ordering and publication. Two numerical functions were justified through existing-owner Serena analysis and read-only independent preflight before implementation. No provider-specific handlers or runtime Python were added.
 
 Seven tables under profiles/permissions/footprints keep source asset facts separate from algorithms. The mini_t2 table deliberately covers its generic footprint only. Source-derived tests cover14genericproviderrecords/19nestedfootprints on two synthetic images,179requests plus3shifted observations. [Proof](evidence/mask-pipeline-proof.json) retains full expected masks, permission stages, RGBA ordering, old whole-report refusals and move-only styled-pixel parity. [Independent review](evidence/mask-pipeline-review.json) checked14179numericassertions and46CLIprobes with no confirmed findings.
 
@@ -2179,7 +2179,7 @@ Existing transformRasterMask selects label zero from immutable component input, 
 
 [Proof](evidence/flood-mask-proof.json) and [review](evidence/flood-mask-review.json) bind297sourcevectors/121shifted observations, including12actual+20manual flood masks and56full global-stage masks. Three complete tables cover four stable asset IDs; g02/g12 share identical operands. The old476Bpartial t2 runtime input is explicitly removed from active accounting/pins/bindings/evidence while old literal expectations and immutable snapshots remain. No historical script is retired by that deletion.
 
-Astra044 found an unclear authored-versus-flattened geometry contract. The README and existing table loop now identify one panel authority and five dependent prefixes, with a finite update/repin procedure. A later read-only check found the documented Golden-only command missed a truncated authority; the documentation now runs the already verified combined CLI/Golden checks. Go/test/data stayed unchanged for that two-file documentation closure.
+Independent audit 044 found an unclear authored-versus-flattened geometry contract. The README and existing table loop now identify one panel authority and five dependent prefixes, with a finite update/repin procedure. A later read-only check found the documented Golden-only command missed a truncated authority; the documentation now runs the already verified combined CLI/Golden checks. Go/test/data stayed unchanged for that two-file documentation closure.
 
 47Go548925B/45functions, runtime206files2649535B. Growth1573Go/8670runtime;tests8408B/fixture152220B separate,0newfunctions/types/Gofiles,0retirements. Full8/14/planning71/84/raster5/6 remain unchanged. Fullsuite/nativefontsrace/gameplay/artwork and donor responsibilities remain open; no protected game image or registry changed.
 
@@ -2188,7 +2188,7 @@ Astra044 found an unclear authored-versus-flattened geometry contract. The READM
 
 [Contract](analysis/ordered-text-contract.json), [proof](evidence/ordered-text-proof.json) and [review](evidence/ordered-text-review.json) bind the original finite text-codec requirements. Existing encode/controls/wrapPages share the lexer, layout and byte writer; no chapter-specific handler or new function. One local occurrence record carries token, placeholder ID, prefix/pair role and speaker boundary. Payload bytes never enter word-level layout/highlight scans. Fit, plan and canonical audit expose the same explicit source policy while preserving unknown native/write refusals.
 
-111 source-policy cases, changed/noop literal bytes, context and resource refusals, exact whole-copy containment, core/native focused tests, build/vet/format/hygiene and post-guard CLI race pass. Independent review closed a duplicate-prefix-speaker override defect and Astra045 parallel bookkeeping finding. Full9/14, planning73/84, text6/6;410 script retirements unchanged. Unknown native fit, opaque writes, narrative E000 ABI and multi-rune authoring remain explicitly unproved. Full suite/nativefonts race/gameplay remain deferred.
+111 source-policy cases, changed/noop literal bytes, context and resource refusals, exact whole-copy containment, core/native focused tests, build/vet/format/hygiene and post-guard CLI race pass. Independent review closed a duplicate-prefix-speaker override defect and independent audit 045 parallel bookkeeping finding. Full9/14, planning73/84, text6/6;410 script retirements unchanged. Unknown native fit, opaque writes, narrative E000 ABI and multi-rune authoring remain explicitly unproved. Full suite/nativefonts race/gameplay remain deferred.
 
 
 ## Shared registry draft admission - 2026-11-05

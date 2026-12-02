@@ -22,7 +22,7 @@
     {
       "id": "A032-1 / LF-label-layout",
       "status": "CLOSED",
-      "evidence": "Own final candidate reproduces both frozen control/newline Astra complete RGB pages exactly. Additional independent Pillow blank/trailing-LF and CRLF+bidi pages match;4,848 physical lines cross4096 shaping batches and match a complete original-provider page. Fresh existing CLI owner verifies four source-only LF scenarios and quoted LF CSV fields.",
+      "evidence": "Own final candidate reproduces both frozen control/newline independent audit complete RGB pages exactly. Additional independent Pillow blank/trailing-LF and CRLF+bidi pages match;4,848 physical lines cross4096 shaping batches and match a complete original-provider page. Fresh existing CLI owner verifies four source-only LF scenarios and quoted LF CSV fields.",
       "mechanism": "Bootstrap A supplies bbox.bottom+4 line step; split full formatted captions on LF; physical lines retain original logical caption color/position,including blanks/trailing lines."
     },
     {
@@ -39,7 +39,7 @@
     }
   ],
   "independent_verification": {
-    "pixel_replay": "PASS4 complete frozen Astra RGB pages plus3 additional independent Pillow pages. Additional expected bytes frozen after implementation,before their Go execution; not precode. All68 Astra artifacts rehashed.",
+    "pixel_replay": "PASS4 complete frozen independent audit RGB pages plus3 additional independent Pillow pages. Additional expected bytes frozen after implementation,before their Go execution; not precode. All68 independent audit artifacts rehashed.",
     "unchanged_behavior": "Three old collection complete stdout/stderr/exit results are byte-identical to V2 (47rows/10whole-page source cases). Final CLI additionally covers all59rows/16wholeRGBpages across9 source scenarios. No full-family inference.",
     "source_oracles": "All63 new source-supplement members rehashed. Every normalized fixture full RGB hash and selected CSV value independently joins source facts/original CSV. Literal manifest/detector/CSV/sheetmap bytes are unchanged from the provider. All188 prior ZIP entry contents preserved;42 entries appended.",
     "focused_tests": "Own final native CLI PASS9.434s; CGO_ENABLED=0 with nativefonts tag CLI PASS6.076s; actual TestPilotHistoricalGoldenBytes PASS9.905s. Both final builds and vets pass. No nonexistent test name or full-suite/race claim.",
@@ -48,12 +48,12 @@
   "static_assessment": "The runtime change is confined to existing contactSheets. Native font kernel,PNG conversion,sampling,group/dedup/linkage,input validation/cache and publication owners remain unchanged. Plan/shape/paint phases are readable; one local placement type clarifies shared state. Chunking retains bounded backend batches and preserves line order. Existing native dependency/build-tag costs and limitations from the earlier review remain.",
   "oracle_references": [
     {
-      "path": "evidence/astra-audit-032.json",
+      "path": "evidence/independent-audit-032.json",
       "sha256": "918b7ebe3ecef2eb7153777b0b8f40a5e78b8974b7afbe2801035a3368792f64",
       "status": "Immutable historical findings remain OPEN there; this report supplies fresh independent closure evidence."
     },
     {
-      "path": "/var/tmp/dokapon-astra032-probe-3r96wtt7/probe-seal.json",
+      "path": "/var/tmp/dokapon-audit032-probe-3r96wtt7/probe-seal.json",
       "sha256": "e0d256c02c88fdb7ad740cd837447fd474229833394320cc2a25051f4042ceb9"
     },
     {

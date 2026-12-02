@@ -2,8 +2,8 @@
   "audit": "028",
   "at": "2026-10-20T19:32:37.298453+00:00",
   "role": "Pure adversarial read-only challenger; findings only, no implementation or approval authority",
-  "snapshot": "/var/tmp/dokapon-astra028-gm5ohfri/source",
-  "manifest": "/var/tmp/dokapon-astra028-gm5ohfri/manifest.json",
+  "snapshot": "/var/tmp/dokapon-audit028-gm5ohfri/source",
+  "manifest": "/var/tmp/dokapon-audit028-gm5ohfri/manifest.json",
   "manifest_sha256": "d434779d6d97a59f75d32c1899378caff624e9b918030d90a1d40279088830a5",
   "findings": [
     {
@@ -40,8 +40,8 @@
   ],
   "conclusion": "One low-severity stale extension-guide finding. Bounded static inspection did not establish a reproducible functional defect, a needless new owner, or an unsupported reduction/Full-coverage claim. This is not exhaustive correctness evidence or approval.",
   "comparison_to027": {
-    "prior_snapshot": "/var/tmp/dokapon-astra027-u3_b_5su/source",
-    "prior_manifest": "evidence/astra-audit-027-pins.json",
+    "prior_snapshot": "/var/tmp/dokapon-audit027-u3_b_5su/source",
+    "prior_manifest": "evidence/independent-audit-027-pins.json",
     "prior_manifest_sha256": "4af9dfc3d46fb2d2a54dfe2ba966e575532fbc255de1f8ac95b8f62550f351a9",
     "prior_go_pins_verified": 24,
     "runtime_before": {
@@ -168,8 +168,8 @@
     "parent_verification_reported": "Root message reports integrated race PASS145.271s plus vet/build/gofmt/whitespace/scans and78held pins. That is parent-owned verification, not an independent dynamic audit run."
   },
   "private_receipts": {
-    "/var/tmp/dokapon-astra028-gm5ohfri/static-checks.json": "3fe11d62a4544da9a66cceb86df196691ca682e4b2efb7707d35b29aa7ea22aa",
-    "/var/tmp/dokapon-astra028-gm5ohfri/manifest.json": "d434779d6d97a59f75d32c1899378caff624e9b918030d90a1d40279088830a5"
+    "/var/tmp/dokapon-audit028-gm5ohfri/static-checks.json": "3fe11d62a4544da9a66cceb86df196691ca682e4b2efb7707d35b29aa7ea22aa",
+    "/var/tmp/dokapon-audit028-gm5ohfri/manifest.json": "d434779d6d97a59f75d32c1899378caff624e9b918030d90a1d40279088830a5"
   },
   "unverified_limits": [
     "No full historical corpus or full arbitrary-input re-audit.",
@@ -178,8 +178,8 @@
     "Root is finalizing docs/accounting concurrently; findings and measurements bind this immutable frozen snapshot."
   ],
   "writes": [
-    "evidence/astra-audit-028.json",
-    "evidence/astra-audit-028.md",
+    "evidence/independent-audit-028.json",
+    "evidence/independent-audit-028.md",
     "owned /var/tmp audit snapshot and receipts"
   ]
 }

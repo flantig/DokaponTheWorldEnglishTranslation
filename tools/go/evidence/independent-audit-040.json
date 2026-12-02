@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "audit": "040",
-  "role": "Purely adversarial read-only Astra challenger; no implementation, approval, criterion award or credit.",
+  "role": "Purely adversarial read-only independent challenger; no implementation, approval, criterion award or credit.",
   "started_at_utc": "2026-11-04T20:22:07+00:00",
   "finished_at_utc": "2026-11-04T20:23:47.417443+00:00",
   "status": "COMPLETE_NO_CONFIRMED_ACCEPTED_CODE_FINDING",
   "findings": [],
   "scope": "Accepted626 connected references/main/test lifecycle; incomplete private instruction types/forms/prefix; frozen precode design and independent projection. Private builder remains unchanged at captured pin, deliberately not treated as a finished build.",
   "checks_receipt": {
-    "path": "/var/tmp/dokapon-astra040-31sj9g9_/checks.json",
+    "path": "/var/tmp/dokapon-audit040-31sj9g9_/checks.json",
     "sha256": "1270a945aa209a997c7c9ee3d192c91e4e9c4670fda2a00125ccdaabaa7c1d30"
   },
   "prior_audit": {
-    "path": "evidence/astra-audit-039.json",
+    "path": "evidence/independent-audit-039.json",
     "sha256": "a4287b6f30ce4aa58ee6f045276bc418c7be62b9be58abafc98ac176beb6f4fd",
     "comparison": "All26 pinned accepted artifacts unchanged, no new accepted runtime delta since039."
   },
@@ -32,22 +32,22 @@
     "/var/tmp/dokapon-instruction-flow-b69ig0qd/project/instruction_types.go": {
       "sha256": "fa6169f4ef70ad7abf2fe039d53e9fc075b0062a59eadc3e85423df19fe90e1e",
       "bytes": 3141,
-      "copy": "/var/tmp/dokapon-astra040-31sj9g9_/instruction_types.go"
+      "copy": "/var/tmp/dokapon-audit040-31sj9g9_/instruction_types.go"
     },
     "/var/tmp/dokapon-instruction-flow-b69ig0qd/project/instruction_forms.go": {
       "sha256": "51a621def28b05ae3eab6ee125a97a0de55ed91ac75fcf314bea06e06806c414",
       "bytes": 1632,
-      "copy": "/var/tmp/dokapon-astra040-31sj9g9_/instruction_forms.go"
+      "copy": "/var/tmp/dokapon-audit040-31sj9g9_/instruction_forms.go"
     },
     "/var/tmp/dokapon-instruction-flow-b69ig0qd/project/reference_types.go": {
       "sha256": "91c99e55aefae9d41e82d6ad1d12cd225f0545e28aade2f4392fa35559fb62c1",
       "bytes": 7127,
-      "copy": "/var/tmp/dokapon-astra040-31sj9g9_/reference_types.go"
+      "copy": "/var/tmp/dokapon-audit040-31sj9g9_/reference_types.go"
     },
     "/var/tmp/dokapon-instruction-flow-b69ig0qd/project/references.go": {
       "sha256": "26a45c4e51547947568fa6c5a504a053a93727cc9c331906df9b65e7d5ea5c83",
       "bytes": 32340,
-      "copy": "/var/tmp/dokapon-astra040-31sj9g9_/references.go"
+      "copy": "/var/tmp/dokapon-audit040-31sj9g9_/references.go"
     }
   },
   "live_pins": {

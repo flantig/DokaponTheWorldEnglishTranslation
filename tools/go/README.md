@@ -1568,8 +1568,8 @@ retains its selected population and transitional Python references. Current Go
 operations use Python as a behavioral reference only. Moving files, adding recipes
 or keeping the same function count does not establish code reduction.
 
-[Astra audits every two hours](.goal/astra-audits.json) are purely adversarial and read-only.
-Astra challenges reuse, duplication, growth and unsupported claims; it has no
+[Independent audits every two hours](.goal/independent-audits.json) are purely adversarial and read-only.
+The independent reviewer challenges reuse, duplication, growth and unsupported claims; it has no
 implementation or approval authority. Root evaluates findings and owns fixes.
 
 The [four-style increment](evidence/native-styles-proof.json) enhances the same

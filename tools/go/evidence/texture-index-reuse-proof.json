@@ -3,7 +3,7 @@
   "at": "2026-10-21T01:54:27.904429+00:00",
   "scope": "ROOT closure of A031-1 repeated TXD indexing; no capability milestone, family promotion, historical retirement, net code reduction or artwork approval.",
   "finding": {
-    "report": "evidence/astra-audit-031.json",
+    "report": "evidence/independent-audit-031.json",
     "sha256": "49f88abea1716478c03d636186716a0862176a87582a648b99cb7b907e582a29",
     "id": "A031-1",
     "root_disposition": "CLOSED by the verified existing-owner enhancement; frozen audit report describes its own earlier snapshot."
@@ -17,7 +17,7 @@
     "findings": 0,
     "pins": 8,
     "private_artifacts_verified": 9,
-    "scope": "Own focused CLI/Golden/build/vet/format/credential checks; successful replacement/fresh-artifact overlay; five independent parse traces and20complete legacy parity captures. Not Astra approval."
+    "scope": "Own focused CLI/Golden/build/vet/format/credential checks; successful replacement/fresh-artifact overlay; five independent parse traces and20complete legacy parity captures. Not independent audit approval."
   },
   "root_checks": {
     "checks": [
@@ -312,7 +312,7 @@
     "claim": "Repeated parsing work eliminated; not net code reduction or relocation savings. No milestone/family/historical retirement credit."
   },
   "UI": "No HTML or UI changes; no new UI screenshot/E2E run required.",
-  "tool_side_effect": "Astra initial Serena activation wrote3unmanifested .serena config files into prior sealed snapshot. ROOT rehashed all414members plus manifest unchanged, removed only those3files and empty directory, then auditor used an owned copy. No source changes.",
+  "tool_side_effect": "Independent reviewer initial Serena activation wrote3unmanifested .serena config files into prior sealed snapshot. ROOT rehashed all414members plus manifest unchanged, removed only those3files and empty directory, then auditor used an owned copy. No source changes.",
   "limitations": [
     "Full integrated test/race suite deferred by owner pacing; focused owners only.",
     "Extracted SYSTEM full output unchanged (11entries86rasters); no new independent86pixel/visual/currentmod/gameplay proof.",

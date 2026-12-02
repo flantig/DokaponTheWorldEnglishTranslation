@@ -65,11 +65,11 @@
     "status": "PASS",
     "pins": 52,
     "ordinary_private_artifacts": 30,
-    "astra_private_receipts": 3,
-    "astra_snapshot_pins": 249,
+    "audit_private_receipts": 3,
+    "audit_snapshot_pins": 249,
     "root_race_package_seconds": 64.56,
     "independent_race_package_seconds": 99.411,
-    "finding_A027_1": "Closed by equivalent guard refactor, fresh root and ordinary checks; Astra audit itself remains pre-fix."
+    "finding_A027_1": "Closed by equivalent guard refactor, fresh root and ordinary checks; independent audit itself remains pre-fix."
   },
   "reuse_decision": "analysis/native-text-reuse-decision.json",
   "contracts": {
@@ -212,8 +212,8 @@
   "frozen_snapshot": "/var/tmp/dokapon-native-text-sealed-k665qxfz",
   "private_receipts_verified": {
     "ordinary": 30,
-    "astra027": 3,
-    "astra027_snapshot_pins": 249
+    "audit027": 3,
+    "audit027_snapshot_pins": 249
   },
   "binary": "/var/tmp/dokapon-native-text-wmx81r2c/dokapon-go-native-text",
   "binary_sha256": "e51d3fc8c31d7929df99ebd9f6150b4c9d1bdd0effda392404074004ed07cbef"

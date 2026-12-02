@@ -2,7 +2,7 @@
   "at": "2026-11-05T08:37:16.928422+00:00",
   "status": "VERIFIED_ONE_JUSTIFIED_SOURCE_JOIN_BOUNDARY_SHARED_REGISTRY_WRITER",
   "new_function_decision_before_implementation": {
-    "resolveHumanEntries": "NEW pure source-only function selected by root after read-only Astra challenge. readInput owns bounded bytes, checkJSON owns JSON wire, registry import owns flat independent rows, authorRegistry owns registry document policy. None owns three-way source resolution/ordered precedence/overrides. Returns shared typed resolved entries, overwrite intent, authored provenance; no registry/status/I/O. Extending a candidate would mix these independent source relationships into unrelated parsers or add more source flags to registry orchestration. Separate cohesive function justified, not a function-count target.",
+    "resolveHumanEntries": "NEW pure source-only function selected by root after read-only independent challenge. readInput owns bounded bytes, checkJSON owns JSON wire, registry import owns flat independent rows, authorRegistry owns registry document policy. None owns three-way source resolution/ordered precedence/overrides. Returns shared typed resolved entries, overwrite intent, authored provenance; no registry/status/I/O. Extending a candidate would mix these independent source relationships into unrelated parsers or add more source flags to registry orchestration. Separate cohesive function justified, not a function-count target.",
     "authorRegistry": "Enhanced, not duplicated: resource/profile guard, human transition plan, missing-entry insertion, shared field mutation/serializer/noop/exclusive publisher.",
     "TestCLIDryRunAndApply": "Enhanced existing table and complete JSON comparison pipeline, no new test functions/helpers."
   },
@@ -61,18 +61,18 @@
       "sha256": "1e70d60b43d7d137123c3b08a431926e05854db22dda736c3edfd68dde4b8d31"
     },
     {
-      "name": "precodeAstra",
-      "manifest": "/tmp/dokapon-astra046-human-precode-ls_vmyom/manifest.json",
+      "name": "precodeAudit",
+      "manifest": "/tmp/dokapon-audit046-human-precode-ls_vmyom/manifest.json",
       "sha256": "e91e76b23b7a275ff6376092879f12d15bf00cacb39f73e9876b75b13bb1838f"
     },
     {
       "name": "precodeProvenance",
-      "manifest": "/tmp/dokapon-astra046-human-v2-6fj4vv70/manifest.json",
+      "manifest": "/tmp/dokapon-audit046-human-v2-6fj4vv70/manifest.json",
       "sha256": "ffcf9759a5904b291a83904fc588740e28a4799d9ec6ddc0a17791441958a82d"
     },
     {
       "name": "periodic047",
-      "manifest": "/tmp/dokapon-astra047-t65qd73z/manifest.json",
+      "manifest": "/tmp/dokapon-audit047-t65qd73z/manifest.json",
       "sha256": "7ac52e3c58d4853b0884280b6c8aa734c34b74ffb6939ab945c934383c3646c2"
     }
   ]

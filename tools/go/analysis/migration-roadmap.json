@@ -738,7 +738,7 @@
             "evidence/source-colour-review.json",
             "analysis/canonical-comparison-milestone-assessment.json",
             "analysis/source-aware-roadmap-gap-study.json",
-            "evidence/astra-audit-036.json"
+            "evidence/independent-audit-036.json"
           ],
           "detail": "Source-aware canonical expectations and independent installed bindings verified for explicit bounded narrative authoring, including setup/plain-colour/marked policies, exact mismatch factors and meaningful unknowns. No supplied expected buffer or fallback. Reader/source-pool expansion and joined proposals remain separate later milestones; whole family stays Partial."
         },
@@ -779,7 +779,7 @@
             "analysis/raw-reader-compatibility-frontier.json",
             "evidence/raw-reader-compatibility-proof.json",
             "evidence/raw-reader-compatibility-review.json",
-            "evidence/astra-audit-037.json",
+            "evidence/independent-audit-037.json",
             "analysis/event-reader-selection-frontier.json",
             "analysis/material-reader-gap-assessment.json",
             "evidence/event-reader-composition-proof.json",
@@ -996,7 +996,7 @@
             "evidence/source-colour-review.json",
             "analysis/canonical-comparison-milestone-assessment.json",
             "analysis/source-aware-roadmap-gap-study.json",
-            "evidence/astra-audit-036.json"
+            "evidence/independent-audit-036.json"
           ],
           "detail": "Source-aware canonical expectations and independent installed bindings verified for explicit bounded narrative authoring, including setup/plain-colour/marked policies, exact mismatch factors and meaningful unknowns. No supplied expected buffer or fallback. Reader/source-pool expansion and joined proposals remain separate later milestones; whole family stays Partial."
         },

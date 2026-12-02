@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
   "audit": "042",
-  "role": "Purely adversarial read-only Astra challenger; findings and next-step advice only, no implementation/approval/credit.",
+  "role": "Purely adversarial read-only independent challenger; findings and next-step advice only, no implementation/approval/credit.",
   "started_at_utc": "2026-11-04T22:01:40+00:00",
   "finished_at_utc": "2026-11-04T22:03:47.280721+00:00",
   "status": "COMPLETE_NO_CONFIRMED_ACCEPTED_CODE_FINDING",
   "findings": [],
   "checks_receipt": {
-    "path": "/var/tmp/dokapon-astra042-final-8vm5_l2f/checks.json",
+    "path": "/var/tmp/dokapon-audit042-final-8vm5_l2f/checks.json",
     "sha256": "ea6292946580ce078b62e926fc8f2678a7073d6ad56007e65f18f602c3e84030"
   },
   "verified_capsules": [

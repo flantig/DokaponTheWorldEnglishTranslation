@@ -2,8 +2,8 @@
   "historical_path": "tools/registry_writeback_controller_pointer_fixes_2026-09-07.py",
   "historical_source_sha256": "e3f4457cc35220fd490ad7ecee5765fdde645d76a68582d93173bd55bace176b",
   "oracle": "Pure main AST from hash-verified historical baseline, original merge_entry; mocked save captures in-memory effects, fixed explicit successor date",
-  "profile_source_sha256": "7ca467370b3b8a11a92cd2406c623cec80804bf164ae3335483766a06dea616e",
-  "profile_source_size": 6341947,
+  "profile_source_sha256": "fa03ec23f2fdda039bdd69cb420bd7071806f61396cdbb7dfbea6584757f8bf6",
+  "profile_source_size": 6341941,
   "updated": "2026-10-17",
   "registry_updates": {
     "0x534a86": {

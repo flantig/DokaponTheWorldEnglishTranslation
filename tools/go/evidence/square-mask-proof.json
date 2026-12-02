@@ -473,7 +473,7 @@
   "remaining": "17other Epermission calls plus donor/PDE/exemplar/plate/radial/contour/material/source-art responsibilities. Next constrained-growth source study is prospective, not11implemented calls.",
   "limits": "Fullsuite/nativefonts race/gameplay deferred. No actual game artwork/dimensions, source-hook/native carrier/fullart parity or artwork approval. Protected registry/ISO/emulator/auth untouched; no remote push.",
   "accepted_constrained_growth": {
-    "acceptance_basis": "Root accepted the scoped increment after focused verification and Astra055-M1 closure; no separate root acceptance timestamp was captured.",
+    "acceptance_basis": "Root accepted the scoped increment after focused verification and independent audit 055-M1 closure; no separate root acceptance timestamp was captured.",
     "status": "ACCEPTED_SCOPED_CONSTRAINED_GROWTH_INCREMENT",
     "contract": "Existing positive final dilation admits new pixels through optional grow_through predicates. Omitted is unrestricted, explicit empty admits none, and initial seeds survive. Existing selector evaluation, work accounting, morphology frontier and closed inline/shared schema own the behavior. No new function, closure, production type or dependency.",
     "source_pins": {
@@ -496,10 +496,10 @@
       "nativefonts_log_sha256": "7054871312e1f6afd3b04f83bada306e1ac57904ef89829a7c15cedc4785827a"
     },
     "review": {
-      "audit_manifest": "/var/tmp/dokapon-astra-audit055-qrDeWXDR/manifest.json",
+      "audit_manifest": "/var/tmp/dokapon-independent-audit055-qrDeWXDR/manifest.json",
       "audit_manifest_sha256": "deab333bb7eb0cc41ef2589fa7b2b9688833f8d8b81d48278d1ae0218ce5a64f",
       "audit_report_sha256": "7880bb7923531f5b808f3bd59f029854507e5d1cfb561e0f64c569e72d86fdab",
-      "closure": "/var/tmp/dokapon-astra-audit055-qrDeWXDR/closure-055-M1.md",
+      "closure": "/var/tmp/dokapon-independent-audit055-qrDeWXDR/closure-055-M1.md",
       "closure_sha256": "254fc9fbc52cd9f81cae697f66fb513ebfc7c45539c63e2956d8c3e2029c0150",
       "finding": "055-M1 CLOSED by functional CLI witness; no production defect established. Review supplies findings, not approval."
     },

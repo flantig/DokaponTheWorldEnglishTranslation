@@ -1,6 +1,6 @@
 {
   "at": "2026-10-20T14:14:19.088699+00:00",
-  "kind": "Independent read-only same-contract workflow family reassessment, separate from apply approval and Astra audit",
+  "kind": "Independent read-only same-contract workflow family reassessment, separate from apply approval and independent audit",
   "family": "guarded_transactions",
   "baseline_version": "workflow-families-v1",
   "baseline_sha256": "2b0aaa88e14fb301cb972ad8fb3339689cb79b186e66e01464f877b0b3861b7b",

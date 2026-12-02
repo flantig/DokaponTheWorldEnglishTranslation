@@ -1,7 +1,7 @@
 {
   "operation": "registry_merge",
-  "source_sha256": "7ca467370b3b8a11a92cd2406c623cec80804bf164ae3335483766a06dea616e",
-  "source_size": 6341947,
+  "source_sha256": "fa03ec23f2fdda039bdd69cb420bd7071806f61396cdbb7dfbea6584757f8bf6",
+  "source_size": 6341941,
   "evidence": "analysis/registry-policy-contracts.json; frozen tools/backfill_gp_relative_refs_2026-09-07.py source 46fb24f57bb7dd1db2c6751045f87910e9985a3b79f6457202183234c93d15fe; bookkeeping only, no ISO or human-field changes",
   "updated": "2026-10-17",
   "registry_updates": {

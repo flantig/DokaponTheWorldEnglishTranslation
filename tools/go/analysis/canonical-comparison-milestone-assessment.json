@@ -79,7 +79,7 @@
     "Full integrated suite/gameplay deferred byowner; no protected resources/actualgamepatchwrites"
   ],
   "adversarial_challenge": {
-    "path": "evidence/astra-audit-036.json",
+    "path": "evidence/independent-audit-036.json",
     "sha256": "f2b9bfd812e738743b8d9a81b082ad3567b5209b32adcf5061e728bd02e81f77",
     "result": "No concrete counterexample; not approval. Root evaluates existing criterion and owns scoring."
   }

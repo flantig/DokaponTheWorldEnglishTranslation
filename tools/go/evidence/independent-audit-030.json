@@ -165,7 +165,7 @@
     }
   },
   "private_receipts": {
-    "path": "/var/tmp/dokapon-astra-030-gejece_w/static-receipt.json",
+    "path": "/var/tmp/dokapon-audit-030-gejece_w/static-receipt.json",
     "sha256": "328294ca4c9c82a400327fb19aba9f1972a8c0e7d92221bf4da782d178147c22"
   },
   "claims_boundary": "The ordinary review attests its 35 candidate pins only. This audit independently verifies later frozen manifest and accounting bindings, not root dynamic evidence or live workspace equality. Parent ongoing struct-storage studies are outside this immutable candidate and do not supply findings.",
@@ -177,7 +177,7 @@
     "Full integrated suite remains deferred under the recorded user pacing; source preservation is inspected and attributed, not dynamically reproven here."
   ],
   "writes": [
-    "evidence/astra-audit-030.json",
-    "evidence/astra-audit-030.md"
+    "evidence/independent-audit-030.json",
+    "evidence/independent-audit-030.md"
   ]
 }

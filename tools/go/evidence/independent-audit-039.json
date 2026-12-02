@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "audit": "039",
-  "role": "Purely adversarial read-only Astra challenger. Findings and design advice only; no implementation, approval, milestone award or credit authority.",
+  "role": "Purely adversarial read-only independent challenger. Findings and design advice only; no implementation, approval, milestone award or credit authority.",
   "started_at_utc": "2026-10-21T20:18:19.094515+00:00",
   "finished_at_utc": "2026-10-21T20:21:07.783193+00:00",
   "status": "COMPLETE_NO_CONFIRMED_CURRENT_CODE_FINDING",
@@ -101,7 +101,7 @@
     "/var/tmp/dokapon-flow-root-replay-6o04msy4/root-verification.json": "5642731368da487198d82b91849356174a74e5be9c06a7e134e3e98acb9a115c"
   },
   "checks_receipt": {
-    "path": "/var/tmp/dokapon-astra039-9t6d68ic/checks.json",
+    "path": "/var/tmp/dokapon-audit039-9t6d68ic/checks.json",
     "sha256": "e0a3479cb3c796bd34dbb85ba38ac642a800e04a09596808355005b2b5e2e2e2"
   },
   "measurement": {
@@ -206,7 +206,7 @@
   ],
   "verification": {
     "performed": "Read-only diffs, connected-code/caller/test/data/source-contract review; independent full-manifest hash/containment and all-accounting-item size/hash/summary checks; exact84-criterion comparison.",
-    "Serena": "Session0c39fa1a on owned /var/tmp/dokapon-astra039-9t6d68ic/source only: references and auditStreams referencing symbols plus referenceTarget body. No immutable project activation.",
+    "Serena": "Session0c39fa1a on owned /var/tmp/dokapon-audit039-9t6d68ic/source only: references and auditStreams referencing symbols plus referenceTarget body. No immutable project activation.",
     "own_Go_executions": 0,
     "prior_execution_evidence": "Pinned parent and ordinary review reports inspected; their focused/race/build/vet/fullfact results are not auditor executions. No claim of independently rerunning2220ordinary artifacts.",
     "jobs": "All invoked commands terminal; no background test/build job launched."

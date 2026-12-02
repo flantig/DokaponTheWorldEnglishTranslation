@@ -111,7 +111,7 @@
     "reviews": {
       "ordinary": "/var/tmp/dokapon-layout-join-ordinary-6rheTUwQ/review.md",
       "ordinary_sha256": "6666a4fa05c290989be60d0d748dc97e2b6141393bf866c4846a14a5b7be4dd9",
-      "adversarial_criterion": "/var/tmp/dokapon-layout-criterion-astra-MH4MDraB/review.md",
+      "adversarial_criterion": "/var/tmp/dokapon-layout-criterion-audit-MH4MDraB/review.md",
       "adversarial_sha256": "d426fd75f1d2de4f5c2e6b2c08bc4565341dc42008589a1a77a9c35e2842188e"
     },
     "preservation": "207 existing occurrence rows/185 first-END-inclusive names and complete font/SPACE/exception/protocol/mapping dependencies form420 bounded intervals. Zero intersections against all11 DECLARED624-byte spans, including no-op; all420 range SHA pairs and exact comparisons match.27 proof-contract selfchecks are not new Go refusal tests or intrinsic odd-pointer admission. Raw max289/nominal70% facts carry through prior_census, with no census rerun.",
@@ -152,8 +152,8 @@
     "reviews": {
       "ordinary": "/var/tmp/dokapon-startup-prototype-ordinary-PiSJp4RR/review.md",
       "ordinary_sha256": "4fd54131b71afeac9325dbaecf87a57361e595e988e2fd1428d85b7e068382b6",
-      "astra": "/var/tmp/dokapon-startup-final-astra-VQyWq2Yy/review.md",
-      "astra_sha256": "ee7d901d3596dad00a14bcff4df0b060aaab178294c13a65c0de62eeb7bd9c37"
+      "independent_audit": "/var/tmp/dokapon-startup-final-audit-VQyWq2Yy/review.md",
+      "audit_sha256": "ee7d901d3596dad00a14bcff4df0b060aaab178294c13a65c0de62eeb7bd9c37"
     },
     "authority": {
       "fixture": "testdata/startup-centering-2026-10-01.json",
@@ -217,14 +217,14 @@
         "id": "consumer_layout.04",
         "credit": 1,
         "basis": "Accepted guarded/native eleven-span maintenance, carried207-name calibration provenance and finite routing/unit qualifications, plus reviewed landing. Not every startup/header-alias workflow.",
-        "review": "/var/tmp/dokapon-astra059-landing-closure-vxcaWWXE/review.md",
+        "review": "/var/tmp/dokapon-audit059-landing-closure-vxcaWWXE/review.md",
         "review_sha256": "339cdeb4506773296c25445598885c26a56eeaf25653667d34a85e4084b5a25c"
       },
       {
         "id": "image_layout.05",
         "credit": 1,
         "basis": "Separate independent ownership derivation: F173216B is the only new placement in624 declared bytes;408B use existing regions. Existing124B wrapper changes only its4B ORI. Distinct from range enforcement and maintenance.",
-        "review": "/var/tmp/dokapon-image05-astra-Aj7maAQH/review.md",
+        "review": "/var/tmp/dokapon-image05-audit-Aj7maAQH/review.md",
         "review_sha256": "689bf5e63165e787c62eef3c61903ff726ee02ca3f48e1633686ed75e2944fdf"
       }
     ],

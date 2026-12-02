@@ -8,8 +8,8 @@
     "font_sha256": "7d817618be1ddcb8ed03b07d69d1696ea63d56476370cbfb8592e7939f7215ce",
     "registry": {
       "path": "../../../../registry/string-registry.json",
-      "size": 6341947,
-      "sha256": "7ca467370b3b8a11a92cd2406c623cec80804bf164ae3335483766a06dea616e"
+      "size": 6341941,
+      "sha256": "fa03ec23f2fdda039bdd69cb420bd7071806f61396cdbb7dfbea6584757f8bf6"
     },
     "cells": [
       {

@@ -54,11 +54,11 @@
       "bytes": 93884,
       "sha256": "9432af43b9013d32eac4d0645e8db95e44261449e131ab0e24e0f1d8702efb53"
     },
-    "evidence/astra-audit-026.json": {
+    "evidence/independent-audit-026.json": {
       "bytes": 4786,
       "sha256": "4ce73ed39bef3f44c34ae51a05d8a9141fa19e3ac2e4e52106f9f8e3bc7543ea"
     },
-    "evidence/astra-audit-026-pins.json": {
+    "evidence/independent-audit-026-pins.json": {
       "bytes": 25235,
       "sha256": "ae3d72cb503768ff3aa93d8edfb1db99db602979e9ba0ed44cbc047716d06944"
     },
@@ -224,7 +224,7 @@
   "ordinary_review": "evidence/grouped-psmt8-review.json",
   "ordinary_review_sha256": "9432af43b9013d32eac4d0645e8db95e44261449e131ab0e24e0f1d8702efb53",
   "adversarial_audit": {
-    "path": "evidence/astra-audit-026.json",
+    "path": "evidence/independent-audit-026.json",
     "sha256": "4ce73ed39bef3f44c34ae51a05d8a9141fa19e3ac2e4e52106f9f8e3bc7543ea",
     "findings": [],
     "role": "Purechallenger/noimplementation/approval/familycredit; focused6.286s independentlyrerun, fullsuitesattributedtopinnedreceipts."

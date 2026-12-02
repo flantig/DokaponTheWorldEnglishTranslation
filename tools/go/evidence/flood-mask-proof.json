@@ -531,7 +531,7 @@
       {
         "closure": "One authored panel authority is named; allfiveflattened derivatives are identified; finite prefix replacement/preservation/repin and independent source revision checks are documented. Existing tests check equality and source mask. Archived Python is lineage only, not a runtime or maintenance dependency. No numerical helper or source-saving claim was added.",
         "id": "A044-DATA-AUTHORITY-1",
-        "original_report": "evidence/astra-audit-044.json remains historical and unchanged",
+        "original_report": "evidence/independent-audit-044.json remains historical and unchanged",
         "severity": "LOW",
         "status": "CONTRACT_FIXED_IN_REVIEWED_INCREMENT"
       }
@@ -568,19 +568,19 @@
   "approach": {
     "at": "2026-11-05T02:19:56.531801+00:00",
     "status": "PASS_PRECODE_FLOOD_APPROACH_ALL_PINS",
-    "manifest": "/var/tmp/dokapon-flood-astra-nStGCFjp/manifest.json",
+    "manifest": "/var/tmp/dokapon-flood-audit-nStGCFjp/manifest.json",
     "manifest_sha256": "3a77c35d88dbf9c7c41636f43472be0efbaeaedb358e952c5631f13905257f1f",
-    "report": "/var/tmp/dokapon-flood-astra-nStGCFjp/report.json",
+    "report": "/var/tmp/dokapon-flood-audit-nStGCFjp/report.json",
     "report_sha256": "9227738dc4e32e9f8d34de6b455ed6e491d6133b0d6e64671eb396d8ea7a3418",
     "members": 10,
     "checks": 8,
     "limits": "Precodeconditionsonly,noruntimeapproval/cadencereset."
   },
-  "Astra044": {
+  "Audit044": {
     "root_checks": {
       "at": "2026-11-05T02:12:17.492563+00:00",
       "status": "PASS_FROZEN_CAPSULE_PINS",
-      "manifest": "/var/tmp/dokapon-astra044-BlTF6QuX/manifest.json",
+      "manifest": "/var/tmp/dokapon-audit044-BlTF6QuX/manifest.json",
       "manifest_sha256": "4f31cace65d8baee40b4bf6f547d0597d76a45cdd3b3998d8358a5f4e0cce206",
       "members": 17,
       "bytes": 93942,
@@ -643,7 +643,7 @@
     "analysis/mask-pipeline-reuse-decision.json": "8f2df580f513fafbc65c0f280a3aca0697af85c6e2aa5fb01b108a2704a5918f",
     "evidence/flood-mask-review.json": "0f388489028153bc82f7075604a50a737d953213328bef512cbcb381370c3615",
     "evidence/flood-mask-approach.json": "9227738dc4e32e9f8d34de6b455ed6e491d6133b0d6e64671eb396d8ea7a3418",
-    "evidence/astra-audit-044.json": "d174f31341b075f01f092c9c180eff4b2b10a1e526b0784121d054b2f430995c",
+    "evidence/independent-audit-044.json": "d174f31341b075f01f092c9c180eff4b2b10a1e526b0784121d054b2f430995c",
     "profiles/permissions/footprints/mini-g02-g12.json": "e681deda18d919ae2d64e8a97edcfb57883f07af4a1889211f4174eeba47a7e0",
     "profiles/permissions/footprints/mini-g08.json": "00e930894e4fa827a155a3c906e957cbfe08db3bb35a2a1b65abf280b509fd70",
     "profiles/permissions/footprints/mini-t2.json": "49c46689417719a766330d040f90b10e09a7532557562f406ad54b47f93f5b56"

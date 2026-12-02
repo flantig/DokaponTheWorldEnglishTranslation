@@ -168,7 +168,7 @@
     "snapshot_evidence": "evidence/snapshots-proof.json",
     "integrated_verification": "evidence/registry-owner-proof.json",
     "registry_owner": "authorRegistry",
-    "adversarial_review": "evidence/astra-audit-028.json",
+    "adversarial_review": "evidence/independent-audit-028.json",
     "root_disposition": "A028-1 current notes/HTML corrected and checked at two widths; review found no demonstrated need for additional runtime abstraction."
   },
   "integrated_baseline": {

@@ -480,9 +480,9 @@
   "approach": {
     "at": "2026-11-05T01:46:36.959471+00:00",
     "status": "PASS_COMPONENT_APPROACH_PRECODE_PINS",
-    "report": "/var/tmp/dokapon-components-astra-jwTL29uS/report.json",
+    "report": "/var/tmp/dokapon-components-audit-jwTL29uS/report.json",
     "report_sha256": "66f43a964295e8ab132b16a4efe27f340947dc5ff7c27908746658c3c7978935",
-    "manifest": "/var/tmp/dokapon-components-astra-jwTL29uS/manifest.json",
+    "manifest": "/var/tmp/dokapon-components-audit-jwTL29uS/manifest.json",
     "manifest_sha256": "6e9193dd1f7263bc2fdf5adb922bf4e6fd13749eefa21aa88e018427297e29c5",
     "artifacts": 8,
     "limits": "Precode approach challenge only; root ownsimplementation. Sourceflood held, nofamilycredit/cadencereset."

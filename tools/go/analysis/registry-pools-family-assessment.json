@@ -92,8 +92,8 @@
     ]
   },
   "independent_scope_challenge": {
-    "report": "/tmp/dokapon-astra047-family-scope-ucq2oaex/report.json",
-    "manifest": "/tmp/dokapon-astra047-family-scope-ucq2oaex/manifest.json",
+    "report": "/tmp/dokapon-audit047-family-scope-ucq2oaex/report.json",
+    "manifest": "/tmp/dokapon-audit047-family-scope-ucq2oaex/manifest.json",
     "manifest_sha256": "95871d92ddd1668af426aac0a4db2f67524889c82d63fe80952ca61e85b55fff",
     "root_receipt": "/var/tmp/dokapon-registry-pools-zbms83vq/root-scope-review-verification.json",
     "role": "Read-only adversarial scope challenge, not implementation approval"

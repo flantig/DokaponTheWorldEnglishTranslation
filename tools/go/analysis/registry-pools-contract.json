@@ -42,10 +42,10 @@
   ],
   "precode_corrections": [
     "Precodev1 accidentallydescribedJPtoEN direction while source manual facts useENtoJP. CorrectedBEFOREAPI/code usingexplicit en_sources_jp. Source10marker map isnot selfinverse, so permanent non-involutive fixture must distinguish direction.",
-    "Astra corrected prior plan eight importrootfields to actualseven BEFORE anyAPI/code."
+    "The independent reviewer corrected prior plan eight importrootfields to actualseven BEFORE anyAPI/code."
   ],
   "precode_review": {
-    "manifest": "/tmp/dokapon-astra047-pool-precode-st3ltyty/manifest.json",
+    "manifest": "/tmp/dokapon-audit047-pool-precode-st3ltyty/manifest.json",
     "sha256": "6a898ae007f187b91f2e002fbce54bae6bde33ac3484e30642e53a57510f5c34",
     "role": "read-only challenge, not approval"
   },

@@ -95,85 +95,85 @@
       "minimal_fix": "Enhance the existing texture owner to reuse the already validated, source-bound TextureIndex for batch/specification decode. Keep standalone callers validating their own exact bytes; fresh artifact readback must reparse modified bytes. Preserve duplicate selector and metadata-error precedence, chunk bounds, source association and byte-preservation checks. Do not add a second parser, per-native handler, global cache or general framework.",
       "if_skipped": "Large admitted dictionaries repeatedly allocate and traverse unrelated native metadata. For the 1024-record invalid cohort, a 168 KB input causes over 1 GB of allocation without decoding a single pixel; the 100000-row batch ceiling allows this overhead to repeat across members.",
       "reproduction": {
-        "private_directory": "/var/tmp/dokapon-astra-031-ie07i4tq",
+        "private_directory": "/var/tmp/dokapon-audit-031-ie07i4tq",
         "commands": [
           [
             "env",
             "GOMAXPROCS=2",
-            "TMPDIR=/var/tmp/dokapon-astra-031-ie07i4tq/tmp",
+            "TMPDIR=/var/tmp/dokapon-audit-031-ie07i4tq/tmp",
             "nice",
             "-n",
             "19",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/instrumented",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/instrumented",
             "--source",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-128.cmb",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-128.cmb",
             "--texture-profile",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-128.json"
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-128.json"
           ],
           [
             "env",
             "GOMAXPROCS=2",
-            "TMPDIR=/var/tmp/dokapon-astra-031-ie07i4tq/tmp",
+            "TMPDIR=/var/tmp/dokapon-audit-031-ie07i4tq/tmp",
             "nice",
             "-n",
             "19",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/instrumented",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/instrumented",
             "--source",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-256.cmb",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-256.cmb",
             "--texture-profile",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-256.json"
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-256.json"
           ],
           [
             "env",
             "GOMAXPROCS=2",
-            "TMPDIR=/var/tmp/dokapon-astra-031-ie07i4tq/tmp",
+            "TMPDIR=/var/tmp/dokapon-audit-031-ie07i4tq/tmp",
             "nice",
             "-n",
             "19",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/instrumented",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/instrumented",
             "--source",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-512.cmb",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-512.cmb",
             "--texture-profile",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-512.json"
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-512.json"
           ],
           [
             "env",
             "GOMAXPROCS=2",
-            "TMPDIR=/var/tmp/dokapon-astra-031-ie07i4tq/tmp",
+            "TMPDIR=/var/tmp/dokapon-audit-031-ie07i4tq/tmp",
             "nice",
             "-n",
             "19",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/instrumented",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/instrumented",
             "--source",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-1024.cmb",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-1024.cmb",
             "--texture-profile",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/count-1024.json"
+            "/var/tmp/dokapon-audit-031-ie07i4tq/count-1024.json"
           ],
           [
             "env",
             "GOMAXPROCS=2",
-            "TMPDIR=/var/tmp/dokapon-astra-031-ie07i4tq/tmp",
+            "TMPDIR=/var/tmp/dokapon-audit-031-ie07i4tq/tmp",
             "nice",
             "-n",
             "19",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/instrumented",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/instrumented",
             "--source",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/valid-128.cmb",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/valid-128.cmb",
             "--texture-profile",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/valid-128.json"
+            "/var/tmp/dokapon-audit-031-ie07i4tq/valid-128.json"
           ],
           [
             "env",
             "GOMAXPROCS=2",
-            "TMPDIR=/var/tmp/dokapon-astra-031-ie07i4tq/tmp",
+            "TMPDIR=/var/tmp/dokapon-audit-031-ie07i4tq/tmp",
             "nice",
             "-n",
             "19",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/instrumented",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/instrumented",
             "--source",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/valid-1024.cmb",
+            "/var/tmp/dokapon-audit-031-ie07i4tq/valid-1024.cmb",
             "--texture-profile",
-            "/var/tmp/dokapon-astra-031-ie07i4tq/valid-1024.json"
+            "/var/tmp/dokapon-audit-031-ie07i4tq/valid-1024.json"
           ]
         ],
         "instrumentation": "Only private texture_index.go adds a package counter increment at indexTextures entry. Only private texture_manifest.go imports runtime and records the counter plus MemStats.TotalAlloc on stderr immediately before normal output encoding. Both instrumented source files are preserved and hashed below. Production source was never changed.",
@@ -524,107 +524,107 @@
   },
   "private_artifacts": {
     "verification.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/verification.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/verification.json",
       "bytes": 8186,
       "sha256": "713453dffc6f2f4affa76776ad0d175c42315a521e06cf9131bba9a288211c6d"
     },
     "parse-probe.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/parse-probe.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/parse-probe.json",
       "bytes": 1050,
       "sha256": "f923778d2bffbaefdc9a7aeb4edae03d71e98db05283a39d58f9e13bb49404d1"
     },
     "valid-parse-probe.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/valid-parse-probe.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/valid-parse-probe.json",
       "bytes": 1106,
       "sha256": "1bc41ed79be1eeca3535a933a34d2cecec66b29fc5a75d097814356e6fd6c483"
     },
     "dynamic-checks.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/dynamic-checks.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/dynamic-checks.json",
       "bytes": 1022,
       "sha256": "ae38c0982d9030bf71bf8404d5d432f8ebfc575dd6e59cb2e4a3c63a313a5ca6"
     },
     "texture_index.go.instrumented": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/texture_index.go.instrumented",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/texture_index.go.instrumented",
       "bytes": 3916,
       "sha256": "34a4ecc0880ff614c12c432653f80f477c1d215edec25a06db338fecd8ee1292"
     },
     "texture_manifest.go.instrumented": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/texture_manifest.go.instrumented",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/texture_manifest.go.instrumented",
       "bytes": 11266,
       "sha256": "75f3828fb4105eb765bcea5315f70aee602070069f59953153fed2d70fe3214a"
     },
     "instrumented": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/instrumented",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/instrumented",
       "bytes": 7902120,
       "sha256": "d5e352c4cc4f55a7621048f2e9ed7271c3db05a4b32e929f0aaec571347743e2"
     },
     "frozen": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/frozen",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/frozen",
       "bytes": 7894971,
       "sha256": "49b52e9d3936d7bde35abb497600ec0cfab9d6a0b3331de749ed8ac98ac44484"
     },
     "example.zip": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/example.zip",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/example.zip",
       "bytes": 16939,
       "sha256": "e1739415f0fb4f53040fbb160cfd90916c308c401aa1759d8a63f54f5ea597e4"
     },
     "count-128.cmb": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-128.cmb",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-128.cmb",
       "bytes": 21116,
       "sha256": "58addfdcab965e2109e69962739f6167d925daf22b7f265eb34308d6aef03d9c"
     },
     "count-128.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-128.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-128.json",
       "bytes": 285,
       "sha256": "48f7f6f615c6b8c8d295077fe8c93ec221c4a18e8ad7410e6637371eecb9c4fa"
     },
     "count-256.cmb": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-256.cmb",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-256.cmb",
       "bytes": 42108,
       "sha256": "b5e7172a75d01149c77f122828bbb1f2f5f0b7fd920536ef6ce45023b390d8e6"
     },
     "count-256.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-256.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-256.json",
       "bytes": 285,
       "sha256": "d96d0a3308de47302ab6f5fa53339d471ff4add9eeef7b313d79e641fa87c861"
     },
     "count-512.cmb": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-512.cmb",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-512.cmb",
       "bytes": 84092,
       "sha256": "c46e0683c435ae993e873534a5bdfcfc2cd14b4dad0a6e89674cd17282576e85"
     },
     "count-512.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-512.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-512.json",
       "bytes": 285,
       "sha256": "bfde3d7ea1107730ce38b3d008a75879b3276907ab3103fb98702af02be0e564"
     },
     "count-1024.cmb": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-1024.cmb",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-1024.cmb",
       "bytes": 168060,
       "sha256": "bde834beba367244721411dcb9c24537456e43266f75c6aa2708e7f81ad7b98c"
     },
     "count-1024.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/count-1024.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/count-1024.json",
       "bytes": 286,
       "sha256": "f0420d6ecad15e0b508bafb3d75672fd9ab16324589139253829e17b7f3e1588"
     },
     "valid-128.cmb": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/valid-128.cmb",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/valid-128.cmb",
       "bytes": 210044,
       "sha256": "6aebb86cf58bf662c740623d8e253b68cadc4331f65f321a1f529d0d99db75b7"
     },
     "valid-128.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/valid-128.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/valid-128.json",
       "bytes": 292,
       "sha256": "14869f1eb77dcb14d69b24fc48ca7b0542f1bed48052e458dce0df81acf75680"
     },
     "valid-1024.cmb": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/valid-1024.cmb",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/valid-1024.cmb",
       "bytes": 1679484,
       "sha256": "6a91926b5cbbfe9a776d5a6b3199e71f503a5e60ac86e3094857af5ea0d5872f"
     },
     "valid-1024.json": {
-      "path": "/var/tmp/dokapon-astra-031-ie07i4tq/valid-1024.json",
+      "path": "/var/tmp/dokapon-audit-031-ie07i4tq/valid-1024.json",
       "bytes": 293,
       "sha256": "07dcd7ba0e3aa296f7ec886cc84c9f3dc18d17962840907330d9c00aba9c7aa2"
     }
@@ -637,8 +637,8 @@
   ],
   "owned_job_status": "Terminal: all owned build, vet and probe subprocesses exited; no outstanding exec sessions or subagents.",
   "writes": [
-    "evidence/astra-audit-031.json",
-    "/var/tmp/dokapon-astra-031-ie07i4tq/**"
+    "evidence/independent-audit-031.json",
+    "/var/tmp/dokapon-audit-031-ie07i4tq/**"
   ],
   "conclusion": "One reproducible MEDIUM repeated-parsing/allocation finding remains OPEN in the frozen snapshot. Report is a challenge, not implementation, release approval or family-completion authority."
 }

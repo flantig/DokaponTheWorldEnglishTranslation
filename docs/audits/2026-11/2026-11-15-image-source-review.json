@@ -1277,7 +1277,7 @@
     }
   ],
   "independent_reconciliation": {
-    "reviewer": "Astra",
+    "reviewer": "independent reviewer",
     "delivery": "Read-only review delivered as a message; no separate artifact or artifact hash.",
     "conclusion": "Inventory, visual review and summary reconcile with no denominator or classification defect: 3 stale, 1 intentional pending approval, 2 unresolved and 218 bounded no-obvious-issue; bounded review is not fresh approval."
   }

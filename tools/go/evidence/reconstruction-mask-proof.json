@@ -453,8 +453,8 @@
       "complete_old_CLI_stdout_stderr_exit_parity": true
     },
     "adversarial_reviews": [
-      "evidence/astra-audit-034.json",
-      "evidence/astra-audit-035.json"
+      "evidence/independent-audit-034.json",
+      "evidence/independent-audit-035.json"
     ],
     "full_integrated_suite_and_gameplay": "DEFERRED_BY_OWNER"
   },

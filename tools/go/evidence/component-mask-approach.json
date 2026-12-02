@@ -1,5 +1,5 @@
 {
-  "schema": "original-component-permission-astra-preflight-v1",
+  "schema": "original-component-permission-audit-preflight-v1",
   "role": "Read-only adversarial approach challenge, not implementation/approval or cadenceaudit044",
   "started_at_utc": "2026-11-05T01:38:55+00:00",
   "assessment": "Enhance the existing foreground-component walk in transformRasterMask; no new component function, provider handler, second BFS or recursive DSL is justified. Existing selectRaster should compile the rejection predicate through its shared predicate loop and supply immutable binary inputs. Optional SampleRect is a meaningful distinction between pixel sampling and topology/output domain, not a source-specific growth mode. The proposed grouped Components data is cohesive if connectivity and seed/veto rules remain confined to foreground component selection.",

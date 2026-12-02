@@ -480,13 +480,13 @@
         "bytes_verified": 26181872
       },
       {
-        "manifest": "/var/tmp/dokapon-original-mask-astra-YDZIr8CC/manifest.json",
+        "manifest": "/var/tmp/dokapon-original-mask-audit-YDZIr8CC/manifest.json",
         "sha256": "f3b5132d4a66940851b687987489a256da225aa0d0e3f69240027c68365cf983",
         "members_verified": 6,
         "bytes_verified": 22937
       },
       {
-        "manifest": "/var/tmp/dokapon-footprint-api-astra-GJnn2NHt/manifest.json",
+        "manifest": "/var/tmp/dokapon-footprint-api-audit-GJnn2NHt/manifest.json",
         "sha256": "60da625868f81952d46e9e10bc15a7504443cecba6e34f3061f3c9eab9517fe7",
         "members_verified": 1,
         "bytes_verified": 9200

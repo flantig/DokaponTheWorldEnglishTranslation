@@ -23,7 +23,7 @@
     {
       "closure": "One authored panel authority is named; allfiveflattened derivatives are identified; finite prefix replacement/preservation/repin and independent source revision checks are documented. Existing tests check equality and source mask. Archived Python is lineage only, not a runtime or maintenance dependency. No numerical helper or source-saving claim was added.",
       "id": "A044-DATA-AUTHORITY-1",
-      "original_report": "evidence/astra-audit-044.json remains historical and unchanged",
+      "original_report": "evidence/independent-audit-044.json remains historical and unchanged",
       "severity": "LOW",
       "status": "CONTRACT_FIXED_IN_REVIEWED_INCREMENT"
     }

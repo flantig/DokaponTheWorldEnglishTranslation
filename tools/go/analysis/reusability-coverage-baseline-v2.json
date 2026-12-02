@@ -275,7 +275,7 @@
   "authorization": {
     "decision": "User approved the full probe family as fifteenth core family, all fifteen granular, including starting/unattended/lifecycle/recovery.",
     "contract": "analysis/probe-family-contract-v2.json",
-    "prior_Astra_reviewed_contract_sha256": "7c7a24a20f65fb0e2535df69acbc6d04dab5c6b18a5f6327e4fca7afca422ce2",
+    "prior_independently_reviewed_contract_sha256": "7c7a24a20f65fb0e2535df69acbc6d04dab5c6b18a5f6327e4fca7afca422ce2",
     "current_authorized_handoff": {
       "path": "/home/franklinl/Documents/Dokapon World Mod/docs/audits/2026-11/2026-11-12-save-reload-probe.md",
       "heading": "## Probe migration coordination, proposed fifteenth core family",

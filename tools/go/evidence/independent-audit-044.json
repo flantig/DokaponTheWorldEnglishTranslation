@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "audit": "044",
-  "role": "Purely adversarial read-only Astra challenger; no implementation/approval authority or positivity requirement",
+  "role": "Purely adversarial read-only independent challenger; no implementation/approval authority or positivity requirement",
   "started_at_utc": "2026-11-05T02:04:05+00:00",
   "next_due_at_utc": "2026-11-05T04:04:05+00:00",
   "cadence": "Audit043 started00:02:37UTC, so044 was due02:02:37UTC. Actual start is88seconds late; parent reported waiting for the prior ordinary reviewer to terminate under the two-worker cap. Separate preflights did not reset cadence.",
@@ -139,7 +139,7 @@
     "coverage": "Accepted665/677/694 roadmap totals all remain8/14Full57.14%,71/84planning84.52%; raster5/6 andbinary4/6 remain partial. Planning explicitly does not measure script migration. Source14genericprovider records/19nested footprints and seven tables are not14families or complete artworks."
   },
   "checks_receipt": {
-    "path": "/var/tmp/dokapon-astra044-BlTF6QuX/checks.json",
+    "path": "/var/tmp/dokapon-audit044-BlTF6QuX/checks.json",
     "sha256": "920de86aed15d79f7c4d2df56e5945fcfd2fa1a67da1949a352ef7f53274671c"
   },
   "verification": {
@@ -153,7 +153,7 @@
     "all_jobs": "All auditor commands synchronous and terminal; no background jobs or child agents launched."
   },
   "limitations": [
-    "Only permittedLIVEwrite evidence/astra-audit-044.json; .goal/nativegoal/cadence/disposition updates remain root-owned.",
+    "Only permittedLIVEwrite evidence/independent-audit-044.json; .goal/nativegoal/cadence/disposition updates remain root-owned.",
     "No protected ISO/art, canonical registry, emulator/PINE/process/auth/settings/log access or mutation.",
     "One low maintenance finding; no new confirmed accepted694 runtime correctness defect. This does not certify the whole codebase, full raster source behavior, gameplay or patch safety.",
     "No publication/implementation approval, new coverage, migration completion or retirement claim."

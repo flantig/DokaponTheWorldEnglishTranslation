@@ -491,7 +491,7 @@
     "family_credit": 1,
     "scope": "Source-qualified conditional geometry/expansion diagnostics; not runtime-complete A000 authoring. Original8179source facts below retain their dated binding; stronger nested-text-expansion runtime-authoring holds remain unchanged.",
     "review": {
-      "path": "/var/tmp/dokapon-consumer06-final-astra-WUU7Ig8s/review.md",
+      "path": "/var/tmp/dokapon-consumer06-final-audit-WUU7Ig8s/review.md",
       "sha256": "f7a90c26e9ca99f5aee6a5a6afd178af8d69308a688c8db4aa7b5ec2630c08ec"
     },
     "composition": {
@@ -506,7 +506,7 @@
       "constructor_sha256": "e02e8f64747263df7705d00bf69dc88bdef1a2d04d9e8eaa892dd17753506e46",
       "reader": "/var/tmp/dokapon-f122-reader-7MeluMi8/report.md",
       "reader_sha256": "e95c450f6dbc34008446d31d72f4805fcdcb31911f9a135c0a075b79fd1e452f",
-      "independent_source_checks": "/var/tmp/dokapon-consumer06-final-astra-WUU7Ig8s/source-checks.md",
+      "independent_source_checks": "/var/tmp/dokapon-consumer06-final-audit-WUU7Ig8s/source-checks.md",
       "source_checks_sha256": "d57ea0816b7aeb9740d5d981d4121800f1fe8394736dc7aa1da8f1011946f4bd",
       "relation": "Selected normal/default constructor yields usable W−48 by84, confirmation W−200 by84. W is runtime unknown; W640/594/593 are hypothetical. Textctx34 iswidth/object7c; textctx38 isheight/object80, not width.",
       "conditions": "Normal creation and same live handle; no intervening geometry updates; unscaled plain children and declared catalogue membership; positive/nonzero converted width, exact conversion, no overflow/narrowing. Argument0 resets default width: W200 gives152, not0."

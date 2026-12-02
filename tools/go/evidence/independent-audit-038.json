@@ -64,7 +64,7 @@
     }
   ],
   "reviewed_artifact_pins": {
-    "evidence/astra-audit-037.json": "21768e2a10e7f435bf745dc2710aa70831ef3157e27a8bd5197940dd9d0959ac",
+    "evidence/independent-audit-037.json": "21768e2a10e7f435bf745dc2710aa70831ef3157e27a8bd5197940dd9d0959ac",
     "evidence/inline-reconciliation-review.json": "24a4a676d5aafb378f8967527d6b820a9f46f31e2b317b085d47ffc5ebaefe52",
     "analysis/material-reader-milestone-assessment.json": "78229c649f9bd9481a53773006115ce1599298965c088090e36ef13b32865188",
     "analysis/joined-report-remaining-duties.json": "0b4d735fa900cc4531e55c574398eac85f05d34a51083917301019e106b070c8",
@@ -77,7 +77,7 @@
     "image_types.go": "e163a9dcfe762dc37ac8811f55f83801d3a9842641b13a3ee011705f1f3fefda"
   },
   "verification_receipt": {
-    "path": "/var/tmp/dokapon-astra038-hagpeci2/checks.json",
+    "path": "/var/tmp/dokapon-audit038-hagpeci2/checks.json",
     "sha256": "006b4c7965d6204cf924301d1c6829ede53c4e6a670a928dc8e6c703da192169"
   },
   "scope": [

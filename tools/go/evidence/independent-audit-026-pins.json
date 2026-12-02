@@ -3,7 +3,7 @@
   "audit_number": 26,
   "status": "PREPARED; not yetlaunched, due15:57:23UTC",
   "scope": "Purelyadversarial readonly DRY/readability/needlessfunction/abstraction/unsupportedreductionclaims; findingsonly, notimplementationorapproval. Since025 JPselectorrestoration/exactpalette/PSMT4/RGBA/fivedirect/smallPSMT8verified; currentgrouped19PSMT8candidatefrozeninordinaryreview.",
-  "previous_snapshot": "evidence/astra-audit-025-pins.json",
+  "previous_snapshot": "evidence/independent-audit-025-pins.json",
   "source_data_pins": {
     "../../skills/MIGRATION-TOOLS.md": {
       "bytes": 123590,
@@ -630,7 +630,7 @@
       "sha256": "6daf94b2a60c010a807ce4cc3eb63a35ce2ea7017a167b0891c871542b3ae9b4"
     }
   },
-  "frozen_document_snapshot": "/var/tmp/dokapon-astra026-docs-r904on_5",
+  "frozen_document_snapshot": "/var/tmp/dokapon-audit026-docs-r904on_5",
   "candidate_accounting": "/var/tmp/dokapon-grouped-psmt8-j0vhh9j9/accounting-candidate.json",
   "candidate_accounting_sha256": "59dbc35fc70ec431720b2096c252f71f37abd5d4cee63fadbab32355da3a2740",
   "qualification": "Currentaccount/coverage/docs describe lastVERIFIEDsmallcheckpoint; groupedcandidatepending, laterdocument/statusupdates expected. RootGo/tests/fixturedata frozenuntilordinaryreview/auditfinished; hashcurrentcandidate againstpins. Do notcallintentionalhistoricreceipt-sourcepin differencesbugs. Canonicalregistry/protectedISOs/owneremulatorresources offlimits. No realISOwriteapproval."

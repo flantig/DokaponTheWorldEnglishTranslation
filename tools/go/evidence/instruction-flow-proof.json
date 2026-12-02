@@ -84,7 +84,7 @@
     "analysis/instruction-flow-reuse-decision.json": "5645cd2ca3acd20190364a6dc63f6bee9a0f0c41ae351da14e52f0f23bc1be70",
     "analysis/go-current-input-accounting.json": "eac092609f56acf45b3af6cbea07e0ca4d5529f28d8ee758631ce2f27b914b7f",
     "evidence/instruction-flow-review.json": "2b187599a1449520d65cc071471c3a2f849cc2e68491257191c74c1f4a9f88aa",
-    "evidence/astra-audit-040.json": "e1d4c88f8fc8c52cba369351f66267f20556ec5d3e4f3ee3ce1fec647efa326f"
+    "evidence/independent-audit-040.json": "e1d4c88f8fc8c52cba369351f66267f20556ec5d3e4f3ee3ce1fec647efa326f"
   },
   "root_artifact_manifest": "/var/tmp/dokapon-instruction-flow-b69ig0qd/root-artifact-manifest.json",
   "root_artifact_manifest_sha256": "b1ff2ab93445c332fb7dc2c0b3a3979f5855e8cfafc887eec12938f0a07a1467",

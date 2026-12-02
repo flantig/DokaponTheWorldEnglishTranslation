@@ -54,7 +54,7 @@
       "No binary .05/.06 or full-family/retirement credit follows from this slice.",
       "Focused test/build/vet/race verification is owned by implementation agent and still outside this source-only review.",
       "No Go execution, full suite, nativefonts race, gameplay, private probe resources, ISOs, registry changes or public push performed.",
-      "Nonperiodic ordinary review does not reset periodic Astra cadence."
+      "Nonperiodic ordinary review does not reset periodic independent audit cadence."
     ]
   },
   "final_metadata": {
@@ -100,7 +100,7 @@
       "Protected game/ISO/registry/probe work",
       "Public push"
     ],
-    "authority": "Review supplies findings only; local integration and guard checks remain root/implementation-owner responsibility. Nonperiodic metadata review does not reset Astra cadence."
+    "authority": "Review supplies findings only; local integration and guard checks remain root/implementation-owner responsibility. Nonperiodic metadata review does not reset independent audit cadence."
   },
   "finalization_delta": "After frozen metadata review, attach this report and update only review linkage, consolidated proof and their current hash closure. Source, recipes, accounting, requirements and credits remain exactly reviewed."
 }

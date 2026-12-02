@@ -204,8 +204,8 @@
   "approaches": [
     {
       "at": "2026-11-04T23:47:21.197583+00:00",
-      "status": "PASS_ASTRA_APPROACH_REPORT_AND_SOURCE_PINS",
-      "report": "/var/tmp/dokapon-raster06-astra-CwezIeyG/report.json",
+      "status": "PASS_AUDIT_APPROACH_REPORT_AND_SOURCE_PINS",
+      "report": "/var/tmp/dokapon-raster06-audit-CwezIeyG/report.json",
       "report_sha256": "4b6a4f145bad1cdab9db4d6a6266464e325bb5b4a2d1a1aaa12cfe4592fbcb7a",
       "artifact_manifest_sha256": "8a11dd4b55ff6ea96243c198f4ba0518320fef2887dd3844e681ec67372b026e",
       "artifacts": 5,
@@ -218,13 +218,13 @@
       "status": "PASS_FIXED_FACT_AND_RESOURCE_APPROACH_ADDENDA",
       "capsules": [
         {
-          "report": "/var/tmp/dokapon-raster06-astra-fixed-6OaC1xvR/addendum.json",
+          "report": "/var/tmp/dokapon-raster06-audit-fixed-6OaC1xvR/addendum.json",
           "sha256": "b69973c414e168abc8ede05bb547a8ae257bb041382c0b285eb7f0d337ee41b6",
           "manifest_sha256": "249f12c4c5bc7ff1c3f262a0c3004afbb913a3014ffc63bbaad194b6aacbe4f3",
           "artifacts": 6
         },
         {
-          "report": "/var/tmp/dokapon-raster06-astra-resource-fGxcQYbg/note.json",
+          "report": "/var/tmp/dokapon-raster06-audit-resource-fGxcQYbg/note.json",
           "sha256": "f58bd7380a7baf9b7e1dcbbf16d7dcc1e5cfc3f61a8bb451fcbf5441ea44af7c",
           "manifest_sha256": "0635834624923576a0a5e1d0f7277d12b81abb15ed64cb5704e43dcaec369e85",
           "artifacts": 1
@@ -242,9 +242,9 @@
     "report_sha256": "0ec6987b4e7f8b5c59d2af4bcc8f08963b24a3c18d053170a3d43086772a3f14",
     "finding": "PRM-WIRE-SHADOW-1; rootrawguardfix and24existingloopprobes focused16.469PASS; finaldelta closurepending"
   },
-  "astra043": {
+  "audit043": {
     "at": "2026-11-05T00:07:28.424398+00:00",
-    "status": "PASS_ASTRA043_REPORT_ARTIFACTS_AND_CHECKS_RECEIPT",
+    "status": "PASS_AUDIT043_REPORT_ARTIFACTS_AND_CHECKS_RECEIPT",
     "report_sha256": "a20d506b1b8c5c28d77ea4673e7cf61dfb8ce37498731880d98505b7e15dd386",
     "manifest_sha256": "ec7eda869e8e19020c21db93ab00b531c00b6d7d7cdf45ea480240d94bfc1224",
     "checks_sha256": "53a69139abb78ca96ffb9f36507d39d69e54de8bca3f2f43097948d3c5b8ef7a",
@@ -269,7 +269,7 @@
     "evidence/raster-permission-approach.json": "4b6a4f145bad1cdab9db4d6a6266464e325bb5b4a2d1a1aaa12cfe4592fbcb7a",
     "evidence/raster-permission-fixed-approach.json": "b69973c414e168abc8ede05bb547a8ae257bb041382c0b285eb7f0d337ee41b6",
     "evidence/raster-permission-resource-approach.json": "f58bd7380a7baf9b7e1dcbbf16d7dcc1e5cfc3f61a8bb451fcbf5441ea44af7c",
-    "evidence/astra-audit-043.json": "a20d506b1b8c5c28d77ea4673e7cf61dfb8ce37498731880d98505b7e15dd386"
+    "evidence/independent-audit-043.json": "a20d506b1b8c5c28d77ea4673e7cf61dfb8ce37498731880d98505b7e15dd386"
   },
   "root_artifact_manifest": "/var/tmp/dokapon-rounded-permission-jtbvggtz/root-artifact-manifest.json",
   "root_artifact_manifest_sha256": "94bb04c197d6f932c028c8a06c3fc3392e6ccf2ee216add88f53267dd6cccc0c",

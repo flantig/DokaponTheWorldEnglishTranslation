@@ -6,19 +6,19 @@
     "file": "registry_import.py",
     "line": 467,
     "constant": "DRAFTING_DISCOVERED_BY",
-    "value": "full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single Fable-model adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)",
+    "value": "full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single independent adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)",
     "utf8_bytes": 282,
     "source_sha256": "5b43b920efb806d8b09cdec24384f8dc60b930fc6676823d4201454168d7a4a6"
   },
   "cases": [
     {
       "id": "original-282",
-      "discovered_by": "full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single Fable-model adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)",
+      "discovered_by": "full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single independent adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)",
       "utf8_bytes": 282,
-      "sha256": "13553a7e78b6811fb3cb30dd657d7b38d9cebcfef3d46d5d4e323f8b7441d956",
+      "sha256": "75e15dfafb5364d8358c2a3a203b79214cf602cf01ebc6b3d7c58b63bb8141c9",
       "expected_accept": true,
-      "expected_note": "[full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single Fable-model adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)]",
-      "expected_discovered_by": "full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single Fable-model adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)",
+      "expected_note": "[full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single independent adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)]",
+      "expected_discovered_by": "full-ELF-sweep gap-fill batch 2026-09-03: 4-agent parallel draft (non-overlapping VMA ranges, Gap A 0x538350-0x539600 + Gap B 0x4d9d82-0x4d9e00) + single independent adversarial review (byte-accuracy re-decode of every row, cross-agent terminology consistency, glossary cross-check)",
       "expected_no_report_or_publication": false
     },
     {

@@ -259,7 +259,7 @@
         "named_functions": 63
       }
     },
-    "review": "Astra existing-owner/arithmetic/kernel/oracle and exact descriptor-repair reviews found no material issue. Frozen final publication disposition is recorded separately in the publication receipt; periodic074 timing is unchanged.",
+    "review": "Independent audit existing-owner/arithmetic/kernel/oracle and exact descriptor-repair reviews found no material issue. Frozen final publication disposition is recorded separately in the publication receipt; periodic074 timing is unchanged.",
     "limits": [
       "RGB oracle starts with RGB bytes and proves resizing after conversion, not conversion from source PNG.",
       "No capture, JPEG encoder parity, mean-difference thresholds, retention state, native/window/gameplay or handover proof.",

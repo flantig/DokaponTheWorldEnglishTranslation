@@ -2,8 +2,8 @@
   "audit": "027",
   "at": "2026-10-20T18:02:38.667999+00:00",
   "role": "Purely adversarial read-only challenger; findings only, no implementation or approval authority",
-  "snapshot": "/var/tmp/dokapon-astra027-u3_b_5su/source",
-  "manifest": "evidence/astra-audit-027-pins.json",
+  "snapshot": "/var/tmp/dokapon-audit027-u3_b_5su/source",
+  "manifest": "evidence/independent-audit-027-pins.json",
   "manifest_sha256": "4af9dfc3d46fb2d2a54dfe2ba966e575532fbc255de1f8ac95b8f62550f351a9",
   "findings": [
     {
@@ -73,9 +73,9 @@
     "subsequent_work": "Root reports an independent diagonal-counter fixture now kills that mutant and is being added after quiescence, alongside the planned readability fix. Those later source/test states are outside this immutable audit; no verification or acceptance of them is implied."
   },
   "private_receipts": {
-    "/var/tmp/dokapon-astra027-checks-2zz2wmwz/verification.json": "dcd6daf32b194d31055c9252bb57122cf4fb942d69d2d4480f7ec3f094fe7614",
-    "/var/tmp/dokapon-astra027-checks-2zz2wmwz/focused.log": "b4b4f44432be5edcf87ec2fe4457293c98c4aff36bff67f630f81f7205ef3855",
-    "/var/tmp/dokapon-astra027-checks-2zz2wmwz/pins-accounting.json": "9e97c00c159d86a3a0f7882fb1688f04d73cc1a2504da4cccd2e7795d540bc47"
+    "/var/tmp/dokapon-audit027-checks-2zz2wmwz/verification.json": "dcd6daf32b194d31055c9252bb57122cf4fb942d69d2d4480f7ec3f094fe7614",
+    "/var/tmp/dokapon-audit027-checks-2zz2wmwz/focused.log": "b4b4f44432be5edcf87ec2fe4457293c98c4aff36bff67f630f81f7205ef3855",
+    "/var/tmp/dokapon-audit027-checks-2zz2wmwz/pins-accounting.json": "9e97c00c159d86a3a0f7882fb1688f04d73cc1a2504da4cccd2e7795d540bc47"
   },
   "unverified_limits": [
     "No fresh full race/build/vet rerun or entire historical-corpus re-audit by this auditor.",
@@ -83,8 +83,8 @@
     "No owner emulator/PINE/controller/process/log/settings/auth access; no protected ISO or canonical registry writes."
   ],
   "writes": [
-    "evidence/astra-audit-027.json",
-    "evidence/astra-audit-027.md",
+    "evidence/independent-audit-027.json",
+    "evidence/independent-audit-027.md",
     "owned /var/tmp audit receipts"
   ]
 }

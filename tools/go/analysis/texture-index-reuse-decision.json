@@ -1,6 +1,6 @@
 {
   "at": "2026-10-21T01:39:09.669444+00:00",
-  "scope": "Close root-evaluated Astra031 quadratic repeated indexing by sharing actual validated TXD context, not adding a parallel decoder.",
+  "scope": "Close root-evaluated independent audit 031 quadratic repeated indexing by sharing actual validated TXD context, not adding a parallel decoder.",
   "existing_owners": {
     "indexTextures": "Retain sole bounded RW parser; record exact source byte view in unexported field when index successfully returned.",
     "texture": "Enhance with optional *TextureIndex. Nil keeps existing standalone parsing. Supplied context must be nonempty and match exact backing-view pointer+length; source and index remain immutable while used. No cryptographic cache validity claim.",

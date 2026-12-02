@@ -348,7 +348,7 @@
   },
   "periodic052": {
     "at": "2026-11-13T05:55:42.794180+00:00",
-    "manifest": "/var/tmp/dokapon-astra-periodic052-hxl9bjv2/manifest.json",
+    "manifest": "/var/tmp/dokapon-audit-periodic052-hxl9bjv2/manifest.json",
     "sha256": "275d64081dd40f6272161c3e696569aa13dc72906834afca40910d409f8adf0c",
     "members_verified": 1,
     "source_pins_verified": 77,
@@ -356,7 +356,7 @@
     "actual_start": "2026-11-13T05:52:12Z",
     "actual_end": "2026-11-13T05:54:52.980099Z",
     "next_due": "2026-11-13T07:52:12Z",
-    "finding_disposition": "No reproducible new finding in the bounded review. Astra challenges code quality and supplies no approval. Draft metadata requires its separate final review.",
+    "finding_disposition": "No reproducible new finding in the bounded review. The independent reviewer challenges code quality and supplies no approval. Draft metadata requires its separate final review.",
     "cadence_written": true,
     "report_sha256": "1b8dacfeb24b89071bbc2984b1c80eec92dd7d294d0b72988faa39147d800b42",
     "source_pin_location": "report.json.source_pins, not outermanifest",

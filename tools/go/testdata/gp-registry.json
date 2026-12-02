@@ -2,8 +2,8 @@
   "historical_path": "tools/backfill_gp_relative_refs_2026-09-07.py",
   "historical_source_sha256": "46fb24f57bb7dd1db2c6751045f87910e9985a3b79f6457202183234c93d15fe",
   "oracle": "Pure main AST from hash-verified historical baseline, original merge_entry; mocked save captures in-memory effects, fixed explicit successor date",
-  "profile_source_sha256": "7ca467370b3b8a11a92cd2406c623cec80804bf164ae3335483766a06dea616e",
-  "profile_source_size": 6341947,
+  "profile_source_sha256": "fa03ec23f2fdda039bdd69cb420bd7071806f61396cdbb7dfbea6584757f8bf6",
+  "profile_source_size": 6341941,
   "updated": "2026-10-17",
   "registry_updates": {
     "0x539510": {

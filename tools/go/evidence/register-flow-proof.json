@@ -264,7 +264,7 @@
       "members_sha256": "07573605c11021c220d59d0fa341ba74dbe645b16482de10355a208a77d4233f"
     },
     "independent_review": {
-      "path": "/var/tmp/dokapon-binary05-final-astra-6Rqe5167/review.md",
+      "path": "/var/tmp/dokapon-binary05-final-audit-6Rqe5167/review.md",
       "sha256": "5a94402fa933576a1b1e93fa7f5d18f3f4789c5180ec07408521951c7e8151fa"
     },
     "source_oracle": {
@@ -314,7 +314,7 @@
       "report_sha256": "f31396e6d999be7ae4f4b2b9896f1ada6b8234f71dc4b58445ddd551a54698fa"
     },
     "independent_review": {
-      "path": "/var/tmp/dokapon-binary06-final-astra-HOKXZQgv/review.md",
+      "path": "/var/tmp/dokapon-binary06-final-audit-HOKXZQgv/review.md",
       "sha256": "67870e9f9a28332ce08ce5c62ad25daf758b3bb05638139ae240d82840276479"
     },
     "oracle_history": {

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "audit": "043",
-  "role": "Purely adversarial read-only Astra challenger; findings/advice only, no implementation, approval or coverage authority",
+  "role": "Purely adversarial read-only independent challenger; findings/advice only, no implementation, approval or coverage authority",
   "started_at_utc": "2026-11-05T00:02:37+00:00",
   "finished_at_utc": "2026-11-05T00:06:12.193488+00:00",
   "next_due_at_utc": "2026-11-05T02:02:37+00:00",
@@ -70,7 +70,7 @@
       "locations": [
         "analysis/donor-reconstruction-frontier.json",
         "analysis/reconstruction-mask-frontier.json",
-        "/var/tmp/dokapon-raster06-astra-fixed-6OaC1xvR/addendum.json"
+        "/var/tmp/dokapon-raster06-audit-fixed-6OaC1xvR/addendum.json"
       ],
       "assessment": "The11 observed rounded permissions share one literal geometry. Prior separate preflight proved its80254 native pixels equal13 coalesced rectangles, with116 protected corner pixels; this audit does not count that preflight as a new test. One canonical pinned datum with two distinct prototype consumers demonstrates a reusable direction, not11 migrated artworks or parameterized rounded geometry. Preserve explicit held morphology/flood/providers, PDE/exemplar, family/provenance, radial/contour/pictogram/material/source-art responsibilities. No9/14 or raster6/6 claim is supported."
     }
@@ -103,7 +103,7 @@
     "coverage": "Accepted roadmap and coverage agree:8/14Full57.14%,71/84planning84.52%,binary4/6. Planning percentages explicitly do not measure script migration. No credit changed."
   },
   "checks_receipt": {
-    "path": "/var/tmp/dokapon-astra043-ySaKZPJr/checks.json",
+    "path": "/var/tmp/dokapon-audit043-ySaKZPJr/checks.json",
     "sha256": "53a69139abb78ca96ffb9f36507d39d69e54de8bca3f2f43097948d3c5b8ef7a"
   },
   "verified_capsules": [
@@ -136,7 +136,7 @@
   "limitations": [
     "No implementation, approval, current mutable candidate review, source-worker mutable capsule read, canonical registry access/write, source-art image access or protected process/resource manipulation.",
     "No complete ISA/CFG/ABI or runtime/gameplay proof; finite report eligibility cannot authorize a patch.",
-    "Only permitted LIVE write is evidence/astra-audit-043.json; goal state and audit cadence ledger updates remain root-owned.",
+    "Only permitted LIVE write is evidence/independent-audit-043.json; goal state and audit cadence ledger updates remain root-owned.",
     "No requirement to invent a new finding: none confirmed against accepted665 within this bounded review. The private known wire finding remains open pending root verification."
   ]
 }

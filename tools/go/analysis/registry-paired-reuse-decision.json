@@ -47,8 +47,8 @@
       "sha256": "310560a73449c67fc3b7cb09095afb6ca035a4fae8033bb33a04590d58fe480b"
     },
     {
-      "name": "precodeAstra",
-      "manifest": "/tmp/dokapon-astra046-reconcile-plan-lf8el11x/manifest.json",
+      "name": "precodeAudit",
+      "manifest": "/tmp/dokapon-audit046-reconcile-plan-lf8el11x/manifest.json",
       "sha256": "1fbcfbb9dc7424bf5b62fe040d2cf2defec4ea8c435d41235ddb4dbf0f84ab37"
     }
   ],

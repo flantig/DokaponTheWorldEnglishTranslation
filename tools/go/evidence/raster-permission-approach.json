@@ -1,5 +1,5 @@
 {
-  "schema": "raster06-rounded-permission-astra-preflight-v1",
+  "schema": "raster06-rounded-permission-audit-preflight-v1",
   "role": "Read-only adversarial approach challenge, not implementation or approval; separate from scheduled audit043",
   "accepted_manifest": {
     "path": "/var/tmp/dokapon-reference-owners-ov77euwr/sealed-final/manifest.json",

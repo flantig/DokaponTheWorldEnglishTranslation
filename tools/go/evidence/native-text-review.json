@@ -28,7 +28,7 @@
       "chronology": "Counter oracle generated independently after native implementation, before its Go comparison; expected data were never derived or repinned from Go."
     },
     {
-      "finding": "Mixed metric/binary &&/|| guards obscured validation decisions (separate Astra readability finding).",
+      "finding": "Mixed metric/binary &&/|| guards obscured validation decisions (separate independent audit readability finding).",
       "resolution": "Final composeCells separates common guards and explicit metric/else invariants with equivalent conditions, error messages and ordering; source diff inspected and fresh suites pass."
     }
   ],

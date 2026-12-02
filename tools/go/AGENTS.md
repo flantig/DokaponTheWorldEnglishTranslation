@@ -31,11 +31,11 @@ migration work and separate scratch patching; do not repeatedly request permissi
   Moving declarations is organization, and capability growth is a cost until it
   demonstrably replaces historical responsibilities. Keep those claims separate.
 
-## Adversarial Astra audit every two hours
+## Adversarial independent audit every two hours
 
-While the migration goal is active, check `.goal/astra-audits.json` and UTC time
+While the migration goal is active, check `.goal/independent-audits.json` and UTC time
 at each continuation and before each substantive batch. Every two hours launch one
-`gpt-6-astra` agent (read-only, purely adversarial) to challenge reuse, needless
+independent reviewer (read-only, purely adversarial) to challenge reuse, needless
 appends, duplication and unsupported reduction/retirement claims. Compare against
 the previous audit snapshot. Require concrete file/line findings and minimal
 consolidation or deletion directions; the auditor must not edit code. Record its

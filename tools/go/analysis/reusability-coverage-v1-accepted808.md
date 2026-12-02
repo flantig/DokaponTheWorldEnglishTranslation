@@ -170,7 +170,7 @@ The [five-layout direct extension](../evidence/direct-layouts-proof.json) verifi
 
 The [small PSMT8 extension](../evidence/small-psmt8-proof.json) verifies four original rasters in three geometries through the same index/CLUT/quantizer/packet path, including independent exact-palette outputs and 26-sibling containment. Other small modes and approximate generation remain gaps; core and expanded scores are unchanged.
 
-The [grouped PSMT8 increment](../evidence/grouped-psmt8-proof.json) replaces three repeated format cases with a finite19-pair set and shared allocation/base rules. Sixteen new representatives pass independent preserve/exact and CLI checks; this does not mean1,089 discovery rows were individually authored. [Astra026](../evidence/astra-audit-026.json) found no actionable issue. The [PSMT4 caller census](remaining-psmt4-frontier.json) supersedes the speculative remaining-geometry gap: all75 observed records use the two supported modes. At that checkpoint, approximate palette generation remained a real caller gap; no family score changed.
+The [grouped PSMT8 increment](../evidence/grouped-psmt8-proof.json) replaces three repeated format cases with a finite19-pair set and shared allocation/base rules. Sixteen new representatives pass independent preserve/exact and CLI checks; this does not mean1,089 discovery rows were individually authored. [Independent audit 026](../evidence/independent-audit-026.json) found no actionable issue. The [PSMT4 caller census](remaining-psmt4-frontier.json) supersedes the speculative remaining-geometry gap: all75 observed records use the two supported modes. At that checkpoint, approximate palette generation remained a real caller gap; no family score changed.
 
 The [approximate-palette increment](../evidence/approximate-palette-proof.json)
 closes the actual1,513-color caller gap with one numerical owner shared with
@@ -354,7 +354,7 @@ planning index advances to62/84; broad-family completion stays5/14.
 [Contact proof](../evidence/asset-contact-integration-proof.json) and the
 [fresh independent closure](../evidence/asset-contact-integration-final-review.json)
 verify59 rows/16 whole RGB pages, sorting/pagination, per-group deduplication, final
-CSV links, multiline captions and per-item painting order. Frozen earlier Astra
+CSV links, multiline captions and per-item painting order. Frozen earlier independent audit
 and ordinary reports retain their historical OPEN findings; the fresh report
 closes both on the new pinned source. Font shaping is one optional native backend;
 layout facts are in a separate table. Default builds retain other tools and refuse
@@ -493,7 +493,7 @@ checklist;6/14 full families and all historical migration counts remain unchange
 No runtime/code growth or savings in this assessment. See
 [assessment](canonical-comparison-milestone-assessment.json),
 [source gap study](source-aware-roadmap-gap-study.json), and
-[adversarial challenge](../evidence/astra-audit-036.json).
+[adversarial challenge](../evidence/independent-audit-036.json).
 
 
 Bounded inline16 reader: existing encoder/scanner/reference observer/audit now
@@ -680,14 +680,14 @@ Production grows14246B and runtime28042B; tests19437B/fixtures157572B separate,2
 
 [Proof](../evidence/flood-mask-proof.json) and [review](../evidence/flood-mask-review.json) verify six flood calls and56stage results for four complete permission contexts on synthetic original pixels. Existing component/hole-fill/erosion owners handle label-zero background and post-union crop erosion. Three tables serve four stable asset IDs; two identical assets share one table. The obsolete476Bpartial runtime table is deleted, with historical expectations preserved.
 
-0newfunctions/types. Go grows1573B/runtime8670B; tests8408B/fixture152220B separate.297sourcevectors plus121shifted observations pass in core/native builds. Astra044 ownership and maintenance-gate documentation findings are closed through one panel authority, five prefix checks and the existing combined CLI/Golden command. Full8/14/planning71/84/raster5/6 unchanged; art/hooks/text/donor/advanced reconstruction remain open.
+0newfunctions/types. Go grows1573B/runtime8670B; tests8408B/fixture152220B separate.297sourcevectors plus121shifted observations pass in core/native builds. Independent audit 044 ownership and maintenance-gate documentation findings are closed through one panel authority, five prefix checks and the existing combined CLI/Golden command. Full8/14/planning71/84/raster5/6 unchanged; art/hooks/text/donor/advanced reconstruction remain open.
 
 
 ## Ordered source codec - 2026-11-05
 
 [Proof](../evidence/ordered-text-proof.json), [independent review](../evidence/ordered-text-review.json) and [original-scope assessment](ordered-text-family-assessment.json) close text_codec.05/.06. Shared encode/controls/wrapPages preserve one ordered control tape, full eight-byte payloads and declared prefix/pair/speaker roles under changed wording and exact no-ops. Actual plan/guarded copy, fit and audit callers retain their safety boundaries.
 
-111 core and real-audit cases (83 positives,28 refusals) pass at source origins0/6 in core/native builds. Post-guard race, build/vet/format/scoped hygiene pass. A late duplicate-prefix-speaker override defect was independently reproduced, fixed in the existing preparation owner and closed by four new refusal cases. One local occurrence record resolves Astra045 bookkeeping duplication. No new function or handler was added.
+111 core and real-audit cases (83 positives,28 refusals) pass at source origins0/6 in core/native builds. Post-guard race, build/vet/format/scoped hygiene pass. A late duplicate-prefix-speaker override defect was independently reproduced, fixed in the existing preparation owner and closed by four new refusal cases. One local occurrence record resolves independent audit 045 bookkeeping duplication. No new function or handler was added.
 
 Full9/14(64.29%), planning73/84(86.90%). This adds capability and code, not script retirement or net reduction. Unknown native widths/opaque image writes, unclassified narrative E000 varargs and multi-rune authoring remain explicit separate domains. No full-suite/nativefonts-race/gameplay claim.
 

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "at": "2026-10-21T01:51:52.435384+00:00",
-  "scope": "Read-only ordinary review of A031-1 prepared TextureIndex reuse; findings/advice, not Astra approval or metric/retirement credit.",
+  "scope": "Read-only ordinary review of A031-1 prepared TextureIndex reuse; findings/advice, not independent audit approval or metric/retirement credit.",
   "result": "No material findings in reviewed scope",
   "findings": [],
   "candidate_pins": {
@@ -111,7 +111,7 @@
   "limits": [
     "Same pointer+length does not detect in-place source/index mutation; safe use depends on the audited private immutable callers. This is deliberate and documented, not cryptographic cache validation.",
     "No independent claim about peak memory. Root cumulative-allocation/time stress figures are not remeasured or relabelled here; bounded reviewer traces establish parse-count reduction only.",
-    "No new milestone/family/retirement credit or modification to immutable Astra report. Root owns finding closure and accounting.",
+    "No new milestone/family/retirement credit or modification to immutable independent audit report. Root owns finding closure and accounting.",
     "No source/test/docs/coverage/goal edits; only assigned report and owned private artifacts. No ISO/canonical or protected runtime/process access."
   ],
   "artifacts": {

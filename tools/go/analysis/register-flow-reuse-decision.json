@@ -11,7 +11,7 @@
   },
   "new_function": "queryRegisterFlow, one pure function consumes decoded facts and builds graph once per batch. No reread ELF, second decoder, per-query graph builder, per-patch handler, call-return/ABI framework or new dependency.",
   "user_decision": "Separate pure graph algorithm when justified, explicit2026-11-04 reply.",
-  "astra_preflight": "Audit041 actual20:51:18..20:53:29UTC; adversarial advice only, no approval.",
+  "audit_preflight": "Audit041 actual20:51:18..20:53:29UTC; adversarial advice only, no approval.",
   "fixed_review_finding": {
     "id": "RF-UNKNOWN-ROOT-1",
     "initial_review": "evidence/register-flow-review.json",

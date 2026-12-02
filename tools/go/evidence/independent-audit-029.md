@@ -1,4 +1,4 @@
-# Astra audit 029 — shared parsing and read-only exports
+# Independent audit 029 — shared parsing and read-only exports
 
 No reproducible new functional defect or concrete unnecessary helper was established in this bounded static review. This supplies findings only; it grants no integration, application, retirement or coverage approval.
 

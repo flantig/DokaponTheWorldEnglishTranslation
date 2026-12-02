@@ -13,7 +13,7 @@
     "directory": "/var/tmp/dokapon-pinned-raw-dx_pdq9c/sealed-final",
     "manifest_sha256": "90344bba9467f610a207146d15ce671a2675e87ddd48152d27ed1a1643c507e1"
   },
-  "change_scope": "All39 production Go files and all runtime bytes held. Only executable Go delta is1179B in existing TestCLIDryRunAndApply; fixture appends315908B of source-normalized data. Other changed members are accounting/frontier/Astra evidence, not runtime capability.",
+  "change_scope": "All39 production Go files and all runtime bytes held. Only executable Go delta is1179B in existing TestCLIDryRunAndApply; fixture appends315908B of source-normalized data. Other changed members are accounting/frontier/independent audit evidence, not runtime capability.",
   "review": [
     {
       "source": "patch_test.go:6406",

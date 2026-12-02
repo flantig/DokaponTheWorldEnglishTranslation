@@ -73,18 +73,18 @@
       "sha256": "1e70d60b43d7d137123c3b08a431926e05854db22dda736c3edfd68dde4b8d31"
     },
     {
-      "name": "precodeAstra",
-      "manifest": "/tmp/dokapon-astra046-human-precode-ls_vmyom/manifest.json",
+      "name": "precodeAudit",
+      "manifest": "/tmp/dokapon-audit046-human-precode-ls_vmyom/manifest.json",
       "sha256": "e91e76b23b7a275ff6376092879f12d15bf00cacb39f73e9876b75b13bb1838f"
     },
     {
       "name": "precodeProvenance",
-      "manifest": "/tmp/dokapon-astra046-human-v2-6fj4vv70/manifest.json",
+      "manifest": "/tmp/dokapon-audit046-human-v2-6fj4vv70/manifest.json",
       "sha256": "ffcf9759a5904b291a83904fc588740e28a4799d9ec6ddc0a17791441958a82d"
     },
     {
       "name": "periodic047",
-      "manifest": "/tmp/dokapon-astra047-t65qd73z/manifest.json",
+      "manifest": "/tmp/dokapon-audit047-t65qd73z/manifest.json",
       "sha256": "7ac52e3c58d4853b0884280b6c8aa734c34b74ffb6939ab945c934383c3646c2"
     }
   ],

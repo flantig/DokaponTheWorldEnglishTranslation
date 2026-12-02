@@ -4,9 +4,9 @@
   "source_size": 5085184,
   "iso_elf_offset": "0x0",
   "elf_vma_delta": "0xfff80",
-  "scope_sha256": "7ca467370b3b8a11a92cd2406c623cec80804bf164ae3335483766a06dea616e",
+  "scope_sha256": "fa03ec23f2fdda039bdd69cb420bd7071806f61396cdbb7dfbea6584757f8bf6",
   "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",
-  "evidence": "Read-only original ELF capture37a9a0c7 from fully hashed pristine ISOe9074e32; current canonical7ca46737/glypha662eb2f. Candidate high-half matching is not liveness/CFG/whole-reference proof and never authorizes writes. Historical pure-function comparison and independent review required; no path-retirement credit.",
+  "evidence": "Read-only original ELF capture37a9a0c7 from fully hashed pristine ISOe9074e32; current canonicalfa03ec23/glypha662eb2f. Candidate high-half matching is not liveness/CFG/whole-reference proof and never authorizes writes. Historical pure-function comparison and independent review required; no path-retirement credit.",
   "references": {
     "file_range": {
       "start": "0x80",

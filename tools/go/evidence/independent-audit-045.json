@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "audit": "Astra045",
+  "audit": "Independent audit 045",
   "role": "Purely adversarial read-only cadence audit; findings only, no implementation or approval",
   "started_at_utc": "2026-11-05T04:04:43Z",
   "next_due_at_utc": "2026-11-05T06:04:43Z",
@@ -194,7 +194,7 @@
     "accepted_manifest_metadata": "694/700/710 entries lstat-checked; all regular, no special files encountered or read.",
     "accepted_content_hashes": "623/628/637 text/code members independently hashed respectively; protected asset bundles and binary artwork/font/executable/fixture members intentionally metadata-only. This audit does NOT claim all accepted content bytes were independently rehashed. Runtime totals independently recomputed from pinned accounting groups; binary item contents not read.",
     "private_content_hashes": "All7 frozen private files independently matched manifest729a39e3.",
-    "prior_report": "Astra044 report matched d174f31341b075f01f092c9c180eff4b2b10a1e526b0784121d054b2f430995c and copied into capsule.",
+    "prior_report": "Independent audit 044 report matched d174f31341b075f01f092c9c180eff4b2b10a1e526b0784121d054b2f430995c and copied into capsule.",
     "Serena": "Prior same-session symbol/reference inspection established encode/controls/wrapPages/plan/validateEdits/fit callers; frozen file reads used for audit body inspection. No live/mutable candidate query used to substitute for frozen source.",
     "executions": "Only bounded static pin/accounting/JSON checks at nice19. No Go/compiler/tests, original source execution, protected resource/process reads, network or new agent.",
     "all_owned_jobs_terminal": true

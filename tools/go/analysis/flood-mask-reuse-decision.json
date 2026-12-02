@@ -40,9 +40,9 @@
   "approach": {
     "at": "2026-11-05T02:19:56.531801+00:00",
     "status": "PASS_PRECODE_FLOOD_APPROACH_ALL_PINS",
-    "manifest": "/var/tmp/dokapon-flood-astra-nStGCFjp/manifest.json",
+    "manifest": "/var/tmp/dokapon-flood-audit-nStGCFjp/manifest.json",
     "manifest_sha256": "3a77c35d88dbf9c7c41636f43472be0efbaeaedb358e952c5631f13905257f1f",
-    "report": "/var/tmp/dokapon-flood-astra-nStGCFjp/report.json",
+    "report": "/var/tmp/dokapon-flood-audit-nStGCFjp/report.json",
     "report_sha256": "9227738dc4e32e9f8d34de6b455ed6e491d6133b0d6e64671eb396d8ea7a3418",
     "members": 10,
     "checks": 8,
@@ -52,7 +52,7 @@
     "root_checks": {
       "at": "2026-11-05T02:12:17.492563+00:00",
       "status": "PASS_FROZEN_CAPSULE_PINS",
-      "manifest": "/var/tmp/dokapon-astra044-BlTF6QuX/manifest.json",
+      "manifest": "/var/tmp/dokapon-audit044-BlTF6QuX/manifest.json",
       "manifest_sha256": "4f31cace65d8baee40b4bf6f547d0597d76a45cdd3b3998d8358a5f4e0cce206",
       "members": 17,
       "bytes": 93942,

@@ -684,7 +684,7 @@
     "interrupted_initial_command": "No job/session handle returned and no directory created; resumed creation/hash command and freeze.py completed terminal, no live ownedjob."
   },
   "limitations": [
-    "Astra owns the reproduced adversarial findings. This report supplies only original provider oracles.",
+    "The independent reviewer owns the reproduced adversarial findings. This report supplies only original provider oracles.",
     "POSTimplementation expectations frozen before candidate comparisons on these newly generated collections; not precode.",
     "Literal det consumer inputs do not claim detector-score measurement.",
     "No existing packs/contracts, Go, tests, recipes, documentation, coverage/goals/state or protected resources modified.",

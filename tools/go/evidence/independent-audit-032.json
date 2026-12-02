@@ -2,7 +2,7 @@
   "audit": 32,
   "at": "2026-10-21T03:39:29.738315+00:00",
   "role": "Purely adversarial read-only challenger; findings only, no implementation or approval authority.",
-  "snapshot": "/var/tmp/dokapon-astra032-814z1k50/source",
+  "snapshot": "/var/tmp/dokapon-audit032-814z1k50/source",
   "manifest_sha256": "61b16cc77223b8dca59a2fca29fd1cb9b674f43ae8f7621df106dde7995e288d",
   "members_verified": 451,
   "scope": "Frozen current WIP contact collection, font backend and shared inputs/resizing. Accepted accounting/pins intentionally remain baseline; no unsupported reduction or retirement claim inferred from unpromoted WIP.",
@@ -27,7 +27,7 @@
       "evidence/asset-comparison-review.json",
       "evidence/asset-font-prototype-proof.json",
       "evidence/asset-font-prototype-review.json",
-      "evidence/astra-audit-031.json",
+      "evidence/independent-audit-031.json",
       "evidence/preview-resample-proof.json",
       "evidence/preview-resample-review.json",
       "evidence/texture-index-reuse-proof.json",
@@ -96,7 +96,7 @@
       "problem": "Accepted archive/entry/texture strings can contain LF. contactSheets passes each entire caption to single-line shaping; original ImageDraw.text dispatches LF-containing captions to multiline_text with preserved blank lines, default line step and caption color. The new output publishes successfully with different pixels.",
       "counterexample": {
         "case": "newline",
-        "original_png": "/var/tmp/dokapon-astra032-probe-3r96wtt7/original-newline/sheets/A_ui_001.png",
+        "original_png": "/var/tmp/dokapon-audit032-probe-3r96wtt7/original-newline/sheets/A_ui_001.png",
         "original_png_sha256": "0472d2f800a4a18a1604385d19cf9caeb69a445090d5340e88019c4a16f8b095",
         "dimensions": [
           1440,
@@ -113,7 +113,7 @@
       },
       "control": {
         "case": "control",
-        "original_png": "/var/tmp/dokapon-astra032-probe-3r96wtt7/original-control/sheets/A_ui_001.png",
+        "original_png": "/var/tmp/dokapon-audit032-probe-3r96wtt7/original-control/sheets/A_ui_001.png",
         "original_png_sha256": "6d6cae5c3588946aa78b2b635845555b1ff5c10b21cd9a4ba51e5e890416abcb",
         "dimensions": [
           1440,
@@ -150,7 +150,7 @@
       "problem": "The original _sheet paints thumbnail then both captions for each row before advancing to the next row. The new code paints all page thumbnails then all captions. Whole-page clipping explicitly permits ink outside the cell. Tall Unicode combining marks from an earlier row therefore paint over a later thumbnail that should cover them. This is independent of LF handling.",
       "counterexample": {
         "case": "dark-tall-7",
-        "original_png": "/var/tmp/dokapon-astra032-probe-3r96wtt7/original-dark-tall-7/sheets/A_ui_001.png",
+        "original_png": "/var/tmp/dokapon-audit032-probe-3r96wtt7/original-dark-tall-7/sheets/A_ui_001.png",
         "original_png_sha256": "e31815a70a67728111709659cd08eb1ecb5aa59b2253e405ea68aa2aa0ea6f38",
         "dimensions": [
           1440,
@@ -167,7 +167,7 @@
       },
       "control": {
         "case": "dark-tall-1",
-        "original_png": "/var/tmp/dokapon-astra032-probe-3r96wtt7/original-dark-tall-1/sheets/A_ui_001.png",
+        "original_png": "/var/tmp/dokapon-audit032-probe-3r96wtt7/original-dark-tall-1/sheets/A_ui_001.png",
         "original_png_sha256": "34785c08f132db69cf49edd4351a7933573017debd1030ca8972a79d745585e1",
         "dimensions": [
           1440,
@@ -194,8 +194,8 @@
     }
   ],
   "reproduction": {
-    "directory": "/var/tmp/dokapon-astra032-probe-3r96wtt7",
-    "probe_seal": "/var/tmp/dokapon-astra032-probe-3r96wtt7/probe-seal.json",
+    "directory": "/var/tmp/dokapon-audit032-probe-3r96wtt7",
+    "probe_seal": "/var/tmp/dokapon-audit032-probe-3r96wtt7/probe-seal.json",
     "probe_seal_sha256": "e0d256c02c88fdb7ad740cd837447fd474229833394320cc2a25051f4042ceb9",
     "scripts": [
       "probe.py",
@@ -227,7 +227,7 @@
         "-p",
         "2",
         "-o",
-        "/var/tmp/dokapon-astra032-probe-3r96wtt7/core",
+        "/var/tmp/dokapon-audit032-probe-3r96wtt7/core",
         "."
       ],
       "exit": 0
@@ -253,7 +253,7 @@
       "command": [
         "env",
         "GOMAXPROCS=2",
-        "TMPDIR=/var/tmp/dokapon-astra032-probe-3r96wtt7/tmp",
+        "TMPDIR=/var/tmp/dokapon-audit032-probe-3r96wtt7/tmp",
         "nice",
         "-n",
         "19",
@@ -264,7 +264,7 @@
         "-tags",
         "nativefonts",
         "-o",
-        "/var/tmp/dokapon-astra032-probe-3r96wtt7/native",
+        "/var/tmp/dokapon-audit032-probe-3r96wtt7/native",
         "."
       ],
       "exit": 0,
@@ -275,7 +275,7 @@
       "command": [
         "env",
         "GOMAXPROCS=2",
-        "TMPDIR=/var/tmp/dokapon-astra032-probe-3r96wtt7/tmp",
+        "TMPDIR=/var/tmp/dokapon-audit032-probe-3r96wtt7/tmp",
         "nice",
         "-n",
         "19",

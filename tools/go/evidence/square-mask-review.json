@@ -241,7 +241,7 @@
       "Fullsuite, all-tests race and nativefonts race not run, owner explicitly deferred integrated checkpoint.",
       "No visual/gameplay, font/artwork, whole-game or native-payload approval; no canonical-registry/ISO/emulator/PINE/controller/auth/settings/log access.",
       "Scoped formatting and credential-pattern checks are not a complete security audit.",
-      "This code review does not reset the periodic Astra cadence or authorize acceptance/publication."
+      "This code review does not reset the periodic independent audit cadence or authorize acceptance/publication."
     ],
     "all_owned_jobs_terminal": true,
     "disposition": "No requested code fix from this bounded review. Root/implementation owner retains acceptance and broader QA/accounting responsibility."

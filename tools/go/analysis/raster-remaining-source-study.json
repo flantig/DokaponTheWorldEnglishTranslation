@@ -191,7 +191,7 @@
       "render260..280: final allow intersect native rect footprint before operation execution/check",
       "op_erase151..220: select hole from current operation pixels and clip to permission; preserve pixels outside it"
     ],
-    "not_api_selection": "Parent reported an Astra-reviewed data-first integration direction after an optional user design question. This child supplies facts and owner assessment only, chooses no new type/function/field/wire format, and does not implement or approve it.",
+    "not_api_selection": "Parent reported an independently reviewed data-first integration direction after an optional user design question. This child supplies facts and owner assessment only, chooses no new type/function/field/wire format, and does not implement or approve it.",
     "limits": [
       "Fixed11permission records only;6tutorial paintedrrect operations remain distinct",
       "External table loading/strict schema/refusal/identity/size policies need independent implementation verification",

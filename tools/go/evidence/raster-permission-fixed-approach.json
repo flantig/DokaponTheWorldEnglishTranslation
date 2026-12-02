@@ -1,8 +1,8 @@
 {
-  "schema": "raster06-fixed-permission-astra-addendum-v1",
+  "schema": "raster06-fixed-permission-audit-addendum-v1",
   "role": "Separate read-only adversarial follow-up, no implementation or approval authority",
   "prior_report_immutable": {
-    "path": "/var/tmp/dokapon-raster06-astra-CwezIeyG/report.json",
+    "path": "/var/tmp/dokapon-raster06-audit-CwezIeyG/report.json",
     "sha256": "4b6a4f145bad1cdab9db4d6a6266464e325bb5b4a2d1a1aaa12cfe4592fbcb7a",
     "manifest_sha256": "8a11dd4b55ff6ea96243c198f4ba0518320fef2887dd3844e681ec67372b026e"
   },

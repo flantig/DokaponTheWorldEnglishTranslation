@@ -4,7 +4,7 @@
   "role": "Adversarial read-only challenger; no implementation or approval authority",
   "snapshot": "/var/tmp/dokapon-registry-export-m131wn1x/sealed-current",
   "manifest_sha256": "3e3b93a8482123e819e6ae596ac3baf60a6bf995d3fad987296a1c2ba5cef480",
-  "previous_snapshot": "/var/tmp/dokapon-astra028-gm5ohfri/source",
+  "previous_snapshot": "/var/tmp/dokapon-audit028-gm5ohfri/source",
   "previous_manifest_sha256": "d434779d6d97a59f75d32c1899378caff624e9b918030d90a1d40279088830a5",
   "source_pins": {
     "cmb.go": "a8b7256b54c03b4c560c48e59ab23f759ade47baa3e44799604943850c8400bd",
@@ -162,7 +162,7 @@
     "source_worktree_equals_snapshot": true
   },
   "private_receipts": {
-    "path": "/var/tmp/dokapon-astra029-r_4kyzg3/static-receipt.json",
+    "path": "/var/tmp/dokapon-audit029-r_4kyzg3/static-receipt.json",
     "sha256": "cf2960e5cbe683d22b31b602e0a79a65d22fe10ffb7983e75ea51d271f01558a"
   },
   "unverified_limits": [
@@ -173,7 +173,7 @@
     "No ISO, emulator, PINE, controller, logs, settings or project Python execution."
   ],
   "writes": [
-    "evidence/astra-audit-029.json",
-    "evidence/astra-audit-029.md"
+    "evidence/independent-audit-029.json",
+    "evidence/independent-audit-029.md"
   ]
 }

@@ -77,11 +77,11 @@
       "bytes": 30653,
       "sha256": "54b8005cf9df228bd769a4b02984144ed8dbb0dae8694bb6647e75629f1bdad9"
     },
-    "evidence/astra-audit-030.json": {
+    "evidence/independent-audit-030.json": {
       "bytes": 12437,
       "sha256": "327d1550dab56713e9910ffdc1690e26e2688d848a6c981d79d7ec1ce45fab86"
     },
-    "evidence/astra-audit-030.md": {
+    "evidence/independent-audit-030.md": {
       "bytes": 2891,
       "sha256": "2bad9cf24fe2c6b0825ce09476a180412997f7ec76e22a488495c91f2bf15780"
     }
@@ -301,7 +301,7 @@
   ],
   "adversarial_challenge": {
     "audit": 30,
-    "report": "evidence/astra-audit-030.json",
+    "report": "evidence/independent-audit-030.json",
     "sha256": "327d1550dab56713e9910ffdc1690e26e2688d848a6c981d79d7ec1ce45fab86",
     "qualification": "Completedbeforethisincrement againstprevious373memberbaseline. Read-onlystatic adversarial findingsonly; no currentincrementapproval."
   }

@@ -1,9 +1,9 @@
 {
-  "schema": "original-footprint-api-astra-addendum-v1",
+  "schema": "original-footprint-api-audit-addendum-v1",
   "role": "Read-only architecture delta before global footprint frontend, no implementation/approval authority; separate from audit044",
   "started_at_utc": "2026-11-05T00:46:30+00:00",
   "prior_capsule": {
-    "report": "/var/tmp/dokapon-original-mask-astra-YDZIr8CC/report.json",
+    "report": "/var/tmp/dokapon-original-mask-audit-YDZIr8CC/report.json",
     "report_sha256": "bdd18685b94b16368605d52275ee43a6c3e60752c384345b608960b3edd106f2",
     "manifest_sha256": "f3b5132d4a66940851b687987489a256da225aa0d0e3f69240027c68365cf983",
     "members": 6

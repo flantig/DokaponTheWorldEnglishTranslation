@@ -2,9 +2,9 @@
   "audit": "026",
   "at": "2026-10-20T16:00:35.250731+00:00",
   "role": "Purely adversarial read-only challenger; findings only, no implementation or approval authority",
-  "manifest": "evidence/astra-audit-026-pins.json",
+  "manifest": "evidence/independent-audit-026-pins.json",
   "manifest_sha256": "ae3d72cb503768ff3aa93d8edfb1db99db602979e9ba0ed44cbc047716d06944",
-  "previous_manifest": "evidence/astra-audit-025-pins.json",
+  "previous_manifest": "evidence/independent-audit-025-pins.json",
   "findings": [],
   "conclusion": "No new reproducible defect or justified consolidation/deletion finding established in the inspected increment. Bounded negative evidence; not correctness, coverage promotion, retirement, or ISO-apply approval.",
   "scope": [
@@ -22,7 +22,7 @@
     "focused_command": "TMPDIR=<owned>/tmp GOTMPDIR=<owned>/tmp GOMAXPROCS=2 nice -n 19 go test -count=1 -p 2 -run 'TestPilotHistoricalGoldenBytes/fixed-palette_texture_codec|TestCLIDryRunAndApply/standalone_texture_authoring' ./...",
     "focused_exit_code": 0,
     "focused_result": "ok dokapon/tools 6.286s",
-    "focused_log": "/var/tmp/dokapon-astra026-checks-O8uxkP/focused.log",
+    "focused_log": "/var/tmp/dokapon-audit026-checks-O8uxkP/focused.log",
     "old_fixture_records_preserved": {
       "base": 26,
       "exact": 10,
@@ -68,8 +68,8 @@
     "No entire historical corpus re-audit or endorsement of unchanged code."
   ],
   "writes": [
-    "evidence/astra-audit-026.json",
-    "evidence/astra-audit-026.md",
+    "evidence/independent-audit-026.json",
+    "evidence/independent-audit-026.md",
     "owned /var/tmp focused-check artifacts"
   ]
 }
