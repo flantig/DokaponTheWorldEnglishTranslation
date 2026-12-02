@@ -2816,7 +2816,7 @@
   },
   "latest_image_layout_promotion": {
     "assessment": "analysis/image-layout-family-assessment.json",
-    "assessment_sha256": "6b1a8813169fe04b94dfcc73e7da1c09df7cad77ef20c1239cb6581efe3c172d",
+    "assessment_sha256": "b1d14b39dc40be9a85e2dea605e3324175d455822a679ad5bb6e9b28576bce10",
     "amendment": "analysis/image-layout-05-scope-amendment.json",
     "amendment_sha256": "d8bdc23bdd21b781920c950ce8d8799f81e23d8d5416b83a7ec61b57d2935ed9",
     "rederivation": "evidence/image-layout-f173-ownership-rederivation.json",

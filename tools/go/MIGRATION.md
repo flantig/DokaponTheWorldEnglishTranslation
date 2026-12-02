@@ -19,6 +19,17 @@ files this change touched. Entries that were already stale for unrelated files
 were left as they were, so this is not a full reseal. The string registry's
 provenance notes were reworded as part of the same change: its sha256 moved from
 7ca46737 to fa03ec23, and records dated before the change cite the earlier value.
+The same holds for the single-field pins that are not live: the
+`previous_independent_review_before_*` fields, `historical_v1_views.accepted808.*`
+and `historical_v2_views.*` in `analysis/reusability-coverage.json`,
+`latest_taxonomy_update.previous_views.*` in `evidence/reusability-coverage-checks.json`,
+`previous_checklist.sha256` in `analysis/migration-roadmap.json`, the per-file
+hashes in `analysis/go-current-input-accounting.json` and the `manifest_sha256` in
+`docs/audits/2026-11/2026-11-15-image-source-review.json` describe earlier bytes by
+design. A follow-up on the same date removed `.goal/USAGE-CHECK.md` and reworded
+three members of `testdata/registry-import-pretty.zip` (one renamed to
+`audit-receipt.json`); dated records still list the removed file and the earlier
+archive, member and manifest hashes.
 
 The current [coverage](analysis/reusability-coverage.md) is **14/15 fully verified core families (93.33%)**, with one Partial and none Unsupported. Image allocation and capacity is Full with 5/6 credited rows; its sixth row is a reviewed retired disposition at zero credit. The [granular roadmap](analysis/migration-roadmap.md) exposes all **98 acceptance groups: 86 proven (87.76%)**, including eight Windows requirements within the existing probe family. Probe orchestration and evidence is Partial with **3/14** groups proven in Go; Windows is **0/8 native-qualified**, with partial component implementation and tests recorded separately. These are capability/checklist counts, not code reuse, effort, time or script migration percentages.
 

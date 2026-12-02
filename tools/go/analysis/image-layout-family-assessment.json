@@ -365,7 +365,7 @@
     "evidence/image-layout-published-receipts.json": "d6410b4e485287d4b113eb1d1e65ab2fb69dedf213a7b139135c212aba98bb47",
     "evidence/name-policy-replay-proof.json": "5d861acf6a7fcb00c5137bb39afc74dd335f0798030900f8be1612eb435f7f74",
     "patch.go": "a25a87918e85fe729f91bbdc7dd2616ba85925cecec7c645c18a1cb6d857f961",
-    "patch_test.go": "3dec03976d512997c3fbb5a32ae951f4bd3591cc05e9ffe4335ee0f8cb4e621a",
+    "patch_test.go": "7d59325f835383e7266eeb83b5969c9cdaf2a54f13f519b5f22ff3e50661fd0f",
     "probe_lifecycle_test.go": "5c1a30ab6f40952993800c529c6ffe4446f5a895d0d5e55e27c50ac7f3e86aba",
     "profiles/probe/observations.json": "81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc",
     "recipe_types.go": "c829a55f2d1e929a40b0a0ed03f5a5dab2440426f48713766051fc68d84d5aba",
