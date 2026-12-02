@@ -20433,7 +20433,7 @@ func TestPilotHistoricalGoldenBytes(t *testing.T) {
 	if err := json.Unmarshal(data, &pins); err != nil {
 		t.Fatal(err)
 	}
-	paths := []string{"analysis/pointer-checks.json", "analysis/current-pointer-checks.json", "analysis/current-unregistered-short-check.json", "analysis/unregistered-short-rebuild-recipe.json"}
+	var paths []string
 	if err := filepath.WalkDir("recipes", func(path string, entry os.DirEntry, err error) error {
 		if err == nil && !entry.IsDir() && filepath.Ext(path) == ".json" {
 			paths = append(paths, path)
@@ -20489,7 +20489,7 @@ func TestPilotHistoricalGoldenBytes(t *testing.T) {
 			}
 			continue
 		}
-		if recipePath == "analysis/current-unregistered-short-check.json" || recipePath == "analysis/unregistered-short-rebuild-recipe.json" || r.Operation == "stream_append" && r.Placement == "registry_landing" {
+		if recipePath == "recipes/checks/current-unregistered-short-check.json" || recipePath == "recipes/checks/unregistered-short-rebuild-recipe.json" || r.Operation == "stream_append" && r.Placement == "registry_landing" {
 			continue
 		}
 		switch r.Operation {

@@ -761,7 +761,7 @@ remain in their [own checkpoint](evidence/source-context-checkpoint.json).
 | `same_length_stream` | Equal-length text with ordered controls | [inplace](recipes/inplace.json) |
 | `stream_slot` | Terminated text within a fully guarded slot; zero tail and pinned active encoding | [verified prototype](evidence/stream-slot-proof.json) |
 | `fixed_field` | Plain glyphs padded to a fixed capacity | [rename fields](recipes/fixed-fields.json), [nicknames](recipes/nicknames.json) |
-| `pointer_check` | Exact declared data/struct pointers and LUI/ADDIU words; apply refuses | [data selector](analysis/pointer-checks.json), [code selector](recipes/reports/code-references.json) |
+| `pointer_check` | Exact declared data/struct pointers and LUI/ADDIU words; apply refuses | [data selector](recipes/checks/pointer-checks.json), [code selector](recipes/reports/code-references.json) |
 | `stream_append` | Coupled payload/reference allocation in an initialized blob | [event streams](recipes/initialized/native14/event-streams.json), [menu labels](recipes/initialized/menu-labels.json) |
 | `stream_grow` | Increase initialized disc/loader capacity while preserving content | [growth](recipes/capacity/initialized-growth.json) |
 | `stream_allocate` | Reserve pristine disc space and zero reclaimed bytes | [allocation](recipes/bootstrap/allocation.json) |

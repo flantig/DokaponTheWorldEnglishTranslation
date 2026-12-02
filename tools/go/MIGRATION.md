@@ -513,7 +513,7 @@ the next landing; their actual payload spans total 512,342 B. The
 [unregistered pointer transition](analysis/unregistered-pointer-transition.json)
 checks all 1,813 registry entries and 2,112 listed sites: every original word
 holds its original ID and every current word holds its canonical landing VMA.
-The [Go current-image pointer check](analysis/current-pointer-checks.json) uses
+The [Go current-image pointer check](recipes/checks/current-pointer-checks.json) uses
 the same `pointer_check` operation with an opt-in landing state. Its
 [full-source dry run](evidence/current-pointer-checks-dry-run.json) and
 [proof](evidence/current-pointer-checks-proof.json) confirm all 2,112 sites
@@ -527,7 +527,7 @@ predecessor stage. Native source/recipes/config/selectors total 41 files /
 or whole-path credit follows. Earlier stream content and current asset changes
 still need to be rebuilt before full original-to-current output can be claimed.
 
-A separate [current-state 92-label table](analysis/current-unregistered-short-check.json)
+A separate [current-state 92-label table](recipes/checks/current-unregistered-short-check.json)
 reuses `stream_append` with canonical placement to check the encoded English
 payloads as well as the pointers. The [shipping-image dry run](evidence/current-unregistered-short-dry-run.json)
 and [proof](evidence/current-unregistered-short-proof.json) verify all 92

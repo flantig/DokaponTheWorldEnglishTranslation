@@ -1,9 +1,5 @@
 {
   "profiles": {
-    "analysis/current-pointer-checks.json": "f121fafe447f9f577717123add589e65d9a3ab792a7ca04ba658cca06c0babb8",
-    "analysis/current-unregistered-short-check.json": "242d4c0c7e9926cac60835ab0da635b4574a2428422663d0856c41ef718794c3",
-    "analysis/pointer-checks.json": "b8f6f993ab2e8b8764defcc06eaae2b4404e8b9f967dc3d2c7666560ee79e8f4",
-    "analysis/unregistered-short-rebuild-recipe.json": "6f89a5f327f7d0ba2442abbf5c813125605daf3245c32658797eb3cda1cfbbdc",
     "recipes/assets/cmb-members.json": "d9777d7026b997d97801dc2925d0a9d54c2a085c3b7000a6291ce6d4afd0dbd5",
     "recipes/bootstrap/allocation.json": "f66f46d4b0ef6a890967d91bb4b20f5f23a72682397342e64895eee77f81432a",
     "recipes/bootstrap/consumer-stage/consumer-install.json": "33f0c2ec54b47b47bab68bd0353e7172dbfe75eb1934c202ac8dc2aed04e616d",
@@ -12,6 +8,10 @@
     "recipes/build/current/assets.json": "8c5aa4d9db457d37889908173bd78c44374120d819cee8fdb7c88c8670cee7dc",
     "recipes/build/current/executable.json": "abba4c9debf047510e70e80c100c2a0e427ef14c474316efc66136083bf19bdf",
     "recipes/capacity/initialized-growth.json": "12a2e4cacfc0a536b87dded296ad975eb092ed688fb17a3cb898400f328eefad",
+    "recipes/checks/current-pointer-checks.json": "f121fafe447f9f577717123add589e65d9a3ab792a7ca04ba658cca06c0babb8",
+    "recipes/checks/current-unregistered-short-check.json": "242d4c0c7e9926cac60835ab0da635b4574a2428422663d0856c41ef718794c3",
+    "recipes/checks/pointer-checks.json": "b8f6f993ab2e8b8764defcc06eaae2b4404e8b9f967dc3d2c7666560ee79e8f4",
+    "recipes/checks/unregistered-short-rebuild-recipe.json": "6f89a5f327f7d0ba2442abbf5c813125605daf3245c32658797eb3cda1cfbbdc",
     "recipes/code/loader-code.json": "c7d9ecef16b94b8986741d33f5843a9674f12576f4ef99bb2724c8b387190bbd",
     "recipes/fixed-fields.json": "d94d8e917faf54d1b557319d4ddd1ae1dc2a9578a98a32264494d34d6d0dbd8b",
     "recipes/initialized/menu-boy.json": "cd72415631456465d7b9dfdf78b3731195038a510ac14318d0fdd51e440a967c",
