@@ -10,3 +10,13 @@
 *.p2s
 __pycache__/
 .DS_Store
+/tools/go/tools
+*.exe
+*.test
+*.out
+*.prof
+coverage*.out
+*.log
+/extracted/
+.goal/
+test-results/
