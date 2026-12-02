@@ -86,14 +86,9 @@ matches live49ab69ac; all4,173,391 changes from the original lie within150
 declared edits merged into26intervals. Independent full-image readback verifies
 original/shipping hashes and unchanged registry/glyph inputs. No Python runtime
 or historical patch script is part of this build.
-The prior [actual build proof](evidence/current-build-proof.json) confirms every byte
-of the 4,243,259,392-byte output equals the frozen `817962e2` shipping version,
-with zero unexplained changes. Shipping advanced to `49ab69ac` on October19;
-the [read-only delta](analysis/live-vs-frozen-baseline-delta.json) accounts for
-all1,602 additional changed bytes. The prior build's exact script is retained
-as executed evidence in `evidence/build-current-817962e2.sh`.
-Two fresh independent reviews cleared the exact build inputs before the run;
-original/shipping images and canonical registry/glyphmap hashes are unchanged.
+Shipping advanced from the frozen `817962e2` version to `49ab69ac` on October19.
+The recipes and executable bundle for the earlier `817962e2` build are no longer
+part of this repository; they remain in git history.
 
 This is a frozen compiled baseline. It reproduces embedded modifications but
 does not make them individually editable or retire historical tools. Subsequent
@@ -767,7 +762,7 @@ remain in their [own checkpoint](evidence/source-context-checkpoint.json).
 | `stream_allocate` | Reserve pristine disc space and zero reclaimed bytes | [allocation](recipes/bootstrap/allocation.json) |
 | `guarded_words` | Documented word templates with named bitfield fixups | [loader](recipes/code/loader-code.json), [consumers](recipes/bootstrap/consumer-stage/consumer-install.json), [spacing](recipes/layout/space-width.json) |
 | `cmb_member_replace` | Fixed-size named CMB members from a pinned ZIP bundle | [142 TXD members](recipes/assets/cmb-members.json) |
-| `iso_file_replace` | Equal-size named ISO files from a pinned ZIP bundle | [current executable](recipes/build/current/executable.json) |
+| `iso_file_replace` | Equal-size named ISO files from a pinned ZIP bundle | [latest executable](recipes/build/49ab69ac/executable.json) |
 
 `stream_slot` preserves the existing supported control sequence and absolute
 positions of all controls except LINE, PAGE and END. Its complete preimage defines
@@ -812,7 +807,7 @@ declares the new full source SHA-256, size and evidence. The loader copies the
 base table's field facts into the existing planner only after the base hash
 matches; the planner still checks every old field and the full staged source.
 Bundle aliases also require an `output_sha256`; they preserve the base bundle
-path and every member fact. The [current-build asset stage](recipes/build/current/assets.json)
+path and every member fact. The [latest-build asset stage](recipes/build/49ab69ac/assets.json)
 therefore reuses the existing 142 rows without copying them.
 The [rename/nickname manifests](recipes/stages/fixed-fields-current) reuse the
 original 160 rows without copying them. Their [dry run](evidence/fixed-fields-current-dry-run.json)

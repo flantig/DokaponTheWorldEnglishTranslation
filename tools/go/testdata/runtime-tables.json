@@ -5,8 +5,6 @@
     "recipes/bootstrap/consumer-stage/consumer-install.json": "33f0c2ec54b47b47bab68bd0353e7172dbfe75eb1934c202ac8dc2aed04e616d",
     "recipes/build/49ab69ac/assets.json": "3e8ea140b0d7982efb617318e14c4f86d997c20bbdb7050e9a797bd602703cb9",
     "recipes/build/49ab69ac/executable.json": "1703f66db5ee25ac325f2b1603b0744dbb52fb26250d053bb6e978aa508aae0c",
-    "recipes/build/current/assets.json": "8c5aa4d9db457d37889908173bd78c44374120d819cee8fdb7c88c8670cee7dc",
-    "recipes/build/current/executable.json": "abba4c9debf047510e70e80c100c2a0e427ef14c474316efc66136083bf19bdf",
     "recipes/capacity/initialized-growth.json": "12a2e4cacfc0a536b87dded296ad975eb092ed688fb17a3cb898400f328eefad",
     "recipes/checks/current-pointer-checks.json": "f121fafe447f9f577717123add589e65d9a3ab792a7ca04ba658cca06c0babb8",
     "recipes/checks/current-unregistered-short-check.json": "242d4c0c7e9926cac60835ab0da635b4574a2428422663d0856c41ef718794c3",
