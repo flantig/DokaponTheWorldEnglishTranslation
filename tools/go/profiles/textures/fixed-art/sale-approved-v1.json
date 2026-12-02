@@ -2,7 +2,7 @@
   "source_sha256": "f796128cd0314f5649e302967870035d678bcc0b3ce130c6a1296b983803bc42",
   "source_size": 17804,
   "texture": "sale",
-  "png": "../../../assets/artwork/approved-batch-e-v1/sale.png",
+  "png": "../../../../../images/hud-and-menus/sale.png",
   "png_sha256": "158b8a5c85345cd63a19d458abc3be5dc9428364ef6f68fb094de6bc38c3a472",
   "rectangles": [
     [

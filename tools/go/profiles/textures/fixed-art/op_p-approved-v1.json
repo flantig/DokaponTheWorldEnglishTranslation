@@ -2,7 +2,7 @@
   "source_sha256": "7cb46188204ac46ee7f1544d927c778b33258cf9f0e23c045d9e3c12b96dcc06",
   "source_size": 263572,
   "texture": "textures\\op_p",
-  "png": "../../../assets/artwork/approved-batch-e-v1/op_p.png",
+  "png": "../../../../../images/hud-and-menus/op_p.png",
   "png_sha256": "516304ebc5a7ef68173c9c905662306ea99c216e2aadae9e73c77b5ddb5ab474",
   "rectangles": [
     [

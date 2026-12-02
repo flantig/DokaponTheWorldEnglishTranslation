@@ -7,7 +7,7 @@
       "purpose": "Preserve the existing approved horizontal logo A, fixed ocean restoration and surrounding map/LOADING art.",
       "profile": {
         "path": "profiles/textures/fixed-art/allmap_1-logo-a-v1.json",
-        "sha256": "777aca1d08f5ed9254069d946e327fcd84436c9040b6bc38420c7a99d09754d7"
+        "sha256": "edb67be628cb96b9e340682c348f592ae8130073da6a6d8766ee9f81eb8746e1"
       },
       "wording": {
         "exact": "DOKAPON THE WORLD",
@@ -113,7 +113,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/allmap_2-approved-v1.json",
-        "sha256": "e82581d4ba4bc33eb363ae8873c4ebc98014a6ee5ef0bc2b61b051ade3358b93"
+        "sha256": "cbe433d82b2dda7fe59df6e341b42be7e4721df58f30b4873cc35503640a13ff"
       },
       "wording": {
         "exact": "DOKAPON THE WORLD"
@@ -172,7 +172,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/button-approved-v1.json",
-        "sha256": "e03fe09e4106d23f27e3f8c3f4bb04f4135de024ae620e7cc97af663ada55964"
+        "sha256": "be5522128110fdf8035a3ab75323d7742c919c36cd40859f8f343a0a2a85882f"
       },
       "wording": {
         "exact": "BUY SELL LEAVE ATK STAY USE JOB BAG GIFT VAULT CURE HP [sword] [shield] EXIT OK"
@@ -230,7 +230,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/casino-approved-v1.json",
-        "sha256": "6c9d45e04b5d93a2274b5903fbb09eff7a3ae48e25a5991d736f5ab3da0fc71a"
+        "sha256": "092c7db574efdb41b6b0304049a3e2deddf21f18837f8ef8c112ad93534c626c"
       },
       "wording": {
         "exact": "SHOWDOWN FOR ALL!! WEDNESDAY SHOWTIME! / CARD PARADISE"
@@ -301,7 +301,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/dk-1-approved-v1.json",
-        "sha256": "163d75b61dfaf49bc6107a98a602ab01de93b269c367b4d92e0b52ee6f466a76"
+        "sha256": "3ca9a21ab969c33d628e9b49cb6f223dd27f5f1db0ffed66d446b2b3c721767f"
       },
       "wording": {
         "exact": "SHOWDOWN FOR ALL!! WEDNESDAY SHOWTIME!"
@@ -359,7 +359,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/f_title-approved-v1.json",
-        "sha256": "3314a6ef45d39bd613c66bbc14670f7189168a07a3638eea22b1dcf4c4ff62b2"
+        "sha256": "da9eec6d079c5c6df672d73e5de79d1b63f7886402aeae56465bc6047a21b4bf"
       },
       "wording": {
         "exact": "SHOWDOWN FOR ALL!! WEDNESDAY SHOWTIME! / FOOD BATTLE!! ~NATIONAL TOURNAMENT~"
@@ -417,7 +417,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/food_t-approved-v1.json",
-        "sha256": "86d4dfd772f61c13ecbbf61960486ae8bcfd1fc6fd6cb1372c27ad3b7c2574ec"
+        "sha256": "818c71744f9012f241f22959b687c416bf58d2bbfcca07152c9f88077cc08fbc"
       },
       "wording": {
         "exact": "FOOD BATTLE!! ~NATIONAL TOURNAMENT~ / FOOD BATTLE TOURNAMENT / WINNER"
@@ -475,7 +475,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/op_p-approved-v1.json",
-        "sha256": "4e5b43936f5415088ca75113675ebcfabb41fd4d716d727a784dc2b621421bc8"
+        "sha256": "15ca0c6da8197887cf831067bbc277f1d4fa84f2e6e93a0dcf4bd80e84e774e3"
       },
       "wording": {
         "exact": "OK! / Red Orange Yellow Lime Green Green Light Blue Blue Pink Black White"
@@ -533,7 +533,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/sale-approved-v1.json",
-        "sha256": "4efac931ce60f079d28a45f6cc13719050f751726f4c0b75d9cd4268e03c845c"
+        "sha256": "8a9f46c20a9c88cbf5cbf38846239f44540b0c10c7b4c8b824015cf2e56b3a25"
       },
       "wording": {
         "exact": "BARGAIN SALE / SUNDAY SALE / CLOSED / TEMPORARILY CLOSED"
@@ -591,7 +591,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/title-approved-v1.json",
-        "sha256": "b7a8a5cd6a59dfa12bc5218e940e01fd6ee40cd17698e60838bd30ed7058f483"
+        "sha256": "f50ed1101a091fd18315da47ab3db3dd63a4f37670e7a0ce3f573e61acfaa1f7"
       },
       "wording": {
         "exact": "DOKAPON THE WORLD"
@@ -650,7 +650,7 @@
       "contract": "approved-relative-mask-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/tx_win_w-approved-v1.json",
-        "sha256": "52f99178e209a4b35e1a2732160e56a7e399b64dee0c9afabbbd594a8f1b40f0"
+        "sha256": "4b96d9324a07696d9dbc1eb8c5de0a504ab6bb6c5047a14eda4113df015f0128"
       },
       "wording": {
         "exact": "Weekly Report / Pay Raise!"
@@ -708,7 +708,7 @@
       "contract": "approved-source-cache-reconstruction-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/win_fw-approved-source-cache-reconstruction-v1.json",
-        "sha256": "3acebe32601bc7e04db8f1e207d0b99a55c740cb09ab688644a0343627798bdd"
+        "sha256": "1fd4a6108efbec7dce61d8bff25708f4752b4e0aa1398e43fd1b075302927f06"
       },
       "wording": {
         "exact": "Final Report / Pay Raise!"
@@ -777,7 +777,7 @@
       "contract": "approved-source-cache-reconstruction-v1",
       "profile": {
         "path": "profiles/textures/fixed-art/win_w-approved-source-cache-reconstruction-v1.json",
-        "sha256": "fd96716af54a6af491bbefd94b007edbc45881893c4d896985b3bef276d8e750"
+        "sha256": "d6bf92328db443689764d8c8989869ba4be65fdb684cc04866e09fa7ed1e66c0"
       },
       "wording": {
         "exact": "Weekly Report / Pay Raise!"
