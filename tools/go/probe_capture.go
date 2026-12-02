@@ -373,7 +373,7 @@ transaction:
 		if managed != nil {
 			receipt.ManagedPineAt = time.Now()
 		}
-		padSocket := "/tmp/claude-1000/dokapon/vpad.sock"
+		padSocket := "/tmp/dokapon-1000/vpad.sock"
 		if runtime.Memory.Provenance == "synthetic_peer" || runtime.Memory.Provenance == "owned_go" {
 			padSocket = filepath.Join(runtime.Memory.Root, "pad.sock")
 		}
