@@ -57,21 +57,21 @@ its 15 tool families are done; details are in the toolkit documentation.
 
 | Name of Tool | What it does | Done |
 |---|---|:---:|
-| Guarded patching | Writes edits to a new image only when the original bytes and source hash match. | ✅ |
-| Text codec | Encodes and decodes the game's text format. | ✅ |
-| Text fitting and layout | Measures text against its box and wraps or flags lines that do not fit. | ✅ |
-| Instruction and reference inspection | Finds and checks the code and pointers that refer to each string. | ✅ |
-| Image allocation and capacity | Plans where longer text goes in the image and checks the space available. | ✅ |
-| Registry authoring and import | Adds and updates translations in the registry. | ✅ |
-| Registry versus installed content | Compares the registry with the text actually in a built image. | ✅ |
-| Snapshot and restore | Saves hashed copies of working files and restores them with verification. | ✅ |
-| Reports and exports | Produces read-only reports and exports from the registry and image. | ✅ |
-| Patch composition | Combines separate recipes into one staged build. | ✅ |
-| Texture and font-atlas codec | Converts game textures and the font atlas to and from PNG. | ✅ |
-| ISO/CMB asset placement | Replaces files in the ISO and members of its CMB archives. | ✅ |
-| Raster and text rendering | Renders English text into image artwork. | ✅ |
-| Specifications, previews and inventory | Builds asset specifications, preview sheets and the texture inventory. | ✅ |
-| Probe orchestration and evidence | Runs automated playthroughs in PCSX2 and records what they capture. | ❌ |
+| [Guarded patching](tools/go/patch.go) | Writes edits to a new image only when the original bytes and source hash match. | ✅ |
+| [Text codec](tools/go/patch.go) | Encodes and decodes the game's text format. | ✅ |
+| [Text fitting and layout](tools/go/fit.go) | Measures text against its box and wraps or flags lines that do not fit. | ✅ |
+| [Instruction and reference inspection](tools/go/references.go) | Finds and checks the code and pointers that refer to each string. | ✅ |
+| [Image allocation and capacity](tools/go/patch.go) | Plans where longer text goes in the image and checks the space available. | ✅ |
+| [Registry authoring and import](tools/go/registry_authoring.go) | Adds and updates translations in the registry. | ✅ |
+| [Registry versus installed content](tools/go/stream_audit.go) | Compares the registry with the text actually in a built image. | ✅ |
+| [Snapshot and restore](tools/go/snapshots.go) | Saves hashed copies of working files and restores them with verification. | ✅ |
+| [Reports and exports](tools/go/stream_audit.go) | Produces read-only reports and exports from the registry and image. | ✅ |
+| [Patch composition](tools/go/patch.go) | Combines separate recipes into one staged build. | ✅ |
+| [Texture and font-atlas codec](tools/go/texture.go) | Converts game textures and the font atlas to and from PNG. | ✅ |
+| [ISO/CMB asset placement](tools/go/cmb.go) | Replaces files in the ISO and members of its CMB archives. | ✅ |
+| [Raster and text rendering](tools/go/raster.go) | Renders English text into image artwork. | ✅ |
+| [Specifications, previews and inventory](tools/go/texture_manifest.go) | Builds asset specifications, preview sheets and the texture inventory. | ✅ |
+| [Probe orchestration and evidence](tools/go/probe_lifecycle.go) | Runs automated playthroughs in PCSX2 and records what they capture. | ❌ |
 
 Building needs your own copy of the original game image and a glyph map file.
 Neither is distributed here.
