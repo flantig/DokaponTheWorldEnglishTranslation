@@ -427,10 +427,56 @@
   },
   "user_unattended_acceptance": {
     "requirement": "Starting the story probe, leaving it unattended, and all lifecycle/recovery responsibilities are inside the full probe family.",
-    "duration": "TBD with probe owner before acceptance; no invented overnight duration.",
-    "recovery_and_resource_budget": "Owner-agreed bounded detection, recovery, safe stop/resume and resource/evidence budgets must be explicit acceptance criteria.",
+    "duration": {
+      "status": "OWNER_DECIDED",
+      "decided_by": "owner",
+      "decided_on": "2026-12-01",
+      "owner_decision_verbatim": "One story interval, about 3 hours: a single run long enough to cross one maximum real interval (10,800 seconds) plus margin, capped at 4 hours. Shortest run that exercises real cadence at all.",
+      "minimum_seconds": 10800,
+      "hard_cap_seconds": 14400,
+      "meaning": "One run must stay up for at least one maximum real checkpoint interval (10,800 seconds) and must end by the hard cap of 14,400 seconds. The margin between the two is not a separately agreed number.",
+      "open_point": "Not decided: whether the three sequential stories named by criterion .06 must complete inside this run. The cited source runs three full stories at real cadence, which does not fit a 14,400 second cap. The milestone acceptance text above still says the limits remain TBD; it mirrors the roadmap row and is left as written."
+    },
+    "recovery": {
+      "status": "OWNER_DECIDED",
+      "decided_by": "owner",
+      "decided_on": "2026-12-01",
+      "owner_decision_verbatim": "Up to one recovery allowed: one detected stall or crash followed by a successful safe resume still counts as a pass, provided the source card is unchanged and evidence is continuous.",
+      "max_recoveries": 1,
+      "pass_conditions": [
+        "at most one detected stall or crash",
+        "that event is followed by a successful safe resume",
+        "the source card is unchanged",
+        "evidence is continuous across the recovery"
+      ]
+    },
+    "resource_and_evidence_retention_budget": {
+      "status": "PROPOSED_PENDING_OWNER",
+      "decided_by": null,
+      "proposed_on": "2026-12-01",
+      "approved_reference": "The only owner-approved numbers are the probe .04 single-run caps for one short run: 600 seconds, 512 retained frames, 2,048 managed files, 2 GiB managed bytes, 16 MiB journal. They are not approved for a run of this length.",
+      "proposed_per_lifecycle_run": {
+        "max_run_seconds": 14400,
+        "max_retained_frames": 4096,
+        "max_managed_files": 16384,
+        "max_managed_bytes": 2147483648,
+        "max_journal_bytes": 16777216,
+        "minimum_free_bytes_at_preflight": 21474836480
+      },
+      "proposed_retention": "Keep the complete private run root, the wrapper records and the manifest unchanged until independent acceptance is decided. No rolling deletion: the controller has none, and a reached cap fails the sampler.",
+      "reasoning": "The frame sampler attempts one capture every 4 seconds, so a 14,400 second run can attempt at most 3,600 frames; a frame cap is a failure, not a rolling window, so the cap is sized above that worst case. The short native File 2 run of 2026-12-01 measured 322 seconds, 24 JPEG files of about 38 KB each, 176 files (127 of them JSON receipts), 21 MB of which about 19 MB is fixed BIOS and card content, and a 60 KB journal of 88 events. Scaled linearly to 14,400 seconds that is about 1,100 frames, 7,900 files, under 1 GiB and under 3 MiB of journal; at the worst case of every attempt retained it is about 3,600 frames, roughly 11,000 files, about 200 MB and about 5 MiB of journal. File growth per frame is the least certain figure. The byte and journal caps therefore stay at the .04 values and only duration, frames and files grow. The controller itself refuses below 2 GiB free; 20 GiB at preflight leaves room for one recovery and the emulator's own snapshots.",
+      "limits": "Proposal only. Not an owner agreement and not verified natively. Budgets apply per lifecycle profile, so a three-profile sequence can hold three times these amounts."
+    },
     "credit": 0,
-    "prior_three_story_evidence_satisfies_unattended_acceptance": false
+    "prior_three_story_evidence_satisfies_unattended_acceptance": false,
+    "history": [
+      {
+        "recorded_at": "2026-11-13T03:55:26.084576+00:00",
+        "superseded_on": "2026-12-01",
+        "duration": "TBD with probe owner before acceptance; no invented overnight duration.",
+        "recovery_and_resource_budget": "Owner-agreed bounded detection, recovery, safe stop/resume and resource/evidence budgets must be explicit acceptance criteria."
+      }
+    ]
   },
   "implementation_gate": "Receive owner-approved public-safe synthetic metadata/profile/session/receipt/events schemas and refusal-order fixtures before Go parsing implementation. Existing Python remains sole production owner until identical native acceptance and explicit one-owner handover."
 }

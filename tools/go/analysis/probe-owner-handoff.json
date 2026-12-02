@@ -425,8 +425,39 @@
       }
     ],
     "unspecified_broader_cohorts": {
-      "status": "UNKNOWN_NOT_ENUMERATED_BY_CITED_SOURCE",
-      "inventory_complete": false,
+      "status": "OWNER_ENUMERATED_FIVE_COHORTS_NO_CRITERION_CREDIT",
+      "inventory_complete": true,
+      "decided_by": "owner",
+      "decided_on": "2026-12-01",
+      "owner_decision_verbatim": "The five named dimensions: define the required cohorts as exactly those five, one cohort per dimension, total five.",
+      "total_required_cohorts": 5,
+      "required_cohorts": [
+        {
+          "id": "fixed",
+          "dimension": "fixed-field",
+          "native_coverage": "UNKNOWN_NOT_INSPECTED"
+        },
+        {
+          "id": "narrative",
+          "dimension": "narrative",
+          "native_coverage": "UNKNOWN_NOT_INSPECTED"
+        },
+        {
+          "id": "grid",
+          "dimension": "positional-grid",
+          "native_coverage": "UNKNOWN_NOT_INSPECTED"
+        },
+        {
+          "id": "code",
+          "dimension": "code/hook/capacity",
+          "native_coverage": "UNKNOWN_NOT_INSPECTED"
+        },
+        {
+          "id": "image",
+          "dimension": "image-state",
+          "native_coverage": "UNKNOWN_NOT_INSPECTED"
+        }
+      ],
       "source_refs": [
         "broader_native_contract",
         "comparison_family_scope",
@@ -439,8 +470,18 @@
         "code",
         "image"
       ],
-      "qualification": "Fixed-field, narrative, positional-grid, code/hook/capacity and image-state are accepted comparison dimensions, not an exhaustive native cohort count. The selected saved-report members are only examples. No additional native cohort IDs, total denominator or coverage target is invented.",
-      "next_step": "Reconcile an explicit owner/source-approved broader-cohort list before claiming complete .06 coverage. Keep native installed/source/material/device, owner resource/retention/soak and one-owner handover gates held."
+      "qualification": "The owner fixed the denominator on 2026-12-01: exactly five required cohorts, one per accepted comparison dimension. This settles the cohort list and count only. Which scenario or observation row represents each cohort natively, and what counts as a pass for it, is not part of the decision and is not recorded here. No native cohort has been run or inspected. This entry supersedes the earlier statements in this inventory that the broader cohort list is unspecified or incomplete (the scope sentence, the inventory status and the top-level pending text predate the decision and are kept as written).",
+      "next_step": "Select one native member per cohort with the owner, run the five natively against the exact source, and keep native installed/source/material/device, resource and evidence-retention budgets and one-owner handover gates held until each is separately accepted.",
+      "history": [
+        {
+          "recorded_at": "2026-11-13T03:55:26.084576+00:00",
+          "superseded_on": "2026-12-01",
+          "status": "UNKNOWN_NOT_ENUMERATED_BY_CITED_SOURCE",
+          "inventory_complete": false,
+          "qualification": "Fixed-field, narrative, positional-grid, code/hook/capacity and image-state are accepted comparison dimensions, not an exhaustive native cohort count. The selected saved-report members are only examples. No additional native cohort IDs, total denominator or coverage target is invented.",
+          "next_step": "Reconcile an explicit owner/source-approved broader-cohort list before claiming complete .06 coverage. Keep native installed/source/material/device, owner resource/retention/soak and one-owner handover gates held."
+        }
+      ]
     },
     "limits": [
       "Static files and current selected fixture declarations only; retained previous offline test acceptance is referenced, no tests or native scenarios were rerun.",
