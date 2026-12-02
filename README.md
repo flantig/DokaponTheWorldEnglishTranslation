@@ -3,6 +3,11 @@
 English translation data and translated image assets for the PlayStation 2 game
 Dokapon the World.
 
+Please support Sting's official releases of Dokapon including: [Dokapon Kingdom: Connect](https://store.steampowered.com/app/2338140/Dokapon_Kingdom_Connect/), [DOKAPON! Sword of Fury](https://store.steampowered.com/app/3077020/DOKAPON_Sword_of_Fury/), and the upcoming [Dokapon Kingdom: Connect 2](https://store.steampowered.com/app/5268930/Dokapon_Kingdom_Connect_2/).
+
+The translated textures contain original game artwork; rights to that artwork
+and the game remain with their respective owners.
+
 - [Translation registry](registry/string-registry.json): 5,544 source/translation
   records, with implementation notes and verification status.
 - [Terminology glossary](registry/glossary.json): shared names and terminology.
@@ -13,35 +18,60 @@ Dokapon the World.
 
 I used a handful of llms (Claude, Codex, Deepseek, Kimi, etc.), they all more or less hover around similar effectiveness for translation work. My recommendation for api models like Deepseek is to build a good harness before starting.
 
-## Snapshot status
+## Manual Testing Methodology
 
-This October 16, 2026 snapshot corresponds to translation build `817962e2`.
-The PNGs are exact decoded exports of the applied textures, including the latest
-Jankie rule card, Dokapon King Cup titles, revised commemorative caption,
-SURVIVE and NOT30 alignment, and Strike/Give Up battle diagrams.
+Automated checks guard the bytes that get written (guarded edits, the Go test
+suite, a whole-image comparison and text fit measurement), but a version only
+moves forward after I review it by hand.
 
-Applied or statically verified does not mean every line or screen has passed
-in-game review. The registry preserves each entry's actual status; the image
-manifest records incomplete native visual coverage. Some translation is baked
-into images rather than represented by a registry string.
+| Review | What I look at |
+|---|---|
+| Probe snapshots | The probe plays the story automatically in PCSX2 and saves a screenshot every few seconds. I go through those screenshots looking for text and layout problems. |
+| Mock-ups | Before a text or layout change is accepted, I review a mock-up and before and after images of the changed screen. |
+| Manual playthrough | I play the game by hand through chapter 3 before moving on to the next version. |
+| Player reports | Problems reported through [GitHub issues](https://github.com/flantig/DokaponTheWorldEnglishTranslation/issues) are followed up. |
 
-This is a data and artwork repository, not yet a standalone ISO patcher or a
-complete copy of the development workspace. Historical tool/document paths in
-registry notes and manifest provenance refer to that workspace and may not exist
-in this repository. Future translation changes require another deliberate sync;
-the local workspace is not automatically mirrored here.
+Passing these checks does not mean every line or screen has been reviewed
+in-game. Please report any problems you find.
 
-## Included and excluded files
+## Updated image assets
 
-Only the current registry, glossary, applied translated PNGs and their inventory
-are included. Unapplied font experiments, superseded image comparisons, custom
-character artwork, probe screenshots and emulator files are excluded.
+The original artwork is largely preserved, with image edits mainly covering
+text that the game stores directly inside graphics. The 224 translated PNGs are
+in [images/](images/), grouped by folder in the [image README](images/README.md).
 
-No game disc images, executables, save data or BIOS files are distributed.
-The translated textures contain original game artwork; rights to that artwork
-and the game remain with their respective owners.
+Updated image assets include:
+
+- Tutorial and help screens.
+- Minigame instructions and rule cards.
+- Event explainers and battle diagrams.
+- Location nameplates and dungeon banners.
+- Menu labels, calendar notices, and other interface text.
+- Text within selected title and minigame graphics.
 
 
 ## Go migration tooling
 
-The reusable [Go toolkit](tools/go/README.md) has 10 of 14 core workflow families verified. This measures toolkit capabilities, not historical script retirement. Build instructions, contracts and verification evidence are in the toolkit documentation.
+The [Go toolkit](tools/go/README.md) replaces the older patch scripts. 14 of
+its 15 tool families are done; details are in the toolkit documentation.
+
+| Name of Tool | What it does | Done |
+|---|---|:---:|
+| Guarded patching | Writes edits to a new image only when the original bytes and source hash match. | ✅ |
+| Text codec | Encodes and decodes the game's text format. | ✅ |
+| Text fitting and layout | Measures text against its box and wraps or flags lines that do not fit. | ✅ |
+| Instruction and reference inspection | Finds and checks the code and pointers that refer to each string. | ✅ |
+| Image allocation and capacity | Plans where longer text goes in the image and checks the space available. | ✅ |
+| Registry authoring and import | Adds and updates translations in the registry. | ✅ |
+| Registry versus installed content | Compares the registry with the text actually in a built image. | ✅ |
+| Snapshot and restore | Saves hashed copies of working files and restores them with verification. | ✅ |
+| Reports and exports | Produces read-only reports and exports from the registry and image. | ✅ |
+| Patch composition | Combines separate recipes into one staged build. | ✅ |
+| Texture and font-atlas codec | Converts game textures and the font atlas to and from PNG. | ✅ |
+| ISO/CMB asset placement | Replaces files in the ISO and members of its CMB archives. | ✅ |
+| Raster and text rendering | Renders English text into image artwork. | ✅ |
+| Specifications, previews and inventory | Builds asset specifications, preview sheets and the texture inventory. | ✅ |
+| Probe orchestration and evidence | Runs automated playthroughs in PCSX2 and records what they capture. | ❌ |
+
+Building needs your own copy of the original game image and a glyph map file.
+Neither is distributed here.
