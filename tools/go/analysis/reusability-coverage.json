@@ -2034,7 +2034,7 @@
       "json": "analysis/image-layout-family-assessment.json",
       "json_sha256": "44450c6e42340fdf386357a3d21bf6268a818ddffe6d426fa2144e92a0ea2332",
       "root_proof": "evidence/image-layout-f173-ownership-rederivation.json",
-      "root_decision": "Promoted by owner decisions of 2026-12-01 after two independent assessments, the gap closure in commits 9944bbe and 7fcb6f5, a fresh independent re-review and the amended image_layout.05 wording. Five credited rows; image_layout.06 stays a zero-credit reviewed disposition. No criterion count change."
+      "root_decision": "Promoted by owner decisions of 2026-12-01 after two independent assessments, the gap closure in commits bc134df and ec18f3d, a fresh independent re-review and the amended image_layout.05 wording. Five credited rows; image_layout.06 stays a zero-credit reviewed disposition. No criterion count change."
     }
   ],
   "latest_progress_increment": {
@@ -4021,7 +4021,7 @@
   },
   "latest_shared_save_offline_increment": {
     "at": "2026-11-23T00:51:48.930Z",
-    "base_commit": "764482ef8524860d35fff1cfa8676671f3dae0e0",
+    "base_commit": "89836bfead2eef2894eabff1277dec48d4f64c20",
     "proof": "evidence/probe-records-proof.json",
     "assessment": "evidence/probe-records-proof.json#shared_save_offline_assessment",
     "proof_sha256": "108249b108ac9e0e2017a73e158f8a603a49688aca88e132bd746a03854102fe",
@@ -4041,14 +4041,14 @@
     "family_credit": 0,
     "coverage_unchanged": "85/90, probe2/6,13/15Full; no full410 or broader accounting claim",
     "historical_sampler_proof_at_base": {
-      "commit": "764482ef8524860d35fff1cfa8676671f3dae0e0",
+      "commit": "89836bfead2eef2894eabff1277dec48d4f64c20",
       "path": "tools/go/evidence/probe-records-proof.json",
       "sha256": "8df822318ac10ddc1594307220d8a5ff58bed084244f5edf8c53d7a7c9cbc66a"
     }
   },
   "previous_current_progress_before_windows_scope": {
     "at": "2026-11-23T01:16:29Z",
-    "source_commit": "76dd248e1f64c50c5683667bfe7b80324502c916",
+    "source_commit": "61927222808aad53292e8fe62f2c3a435f341564",
     "verified_progress": "85/90criteria94.44%;13/15Full86.67%;probe2/6offlinesavedrecords/reports. Fourprobeplusretiredimage.06uncredited;no runtimehandover.",
     "granular_roadmap": {
       "at": "2026-11-13T23:09:57Z",

@@ -1159,7 +1159,7 @@
       "v1": "108155781ab2d255878742057a7df409a7a1af38d5c4b21448db97aa21f26255",
       "v2": "31bd0bb1bf97242a3b356f7846e07e046171dc08351ac8a73c02d8f27ca9ee9f",
       "v3": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",
-      "note_2026_12_01": "After native run X178t, commit 7fcb6f5 added two read-only loader seek words to testdata/probe-capacity.json (v3) and the two seek sites to profiles/probe/observations.json (sha256 81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc). v1 and v2 stay as dated history. The X178t run and its evidence predate the change and are unaffected by it."
+      "note_2026_12_01": "After native run X178t, commit ec18f3d added two read-only loader seek words to testdata/probe-capacity.json (v3) and the two seek sites to profiles/probe/observations.json (sha256 81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc). v1 and v2 stay as dated history. The X178t run and its evidence predate the change and are unaffected by it."
     },
     "contract": "Strict lifecycle-only stream_capacity_observation reuses inspect for the actual initialized ISO artifact without consumer or patch claims. It admits only its exact read-only profile; plan/verifySource/patchCopy and public CLI write paths reject it, while ordinary initialized consumer-range gates remain unchanged. Source/hash qualification remains caller duty. Thirteen acquired scalar words independently derive loader bytes and translation minimum; no Expected substitution. BlobUsed and aligned BlobCursor derive from the inspected resident bytes and the same cursor now serves append planning.",
     "measurements": {
@@ -1336,7 +1336,7 @@
     "public_projection": {
       "owned_paths": 9,
       "exact": true,
-      "preserve_test_baseline": "b77b113d6c046f89a19cc3a073ff81002e0e3b0e",
+      "preserve_test_baseline": "aace344f79549f3a643bb39eed00919488bfca94",
       "patch_test_main_readme_not_changed": true
     },
     "limits": [
@@ -1457,7 +1457,7 @@
       "lifecycle": "PASS72.835s corrected exact ^TestProbeLifecycle$/^baseline$, retained lifecycle-corrected.log",
       "core": "build/vet PASS",
       "nativefonts": "build/vet PASS",
-      "fixture_preservation": "Independent byte-prefix check confirms every original memory fixture byte before final root brace remains identical to publica71177e; only exit_cases appended. No old uint64 literal/golden changed.",
+      "fixture_preservation": "Independent byte-prefix check confirms every original memory fixture byte before final root brace remains identical to public85bbf55; only exit_cases appended. No old uint64 literal/golden changed.",
       "failure_history": "Initial fixture JSON reserialization rounded uint64 literals and failed existing golden before new cases. Restored exact original fixture text. Subsequent baseline FAIL71.009s exposed an existing timing witness:10connections*500ms onlyguarantees5s against6s assertion. The independent reviewer reviewed700ms delay, now7s aggregate,<1s perconnection,<10s UI;6s threshold/verify-human/continued assertions retained.",
       "failure_receipt": "/var/tmp/dokapon-exit-boundary/failed-check-history.json",
       "elapsed_witness_correction": "Only existing TestProbeLifecycleChild delay500ms→700ms. No production timeout/budget altered."
@@ -1741,7 +1741,7 @@
     "epoch": 5,
     "command": "/tmp/dokapon-c04-cap-lCUKZK/control/probe-lifecycle -probe-lifecycle /tmp/dokapon-c04-cap-lCUKZK/lifecycle-profile.final.json",
     "binary": {
-      "revision": "04585f0c31e0e250628439271e16bb8f07a13378",
+      "revision": "d02a05492345060ac43fed3a53a086d08c55386d",
       "sha256": "3ba9d03ace6fcfae1acbfafa44b89ec3bd9807d9eaf2a9568cfe280e1116c1e4",
       "build": "nativex11, vcs.modified=false"
     },
@@ -1800,7 +1800,7 @@
     "date": "2026-11-30",
     "scope": "Read-only saved-evidence consumer on retained native inputs. Live acquisition race, checkpoint linkage, stall/partial and capacity behavior remain separate. Milestone credit stays zero.",
     "controller": {
-      "revision": "b6a92e01a0af4cf1bbb5b795d68519689c8f1e64",
+      "revision": "23a6f7ac9ba4a52837d3a16e3caafd3d4790dfec",
       "modified": false,
       "build_tag": "nativex11",
       "sha256": "bde94e5fa1a3e3c534f74258ecda395f16b85935e4da6b23a709c139eaca1873"
@@ -1972,7 +1972,7 @@
       "reportProbeEvidence"
     ],
     "source": {
-      "base": "ab12e0f52ecd842a0d50070ccbbcc2d6260d53f7",
+      "base": "f2ce88c1453ae81a782ef53d95333938565b85c8",
       "lifecycle_sha256": "1509e5e25e206cdc9361ce643aeaf4d0c379f8240b154a8978e1c424601465d6",
       "actions_sha256": "a99612b7f15e54be2d64b2d6319493649e1f65faee61a0310698a294a6b5e4e5",
       "lifecycle_test_sha256": "76c0efdb28cee9eec9822b1f0a9509b62e09171f206226155f1ad5d04a62da4e"
@@ -2424,11 +2424,11 @@
       "probe": "2/6",
       "full_families": "13/15"
     },
-    "source_pins_scope": "Current PUBLIC projection only; private review route/files, reconciliation fields and other overlays are excluded Those recorded sampler pins belong to published commit 764482ef8524860d35fff1cfa8676671f3dae0e0; later shared-save member pins are assessed separately."
+    "source_pins_scope": "Current PUBLIC projection only; private review route/files, reconciliation fields and other overlays are excluded Those recorded sampler pins belong to published commit 89836bfead2eef2894eabff1277dec48d4f64c20; later shared-save member pins are assessed separately."
   },
   "shared_save_offline_assessment": {
     "at": "2026-11-23T00:51:48.930Z",
-    "base_commit": "764482ef8524860d35fff1cfa8676671f3dae0e0",
+    "base_commit": "89836bfead2eef2894eabff1277dec48d4f64c20",
     "scope": "Platform-neutral save-dialog decisions, verified on controlled Linux fixtures and saved observations only",
     "source_pins": {
       "probe_ui.go": "aac3f88d1067e3c89700f1100efab036a0b54c23f1409a97f10a149576407a11",
@@ -2526,7 +2526,7 @@
     "at": "2026-11-23T04:10:31Z",
     "status": "CONTROLLED_LINUX_SOFTWARE_VERIFIED_ZERO_CREDIT",
     "scope": "Final owned-epoch/gap health and existing bounded terminal-refusal transaction tests; no cross-call pending state/type/argument/retry framework",
-    "base_commit": "0d9bac2e59d106499ea6d37dac0fa7a3a6a1fc45",
+    "base_commit": "837080783b6c516be9a506cf62911b06e71cab97",
     "source_pins": {
       "docs/probe-records.md": "ea51caca0744c4e291777713e466b8cbb6a1bf26ac6644d0f6e50285da09ecc0",
       "probe_lifecycle.go": "039ba1d829a4999dc263d27483d27b2abd35b4ef42e2f30bbb0f1d11a7dc3406",
@@ -2636,7 +2636,7 @@
       "session": "native04-f2next-tnnCVV",
       "epoch": 5,
       "invocations": 1,
-      "published_commit": "6d3af5280b6dc3dd6a0fc4cfb48c5a99d219921d",
+      "published_commit": "2ad80546c1ede870584a6d08ef83a4033c96103f",
       "binary_sha256": "c67cb4230feb2f8b144d1d34ac0aa6476df0c12e8e4d67277cf0af967fe9aa53",
       "binary_build": "go build -tags nativex11 from a clean worktree at the published commit, go1.26.6; hash reproduced by an auditor from that commit",
       "report": "Exit 0, empty stderr, status COMPLETED. Requests 66901-resume, 66902-load-saved, 66903-scenario and 66904-stop all COMPLETED.",
@@ -2725,8 +2725,8 @@
     "card_parse": {
       "tool": "registry-patch --probe-card-before <image> --probe-card-after <image> (probe_card.go, read-only; inputs are the two card image files only)",
       "tool_commits": [
-        "2ea1ca94bcb8222b38cfdd1cd80fbad8556652f1",
-        "fc568e8ce9b22c776044061ed977bc28cf738ffd"
+        "e454bbf396e90d5a8e32357e3f7e1bb275803e2e",
+        "d35431a6aad4b36b0885a94a8e74ab4d76ac7c6b"
       ],
       "tool_binary_sha256": "51ef19797ef90cee9a0312ef33054e8b06a1214f05fb215056eccecfdd477139",
       "focused_gate_on_credit_branch": "TestCardDirectory PASS; go vet PASS; gofmt clean; core and nativefonts builds PASS (outputs outside the tree)",
@@ -2749,7 +2749,7 @@
       {
         "run": "X178r",
         "session": "native04-f2next-EaKxZF",
-        "controller_commit": "488722036bccadb727c8074bcfdec14a22600348",
+        "controller_commit": "7bc9c92e68106eda3b30e25ba45f120eced20f83",
         "outcome": "INCOMPLETE; 66703-scenario UNKNOWN with reason \"unrecognized source card prompt\" on the Savecomplete phase",
         "result_md": "../x178r/RESULT.md",
         "result_md_sha256": "a417b83fe227d4b7730930b367d4bab20f1e083f54872214fee87c992f89d611"
@@ -2757,7 +2757,7 @@
       {
         "run": "X178s",
         "session": "native04-f2next-DkU1W8",
-        "controller_commit": "f97b18e78cd89a5ccee57be73cc3e5a944ebe276",
+        "controller_commit": "a44ae7ef86fe40625b54cc155d5da402cc361cfe",
         "outcome": "INCOMPLETE; 66803-scenario UNKNOWN with reason \"source scenario deadline expired\"; one Savecomplete press was insufficient",
         "result_md": "../x178s/RESULT.md",
         "result_md_sha256": "f08902f7d0ab374311d5141d0381505a971cea9bc06c58eb4408132f7bf6122d"
@@ -2781,12 +2781,12 @@
         "clause": "Partial file preserved or refused (synthetic peer writers)",
         "location": "/home/franklinl/Documents/Dokapon World Mod/tools/go/.goal/n04/generated/c04writer-DzZgZQ-evidence.tar.gz",
         "sha256": "b5f11d16f7236e1832007200b4f16c68eb305efb7170c6e41688f1303a0885e8",
-        "disposition": "already durable; the working directory /tmp/dokapon-c04-writer-DzZgZQ was also copied to supporting/dokapon-c04-writer-DzZgZQ/ (50 files, its clean clone at 0d369dd6c41f5ebbf527c720d925faecd16636e7 excluded because that commit is an ancestor of main)"
+        "disposition": "already durable; the working directory /tmp/dokapon-c04-writer-DzZgZQ was also copied to supporting/dokapon-c04-writer-DzZgZQ/ (50 files, its clean clone at afc4155532f971d3cc0576c2ade461cd56fc704e excluded because that commit is an ancestor of main)"
       },
       {
         "clause": "Cross-session and race refusal (two-session acquisition tests, synthetic peer)",
         "location": "/tmp/dokapon-acq-sessions-l3wySP",
-        "disposition": "copied to supporting/dokapon-acq-sessions-l3wySP/ (7 log files; its clean clone at 90b1dcd8b66b8bad8e8e2901a376622296bc2bb6 excluded because that commit is an ancestor of main and holds the cited probe_records_test.go)"
+        "disposition": "copied to supporting/dokapon-acq-sessions-l3wySP/ (7 log files; its clean clone at 157cc0c964e9233f5df357830d630c30699f6624 excluded because that commit is an ancestor of main and holds the cited probe_records_test.go)"
       },
       {
         "clause": "Cross-session saved native consumer cases and one-frame run working directory",
@@ -2803,7 +2803,7 @@
       {
         "clause": "Historical A52 held packet (not relied on for credit)",
         "location": "/tmp/dokapon-a52-native-20261130-packet",
-        "disposition": "copied to supporting/dokapon-a52-native-20261130-packet/ (7 files; the X authority cookie excluded). The A52 source clone /tmp/dokapon-a52b-CkoUH7 was not copied: clean clone at d6b2b436b63f90aed86c6b08580ad9d9c8979dfb, an ancestor of main."
+        "disposition": "copied to supporting/dokapon-a52-native-20261130-packet/ (7 files; the X authority cookie excluded). The A52 source clone /tmp/dokapon-a52b-CkoUH7 was not copied: clean clone at 447cc497e4b5057c90847e36ec225f7d8dd19bd1, an ancestor of main."
       }
     ],
     "owner_decisions": {

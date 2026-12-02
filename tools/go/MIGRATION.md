@@ -782,7 +782,7 @@ native Go remains 215,288 B. Six production functions were removed, none added.
 The [exploratory-executor checkpoint](evidence/exploratory-executors-retirement-checkpoint.json)
 records four more reference-only historical paths: the blocked charcreate-c pass
 and three completed exploratory integrations. Their exact originals remain at
-Git `a55731d`; the three historical 624/344/933-entry ledgers and later
+Git `7e2080e`; the three historical 624/344/933-entry ledgers and later
 trampoline builder remain available. The old executors now refuse through the
 established shared gate. No new Go patch capability, current-image equivalence
 or gameplay result follows from this disposition. The full Python regression
@@ -840,7 +840,7 @@ The existing legacy launcher marks these paths reference-only. Their existing
 `main` entry points also refuse unconditionally, including direct execution or a
 missing launcher disposition. No alternate authoring engine or apply redirect was
 added. Full original source remains in Git commit
-`a55731d544b10fbf2d97945d5399a7529c0883cc` at the same three `tools/*.py` paths;
+`7e2080e95e57bfa79de8f819a4cf21b60761aa69` at the same three `tools/*.py` paths;
 `git show COMMIT:PATH` retrieves it. Historical ledgers and the frozen 410-path
 inventory are preserved.
 
@@ -912,7 +912,7 @@ curse-target player name. It must not become a numeric debt contract.
 The pen0 pass also reverifies seven earlier holdouts and checks shared LUI sites
 across the registry. Those checks, control domains, native/window geometry,
 metadata/report duties and unknown computed callers remain explicitly unresolved.
-Original sources remain byte-exact at Git a55731d5, at their original paths;
+Original sources remain byte-exact at Git 7e2080e9, at their original paths;
 canonical revisions and reference corrections remain authoritative.
 
 [Equal-population accounting](analysis/fixed-replay-retirement-accounting.json)
@@ -1471,7 +1471,7 @@ executor and the old positional encoder body after the shared Go byte contract w
 verified. The existing Python helper keeps its signature and gives a clear
 reference-only error; the legacy command refuses before I/O. Four live verification
 scripts still need the decoder/run finder, whose executable behavior is unchanged.
-Original authoring sources remain in Git a55731d5. Historical orchestration, registry
+Original authoring sources remain in Git 7e2080e9. Historical orchestration, registry
 writeback and report duties remain outstanding; no full-path credit was added.
 
 Full Python: 8,722 passed and the identical 69 baseline failures across 8,791 tests,

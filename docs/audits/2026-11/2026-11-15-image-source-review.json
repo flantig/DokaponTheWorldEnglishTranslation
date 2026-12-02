@@ -3,7 +3,7 @@
   "audit_date": "2026-11-15",
   "scope": "All 224 published PNGs, source provenance and bounded visual review. This report records findings without replacing artwork or granting new approval.",
   "baseline": {
-    "commit": "36dc26c70de73280530f4cc19ec2902af153cab9",
+    "commit": "08ff886d014321ef87a849fce61fa4909cbc77eb",
     "manifest": "images/manifest.json",
     "manifest_sha256": "f9fda700afb39dbc271436d95a60811a5ca8ac9c5edb98dba257cc28230eddb1",
     "join_key": "file; dimensions, PNG/pixel/palette hashes and physical source identity remain authoritative in the manifest"

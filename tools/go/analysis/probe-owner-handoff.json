@@ -37,57 +37,57 @@
       {
         "sha256": "6a1f637781b9323171a287dcbc70c5e7276cb977438df09cbf351d4d85a0f93a",
         "file": "analysis/probe-family-contract-v2.json",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "47882304d2ec7096a97941e129e6009917d65e163df31d32550ff01f12789fed",
         "file": "profiles/probe/scenarios.json",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "77e8bce6761fadf402a6edc86c15028e32a7b813e54eab54e5cde1dc2f05950d",
         "file": "testdata/probe-scenario.json",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "2df72b888128fc9be40d1bb65cb814076f0c725226e571d45896a467ee88d5d1",
         "file": "testdata/probe-sequence.json",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "e3532f5b76e7c2745ef073215ea1917dfe809afe7deccc2d56d47629923ae990",
         "file": "testdata/probe-evidence.json",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "845f46674eb73edf3d6d0afc6aa39b56e87cecdb06514c48d9c8ccdb9939a03c",
         "file": "testdata/probe-paired.json",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "57ecbf9712f3213c44ace2a1e57c39fea04bd9b51ffd86a07f88a49098e884ec",
         "file": "probe_sequence.go",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "033af70f144611e0eb491fce3837852e4f5ce23f362ca77389c8e5825069d935",
         "file": "probe_evidence.go",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "cf778543d9893c1bfd7a67a84ccf5a2f5b2abb78fff8f1c2f3dba20b831c3fa6",
         "file": "probe_records_test.go",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "298e51e4d555e64399485c47dd5fac520b7bb147b4ffb270ef1305f39a0ecdae",
         "file": "probe_lifecycle_test.go",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "b6e097b05562a10a4f01a0b4608851a7667eab71a85bb9d9d739ab27d6df36d6",
         "file": "evidence/probe-records-proof.json",
-        "context": "published-a71177e4a56d14c6e6a6d6afc61981de3385bf56"
+        "context": "published-85bbf55f4e48ed3ba64e6768c571468e47cde255"
       },
       {
         "sha256": "4c95d843548a34cbd3d8c5727f31e186a524e0d5daa771c1b5df20c44a8a31b0",
@@ -493,7 +493,7 @@
     "milestone_credit": 0,
     "family_credit": 0,
     "source_context": {
-      "published_commit": "a71177e4a56d14c6e6a6d6afc61981de3385bf56",
+      "published_commit": "85bbf55f4e48ed3ba64e6768c571468e47cde255",
       "note": "Toolkit contracts, recipes, fixtures and source/test citations bind the published snapshot. Later private exit-fact/Flatpak source is excluded. The approved feature document is a separately pinned development source, not runtime evidence."
     }
   }

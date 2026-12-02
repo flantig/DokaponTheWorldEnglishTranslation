@@ -31,9 +31,9 @@
     "previous_credit": 1,
     "previous_record": {
       "path": "analysis/migration-roadmap.json",
-      "commit": "a0b8273a08959fa143e48e873594a2daefb2a032",
+      "commit": "438754b87cc9d8b3feba3a50a7f80c7d6ac752ad",
       "milestone_id": "image_layout.05",
-      "meaning": "The exact previous requirement, status, credit, evidence list and detail stood in the roadmap at this commit. Commit 0581411 replaced them with the applied row below."
+      "meaning": "The exact previous requirement, status, credit, evidence list and detail stood in the roadmap at this commit. Commit d200e2a replaced them with the applied row below."
     },
     "new_requirement": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",
     "status": "proven",
@@ -100,8 +100,8 @@
     "That the lost review can be recovered"
   ],
   "applied_roadmap_row": {
-    "applied_by_commit": "0581411",
-    "apply_with": "Applied to analysis/migration-roadmap.json by commit 0581411. The detail wording was then corrected from \"zero and unreferenced\" to \"zero, with no reference found\" by the fix commit that follows it.",
+    "applied_by_commit": "d200e2a",
+    "apply_with": "Applied to analysis/migration-roadmap.json by commit d200e2a. The detail wording was then corrected from \"zero and unreferenced\" to \"zero, with no reference found\" by the fix commit that follows it.",
     "row": {
       "id": "image_layout.05",
       "requirement": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",

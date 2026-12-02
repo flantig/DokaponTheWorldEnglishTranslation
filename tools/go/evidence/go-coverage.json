@@ -296,7 +296,7 @@
       ],
       "legacy_run": "reference-only",
       "retired_execution": "Fixed 2026-09-09 authoring replay only; all69original candidates already patched,17canonicalwordings superseded. Direct dated main and existing generic legacy gate refuse; canonical registry remains sole wording source. No arbitrary reauthoring or broader consumer proof.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_item_village_event_messages_2026-09-09.py"
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_item_village_event_messages_2026-09-09.py"
     },
     "tools/migrate_board_event_ui_labels_2026-09-09.py": {
       "status": "reviewed completed/superseded historical workflow; execution retired",
@@ -304,7 +304,7 @@
       "coverage": "No full Go migration credit; original native consumer/domain/reference/geometry and other duties remain outstanding.",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed 2026-09-09 authoring replay only; all69original candidates already patched,17canonicalwordings superseded. Direct dated main and existing generic legacy gate refuse; canonical registry remains sole wording source. No arbitrary reauthoring or broader consumer proof.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_board_event_ui_labels_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_board_event_ui_labels_2026-09-09.py",
       "evidence": [
         "evidence/stale-authoring-retirement-checkpoint.json",
         "analysis/pattern-crawl-text_binary.json"
@@ -325,7 +325,7 @@
       "coverage": "No full Go migration credit; original native consumer/domain/reference/geometry and other duties remain outstanding.",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed 2026-09-09 authoring replay only; all69original candidates already patched,17canonicalwordings superseded. Direct dated main and existing generic legacy gate refuse; canonical registry remains sole wording source. No arbitrary reauthoring or broader consumer proof.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_village_chief_event_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_village_chief_event_2026-09-09.py",
       "evidence": [
         "evidence/stale-authoring-retirement-checkpoint.json",
         "analysis/pattern-crawl-iso_registry_reports.json"
@@ -344,7 +344,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed dated executor only:129 authoring IDs,12 writebacks,45 heldback-note duties. Canonical revisions/reference corrections and one superseded F104 note remain authoritative.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_board_event_battle_status_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_board_event_battle_status_2026-09-09.py",
       "evidence": [
         "evidence/fixed-authoring-batch-retirement-checkpoint.json"
       ]
@@ -353,7 +353,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed dated executor only:26 preflight authors plus6 later-selected writebacks; current canonical revisions and one reference correction remain authoritative.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_no_markup_yet_batch_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_no_markup_yet_batch_2026-09-09.py",
       "evidence": [
         "evidence/fixed-authoring-batch-retirement-checkpoint.json"
       ]
@@ -362,7 +362,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed dated executor only:32 authors plus2 taller-window holdouts. Later canonical metadata does not establish native window/height proof.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_no_markup_yet_batch2_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_no_markup_yet_batch2_2026-09-09.py",
       "evidence": [
         "evidence/fixed-authoring-batch-retirement-checkpoint.json"
       ]
@@ -371,7 +371,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed stale executor only:15authors and3odd-highlight holdback notes; canonical wording revisions and later holdout decisions remain authoritative.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_battle_status_messages_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_battle_status_messages_2026-09-09.py",
       "evidence": [
         "evidence/fixed-replay-retirement-checkpoint.json"
       ]
@@ -380,7 +380,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed stale executor only:9pen0 authors,1window holdback and7reverify-only IDs. Whole-registry shared-LUI guard, control domains and native geometry remain unresolved.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_battle_status_messages3_pen0_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_battle_status_messages3_pen0_2026-09-09.py",
       "evidence": [
         "evidence/fixed-replay-retirement-checkpoint.json"
       ]
@@ -389,7 +389,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Superseded fixed proposal only:3odd-highlight authors; historical ledger is dry_run=true, not proof of application. Later no-markup-batch2 wording/notes remain authoritative.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_odd_hl_count_fix_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_odd_hl_count_fix_2026-09-09.py",
       "evidence": [
         "evidence/fixed-replay-retirement-checkpoint.json"
       ]
@@ -398,7 +398,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed stale executor only:3plain migrations and8writebacks. Current dynamic drafted predicate matches0, not the historical11; no native pointer/geometry credit.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_vocab_regions_cities_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_vocab_regions_cities_2026-09-09.py",
       "evidence": [
         "evidence/fixed-replay-retirement-checkpoint.json"
       ]
@@ -407,7 +407,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed stale executor only:14authors,4specific correction notes and conditional excluded0x4595f0 note. PARAM8800 at0x459800 is a player name, not a numeric debt amount.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_prologue_flagged_2026-09-08.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_prologue_flagged_2026-09-08.py",
       "evidence": [
         "evidence/fixed-replay-retirement-checkpoint.json"
       ]
@@ -416,7 +416,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Obsolete replay before remediation: two targets and one JP-only duty. Later 07f restores payloads; historical ledgers show Weak reusing the old intro slot. Current wording and the later 07e JP fix remain authoritative.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_charcreate_gap_2026-09-07d.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_charcreate_gap_2026-09-07d.py",
       "evidence": [
         "evidence/seven-replay-retirement-checkpoint.json"
       ]
@@ -425,7 +425,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed remediation replay: two targets overlap 07d. Historical evidence records 180 restored bytes at fresh slots after a collision during a whole-blob rebuild. There is no initial drafted guard; current native safety is unproved.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_charcreate_gap_2026-09-07f_remediation.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_charcreate_gap_2026-09-07f_remediation.py",
       "evidence": [
         "evidence/seven-replay-retirement-checkpoint.json"
       ]
@@ -434,7 +434,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed replay: two highlight authors, two positional authors, and four migrations with multiple reference sites. Notation and notes are retained; broader encoder, reference, metadata and report contracts remain open.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_openquestions_2026-09-08.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_openquestions_2026-09-08.py",
       "evidence": [
         "evidence/seven-replay-retirement-checkpoint.json"
       ]
@@ -443,7 +443,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed replay: nine prologue notation updates and twelve shifted metadata duties. The shifted rows never rewrote English; native shift, prologue and control-flow contracts remain open.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_prologue_and_shifted_2026-09-08.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_prologue_and_shifted_2026-09-08.py",
       "evidence": [
         "evidence/seven-replay-retirement-checkpoint.json"
       ]
@@ -452,7 +452,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed replay: 17 migrations, 11 writebacks, and two held-back notes. Later restoration of the live 0x47e770 fall-through supersedes the original claim that its site was dead.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_singleton_stragglers_shop_church_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_singleton_stragglers_shop_church_2026-09-09.py",
       "evidence": [
         "evidence/seven-replay-retirement-checkpoint.json"
       ]
@@ -461,7 +461,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed replay: 11 migrations, 16 clean writebacks, one English correction, one asymmetric writeback, and one held-back note. The historical 0x2c0a54 site was later corrected to 0x2c0a50; its current functional connection is unproved here. Later centering remains authoritative.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_vocab_status_memory_card_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_vocab_status_memory_card_2026-09-09.py",
       "evidence": [
         "evidence/seven-replay-retirement-checkpoint.json"
       ]
@@ -470,7 +470,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed replay: 31 migrations, three writebacks, and 40 held-back notes across 74 IDs. This pass did not apply the held-back proposals. Pixel, control, title, alias and native contracts remain open.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_weekly_bonus_battle_dark_prank_worldevent_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_weekly_bonus_battle_dark_prank_worldevent_2026-09-09.py",
       "evidence": [
         "evidence/seven-replay-retirement-checkpoint.json"
       ]
@@ -479,7 +479,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed replay: 28 authors, 11 writebacks and three holds. Old47e262 was corrected to47e2c0; the PARAM8 and whole-registry shared-LUI duties remain open. Retirement does not certify those consumers.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_item_village_event_messages2_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_item_village_event_messages2_2026-09-09.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -488,7 +488,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed mixed pass: 30 duties include payloads, writebacks, held notes and five terrain metadata rows. Old534c76 was corrected to534c80. Anomaly534cba remains drafted; its root cause and five sibling flows are unresolved. Missing historical report citation is not replaced by a runtime claim.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_prologue_eventnotif_castle_nameplate_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_prologue_eventnotif_castle_nameplate_2026-09-09.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -497,7 +497,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed replay: 14 plain migrations, six writebacks and held535938. The held entry remains drafted with unknown/no refs; no translation or application credit. Historical pointer overrides and later Give false-TIFF correction remain separate facts.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_vocab_shop_verbs_misc_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_vocab_shop_verbs_misc_2026-09-09.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -506,7 +506,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed charcreate follow-up: one authored target and two historical collision warnings. Name-echo geometry, current native consumers, full-blob preservation, loader and report obligations remain open; historical collision warnings are not current-image diagnoses.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_charcreate_gap_2026-09-07e.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_charcreate_gap_2026-09-07e.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -515,7 +515,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed markup pass: 124 clean and 14 highlight-wrap entries. Source writes machine fields only. Later Magic Ward relocation and three suffix-table in-place repairs are authoritative; no old English or landing is replayed. Native/global/layout/report duties remain open.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_markup_batch_2026-09-08.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_markup_batch_2026-09-08.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -524,7 +524,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed positional pass: 30 selected entries, 26 migrations and four held notes within that selection. Held proposals were later superseded by openquestions, not applied here. Current wrapping and twin-LUI correction are authoritative; controls/global aliases/native duties remain open.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_midcontent_markup_30_2026-09-08.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_midcontent_markup_30_2026-09-08.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -533,7 +533,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed settings-screen pass: two streams have independent absolute pen positions despite duplicated JP. Historical shortening and complete notes remain canonical; absolute position, font/pixel, consumer and report obligations are not supplied by ordinary wrapping.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_settings_screen_pen0_2026-09-08.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_settings_screen_pen0_2026-09-08.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -542,7 +542,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "Fixed settings-help rewording: nine entries, bounded historical row budgets and a replay guard. Current canonical wording/metadata are retained; actual popup geometry, opaque controls, complete consumer and report duties remain open.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/reword_settings_option_help_2026-09-08.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/reword_settings_option_help_2026-09-08.py",
       "evidence": [
         "evidence/fixed-history-retirement-checkpoint.json"
       ]
@@ -551,7 +551,7 @@
       "status": "not migrated to Go; responsibility/effects/guards/callers retained in referenced baseline",
       "legacy_run": "reference-only",
       "retired_execution": "One fixed Controls-screen authoring pass; current canonical wording/three refsites,126-byte ledger stream and full appended note preserved. The reviewed Go source14 template supports byte reconstruction and scoped references, not historical runtime/geometry/canonical-writeback/loader/report closure. Old4-byte alignment and unaligned0x4035024 landing are historical, not valid new Go16-byte output aliases.",
-      "source_history": "git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/migrate_controls_screen_pen0_2026-09-09.py",
+      "source_history": "git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/migrate_controls_screen_pen0_2026-09-09.py",
       "evidence": [
         "evidence/positional-labels-checkpoint.json",
         "evidence/ui-template-retirement-checkpoint.json"
@@ -567,7 +567,7 @@
         "evidence/reference-retirement-checkpoint.json"
       ],
       "callers": "458-file audited/bridge AST scan found no module imports; shared legacy gate plus direct stub must refuse before I/O. Dated report readers and report files remain unchanged. Unknown computed/manual/external callers remain unverified.",
-      "retained": "Exact original in Git a55731d544b10fbf2d97945d5399a7529c0883cc; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
+      "retained": "Exact original in Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
       "unverified": "No old console/full-report byte equivalence, automatic candidate authorization, livecanonical writeback, native liveness/CFG/exhaustiveness or full-path credit. Historical one-off prose/header/discrepancy findings remain source/report evidence, not new runtime claims."
     },
     "tools/discover_prologue_gap_refs.py": {
@@ -580,7 +580,7 @@
         "evidence/reference-retirement-checkpoint.json"
       ],
       "callers": "458-file audited/bridge AST scan found no module imports; shared legacy gate plus direct stub must refuse before I/O. Dated report readers and report files remain unchanged. Unknown computed/manual/external callers remain unverified.",
-      "retained": "Exact original in Git a55731d544b10fbf2d97945d5399a7529c0883cc; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
+      "retained": "Exact original in Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
       "unverified": "No old console/full-report byte equivalence, automatic candidate authorization, livecanonical writeback, native liveness/CFG/exhaustiveness or full-path credit. Historical one-off prose/header/discrepancy findings remain source/report evidence, not new runtime claims."
     },
     "tools/reconcile_battle_system_vocab_refs.py": {
@@ -593,7 +593,7 @@
         "evidence/reference-retirement-checkpoint.json"
       ],
       "callers": "458-file audited/bridge AST scan found no module imports; shared legacy gate plus direct stub must refuse before I/O. Dated report readers and report files remain unchanged. Unknown computed/manual/external callers remain unverified.",
-      "retained": "Exact original in Git a55731d544b10fbf2d97945d5399a7529c0883cc; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
+      "retained": "Exact original in Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
       "unverified": "No old console/full-report byte equivalence, automatic candidate authorization, livecanonical writeback, native liveness/CFG/exhaustiveness or full-path credit. Historical one-off prose/header/discrepancy findings remain source/report evidence, not new runtime claims."
     },
     "tools/reconcile_help_events_misc_labels_refs.py": {
@@ -606,7 +606,7 @@
         "evidence/reference-retirement-checkpoint.json"
       ],
       "callers": "458-file audited/bridge AST scan found no module imports; shared legacy gate plus direct stub must refuse before I/O. Dated report readers and report files remain unchanged. Unknown computed/manual/external callers remain unverified.",
-      "retained": "Exact original in Git a55731d544b10fbf2d97945d5399a7529c0883cc; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
+      "retained": "Exact original in Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69; historical dated report bytes retained for artifact readers. No report overwrite/regeneration.",
       "unverified": "No old console/full-report byte equivalence, automatic candidate authorization, livecanonical writeback, native liveness/CFG/exhaustiveness or full-path credit. Historical one-off prose/header/discrepancy findings remain source/report evidence, not new runtime claims."
     },
     "tools/fix_twin_lui_2026_09_30.py": {
@@ -684,55 +684,55 @@
       "status": "reviewed completed/superseded historical workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/menu2-retirement-proof.json",
-      "historical_disposition": "Eight exact current image sites match completed menu2 edits, except two streams now match dated F051 New Game successor; later F051 scratch/readback and current canonical entries retained. No native or whole-path Go replacement credit. Original executor is preserved at Git a55731d544b10fbf2d97945d5399a7529c0883cc."
+      "historical_disposition": "Eight exact current image sites match completed menu2 edits, except two streams now match dated F051 New Game successor; later F051 scratch/readback and current canonical entries retained. No native or whole-path Go replacement credit. Original executor is preserved at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69."
     },
     "tools/apply_cmdpending_flag_reset_fix.py": {
       "status": "reviewed completed/superseded historical workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/loader-retirement-proof.json",
-      "historical_disposition": "The cleanup injection remains installed, but its 16-byte flag-reset stub was superseded in place by the guarded StStop successor. Static current capture proves exact successor bytes; the dated target path and read-only --verify utility are retired with the old executor. Original source remains at Git a55731d544b10fbf2d97945d5399a7529c0883cc."
+      "historical_disposition": "The cleanup injection remains installed, but its 16-byte flag-reset stub was superseded in place by the guarded StStop successor. Static current capture proves exact successor bytes; the dated target path and read-only --verify utility are retired with the old executor. Original source remains at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69."
     },
     "tools/apply_cinematic2_ststop_fix.py": {
       "status": "reviewed completed/superseded historical workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/loader-retirement-proof.json",
-      "historical_disposition": "The current mapped-code capture contains the exact guarded StStop stub and 24-byte body with the reserved tail word zero. This is a completed historical write path, not a claim that the post-application hang is solved or that Go replaces the whole loader workflow. The dated target path and read-only --verify utility are retired; original source remains at Git a55731d544b10fbf2d97945d5399a7529c0883cc."
+      "historical_disposition": "The current mapped-code capture contains the exact guarded StStop stub and 24-byte body with the reserved tail word zero. This is a completed historical write path, not a claim that the post-application hang is solved or that Go replaces the whole loader workflow. The dated target path and read-only --verify utility are retired; original source remains at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69."
     },
     "tools/migrate_charcreate_gap_2026-09-07c.py": {
       "status": "reviewed historical workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/exploratory-executors-retirement-proof.json",
-      "historical_disposition": "The c pass was blocked before apply. Its dry run now checks stale original addresses; later e/f passes own the two current registry sites. No c ledger exists. Preserve the original at Git a55731d544b10fbf2d97945d5399a7529c0883cc and the later e/f evidence; this is no Go or full-path credit."
+      "historical_disposition": "The c pass was blocked before apply. Its dry run now checks stale original addresses; later e/f passes own the two current registry sites. No c ledger exists. Preserve the original at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69 and the later e/f evidence; this is no Go or full-path credit."
     },
     "tools/migrate_remaining_backlog_exploratory.py": {
       "status": "reviewed historical workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/exploratory-executors-retirement-proof.json",
-      "historical_disposition": "The completed exploratory run has a surviving 624-entry ledger. The old executor can write a disposable ISO unconditionally and its rerun can duplicate allocations. Preserve the ledger and original at Git a55731d544b10fbf2d97945d5399a7529c0883cc; no current image or Go equivalence is claimed."
+      "historical_disposition": "The completed exploratory run has a surviving 624-entry ledger. The old executor can write a disposable ISO unconditionally and its rerun can duplicate allocations. Preserve the ledger and original at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69; no current image or Go equivalence is claimed."
     },
     "tools/patch_maximal_coverage_exploratory.py": {
       "status": "reviewed historical workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/exploratory-executors-retirement-proof.json",
-      "historical_disposition": "The corrected exploratory direct patch has a surviving 344-record ledger. Its dry run can overwrite the disposable destination before the apply check; the ledger does not contain all written bytes. Preserve the ledger, bug history and original at Git a55731d544b10fbf2d97945d5399a7529c0883cc; no Go equivalence is claimed."
+      "historical_disposition": "The corrected exploratory direct patch has a surviving 344-record ledger. Its dry run can overwrite the disposable destination before the apply check; the ledger does not contain all written bytes. Preserve the ledger, bug history and original at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69; no Go equivalence is claimed."
     },
     "tools/migrate_final_maximal_exploratory.py": {
       "status": "reviewed historical workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/exploratory-executors-retirement-proof.json",
-      "historical_disposition": "The completed final exploratory pass has a surviving 933-entry ledger read by later tools. Preserve that ledger, the independent trampoline builder API, eight content-quality flags and the original at Git a55731d544b10fbf2d97945d5399a7529c0883cc. Only this executor is retired; no current image or Go equivalence is claimed."
+      "historical_disposition": "The completed final exploratory pass has a surviving 933-entry ledger read by later tools. Preserve that ledger, the independent trampoline builder API, eight content-quality flags and the original at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69. Only this executor is retired; no current image or Go equivalence is claimed."
     },
     "tools/bulk_stream_migrate_exploratory.py": {
       "status": "reviewed historical exploratory workflow; execution retired",
       "legacy_run": "reference-only",
       "contract": "evidence/bulk-stream-explorer-retirement-proof.json",
-      "historical_disposition": "The unreviewed 2026-09-04 bulk explorer wrote a disposable image, ledger and run log; its default rerun overwrites those artifacts and is not a production migration route. The exact original remains at Git a55731d544b10fbf2d97945d5399a7529c0883cc. Preserve the surviving ledger and log because later scripts cite them. The disposable image is absent. No Go, current-image, native-safety or whole-path migration credit is claimed."
+      "historical_disposition": "The unreviewed 2026-09-04 bulk explorer wrote a disposable image, ledger and run log; its default rerun overwrites those artifacts and is not a production migration route. The exact original remains at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69. Preserve the surviving ledger and log because later scripts cite them. The disposable image is absent. No Go, current-image, native-safety or whole-path migration credit is claimed."
     },
     "tools/patch_font_glyph.py": {
       "status": "reviewed completed historical executor; destructive entry point retired",
       "legacy_run": "reference-only",
       "contract": "evidence/font-executor-retirement-proof.json",
-      "historical_disposition": "The completed apostrophe patch is retained in pinned current-mod font/executable artifacts and the verified isolated build. Ten historical helpers were removed; existing main refuses before I/O. Exact FONT_PAYLOAD_OFF remains for three layout-test imports. Original source is retained at Git a55731d544b10fbf2d97945d5399a7529c0883cc:tools/patch_font_glyph.py. This withdraws the historical executor; it does not replace arbitrary glyph design or claim full-path Go parity.",
+      "historical_disposition": "The completed apostrophe patch is retained in pinned current-mod font/executable artifacts and the verified isolated build. Ten historical helpers were removed; existing main refuses before I/O. Exact FONT_PAYLOAD_OFF remains for three layout-test imports. Original source is retained at Git 7e2080e95e57bfa79de8f819a4cf21b60761aa69:tools/patch_font_glyph.py. This withdraws the historical executor; it does not replace arbitrary glyph design or claim full-path Go parity.",
       "verification_state": "VERIFIED narrow withdrawal: independent final-source review and focused test pass; broad rerun 4041 passed/68 failed from separately classified existing fixture/snapshot debt."
     },
     "tools/ps2_tex.py": {
@@ -767,7 +767,7 @@
       "status": "partial behavior or reference evidence only",
       "coverage": "Standalone import of the fourteen named Batch E images. Each ordinary Go apply receipt names the historical APPROVED_PNG_SHA for that asset. The fourteen output TXD members match the catalogue's independently frozen targets byte for byte, totaling 4,246,432 bytes. Every byte outside each declared pixel payload is unchanged from its input.",
       "runtime": "--source <catalogued input TXD> --texture-profile <instance profile> --apply --output <fresh TXD>. recipes/artwork/fixed-instances.json owns the profiles, fixture and target bundle keys, payload ranges and individual hashes. Thirteen targets come from assets/cmb-members.zip. The race target comes from testdata/artwork-reference-targets.zip.",
-      "evidence": "evidence/fixed-art-proof.json records target provenance. Fresh replay on 6aefcff2ee89e3ecfb25052ea9f91f18ab7cdc2f produced SHA-256 51e5bb39352edcb09fe8511c9c3beb5dc23cedb3ab017a425674e808a4e58ed6 over UTF-8 rows sorted by asset ID in C locale, containing asset ID, decimal output bytes and lowercase output SHA-256 separated by tabs and terminated by LF. A mismatched source was refused before output. An occupied destination was refused and its digest stayed unchanged.",
+      "evidence": "evidence/fixed-art-proof.json records target provenance. Fresh replay on 0312927a8e8cd930436ba9006ac89dfa02226c4a produced SHA-256 51e5bb39352edcb09fe8511c9c3beb5dc23cedb3ab017a425674e808a4e58ed6 over UTF-8 rows sorted by asset ID in C locale, containing asset ID, decimal output bytes and lowercase output SHA-256 separated by tabs and terminated by LF. A mismatched source was refused before output. An occupied destination was refused and its digest stayed unchanged.",
       "source": "Historical script SHA-256 017edb5f58ba708839fd8e623769b357e3469273f34cb404922382e545067a87. The 14 payload digests were checked against generated/explainer-specs/batch_e.json (SHA-256 cefaa19d90b8f706cfcdbf4671064311c08dba7593ec989c58b94b4bf9157d24). Twelve source payloads match the historical preconditions. win_fw and win_w match only the catalogue's separately qualified cache reconstructions.",
       "retained": "The historical executor still owns full-ISO baseline and emulator guards, batch-wide preflight, backup selection, CMB placement and per-member ISO readback. The independent race reference, the two differing input payloads and the remaining source-cache lineage limits preclude a full historical transaction claim."
     },

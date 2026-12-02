@@ -2069,7 +2069,7 @@
   "latest_sampler_increment": {
     "at": "2026-11-23T00:34:43Z",
     "status": "COMPLETE_CURRENT_GO_TEST_MODULE_ONLY_BROADER_RECONCILIATION_INCOMPLETE",
-    "base_commit": "b8b7db7adf8644bbc0cb0b9fee900c41b35b8feb",
+    "base_commit": "904e01f6a346046a711599028159a1af7724ea66",
     "historical_groups": "Existing groups and aggregate fields retain historical source epochs. In particular production_go49/669526 and go_tests1/888449 are not current totals. Recipe/profile/fixture/executed-evidence reconciliation remains incomplete.",
     "current": {
       "production_go": {
@@ -2535,7 +2535,7 @@
   },
   "latest_shared_save_increment": {
     "at": "2026-11-23T00:51:48.930Z",
-    "base_commit": "764482ef8524860d35fff1cfa8676671f3dae0e0",
+    "base_commit": "89836bfead2eef2894eabff1277dec48d4f64c20",
     "scope": "Current public Go/test/module totals and scoped shared-save member pins. Existing sampler inventory remains a dated base snapshot; broader input/410 reconciliation remains incomplete.",
     "current_totals": {
       "production_go": {
@@ -2608,7 +2608,7 @@
   },
   "latest_capture_health_increment": {
     "at": "2026-11-23T04:10:31Z",
-    "base_commit": "0d9bac2e59d106499ea6d37dac0fa7a3a6a1fc45",
+    "base_commit": "837080783b6c516be9a506cf62911b06e71cab97",
     "scope": "Current public Go/test/module totals and owned Linux final-epoch/gap/terminal-refusal source only. Prior groups remain historical, not a reconciled whole410/global total.",
     "current_totals": {
       "production_go": {
@@ -2655,7 +2655,7 @@
   },
   "latest_go126_minimum_increment": {
     "at": "2026-11-23T04:27:55Z",
-    "base_commit": "cb36ea65a807c3caa723cd93ef3c3a169d9c7764",
+    "base_commit": "8c6825300599c4058ee7c5f8fd9f5f2d6f47c511",
     "scope": "Go module minimum/source-build prerequisites only; historical health tests remain actualgo.mod1.24 epoch",
     "current_go_module": {
       "files": 1,

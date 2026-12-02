@@ -212,7 +212,7 @@
       "projected_key": "tools/backfill_gp_relative_refs_2026-09-07.py",
       "contained": "sources/frozen-original-backfill_gp.py",
       "sha256": "46fb24f57bb7dd1db2c6751045f87910e9985a3b79f6457202183234c93d15fe",
-      "baseline_commit": "a55731d544b10fbf2d97945d5399a7529c0883cc"
+      "baseline_commit": "7e2080e95e57bfa79de8f819a4cf21b60761aa69"
     }
   ],
   "capability_source_pins": [

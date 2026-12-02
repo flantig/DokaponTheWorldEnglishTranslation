@@ -7,35 +7,35 @@
   "author_note": "Written by the implementing agent. The two prior assessments and the final re-review are recorded as their verdicts and findings were relayed to this author; their full texts were not available here. The F173 results are the author's own reproduction.",
   "source_binding": {
     "branch": "work/image-layout-guards",
-    "base": "a0b8273a08959fa143e48e873594a2daefb2a032",
+    "base": "438754b87cc9d8b3feba3a50a7f80c7d6ac752ad",
     "commits": [
       {
-        "sha": "9944bbe",
+        "sha": "bc134df",
         "subject": "Refuse stream growth past the translate window or a mismatched loader seek"
       },
       {
-        "sha": "7fcb6f5",
+        "sha": "ec18f3d",
         "subject": "Require the loader seek check on every initialized stream profile"
       },
       {
-        "sha": "846be3d",
+        "sha": "d942114",
         "subject": "Publish the dated image-layout receipts redacted and record current dry runs"
       },
       {
-        "sha": "acf7ac8",
+        "sha": "a4a1ce0",
         "subject": "Draft the image-layout family assessment and record the .05 amendment"
       },
       {
-        "sha": "65f68d1",
+        "sha": "d45058d",
         "subject": "Commit the F173 ownership re-derivation and finalize the image-layout records"
       },
       {
-        "sha": "0581411",
+        "sha": "d200e2a",
         "subject": "Promote image allocation and capacity to Full at five credited rows"
       }
     ],
     "pins": "See the pins object at the end of this record; every sha256 was computed at the tip that adds this file.",
-    "following_commit": "A text-fix commit follows 0581411 and carries this version of the record. A commit cannot name its own hash, so it is not listed."
+    "following_commit": "A text-fix commit follows d200e2a and carries this version of the record. A commit cannot name its own hash, so it is not listed."
   },
   "crosswalk": [
     {
@@ -60,7 +60,7 @@
         "evidence/allocation-isolated-run.json",
         "evidence/image-layout-current-dry-run.json"
       ],
-      "change_in_this_work": "The dated allocation receipts are now published (redacted). The allocation dry run at 7fcb6f5 prints the same seven edits as before the guards.",
+      "change_in_this_work": "The dated allocation receipts are now published (redacted). The allocation dry run at ec18f3d prints the same seven edits as before the guards.",
       "limit": "The isolated full-copy run is dated 2026-10-17 and binds to older source."
     },
     {
@@ -131,7 +131,7 @@
     {
       "id": "image_layout.05",
       "duty_as_amended": "Establish and record source-qualified landing ownership for the sole F173 placement by byte-level before/after derivation; guard its expected old bytes and pin its source and output. No ownership derivation in Go, no placement-specific landing enforcement yet, and no general cave allocator.",
-      "amendment": "analysis/image-layout-05-scope-amendment.json (owner decisions of 2026-12-01, version 2, applied to the roadmap by commit 0581411)",
+      "amendment": "analysis/image-layout-05-scope-amendment.json (owner decisions of 2026-12-01, version 2, applied to the roadmap by commit d200e2a)",
       "what_is_proven": "The 216-byte F173 landing was zero, with no reference found, in the PRE image, holds exactly the profile bytes in the POST image, and sits directly above the F168 span and the padded earlier highwater. Shown by evidence/image-layout-f173-ownership-rederivation.json and its script.",
       "what_go_enforces_for_f173": "Only the guarded_words entry: the 216 expected old bytes and the full source and output pins. No landing range, no reservation, nothing about the earlier append or F168.",
       "what_is_not": "Go does not derive ownership and has no placement-specific landing enforcement for F173. The landing range and reservation refusals apply to stream_append tables only. The append cursor is the zero-byte trim of the blob (patch.go:2449) raised by declared read spans (patch.go:1424). The original review is lost; only sha256 689bf5e6 survives.",
@@ -213,7 +213,7 @@
         {
           "id": "G1",
           "gap": "Evidence files cited by the ledger were missing from the published repository; the .05 review was lost.",
-          "disposition": "Closed for the ten allocation and capacity receipts: published redacted in 846be3d with an index. The .05 review remains lost; it is replaced by the committed re-derivation."
+          "disposition": "Closed for the ten allocation and capacity receipts: published redacted in d942114 with an index. The .05 review remains lost; it is replaced by the committed re-derivation."
         },
         {
           "id": "G2",
@@ -223,12 +223,12 @@
         {
           "id": "G3",
           "gap": "Loader seek LSN was never compared with the blob position.",
-          "disposition": "Closed in 9944bbe and 7fcb6f5 for every initialized profile, the probe observation and the allocation path that writes the constant."
+          "disposition": "Closed in bc134df and ec18f3d for every initialized profile, the probe observation and the allocation path that writes the constant."
         },
         {
           "id": "G4",
           "gap": "Growth target was never compared with the translate window.",
-          "disposition": "Closed in 9944bbe."
+          "disposition": "Closed in bc134df."
         },
         {
           "id": "G5",
@@ -286,7 +286,7 @@
       "status": "DONE",
       "date": "2026-12-01",
       "reviewer": "A fresh independent reviewer, as relayed by the coordinating session; the full review text is not held by this author.",
-      "scope": "Part A: commits 9944bbe and 7fcb6f5. Part B: F173 ownership.",
+      "scope": "Part A: commits bc134df and ec18f3d. Part B: F173 ownership.",
       "part_a": {
         "verdict": "SOUND WITH ISSUES (all minor)",
         "confidence": "About 90%",
@@ -325,7 +325,7 @@
       "fixes_requested": [
         "Replace \"zero and unreferenced\" with \"zero, with no reference found\" wherever the records describe the F173 landing before placement.",
         "Mark the image_layout.05 amendment as applied to the roadmap.",
-        "List commits 65f68d1 and 0581411 in source_binding.",
+        "List commits d45058d and d200e2a in source_binding.",
         "Add the confidence scope, the basis of the F19 label, and the reason the committed re-derivation is the cited basis."
       ],
       "applied": "All four are applied in the commit that carries this version of the record, with every affected pin recomputed. No count or credit changed.",
@@ -342,7 +342,7 @@
     ]
   },
   "verification_performed": {
-    "tests": "All tests outside TestProbe, TestProbeLifecycle/storage, and the probe tests outside TestProbeLifecycle passed at 7fcb6f5. TestProbeLifecycle as a whole and the race suite were not run.",
+    "tests": "All tests outside TestProbe, TestProbeLifecycle/storage, and the probe tests outside TestProbeLifecycle passed at ec18f3d. TestProbeLifecycle as a whole and the race suite were not run.",
     "builds": "Default and nativex11 builds, go vet for both, gofmt.",
     "dry_runs": "evidence/image-layout-current-dry-run.json"
   },
