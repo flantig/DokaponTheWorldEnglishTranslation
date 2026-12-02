@@ -4238,6 +4238,20 @@ func TestCLIDryRunAndApply(t *testing.T) {
 		if preserved, err := os.ReadFile(sourcePath); err != nil || !bytes.Equal(preserved, guardData) {
 			t.Fatal("root-intake reports changed source", err)
 		}
+		// A missing user-supplied input names the path tried and where the file belongs.
+		for _, missing := range []struct {
+			arg              int
+			noun, home, flag string
+		}{{1, "game image", "iso/original/original.iso", "--source"}, {7, "glyph map", "extracted/glyphmap.json", "--glyphmap"}} {
+			args := slices.Clone(guardArgs)
+			args[missing.arg] = filepath.Join(dir, "absent-input")
+			err := run(args, io.Discard)
+			for _, want := range []string{missing.noun + " not found: " + args[missing.arg], "not distributed with this repository", "Place it at " + missing.home, missing.flag} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatal("missing input was not explained", missing.noun, want, err)
+				}
+			}
+		}
 		// Intake fixtures are complete before the later dry-run directory guard.
 		for _, path := range []string{"root-guard-source.bin", "root-guard.json", "root-guard-registry.json", "root-guard-glyphs.json", "root-duplicate.json", "root-selective-nested.json"} {
 			if err := os.Remove(filepath.Join(dir, path)); err != nil {

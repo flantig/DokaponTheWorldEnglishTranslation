@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,7 @@ import (
 
 // run dispatches image, registry and report operations from reviewed recipe tables.
 // Dry runs verify their source; apply requires a new output path. Reports stay read-only.
-func run(args []string, stdout io.Writer) error {
+func run(args []string, stdout io.Writer) (err error) {
 	started := time.Now()
 	flags := flag.NewFlagSet("registry-patch", flag.ContinueOnError)
 	sourcePath := flags.String("source", "", "source file; always read-only")
@@ -51,6 +52,25 @@ func run(args []string, stdout io.Writer) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
+	// The game image and glyph map are the two inputs each user supplies, so their
+	// absence is explained here once for every operation that takes them by flag.
+	// Other refusals, including size and hash mismatches, pass through unchanged.
+	// Texture and snapshot sources are other artifacts and keep the plain error.
+	defer func() {
+		var missing *fs.PathError
+		if *texturePath != "" || *snapshot != "" || !errors.As(err, &missing) || !errors.Is(missing, fs.ErrNotExist) {
+			return
+		}
+		for _, input := range []struct{ path, noun, home, flag, pin string }{
+			{*sourcePath, "game image", "iso/original/original.iso", "--source", ""},
+			{*glyphPath, "glyph map", "extracted/glyphmap.json", "--glyphmap", "; tools/go/README.md lists the expected SHA-256"},
+		} {
+			if input.path != "" && missing.Path == input.path {
+				err = fmt.Errorf("%s not found: %s\nIt is your own copy and is not distributed with this repository.\nPlace it at %s under the repository root, or pass its path with %s%s.",
+					input.noun, input.path, input.home, input.flag, input.pin)
+			}
+		}
+	}()
 	if *probeCardBefore != "" || *probeCardAfter != "" {
 		if *probeCardBefore == "" || *probeCardAfter == "" || flags.NFlag() != 2 || flags.NArg() != 0 {
 			return fmt.Errorf("probe card directory takes exactly its before and after images; nothing is written")

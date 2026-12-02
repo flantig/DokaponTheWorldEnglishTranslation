@@ -41,7 +41,7 @@ to run; builds with `nativefonts` still need the native libraries described belo
 Set `GOTOOLCHAIN=local` for build/test commands to use only the installed SDK and
 prevent automatic toolchain downloads.
 
-The build script and the commands below read `extracted/glyphmap.json`, which is not part of this repository: supply your own copy and check that its SHA-256 is `a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d`, the `glyphmap_sha256` pinned in the [pointer check recipes](recipes/checks/pointer-checks.json).
+The build script and the commands below read `extracted/glyphmap.json`, which is not part of this repository: supply your own copy and check that its SHA-256 is `a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d`, the `glyphmap_sha256` pinned in the [pointer check recipes](recipes/checks/pointer-checks.json). When the game image or the glyph map is missing, the error names the path that was tried and where to place the file.
 
 From the repository root:
 
