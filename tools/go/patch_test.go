@@ -4249,7 +4249,7 @@ func TestCLIDryRunAndApply(t *testing.T) {
 	bundledFixtures := make(map[string]map[string][]byte)
 	for _, fixture := range []struct{ Path, SHA256 string }{
 		{"testdata/asset-manifest.zip", assetManifestFixtureSHA},
-		{"testdata/registry-import-pretty.zip", "dda847089cae84f829fc47f263eec25d08e8c65eee1bfa54470116c9730d535d"},
+		{"testdata/registry-import-pretty.zip", "3b8c8004128cb75392a45451d91a4667e90c2b8a279fb6876fdc6a387f664b06"},
 		{"testdata/sentinel-reader.zip", "991a0772859e89f02ef6d2a62868f33a887369938d769401c9891c4956b19ee1"},
 		{"testdata/gp-index-fixture.zip", "434aab918d573df3989c1502011b5202eb5ed2fa06cee5291ca832fbadd04a97"},
 		{"testdata/instruction-index-fixture.zip", "6eb077edda6569ef5af3c7844d1189da902bf8773673bdd1f90076f8d9c4fc35"},
