@@ -2,12 +2,12 @@
   "kind": "Read-only dry runs of the production allocation, growth and one append table after the loader seek and window guards; no image was written",
   "recorded_utc": "2026-12-01T22:32:49Z",
   "status": "PASS",
-  "source_commit": "26b517ca82ad7264d4b302b75a28c2836455a883",
+  "source_commit": "7fcb6f59eda0b93d6c8dd0d2f27e45d13a8d2497",
   "guard_commits": [
-    "4ae674e",
-    "26b517c"
+    "9944bbe",
+    "7fcb6f5"
   ],
-  "before_commit": "e78a3e0c53146d9b49b1cb0d94dff038db77e5ff",
+  "before_commit": "a0b8273a08959fa143e48e873594a2daefb2a032",
   "build": {
     "command": "go -C tools/go build -trimpath -o <scratch>/patcher .",
     "toolchain": "go version go1.26.6-X:nodwarf5 linux/amd64",
@@ -945,7 +945,7 @@
     "full_size_images_found": 46,
     "initialized_with_matching_seek_words": 45,
     "uninitialized_zero_words": 1,
-    "distinct_hashes_when_hashed_during_commit_26b517c": 35,
+    "distinct_hashes_when_hashed_during_commit_7fcb6f5": 35,
     "finding": "Every initialized full-size image found on this machine carries lui a0,0 and ori a0,a0,0x9b3 with ELF LBA 319, so its loader seeks to blob sector 2483. The one uninitialized image is the original."
   },
   "source_verification": {
@@ -1035,7 +1035,7 @@
       }
     ],
     "statement": "Eleven distinct source images pinned by thirteen initialized tables no longer exist on disk and are unverified. No fixture holds their loader words. No image that exists would be refused.",
-    "correction": "The message of commit 26b517c says ten of the twelve append recipes pin sources that are not on disk. The accurate count is all twelve append recipes (ten distinct sources) plus analysis/unregistered-short-rebuild-recipe.json, eleven distinct sources in total."
+    "correction": "The message of commit 7fcb6f5 says ten of the twelve append recipes pin sources that are not on disk. The accurate count is all twelve append recipes (ten distinct sources) plus analysis/unregistered-short-rebuild-recipe.json, eleven distinct sources in total."
   },
   "limits": [
     "Dry runs plan edits and verify source identity; they do not prove a written image.",

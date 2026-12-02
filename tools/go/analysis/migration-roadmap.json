@@ -501,7 +501,7 @@
             "evidence/image-layout-published-receipts.json",
             "analysis/image-layout-family-assessment.json"
           ],
-          "detail": "Growth is refused beyond the translate window; a target equal to the window passes. The loader seek LSN must equal the blob start on every initialized profile, including the probe capacity observation, and the production test checks the same on the allocation plan that writes the constant. Commits 4ae674e and 26b517c. Eleven pinned intermediate source images no longer exist and are unverified."
+          "detail": "Growth is refused beyond the translate window; a target equal to the window passes. The loader seek LSN must equal the blob start on every initialized profile, including the probe capacity observation, and the production test checks the same on the allocation plan that writes the constant. Commits 9944bbe and 7fcb6f5. Eleven pinned intermediate source images no longer exist and are unverified."
         },
         {
           "id": "image_layout.04",
@@ -1657,7 +1657,7 @@
             "docs/probe-records.md"
           ],
           "evidence_qualification": "See native_capture_criterion_assessment_20261201 in evidence/probe-records-proof.json for the run, hashes, owner decisions, both audit verdicts and all eleven caveats in full; native_one_frame_cap_20261130 and native_saved_frame_consumer_20261130 there remain as dated component evidence.",
-          "detail": "Accepted 2026-12-01 by owner decision after two independent audits found no blocker. Native Linux run X178t (published commit 120ea05b, session native04-f2next-tnnCVV) linked one File 2 save checkpoint: capture receipt, checkpoint PNG, Q75 JPEG and journal events 87 and 88 in one process, session and epoch; the frozen comparison passed on both lanes; the source card was unchanged. Approved Linux limits stay 600 seconds, 512 retained frames, 2048 managed files, 2147483648 managed bytes and 16777216 journal bytes. Caveats: (1) the comparison was agent-run and owner-accepted as owner-operated; (2) File 2 post-save evidence is a card parse with an empirical 180-byte record layout, with no reload from File 2; (3) partial-file and cross-session or race clauses rest on synthetic-peer tests, and stock PCSX2 stalling mid-capture is unobserved; (4) no ceiling was saturated (322 s, 24 frames, 176 files, 21.3 MB, 60 KB journal) and the 512-frame boundary is unqualified; (5) one successful run after two bounded refusals on one card and save state, with a creation route that is not yet general; (6) the second Savecomplete CIRCLE rests on an exact screen match plus a one-second rule, so the first press's effect is inferred; (7) the save-complete event is controller-authored and the receipt's decoded UI is the preceding read; (8) two unexplained ordinary-sampler capture errors (attempts 2 and 24); (9) the save report is UNKNOWN (unpaired) by design, with no warm, cold or advancement claim; (10) gates were focused tests, builds, vet and gofmt, the full race suite was not run and TestProbeLifecycle/save-dialog/delayed-selection fails on main with a pre-existing EOF; (11) the capture receipt carries stale wording. Owner follow-ups that do not block this credit: 512-frame boundary qualification and stock PCSX2 stalled or partial capture reproduction."
+          "detail": "Accepted 2026-12-01 by owner decision after two independent audits found no blocker. Native Linux run X178t (published commit 6d3af528, session native04-f2next-tnnCVV) linked one File 2 save checkpoint: capture receipt, checkpoint PNG, Q75 JPEG and journal events 87 and 88 in one process, session and epoch; the frozen comparison passed on both lanes; the source card was unchanged. Approved Linux limits stay 600 seconds, 512 retained frames, 2048 managed files, 2147483648 managed bytes and 16777216 journal bytes. Caveats: (1) the comparison was agent-run and owner-accepted as owner-operated; (2) File 2 post-save evidence is a card parse with an empirical 180-byte record layout, with no reload from File 2; (3) partial-file and cross-session or race clauses rest on synthetic-peer tests, and stock PCSX2 stalling mid-capture is unobserved; (4) no ceiling was saturated (322 s, 24 frames, 176 files, 21.3 MB, 60 KB journal) and the 512-frame boundary is unqualified; (5) one successful run after two bounded refusals on one card and save state, with a creation route that is not yet general; (6) the second Savecomplete CIRCLE rests on an exact screen match plus a one-second rule, so the first press's effect is inferred; (7) the save-complete event is controller-authored and the receipt's decoded UI is the preceding read; (8) two unexplained ordinary-sampler capture errors (attempts 2 and 24); (9) the save report is UNKNOWN (unpaired) by design, with no warm, cold or advancement claim; (10) gates were focused tests, builds, vet and gofmt, the full race suite was not run and TestProbeLifecycle/save-dialog/delayed-selection fails on main with a pre-existing EOF; (11) the capture receipt carries stale wording. Owner follow-ups that do not block this credit: 512-frame boundary qualification and stock PCSX2 stalled or partial capture reproduction."
         },
         {
           "id": "probe_orchestration_evidence.05",
@@ -2806,7 +2806,7 @@
   },
   "latest_probe_capture_native_acceptance": {
     "proof": "evidence/probe-records-proof.json",
-    "proof_sha256": "e0df38618af96d2bc63870721ebfdaaaaa6f8d15f10796a914944cf17a0876cf",
+    "proof_sha256": "1d885e65084e13b2dad926655a6f82972da4d52dafd0e9bb3025a69259598318",
     "record": "native_capture_criterion_assessment_20261201",
     "milestone_credit": 1,
     "family_credit": 0,
@@ -2816,9 +2816,9 @@
   },
   "latest_image_layout_promotion": {
     "assessment": "analysis/image-layout-family-assessment.json",
-    "assessment_sha256": "6ca5a48d35de5339bdde11003f20f390caedd86e7530ad4fe83a8cd3ae0cd7a2",
+    "assessment_sha256": "44450c6e42340fdf386357a3d21bf6268a818ddffe6d426fa2144e92a0ea2332",
     "amendment": "analysis/image-layout-05-scope-amendment.json",
-    "amendment_sha256": "b6be18857fd874779ab478e5f47918967b8612eff1f62b84593be5ba5b9dd67b",
+    "amendment_sha256": "1e9b77538ff8d0d99157de884304e1eed78222d68cb9a3c0eff4b9c02c795ea5",
     "rederivation": "evidence/image-layout-f173-ownership-rederivation.json",
     "rederivation_sha256": "ad238f016afc14a999624505d554e6bc1d356b1582a9ca839cbbf8f0c174f5be",
     "milestone_credit": 0,
@@ -2830,7 +2830,7 @@
       "2026-12-01: Amend the wording + reproducible re-derivation (image_layout.05 keeps its credit; counts unchanged).",
       "2026-12-01: Both: commit the byte-level proof now and promote on the truthful wording, then add Go enforcement afterwards as a tracked follow-up that would let the wording be strengthened later."
     ],
-    "basis": "This promotion rests on five proven creditable rows, two independent assessments, a gap closure in commits 4ae674e and 26b517c, a fresh independent re-review and explicit owner decisions. It does not follow from checklist arithmetic, which stays at 5/6, or from scope amendment. The scoring rule text is unchanged.",
+    "basis": "This promotion rests on five proven creditable rows, two independent assessments, a gap closure in commits 9944bbe and 7fcb6f5, a fresh independent re-review and explicit owner decisions. It does not follow from checklist arithmetic, which stays at 5/6, or from scope amendment. The scoring rule text is unchanged.",
     "scope": "First Full family carrying a zero-credit row. image_layout.06 is unchanged. No criterion count changes."
   }
 }

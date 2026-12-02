@@ -1159,7 +1159,7 @@
       "v1": "108155781ab2d255878742057a7df409a7a1af38d5c4b21448db97aa21f26255",
       "v2": "31bd0bb1bf97242a3b356f7846e07e046171dc08351ac8a73c02d8f27ca9ee9f",
       "v3": "b94e4b8dee7b89c8a7698b2e54545437f70e5b94607f7630fe12b16fecef30d2",
-      "note_2026_12_01": "After native run X178t, commit 26b517c added two read-only loader seek words to testdata/probe-capacity.json (v3) and the two seek sites to profiles/probe/observations.json (sha256 81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc). v1 and v2 stay as dated history. The X178t run and its evidence predate the change and are unaffected by it."
+      "note_2026_12_01": "After native run X178t, commit 7fcb6f5 added two read-only loader seek words to testdata/probe-capacity.json (v3) and the two seek sites to profiles/probe/observations.json (sha256 81079dbf227fa597ab840b6e51c968c29a0ced975fcb4163a33eaa747c8c00cc). v1 and v2 stay as dated history. The X178t run and its evidence predate the change and are unaffected by it."
     },
     "contract": "Strict lifecycle-only stream_capacity_observation reuses inspect for the actual initialized ISO artifact without consumer or patch claims. It admits only its exact read-only profile; plan/verifySource/patchCopy and public CLI write paths reject it, while ordinary initialized consumer-range gates remain unchanged. Source/hash qualification remains caller duty. Thirteen acquired scalar words independently derive loader bytes and translation minimum; no Expected substitution. BlobUsed and aligned BlobCursor derive from the inspected resident bytes and the same cursor now serves append planning.",
     "measurements": {
@@ -2636,7 +2636,7 @@
       "session": "native04-f2next-tnnCVV",
       "epoch": 5,
       "invocations": 1,
-      "published_commit": "120ea05b10ef01c16ccc641ad898f932d339855b",
+      "published_commit": "6d3af5280b6dc3dd6a0fc4cfb48c5a99d219921d",
       "binary_sha256": "c67cb4230feb2f8b144d1d34ac0aa6476df0c12e8e4d67277cf0af967fe9aa53",
       "binary_build": "go build -tags nativex11 from a clean worktree at the published commit, go1.26.6; hash reproduced by an auditor from that commit",
       "report": "Exit 0, empty stderr, status COMPLETED. Requests 66901-resume, 66902-load-saved, 66903-scenario and 66904-stop all COMPLETED.",
@@ -2725,8 +2725,8 @@
     "card_parse": {
       "tool": "registry-patch --probe-card-before <image> --probe-card-after <image> (probe_card.go, read-only; inputs are the two card image files only)",
       "tool_commits": [
-        "e0891f9f029a384d2ffd8ba3dd2afbca9231dbf6",
-        "8ccf2ecacb8a21246020f61b3d09504c2fed63dc"
+        "2ea1ca94bcb8222b38cfdd1cd80fbad8556652f1",
+        "fc568e8ce9b22c776044061ed977bc28cf738ffd"
       ],
       "tool_binary_sha256": "51ef19797ef90cee9a0312ef33054e8b06a1214f05fb215056eccecfdd477139",
       "focused_gate_on_credit_branch": "TestCardDirectory PASS; go vet PASS; gofmt clean; core and nativefonts builds PASS (outputs outside the tree)",
@@ -2749,7 +2749,7 @@
       {
         "run": "X178r",
         "session": "native04-f2next-EaKxZF",
-        "controller_commit": "7b8967fd177cc3a847e236c33f9bb1c1cb4f27ba",
+        "controller_commit": "488722036bccadb727c8074bcfdec14a22600348",
         "outcome": "INCOMPLETE; 66703-scenario UNKNOWN with reason \"unrecognized source card prompt\" on the Savecomplete phase",
         "result_md": "../x178r/RESULT.md",
         "result_md_sha256": "a417b83fe227d4b7730930b367d4bab20f1e083f54872214fee87c992f89d611"
@@ -2757,7 +2757,7 @@
       {
         "run": "X178s",
         "session": "native04-f2next-DkU1W8",
-        "controller_commit": "6eaeedaf8f16dc919055aaa3517466ec3f2eca18",
+        "controller_commit": "f97b18e78cd89a5ccee57be73cc3e5a944ebe276",
         "outcome": "INCOMPLETE; 66803-scenario UNKNOWN with reason \"source scenario deadline expired\"; one Savecomplete press was insufficient",
         "result_md": "../x178s/RESULT.md",
         "result_md_sha256": "f08902f7d0ab374311d5141d0381505a971cea9bc06c58eb4408132f7bf6122d"

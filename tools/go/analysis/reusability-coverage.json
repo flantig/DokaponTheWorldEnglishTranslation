@@ -1065,7 +1065,7 @@
     "analysis/guarded-transaction-coverage-reassessment.json": "841d24a962fcf0eeb89a31bf7948064f419192a3c9b0401923d6e6884a37cad3",
     "analysis/guarded-transaction-coverage-review.json": "74c188a329fa6949642cad2329349f6b9148593fcf29c9d0cd3c5ca3adecee1b",
     "analysis/inline-icons-reuse-decision.json": "7220f120359530fe540098a00a80d1f18d47f7022d35257de23fd222ed5bc656",
-    "analysis/migration-roadmap.json": "87ce2fffa50373496fcacd6586bc490ad867138da8a3ca39aa8fe9e4b670ab53",
+    "analysis/migration-roadmap.json": "35bd619afed34139825351945160250253dfbf3106853ad325d382372af10def",
     "analysis/multipage-psmt4-native-contract.json": "7b8392c79d7c65faff8356e581c8154a9952ee79d3455537184e76acad65ac08",
     "analysis/native-background-reuse-contract.json": "3c1cc105e5997c23a0af83f46faf3956099be09b528c358bfa974dcfac06a47b",
     "analysis/native-line-groups-contract.json": "af2e5e44a483ae4a55f1fa4d611ea2b1d92f09dac9fcf1d9f82d7c25d26bf3f7",
@@ -1827,7 +1827,7 @@
     "testdata/pointer-consumer-v2-fixture.zip": "e7e2c927c7d48c4e668b104aacc15af556f6c0891d8cfd4a01b8f618449cf1bc",
     "analysis/raster-current-baseline203.json": "767e42ca68dafa653c37bb7b08f628d32dacc392b94ca0f25b173ce01201dd03",
     "evidence/raster-fixed-data-review.md": "753633368889d35de09df90f636615367a5259b7efc182b1a124d36009568e06",
-    "evidence/probe-records-proof.json": "e0df38618af96d2bc63870721ebfdaaaaa6f8d15f10796a914944cf17a0876cf",
+    "evidence/probe-records-proof.json": "1d885e65084e13b2dad926655a6f82972da4d52dafd0e9bb3025a69259598318",
     "probe_records.go": "058df0f028fba35372b694f1ab9094551d003a928aa6fc9d959faa438cd4de2c",
     "probe_records_types.go": "4f585fd3040299926b846afd1313f8abc38bdde57dfb5e45b342155181024567",
     "probe_records_test.go": "3957bce9b5ba5d0eaa60b5303103cadf996fa1f3ffbb2e815d78a6fbb664781b",
@@ -1905,8 +1905,8 @@
     "probe_artifact_unsupported.go": "c500b45a41fe0d20705881a7d36279c11d92731e261a1f70b7c3565e0b8f5846",
     "probe_frame_jpeg.go": "96fff28824d046beb5ab6f4b707342a3414dd8f34e6fee60322ebb8f6d88cd8c",
     "analysis/capacity-growth.json": "bbbe1f1d03f6d3cf30b2aa08ac92f958a08ed3b238655926acba5d69b803c8da",
-    "analysis/image-layout-05-scope-amendment.json": "b6be18857fd874779ab478e5f47918967b8612eff1f62b84593be5ba5b9dd67b",
-    "analysis/image-layout-family-assessment.json": "6ca5a48d35de5339bdde11003f20f390caedd86e7530ad4fe83a8cd3ae0cd7a2",
+    "analysis/image-layout-05-scope-amendment.json": "1e9b77538ff8d0d99157de884304e1eed78222d68cb9a3c0eff4b9c02c795ea5",
+    "analysis/image-layout-family-assessment.json": "44450c6e42340fdf386357a3d21bf6268a818ddffe6d426fa2144e92a0ea2332",
     "analysis/initialized-source-identity.json": "0bd1c002588c7eda3b6a28a214f918cd79daa4d99dbc5bbd5f363544a85c0209",
     "evidence/allocation-checks.json": "1f45c2f26ac4b6ca821020d62600110290c998821d7bd9a27dc5233cc34e46ca",
     "evidence/allocation-current-dry-run.json": "5947e010e0c4b908082aaa1b4aaceaff95e9736eae564b468a995d3f1a36ef02",
@@ -1916,7 +1916,7 @@
     "evidence/capacity-checks.json": "af9bcc00f2cfea74cd51e2d0d91f472ec0198501999bf0ab1566cb8cfe40301b",
     "evidence/capacity-isolated-run.json": "a3e3c21e0de69897c263e69200514cebb5de0c6b2e10dc84cff61b386eb7172d",
     "evidence/capacity-reviews.json": "19c2222e7afa597552e5d889e4426e521a3f0a9727ac93fe313ac5ee79413f77",
-    "evidence/image-layout-current-dry-run.json": "c1511488145d4a7a30b4b836e8c308265804d366383ccac15de3410f439d271f",
+    "evidence/image-layout-current-dry-run.json": "e3ba728b20011907c0f73baaf69dea52982bf45c746a5d6c6c6d9d1afe18cc00",
     "evidence/image-layout-f173-ownership-rederivation.json": "ad238f016afc14a999624505d554e6bc1d356b1582a9ca839cbbf8f0c174f5be",
     "evidence/image-layout-f173-ownership-rederivation.sh": "9dd62bf369a6e63584d09dab414c175fd6a88552044cc8f83d02332a6b7a25ef",
     "evidence/image-layout-published-receipts.json": "d6410b4e485287d4b113eb1d1e65ab2fb69dedf213a7b139135c212aba98bb47"
@@ -2032,9 +2032,9 @@
       "status": "full",
       "at": "2026-12-01T22:57:45Z",
       "json": "analysis/image-layout-family-assessment.json",
-      "json_sha256": "6ca5a48d35de5339bdde11003f20f390caedd86e7530ad4fe83a8cd3ae0cd7a2",
+      "json_sha256": "44450c6e42340fdf386357a3d21bf6268a818ddffe6d426fa2144e92a0ea2332",
       "root_proof": "evidence/image-layout-f173-ownership-rederivation.json",
-      "root_decision": "Promoted by owner decisions of 2026-12-01 after two independent assessments, the gap closure in commits 4ae674e and 26b517c, a fresh independent re-review and the amended image_layout.05 wording. Five credited rows; image_layout.06 stays a zero-credit reviewed disposition. No criterion count change."
+      "root_decision": "Promoted by owner decisions of 2026-12-01 after two independent assessments, the gap closure in commits 9944bbe and 7fcb6f5, a fresh independent re-review and the amended image_layout.05 wording. Five credited rows; image_layout.06 stays a zero-credit reviewed disposition. No criterion count change."
     }
   ],
   "latest_progress_increment": {
@@ -2159,7 +2159,7 @@
   "granular_roadmap": {
     "at": "2026-12-01T22:57:45Z",
     "roadmap": "analysis/migration-roadmap.json",
-    "roadmap_sha256": "87ce2fffa50373496fcacd6586bc490ad867138da8a3ca39aa8fe9e4b670ab53",
+    "roadmap_sha256": "35bd619afed34139825351945160250253dfbf3106853ad325d382372af10def",
     "version": "capability-milestones-v4-windows",
     "verified": 86,
     "total": 98,
