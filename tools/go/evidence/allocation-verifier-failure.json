@@ -1,7 +1,0 @@
-{
-  "status": "FAILED initial standalone proof verifier",
-  "session": 46437,
-  "exit_code": 1,
-  "cause": "Verifier treated protected_fields VMA keys as ISO offsets; correct offset is ISOELFOffset + VMA - ELFVMADelta. Runtime and copy report succeeded; final full containment/status must be reverified, no second apply needed.",
-  "copy_report": "/var/tmp/dokapon-go-allocation-proof-ekbqcrxo/apply-report.json"
-}
