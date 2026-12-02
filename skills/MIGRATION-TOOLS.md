@@ -58,7 +58,6 @@ Legacy advisory reports retain their output and input policies. Full source,
 registry and profile identities are rechecked before report output. The bounded
 accepted sizes are not a hostile-allocation sandbox. Compare explicit reviewed
 stream windows with the existing paired audit rather than adding a decoder here.
-See `tools/go/evidence/observed-reference-proof.json` for scope and limitations.
 
 ## Go paired stream audits (2026-10-20)
 
@@ -228,8 +227,7 @@ than assigning a guessed character width or dropping source boundary checks.
 When inspecting PS2 instructions with standard Capstone, retain raw words and mark
 R5900 SQ/LQ/MMI encodings opaque; standard MIPS DSP mnemonics can be incorrect.
 Bounded source captures and unchanged stats are investigative evidence, not a fresh
-whole-image hash, gameplay check or approval to apply. See tools/go/analysis/
-variable-substitution-contracts.json for the frozen sources and next obligations.
+whole-image hash, gameplay check or approval to apply.
 
 
 ### Go source context contract (2026-10-18)
@@ -247,8 +245,7 @@ unbounded 0x9000 substitutions when the candidate allowed a nil layout. The repa
 shared table guard and source-native metric refusals remain mandatory. Context-only
 encoding is not auto-wrapping: original per-entry policies change51of69outputs and
 add19automatic pages in18entries. Prove actual geometry/value domains and explicit
-page behavior before whole-path migration or real-copy application. Root and ordinary
-review checks are in tools/go/evidence/source-context-checkpoint.json; no new function
+page behavior before whole-path migration or real-copy application. No new function
 or recipe was added, and the69entry family remains uncredited.
 
 ### Read-only numeric and formatter investigation (2026-10-18)
@@ -279,13 +276,13 @@ PAGE signature would change established behavior. New source-context character
 budgets need their own explicit final-byte/copy review while preserving measured
 width, height, ordered-control and unresolved-substitution checks. The isolated
 prototype and static captures do not supply application, physical-fit or coverage
-credit; see the current tools/go/.goal/GOAL.md for pinned artifacts.
+credit.
 
 
 ### Verified Go formatter/numeric pilot and fixture reuse (2026-10-18, 17:54 UTC)
 
 The formatter/numeric pilot is now in `tools/go`; the earlier investigative status
-above remains historical. `evidence/formatted-events-checkpoint.json` records the
+above remains historical. The formatted-events checkpoint recorded the
 new exclusive-copy application, its original recipe/binary hashes and full-image
 containment. The promoted recipe changes only evidence wording; never attribute
 an earlier application receipt to that new data hash or a later build. It is a
@@ -326,8 +323,7 @@ combined173has no reviewedMenu successor. Test later old-read reservations, comp
 new-output/bookend spans, all table orders, mixed done/pending states and writer
 binding independently. Old-read spans and new-payload bookends have different
 lifetimes; do not add speculative +2 reservations without tracing their contract.
-See tools/go/evidence/append-composition-checkpoint.json for two fresh reviews,
-exclusivecopy/fullcontainment and honest capability-growth accounting. No emulator,
+No emulator,
 gameplay or historical-path closure follows from that proof.
 
 
@@ -363,7 +359,7 @@ correct the runner without weakening guards, and compare complete test-ID/failur
 sets against the known baseline. Current closure is8791cases/8722passes/same69fails,
 not all green. Source/data pins must stay fixed for the run. The first retirement
 removes90125active source/data bytes and12functions; tests/evidence/docs/backups and
-Git history are separate costs. See tools/go/evidence/stale-authoring-retirement-checkpoint.json.
+Git history are separate costs.
 
 
 ### Fixed replay retirement: later selections and proposal provenance (2026-10-18)
@@ -375,7 +371,6 @@ Root full8791 retains exactsame69 failures and507 frozen inputs. Scope includes
 be extracted from main, not inferred from its initial drafted/readiness loop.
 The tuple must remain independent of the execution-policy ledger: deleting a
 retirement flag must make the test fail rather than silently shrink its coverage.
-See tools/go/evidence/fixed-authoring-batch-retirement-checkpoint.json.
 
 For further candidates, distinguish applied history from superseded proposals.
 A ledger with dry_run=true is not evidence that the executor applied, even when
@@ -390,8 +385,7 @@ a curse-target player name; it must not be treated as a numeric debt amount.
 
 ### Keep retirement history distinct from current native facts (2026-10-18)
 
-The next five-executor checkpoint is sealed at
-tools/go/evidence/fixed-replay-retirement-checkpoint.json:159,579active bytes
+The next five-executor checkpoint is sealed:159,579active bytes
 removed after policy growth,19functions removed,0new,test+272B separately. Full
 8791 retains the same69 inherited failures and507inputpins; ordinary200CLI and
 6mutation checks pass. Across three batches:387,252B and44functions removed.
@@ -415,7 +409,7 @@ bytes, independent complete expected effects, readback and whole-image containme
 
 ### Seven historical executor retirements (2026-10-18)
 
-Checkpoint `tools/go/evidence/seven-replay-retirement-checkpoint.json` seals seven
+The checkpoint seals seven
 executor-only refusals, not native/full-path coverage. All duties, including metadata-
 only shifted entries, JP-only corrections, writebacks and unapplied held proposals,
 were enumerated before retirement. Historical equal sector counts did not prove
@@ -430,7 +424,7 @@ evidence only, not approval or a replacement for the root seal.
 
 ### Eight executor retirements and EOF-only phase checks (2026-10-18)
 
-`tools/go/evidence/fixed-history-retirement-checkpoint.json` preserves275actualduties
+The checkpoint preserves275actualduties
 andtwoIDsuccessors/twostilldraftedcases. Markupledger138hasNOEN/refsitefields; source
 writesmachinefieldsonly. Charcreate07eNOlandingwrite despiteobservedmatchingcurrent
 landing. Settings2streams370B/differ25words: identicalJPisnotreusablepositiondata.
@@ -452,7 +446,7 @@ source/handler/position/canonical-wordingownershipproof; unknownsremainrefusals.
 
 ### Source-template positional labels (2026-10-18)
 
-Go checkpoint `tools/go/evidence/positional-labels-checkpoint.json` verifies bounded
+The Go checkpoint verifies bounded
 Settings/Controls encoding from canonical summaries,3entries/5pairs. Native source
 cursor advances2B; B000/D800 consume external varargs in those callers. Default
 narrative PARAM8 remains unchanged. Existing encode/controls/plan/writer own the
@@ -473,7 +467,6 @@ consumer still reads their schema, even after retiring the producer. Explicit
 reviewed machine plans use the existing registry writer; do not pipe heuristic
 candidates directly into updates. A metadata correction after a frozen full run
 gets a separate bounded receipt and focused checks, never a silent receipt repin.
-See `tools/go/evidence/reference-retirement-checkpoint.json`.
 
 
 ### Superseded native repairs and flat facade imports (2026-10-18)
@@ -485,7 +478,6 @@ and source-bound proof rather than repinning the old expected bytes. Retired rep
 aliases reuse the central refusal gate. Imports in code executed by the flat facade
 must use the canonical absolute package; a relative import can resolve against the
 facade's shallower namespace. Existing tests cover both owners in the same cases.
-See `tools/go/evidence/native-pointer-retirement-checkpoint.json`.
 
 ### Diff-first Go reconstruction stages (2026-10-19)
 
@@ -504,8 +496,8 @@ the output from source plus declared edits across the *whole* disc. Recompute
 the remaining shipping gap; a successful byte stage does not close a historical
 script path or prove rendering/gameplay. A canonical END-terminated payload and
 shipping-equal pointer site still need a traced runtime reader or copy bound
-before promotion; the 15-row draft in
-`tools/go/analysis/remaining15-consumer-contract.json` remains held.
+before promotion; the 15-row draft
+remains held.
 
 The Go `stream_append` reflow switch is per row: a reviewed END reader,
 exact shipping encoding hash, source pin, output-byte ceiling and native-font
@@ -532,7 +524,7 @@ image pins, preserving the base JSON hash, bundle-relative path and every member
 fact. Repeated `--recipes` composes existing tables without copying their rows.
 
 Two independent reviews of the final pinned inputs preceded the actual run.
-`tools/go/evidence/current-build-proof.json` proves every output byte equals
+The build proof showed every output byte equals
 shipping SHA `817962e2…226c3`, all changes belong to the declared edit union,
 and protected inputs retain their hashes. This is artifact reproduction, not
 semantic migration, individual editability, new art approval or gameplay proof.
@@ -558,7 +550,6 @@ union membership and hashes. Follow compatibility providers; inspect historical
 refusal bodies where needed, explicitly distinguishing hash-matching baselines
 from differing historical references. Keep runtime ownership and exact-control
 comparison separate from generic process teardown or markup-stripped equality.
-See `tools/go/analysis/reusable-toolkit-plan.json` and its verification receipt.
 The first authoring target is a narrow read-only fit proof using existing codecs
 and native facts without placement/approved-target requirements. Keep strict
 patch planning/writing intact; choose boundaries by responsibility, not old script
@@ -590,8 +581,7 @@ delta can map changes to named ISO files and explain them through the current
 planner; translation-blob addresses use sentinel mapping, not the old native
 ELF delta. Never silently repin a baseline. Purpose-grouped profiles demonstrated
 three new-wording dialogue cases and78 canonical item descriptions with no
-consumer-specific functions. See tools/go/evidence/fit-* and the live-vs-frozen
-analysis; compiler snapshots still do not replace semantic authoring duties.
+consumer-specific functions. Compiler snapshots still do not replace semantic authoring duties.
 
 
 ### Bounded numeric wrapping and standalone texture authoring (2026-10-19)
@@ -599,7 +589,7 @@ analysis; compiler snapshots still do not replace semantic authoring duties.
 Native wrapping now delegates every atom to the existing controls scanner;
 consume numeric bounds in source order, including across LINE/PAGE. Keep one
 width/sign/domain implementation, refuse missing/unused/null bounds and do not
-split long substitutions. See tools/go/evidence/numeric-wrap-proof.json.
+split long substitutions.
 
 For fixed-palette TXDs, tools/go --texture-profile uses one bounded RW/GS codec,
 Go PNG and an exclusive standalone output. Shared readInput serves text and
@@ -619,9 +609,7 @@ and [PS2 implementation](https://github.com/aap/librw/blob/master/src/ps2/ps2ras
 place AUTOMIPMAP at0x1000, PAL8 at0x2000, PAL4 at0x4000 and MIPMAP at0x8000.
 Read rasterFormat as uint16 at0x0c and native version as uint16 at0x0e;
 0x10000 in the old combined uint32 was version1, not a raster flag. Require calibrated80-byte GS
-upload packet words, not just total lengths. Corpus/oracle and malformed-output
-refusal receipts live in tools/go/evidence/texture-codec-* and
-analysis/asset-codec-parity-final.json. The source version is pinned; later
+upload packet words, not just total lengths. The source version is pinned; later
 codec enhancements need their own evidence rather than rewriting old proofs.
 
 
@@ -641,15 +629,13 @@ when only16 exist. Reuse masks, quantizer, publisher and profile schema.
 
 Root224-raster differential gives222 exact accepted and2held. Independentall74
 eight-pixel edits include58 actual double-nibble witnesses;27 malformed variants
-refuse output. Real standalone4-bit PNG/TXD no-op also passes. See
-analysis/psmt4-reuse-contract.json, analysis/indexed-texture-parity.json and
-evidence/psmt4-codec-proof.json. Other4-bit geometry/raw32 remains unsupported;
+refuse output. Real standalone4-bit PNG/TXD no-op also passes. Other4-bit geometry/raw32 remains unsupported;
 this is offline byte parity, not new rendered-art approval.
 
 
 ### Scale evidence is not permission to multiply widths (2026-10-19)
 
-analysis/native-scale-reuse-contract.json pins17 native MIPS blocks from the
+The native scale contract pins17 native MIPS blocks from the
 current executable. E8 scale is absolute payload/100; E864 sets1 rather than
 restoring prior state. SPACE uses14×scale, while glyph motion separately
 subtracts scaled bearing then adds scaled advance. Those float operations do
@@ -712,7 +698,7 @@ the direct font mode. Exact known RF/version/palette-base combinations and
 TEX1LOW0 refuse unsupported formats and mipmaps. Earlier uint32RF and uint64
 TEX1 labels combined separate fields; their valid-input byte goldens remain
 factual, but do not establish malformed-mode validation. The new
-tools/go/evidence/texture-metadata-proof.json closes this with225exact corpus
+texture-metadata proof closes this with225exact corpus
 cases and10 malformed CLI refusals. Never relax the two held nonzero CLUT
 upload positions without the game's actual loader/CBP binding.
 
@@ -746,7 +732,7 @@ each Layout/font profile. Read and guard the source u16 before extracting advanc
 only that full glyph ID bypasses the 22-unit floor. Keep the separate SPACE 14/24
 override. Current source address is 0x478e5c, value 0x1b: comma advances 6 units,
 not the earlier model's 20. The old scale study's 0x488e5c label was incorrect.
-`tools/go/evidence/native-advance-exception-proof.json` verifies all 108 selected
+The proof verifies all 108 selected
 fit rows and the relative-envelope refusal. Retain old reports as historical
 outputs; this correction does not enable scale, positioning or nested strings.
 
@@ -758,7 +744,7 @@ palette TRXPOS must be (0,64), which matches sampled CBP=uploadBase+64. Keep pix
 TRXPOS zero and require zero for other calibrated layouts. Derive the expected
 position in the existing packet loop; preserve exact register/count/direction,
 metadata, allocation, palette and mask guards. Never accept arbitrary positions
-or name specific assets. `tools/go/evidence/clut-packet-proof.json` verifies all
+or name specific assets. The proof verifies all
 227 corpus rasters and malformed refusals. This is static normal-path evidence
 and standalone editing, not arbitrary runtime callbacks or visual approval.
 
@@ -772,7 +758,7 @@ bounded-slot increment below supports explicit agreement across word/slot tables
 Keep planner/replan/exclusive copy/readback/hash/owned cleanup shared. Preview
 reports the target pin but does not certify its digest. Fresh independent source
 and virtual-image oracles precede any actual scratch apply. The F003 proof
-`tools/go/evidence/reverse-word-proof.json` restores all predecessor bytes after
+restores all predecessor bytes after
 two fresh reviews. Never infer rollback of coupled text, pointers, allocation or
 registry state from this independent-word case.
 
@@ -785,7 +771,7 @@ reach the existing default control allowlist before exact-token capture; require
 zero-only tail. Preserve all supported non-break control words and absolute
 offsets; only LINE/PAGE/END positions may move, never their order/count. No setup
 or opaqueparam8 workaround. Composed word/slot output pins must explicitly agree
-in every table. `tools/go/evidence/stream-slot-proof.json` verifies the synthetic
+in every table. The proof verifies the synthetic
 primitive; source, references, consumers and slot ownership need separate proof.
 
 
@@ -804,7 +790,7 @@ replacement character, and the encoding pin still binds the exact allowed bytes.
 Keep source/full-slot preimage/output identity in separate recipe data. Reuse
 plan/encode/controls/validateEdits/verifySource/patchCopy, with CLI and independent
 bundle/reference domain guards. The actual isolated native label restoration
-(evidence in `tools/go/evidence/jp-selector-proof.json`) equals every original ISO
+equals every original ISO
 byte after two fresh reviews. Synthetic mixed18/290-byte cases prove transaction
 composition, not historical145-word narration ownership, visual fit or automatic
 undo. A later real copy still needs fresh reviews and full readback/containment.
@@ -826,7 +812,7 @@ Five m_015256-square source fixtures bind RF0x2504/version2/TBW4/paletteBase256/
 separate pixel upload atB and CLUT upload atB+256; sampledCBP agrees. This differs
 from the earlier128-square/TBW2 merged upload atY64. Source-dependent native facts
 stay explicit; do not relax arbitrary packet positions or allocation sizes.
-`tools/go/evidence/exact-palette-proof.json` binds five actual standalone imports,
+The proof binds five actual standalone imports,
 227default preserve cases, full Go checks and ordinary review. It grants no ISO
 alias/sharing safety, artwork/visual approval or full texture-family coverage.
 
@@ -853,7 +839,7 @@ another giant lookup table or repeating the new formula in tests. Preserve
 read-modify-write against the current artifact byte when two logical pixels
 share low/high nibbles. Corners/page-boundary/shared-byte full-artifact oracles
 and actual standalone import/export are bound in
-`tools/go/evidence/multipage-psmt4-proof.json`. Native layout equivalence is not
+the proof. Native layout equivalence is not
 legacy non-village ISO/art approval, alias ownership or visual verification.
 
 
@@ -872,7 +858,7 @@ Native GS blend uses alpha/128; PNG scaling is an authoring convention, not a
 blend simulation. Source alpha>128 always refuses, including explicit rgba.
 The actual NPC source/two-edit oracle, all256candidate alphas, same-rounded-byte
 outside-mask refusal, output safety and old227default rasters are bound by
-`tools/go/evidence/direct-rgba-proof.json`. Other finite direct layouts need
+the proof. Other finite direct layouts need
 storage/stride/footprint proof; never add a fake empty CLUT packet to v2 direct.
 No ISO/art/visual approval or workflow-family promotion follows from conversion.
 
@@ -892,7 +878,7 @@ its existing upload dimensions. Gate the indexed storage branch on depth!=32;
 otherwise a fabricated empty CLUT header could pass. Slice the existing packet
 list to one before direct validation; do not create a second checker/helper.
 
-`tools/go/evidence/direct-layouts-proof.json` binds original full-member oracles,
+The proof binds original full-member oracles,
 native storage/stride/allocation, sibling containment and actual standalone CLI
 checks. The field_map member has114 total textures,113 unselected siblings.
 Same-map cancellation is proven only within declared logical bounds; native
@@ -914,7 +900,7 @@ is128x64, distinct from direct32 at0x516a1c/0x516a9c (64x32). Prove upload
 PSMCT32/samplePSMT8 byte addresses by independent GS table joins; same-map
 cancellation from direct32 does not apply across these different formats.
 
-`tools/go/evidence/small-psmt8-proof.json` binds all four original rasters and
+The proof binds all four original rasters and
 independent preserve/edit/exact oracles. Exact policy retains sorted normalized
 RGBA, ties-up native alpha, transparent RGB0 and zero-filled unused palette.
 Source e01 has27 total textures; preserve26 unselected siblings. Existing test
@@ -933,7 +919,7 @@ TBW2 uses merged CLUT X48,Yallocation/64-16; wider formats use separate CLUT
 DBP=B+base with X/Y0. Keep the old full-page/headerless branch and its meaningful
 flag allowances. Do not expand arbitrary geometry merely because a formula fits.
 
-`tools/go/evidence/grouped-psmt8-proof.json` binds16 new actual representatives,
+The proof binds16 new actual representatives,
 independent native/GS and preserve/exact oracles, current227/default+21direct
 regressions, source/sibling containment, mutation and publisher tests. Reuse
 existing field-map data for11 groups and append three source members plus16 PNGs
@@ -967,7 +953,7 @@ cannot supply approximate assignments. Nontransparent normalized alpha is at
 least2, so the reserved transparent entry can stay first without merging rounded
 palette duplicates. Exact still refuses more than256 normalized colors.
 
-`tools/go/evidence/approximate-palette-proof.json` records seven canonical whole
+The proof records seven canonical whole
 TXD/CLUT/pixel/RGBA cases, the227-case regression corpus, actual CLI safety and
 numerical mutant checks. Reuse the real image/source in the existing ZIP; append
 only six synthetic PNGs. Root and independent full race/vet/build/format/scans
@@ -988,7 +974,7 @@ For these full pages, base32/64/128 has low five bits zero and the native invers
 block permutation leaves it unchanged: X0,Y=base=height/2. Keep the19 partial-page
 rules separate and do not infer unobserved128x512/1024 palette positions.
 
-`tools/go/evidence/fullpage-tbw2-proof.json` records both actual source/no-op/
+The proof records both actual source/no-op/
 four-corner/exact/CLI cases, native18-span/10-primary and all pixel/CLUT joins,
 26 siblings, alpha/limits/idempotence/publication and coherent refusals. Prior
 full-page TBP/TCC/TFX flag allowances remain meaningful; do not apply strict
@@ -1002,15 +988,14 @@ The same-baseline family assessment remains a separate completion check.
 
 ### 2026-10-20 — Complete a family against its original contract
 
-`tools/go/analysis/texture-codec-final-assessment.json` independently crosswalks
+The final assessment independently crosswalks
 seven original codec duties to source callers, shared Go owners and accepted
 proofs. Approximate generation and full-page positions close the two concrete
 gaps. A targeted actual256x64 export/no-op/native check resolves the last
 representative question. Below16 has affirmative original parser/export refusals;
 do not infer refusal scope from absence of authoring callers alone.
 
-Root accepted texture_codec as Full against the unchanged baseline. Core coverage
-is4/14=28.57% (8 partial,2 unsupported), expanded4/17=23.53%. Rendering/TTF/resize,
+Root accepted texture_codec as Full against the unchanged baseline. Rendering/TTF/resize,
 preview/inventory orchestration, placement, visuals/art and historical caller
 retirement are separate contracts. Full does not mean all possible PS2 formats,
 arbitrary floating histograms or every asset row was exhaustively tested.
@@ -1024,11 +1009,9 @@ pins and orchestration, then reuses the codec, cell-derived mask and exclusive
 publisher. Keep numeric color arrays readable; Go byte slices serialize as base64.
 Whole-cell Src and opaque ink copies preserve hidden transparent-white RGB.
 The five HUD cells reproduce the approved whole TXD and raw RGBA from ORIGINAL
-source, not from the already-translated bundled target. Proof:
-`tools/go/evidence/bitmap-render-proof.json`; independent review verifies all227
+source, not from the already-translated bundled target. Independent review verifies all227
 prior cases and refusal/publication safety. Production+data grows12,694B, tests
-and fixtures separate; no savings or retirement. Raster rendering is Partial;
-core4/14=28.57% now has9partial/1unsupported. Native AA, fit/styled runs, TTF and
+and fixtures separate; no savings or retirement. Native AA, fit/styled runs, TTF and
 donor reconstruction remain separate unverified responsibilities. No ISO, visual
 or gameplay approval follows.
 
@@ -1040,7 +1023,7 @@ conversion, signedQ22 coefficients, clipped byte intermediates, skipped unchange
 axes, the tall-image V-first case and floor unpremultiplication. Alpha0 retains
 already-filtered RGB. Source/output/intermediate bounds and storage validate
 before allocation; source stride/origin are preserved and output is fresh at0.
-Proof `tools/go/evidence/raster-resize-proof.json` binds134 pixel vectors and8,803
+The proof binds134 pixel vectors and8,803
 coefficients/1,362 starts, independent race/regression and four numerical mutants.
 Reuse this owner in glyph/word stages; do not duplicate its kernel or add filters.
 Required notice `tools/go/licenses/Pillow.txt` is counted with code. Native-font
@@ -1058,7 +1041,7 @@ Reuse resizeRaster for glyph and word stages. Keep per-run advance summation ord
 lowest-X/then-Y nearest-color ties, four-connected counters and rounding before
 base-image origin addition. Standard draw.Over changes hidden RGB/rounding.
 
-Proof tools/go/evidence/native-text-proof.json binds actual original mini_g01
+The proof binds actual original mini_g01
 source, whole TXD/raw candidate/decoded RGBA and5,371 contained changes. Independent
 counter fixtures catch eight-connected fill; do not derive expected data from Go.
 Active render profile/font documents reject null rather than silently accept zero.
@@ -1080,7 +1063,7 @@ snaps to lexicographically ordered used-sourceRGBA, then runs the existing full
 native-order integer distance selection; exact-index shortcuts break alpha ties.
 Raw mask checks precede projection; projected equality preserves duplicate indices.
 Source cache bounds storage, not accepted color count. No new function/writer.
-Proof tools/go/evidence/native-styles-proof.json restores original tutorial8931937b
+The proof restores original tutorial8931937b
 and6,411 contained changes. Four styles are not113 operations or full raster
 coverage. Runtime11,091B growth, tests/fixtures separate; no ISO/retirement claim.
 
@@ -1093,7 +1076,7 @@ size/work metadata; rerender at final anchors instead of moving rounded probes.
 Keep fit box, approved Rect and BackgroundRect separate. Minimum-size estimates
 may overflow; actual ink containment still refuses spills. Shared layout uses
 center/left alignment; group data uses middle/top. No new helper or writer.
-Proof tools/go/evidence/native-line-groups-proof.json matches eight independent
+The proof matches eight independent
 candidates and original help01 whole6dcabbb1/11,735 native changes. Focused tests
 and ordinary review pass; full integrated/race suite deferred by user direction.
 Prioritize the remaining reasonable toolkit foundation (snapshots) before more
@@ -1111,8 +1094,7 @@ completion; fixed filenames and exclusive tags avoid mutable-index ambiguity.
 Failed create can leave an incomplete reserved directory; never RemoveAll unknown
 paths. Restore prehashes and writes only a new file; inventory does not hash.
 Caller-supplied commit does not prove clean source or trigger checkout. Create
-and restore apply each require roughly3 payload passes. Proof
-tools/go/evidence/snapshots-proof.json binds focused root/ordinary CLI checks;
+and restore apply each require roughly3 payload passes. The proof binds focused root/ordinary CLI checks;
 full integrated/race suite deferred. All14 areas now have scoped entry points,
 not full family contracts. Preserve legacy ledger/audits; no ISO/runtime claim.
 
@@ -1125,10 +1107,10 @@ its separately opened derived registry source. Preserve raw JSON unknown metadat
 exact numbers, human/machine field policy and refusal order. controls retains
 text semantics and writeNewFile retains publication. Mechanical extraction from
 run preserves all482 original body lines under four explicit value substitutions;
-proof tools/go/evidence/registry-owner-proof.json binds independent equivalence
+the proof binds independent equivalence
 and full uncached Go race145.271s/build/vet/format/scans. This adds568B boundary
-overhead, not code reduction. Use the14-area owner map before extending a workflow;
-all14 scoped entrypoints do not imply complete historical coverage.
+overhead, not code reduction.
+All14 scoped entrypoints do not imply complete historical coverage.
 
 ### Exact menu LINE contracts in the shared fit preview (2026-10-21)
 
@@ -1140,7 +1122,7 @@ Successful measurements expose line_breaks; unsupported scale/encoding stays
 unknown. row_count_mismatch retains existing overflow diagnostics. Profile duplicate
 keys and aliases of this field refuse. Two frozen native menu entries demonstrate
 3LINEs versus4penrows; these loose bounds do not prove physical geometry.
-No extra scanner/helper or family promotion. See tools/go/evidence/fit-line-count-proof.json.
+No extra scanner/helper or family promotion.
 
 ### Exact authored-asset joins without a new executor (2026-10-21)
 
@@ -1180,8 +1162,7 @@ never truncate entry accounting. Checkerboard/contact duties remain separate.
 Raw PNG exports keep encoded source bytes exactly; discovery/RGBA hashes follow
 pinned Pillow12.3 conversion. Gray16 clamps raw values to255; gray/RGB tRNS
 comparison occurs after conversion, with low-byte keys and the special1-bit rule.
-Preserve straight hidden RGB for palette/NRGBA64 samples. Independent34type
-oracles are in tools/go/analysis/asset-png-conversion-contract.json; do not replace
+Preserve straight hidden RGB for palette/NRGBA64 samples. Do not replace
 this path with draw.Draw or generic premultiplied color conversion.
 
 
@@ -1330,9 +1311,6 @@ pixel-duplicate link propagation, which can link a missing-detector row without
 claiming it was measured. Test whole four-group pages plus a missing-record
 control. For headerless PNG views, retain null native Header and use measured
 dimensions/depth0; document canonical JSON/status/ZIP-path/LF differences.
-[Proof](../tools/go/evidence/asset-contact-score-policy-proof.json),
-[source closure](../tools/go/analysis/asset-preview-family-closure.json) and
-[independent review](../tools/go/evidence/asset-contact-score-policy-review.json).
 
 
 ### 2026-10-21 — Inline icons share fitted runs and immutable composition
@@ -1344,7 +1322,7 @@ the word origin before icon coordinates. composeCells validates entire source
 and approved destination rectangles, including transparent pixels, then copies
 original RGBA after each line before the next line paints. Use Src replacement,
 not blending or resized icons. Shifted image origins are added once. Frozen
-[proof](../tools/go/evidence/inline-icons-proof.json) covers11originalRGBAcases;
+proof covers11originalRGBAcases;
 three normalized group colours were corrected from white to the original default
 black after independent replay, without changing expected pixels. Native codec
 projection is not an independent encoder or actualTTFart parity claim.
@@ -1367,11 +1345,10 @@ clips extreme combining marks to a fixed temporary canvas; final word-layer ink
 still must fit the approved cell. Omitted background preserves input pixels;
 explicit strokes[] means no TrueType strokes and must survive JSON round trips.
 
-The proof `tools/go/evidence/truetype-raster-proof.json` records whole original
+The proof records whole original
 images and old accepted codec projection, not an independent encoder, arbitrary
 Unicode/library-version equivalence or artwork/gameplay approval. No new
-function; all code+font/notice/profile growth is counted. Raster5/6,65/84planning,
-core6/14 Full unchanged. Full integrated suite/gameplay remain deferred.
+function; all code+font/notice/profile growth is counted. Full integrated suite/gameplay remain deferred.
 
 
 ### Ordered current-pixel reconstruction (2026-10-21)
@@ -1391,7 +1368,7 @@ coarse guards: independently compare native/readback bytes outside the exact mas
 Use existing checkJSON separately on owned objects so Unicode/case aliases refuse
 without restricting dynamic icon IDs. Default order must allocate its own storage.
 
-`tools/go/evidence/reconstruction-row-proof.json` binds focused native/core/race
+The proof binds focused native/core/race
 and original images plus OLD accepted codec projection, not independent encoder
 or visual/fullfamily approval. One justified numerical function; other masks,
 morphology/PDE/exemplar/plate/radial/material algorithms remain distinct duties.
@@ -1411,7 +1388,7 @@ grammars cannot be flattened into this list.
 The new two-exclusion profile reuses frozen originaltutorialsource and the same
 font-free CLI. Cream had no actualpanelmatches; measuredgreen provides a
 meaningful secondexclusion. Keep the original literalpanel/cream oracle intact
-and disclose calibration. Proof tools/go/evidence/reconstruction-mask-proof.json
+and disclose calibration. The proof
 binds originalRGBAmasks/18wholeimages, old45regressions and oldacceptedcodec
 projection/nativecontainment, not independentencoder orart approval.0new
 functions/files; code+profilegrowth charged; fullsuite/gameplay deferred.

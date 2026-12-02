@@ -1,8 +1,6 @@
 # Go migration rules
 
-This directory owns the registry-driven Go replacement. Recover `.goal/GOAL.md`
-and recent `.goal/JOURNAL.md` before continuing. The broader feature session and
-its root `.goal` are outside scope. The user explicitly authorized persistent
+This directory owns the registry-driven Go replacement. The user explicitly authorized persistent
 migration work and separate scratch patching; do not repeatedly request permission.
 
 ## Reuse is mandatory
@@ -31,21 +29,6 @@ migration work and separate scratch patching; do not repeatedly request permissi
   Moving declarations is organization, and capability growth is a cost until it
   demonstrably replaces historical responsibilities. Keep those claims separate.
 
-## Adversarial independent audit every two hours
-
-While the migration goal is active, check `.goal/independent-audits.json` and UTC time
-at each continuation and before each substantive batch. Every two hours launch one
-independent reviewer (read-only, purely adversarial) to challenge reuse, needless
-appends, duplication and unsupported reduction/retirement claims. Compare against
-the previous audit snapshot. Require concrete file/line findings and minimal
-consolidation or deletion directions; the auditor must not edit code. Record its
-report, disposition and next due time. Do not overlap auditors. Keep this
-cadence in the native goal loop; do not install a polling daemon. Respect the
-protected resources and the two low-priority analysis-worker limit below.
-The auditor is solely a challenger: no implementation, no approval authority and
-no requirement to find something positive. Require reproducible counterexamples;
-the main agent evaluates findings and owns fixes.
-
 ## Verification and accounting
 
 The user explicitly changed verification pacing on2026-10-20: use focused tests
@@ -54,7 +37,7 @@ suite until the integrated toolkit checkpoint. Continue build/vet/gofmt, scoped
 whitespace and credential checks. A focused pass is not a full-suite pass. Compare
 historical/new complete bytes, refusals and input preservation using synthetic
 fixtures. Measure all Go source, imports, adapters, module configuration and recipe
-data together; list test/analysis/evidence overhead separately. Count supported
+data together. Count supported
 responsibilities honestly: moving files or passing one family is not full migration.
 
 ## Protected resources
@@ -72,12 +55,12 @@ still contend for the shared GPU; no visual/gameplay claim follows from RAM matc
 
 The latest owner instruction on2026-10-21 explicitly revokes the10% allowance
 pause: continue migration past that threshold. Respect actual system limits.
-`.goal/work-limit.json` records this override. Checking remaining usage before
+Checking remaining usage before
 long work is optional and must stay read-only. Never change account settings or
 stop a shared daemon. Native goal counters are not account quota.
 
-## Resume and scope
+## Keep the repository lean
 
-Keep durable next actions and evidence in this directory's `.goal/`. Do not mark the
-persistent migration complete at a checkpoint. Existing rework inventories, Python
-implementations and historical receipts remain references; preserve their history.
+Do not commit run logs, captures, audit or evidence records, scratch or generated
+output. Do not mark the persistent migration complete at a checkpoint. Existing
+rework inventories and Python implementations remain references.

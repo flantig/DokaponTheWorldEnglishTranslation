@@ -37,8 +37,6 @@ measurements. They are a subset of the October 22 116-edit stage, not its full I
 result, the later October 25/28 changes or the latest translation. October 28's
 70% concerns prices. These synthetic recipes cannot be repinned as native approval.
 
-See the [contract](../../analysis/name-policy-replay-contract.json),
-[proof](../../evidence/name-policy-replay-proof.json) and
-[reviews](../../evidence/name-policy-replay-review.json). Native source replay,
+Native source replay,
 ownership, landing/capacity, ABI, actual fit and latest-source compatibility remain
-separate obligations. Coverage stays 10/15 Full and 76/90; probe work remains last.
+separate obligations.

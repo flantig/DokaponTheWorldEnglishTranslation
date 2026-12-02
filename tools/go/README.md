@@ -2,10 +2,7 @@
 
 A registry-driven Go replacement for the historical Python patch tools. Canonical
 English stays in the registry; separate recipe tables hold patch facts. Read
-[MIGRATION.md](MIGRATION.md) for coverage, current evidence, costs and remaining work.
-Resume the persistent goal from [.goal/GOAL.md](.goal/GOAL.md).
-
-The current [coverage](analysis/reusability-coverage.md) is **14/15 fully verified core families (93.33%)**, with one Partial and none Unsupported. Image allocation and capacity is Full with 5/6 credited rows; its sixth row is a reviewed retired disposition at zero credit. The [granular roadmap](analysis/migration-roadmap.md) exposes all **98 acceptance groups: 86 proven (87.76%)**, including eight Windows requirements within the existing probe family. Probe orchestration and evidence is Partial with **3/14** groups proven in Go; Windows is **0/8 native-qualified**, with partial component implementation and tests recorded separately. These are capability/checklist counts, not code reuse, effort, time or script migration percentages.
+[MIGRATION.md](MIGRATION.md) for the migration history, costs and remaining work.
 
 The original14 authoring families retain their scoped usable operations. The new full probe workflow has no verified Go orchestration owner. Existing Python remains the sole production owner until identical native acceptance and explicit handover. Starting a story probe, unattended crash/stall detection, bounded recovery, safe stop/resume, preservation and bounded evidence/resource use are required. The probe owner must agree the soak duration, recovery outcomes and budgets before acceptance; earlier three-story tests do not prove unattended acceptance.
 
@@ -15,16 +12,14 @@ The saved-evidence report also accepts optional explicit frame-comparison pairs.
 
 The `observe-frame` lifecycle action now reuses owned admission, the event journal, capture and reporting to publish one `go-frame-capture` attempt without a save scenario. It samples the current player before capture and in both capture memory batches; a sampled mismatch preserves the raw receipt/report but leaves the step unknown. Its `go-frame-only-v1` result covers selected event/receipt/image integrity only, with no checkpoint or gameplay coverage. Unavailable receipts are reported without an image, and explicit stop remains available. That single-action scope is distinct from the experimental sampler below.
 
-An opt-in `frame_sampling` policy now connects an experimental Linux sampler to the existing lifecycle waits and capture, comparison, journal and output owners. It can retain nominal JPEG82 timeline frames with `frames.csv` and JPEG75 checkpoint derivatives. Go JPEG output remains explicitly unqualified against Pillow. Windows probe support is planned under the current requirement; this increment supplies no Windows API or compatibility claim. Controlled software tests do not establish native gameplay, full stories, soak, owner resource agreement or production handover. See the [current experimental contract](docs/probe-records.md#experimental-linux-frame-sampling) and [dated source accounting](analysis/go-current-input-accounting.json); broader responsibility and input-accounting reconciliation remains incomplete.
+An opt-in `frame_sampling` policy now connects an experimental Linux sampler to the existing lifecycle waits and capture, comparison, journal and output owners. It can retain nominal JPEG82 timeline frames with `frames.csv` and JPEG75 checkpoint derivatives. Go JPEG output remains explicitly unqualified against Pillow. Windows probe support is planned under the current requirement; this increment supplies no Windows API or compatibility claim. Controlled software tests do not establish native gameplay, full stories, soak, owner resource agreement or production handover. See the [current experimental contract](docs/probe-records.md#experimental-linux-frame-sampling).
 
 
-The shared save-dialog path now prefers a supported visible YesNo cursor over a stale header and records the same-read source separately. A file-selection retry requires a known acknowledgement, the requested slot and no intervening dialog; it is bounded to five repeats. Saved reporting checks widget identity and retains historical header-only receipts. Controlled Linux fixtures and saved observations verify these decisions; native Windows/Linux and whole-story acceptance remain held. See the [contract](docs/probe-records.md) and [offline assessment](evidence/probe-records-proof.json).
+The shared save-dialog path now prefers a supported visible YesNo cursor over a stale header and records the same-read source separately. A file-selection retry requires a known acknowledgement, the requested slot and no intervening dialog; it is bounded to five repeats. Saved reporting checks widget identity and retains historical header-only receipts. Controlled Linux fixtures and saved observations verify these decisions; native Windows/Linux and whole-story acceptance remain held. See the [contract](docs/probe-records.md).
 
-The [v1 baseline](analysis/reusability-coverage-baseline.json) remains byte-identical. Its accepted808 views preserve **10/14 Full (71.43%)**, **76/84 (90.48%)** and expanded **10/17 (58.82%)** as history. The original three optional runtime groups are retained as non-additive facets of the one new core family, so v2 introduced 15 unique families, which v3 retains. Native hook/counter/ABI duties and fixed-field, narrative, positional-grid, code/hook/capacity and image-state scenario duties remain in scope. No Go/runtime implementation, new native proof, retirement or capability credit follows from this taxonomy update.
+Raster rendering covers one exact native replay, a separate editable donor/order witness and203 source-bound material dispositions. This does not claim203 native replays, arbitrary generators, pristine provenance or gameplay acceptance.
 
-Raster rendering is6/6 under the [accepted current fixed-data contract](evidence/reconstruction-row-proof.json#current_raster_criterion_assessment): one exact native replay, a separate editable donor/order witness and203 source-bound material dispositions. This does not claim203 native replays, arbitrary generators, pristine provenance or gameplay acceptance.
-
-The [offline probe proof](evidence/probe-records-proof.json) accepts saved-record admission `.01` and saved-evidence reports `.02`. Reviewed software supports controlled three-recipe checkpoint sequences and opt-in source-qualified fixed, narrative and stored-grid observations through shared owners. Stored-grid glyph/SPACE positions are distinct from unobserved static coordinates; A000 expansion remains opaque. These are offline software increments, without native, broader producer, owner-policy or handover acceptance. The current score is **86/98**, probe **3/14**, Windows **0/8**; native Linux `.04` was credited on 2026-12-01 by owner decision with [stated caveats](evidence/probe-records-proof.json#native_capture_criterion_assessment_20261201), and `.03`, `.05` and `.06` remain uncredited. See [the bounded contract](docs/probe-records.md) and canonical proof assessments. The reviewed capacity observation separates configured limits and serialized-artifact highwater from UNKNOWN runtime allocation/usage, with all write and consumer gates retained. The selected image producer compares one independently approved native-asset artifact through strict ISO/CMB/texture owners, without runtime texture/display linkage or checkpoint credit.
+The offline probe proof accepts saved-record admission `.01` and saved-evidence reports `.02`. Reviewed software supports controlled three-recipe checkpoint sequences and opt-in source-qualified fixed, narrative and stored-grid observations through shared owners. Stored-grid glyph/SPACE positions are distinct from unobserved static coordinates; A000 expansion remains opaque. These are offline software increments, without native, broader producer, owner-policy or handover acceptance. See [the bounded contract](docs/probe-records.md). The reviewed capacity observation separates configured limits and serialized-artifact highwater from UNKNOWN runtime allocation/usage, with all write and consumer gates retained. The selected image producer compares one independently approved native-asset artifact through strict ISO/CMB/texture owners, without runtime texture/display linkage or checkpoint credit.
 
 Follow [AGENTS.md](AGENTS.md): inspect symbols and callers with Serena, enhance
 existing functions whenever reasonable, and verify the complete change.
@@ -45,6 +40,8 @@ Source builds require **Go1.26 or later**. Built executables do not need a Go SD
 to run; builds with `nativefonts` still need the native libraries described below.
 Set `GOTOOLCHAIN=local` for build/test commands to use only the installed SDK and
 prevent automatic toolchain downloads.
+
+The build script and the commands below read `extracted/glyphmap.json`, which is not part of this repository: supply your own copy and check that its SHA-256 is `a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d`, the `glyphmap_sha256` pinned in the [pointer check recipes](recipes/checks/pointer-checks.json).
 
 From the repository root:
 
@@ -81,7 +78,7 @@ CMB member facts. Each stage checks its source; the last two enforce the full
 output hash and remove their new copy on mismatch. The verified output is
 `49ab69ace2de5575dea17c3939d0f24280b03a05fb794b525a5ad4dab0041010`.
 Two fresh independent reviews cleared the pinned inputs before the
-[actual isolated build](evidence/latest-build-proof.json). Every output byte
+actual isolated build. Every output byte
 matches live49ab69ac; all4,173,391 changes from the original lie within150
 declared edits merged into26intervals. Independent full-image readback verifies
 original/shipping hashes and unchanged registry/glyph inputs. No Python runtime
@@ -237,7 +234,7 @@ Publication rechecks every
 bundle, font and profile before creating one exclusive output. Bounds include
 256MiB input/expanded ZIP data,100000 rows,256M decoded/page pixels,16M cached
 thumbnail pixels and128MiB output. The pair layouts above are implemented;
-the [final contact proof](evidence/asset-contact-score-policy-proof.json) closes
+the final contact proof closes
 the original preview/inventory contract. Evaluated detector failures retain null
 scores but can produce pages, displaying the original -1 glyph/0 line fallback.
 Imported absent detector records use `not_evaluated` and blank measurements; a
@@ -256,8 +253,8 @@ Thumbnail variants preserve aspect ratio with the original floor/ceil error rule
 and never enlarge the source. Preview output has a separate16M-pixel/16384-axis
 bound; existing LANCZOS limits also apply to BICUBIC and stay unchanged.
 
-The [410-source pattern crawl](analysis/pattern-crawl-verification.json) informs
-[a small capability-based toolkit](analysis/reusable-toolkit-plan.json), rather
+The 410-source pattern crawl informs
+a small capability-based toolkit, rather
 than one replacement per old script. Current reusable mechanics remain below.
 The read-only authoring prototype accepts new registry wording and a separate
 consumer profile, without target pins, patch locations or complete reference
@@ -266,7 +263,7 @@ topology. From this directory, using the verified frozen scratch image:
 ```sh
 /var/tmp/dokapon-go-tools \
   --source /var/tmp/dokapon-go-current-proof-jj1ik_5k/current-mod.iso \
-  --registry evidence/fit-prototype-wording-input.json \
+  --registry /path/to/wording-registry.json \
   --glyphmap ../../extracted/glyphmap.json \
   --fit-profile profiles/fit/village-dialogue.json
 ```
@@ -294,8 +291,7 @@ include every nonzero-alpha pixel of the full glyph tile, placed using its nativ
 bearing. Y is local to each line's tile, and SPACE draws no ink. Numeric or nested
 substitutions leave the whole row's ink unknown, including later literal origins.
 `within_profile` still describes pen/count/byte checks. These bounds do not prove
-physical clipping, scale, positioning or actual screen fit. See the
-[contract](analysis/native-ink-contract.json) and [checks](evidence/native-ink-proof.json).
+physical clipping, scale, positioning or actual screen fit.
 Omitting `ink_atlas` preserves the existing report format.
 
 A fit entry can supply `authoring` (`markers`, `plain`, or `ordered`) together
@@ -315,8 +311,8 @@ PAGE does not count as LINE, and unsupported rows omit the count. Profiles rejec
 duplicate object keys and case aliases of `required_line_breaks`. This checks
 separator structure, not physical menu geometry or a generic selectable-row count.
 
-The [literal](evidence/fit-prototype-literal-report.json) and
-[wrapped](evidence/fit-prototype-wrapped-report.json) trials show the same wording
+The literal and
+wrapped trials show the same wording
 changing from414 units to280/120-unit lines, while a920-unit word still overflows.
 Scale, position, unknown substitutions and source-control compatibility remain
 outside this report's approval scope. `within_profile` means declared pen bounds,
@@ -328,18 +324,18 @@ For a reviewed owned slot with the same literal encoding contract, use
 fit profile. The row's generated `encoded_sha256` can supply the reviewed
 `stream_slot` recipe pin; English stays solely in the registry. Keep the source
 preimage, slot extent and evidence explicit, then dry-run and apply to a new copy.
-The [handoff check](evidence/authoring-flow-proof.json) verifies two wordings through
+The handoff check verifies two wordings through
 these existing owners. A wrapped preview or different source controls may need
 a different patch contract; the strict planner still refuses incompatible bytes.
 
 The same command accepts `profiles/fit/item-descriptions.json` with the live
 `49ab69ac` ISO and canonical registry. Its78 selected descriptions reuse the
 measurer with530-unit LINE-only boxes and each original JP two-/three-row limit.
-All 78 are within declared bounds in the [current native-advance trial](evidence/fit-items-native-advance-report.json);
+All 78 are within declared bounds in the current native-advance trial;
 no extra code, handler or copied English was needed for this second consumer. The
 [Job Center profile](profiles/fit/job-center-summaries.json) reuses the same
 operation for 27 compact summaries: manual lines, no PAGE, 400 native units and
-three rows. [Independent review](evidence/native-advance-exception-review.json) matches all
+three rows. Independent review matches all
 encoded bytes and widths; the widest line is 394 units. This does not check the
 original streams, slot capacities, references or visual fit.
 
@@ -349,10 +345,10 @@ measurer for each word atom. Conservative digit/sign widths determine breaks;
 missing, unused, null or invalid bounds remain unsupported. Numbers stay intact,
 so an overwide number still reports overflow. Nested strings remain unsupported.
 
-The [native advance correction](evidence/native-advance-exception-proof.json)
+The native advance correction
 reads the source-selected glyph that bypasses the renderer's usual advance floor.
 Comma now measures 6 units; earlier reports used 20. All 108 selected entries pass
-fresh checks, including the [village profile](evidence/fit-village-native-advance-report.json).
+fresh checks, including the village profile.
 Both native source facts are required in each layout/font profile; missing or
 mismatched facts refuse. Historical reports retain their earlier model's values.
 
@@ -379,7 +375,7 @@ Dictionary, native-envelope and name errors reject the entire report. Inventory
 forbids `--apply` and `--output`; `codec_support: "not_evaluated"` means metadata
 alone does not establish decoding or patch support. The shared
 [index parser](texture_index.go) also supplies ordinary texture selection;
-[verification and limits](evidence/texture-inventory-proof.json) cover the shared
+verification and limits cover the shared
 parser and read-only report.
 
 For authored asset tables, use `operation: "specification"` and a separate
@@ -406,7 +402,6 @@ At most 64 authored entries and 16,777,216 potential decoded pixels are selected
 per source. These joins do not perform OCR, text discovery scoring, folder tiers,
 flagging or archive-wide manifests. Use the separate manifest operation below
 for those responsibilities.
-See the [specification proof](evidence/asset-specification-proof.json).
 
 For archive-wide discovery, use `operation: "manifest"` with an extracted CMB
 source pin, `index_sha256`, an `archive` label and optional `specifications`.
@@ -446,8 +441,7 @@ member decode, 1,048,576 pixels per raster, 268,435,456 potential attempted pixe
 and 128 MiB for the ZIP. Exhausted pixel work remains a row error; entries are
 never silently dropped. An oversized bundle refuses publication. Shared pair
 comparisons and labelled contact sheets are described above. The original family
-contract is now verified; see the final contact proof and the
-[manifest proof](evidence/asset-manifest-proof.json).
+contract is now verified.
 
 
 With `operation` omitted, output is a JSON preview containing generated artifact/raster hashes.
@@ -458,30 +452,30 @@ union refuse. Omit rectangles for the full raster. Default import publishes a sa
 TXD using existing palette entries for indexed formats, preserving raw CLUT
 bytes and original duplicate-color indices; monochrome font edits use direct pixels. Sources and existing outputs remain read-only.
 
-The [8-bit round trip](evidence/texture-window-import-actual.json),
-[4-bit round trip](evidence/psmt4-village-import-actual.json) and
-[font-atlas round trip](evidence/font-atlas-import-actual.json) return identical
+The 8-bit round trip,
+4-bit round trip and
+font-atlas round trip return identical
 source TXD bytes after PNG export/import. Profiles select a
 [window](profiles/textures/window-export.json),
 [village plate](profiles/textures/village-plates-export.json) or
 [font atlas](profiles/textures/font-atlas-export.json) through the same operation.
-[Corpus parity](evidence/clut-packet-proof.json) matches all 227 surveyed rasters:
+Corpus parity matches all 227 surveyed rasters:
 150 PSMT8, 74 PSMT4 and three direct monochrome atlases. The existing packet checker
 now handles the validated 128-square palette upload at Y=64; other positions
-remain unsupported. The [metadata correction](evidence/texture-metadata-proof.json)
+remain unsupported. The metadata correction
 checks separate raster-format/version and palette-base/TEX1LOW fields; old
 combined-field labels in historical receipts are superseded. Font export displays PS2 alpha as `min(255,2*raw)`;
 changed font pixels store `(candidate_alpha+1)/2`, rounded down after division,
 with half-step ties upward. Reports use `import_png` and hash the actual decoded
 output, whose opacity may differ from an odd candidate alpha. Sources and
 unchanged raw pixels remain intact. Default font mode refuses colored pixels; other layouts,
-mipmaps and approximate palette replacement refuse. The [allocation validation](evidence/texture-footprint-proof.json)
+mipmaps and approximate palette replacement refuse. The allocation validation
 checks native memory size in words against each calibrated mode; malformed sizes
 refuse before PNG/TXD output. This edits atlas pixels; glyph metrics,
 neighbor suitability, visual acceptance and ISO application remain separate.
 
-The [initial small PSMT8 proof](evidence/small-psmt8-proof.json) and
-[grouped extension](evidence/grouped-psmt8-proof.json) calibrate these version2
+The initial small PSMT8 proof and
+grouped extension calibrate these version2
 partial-page layouts through the same index walk, CLUT conversion, quantizers
 and publisher:
 
@@ -503,7 +497,7 @@ tuples; three additional members cover the other five, using the same archive
 and loader. Native upload/sample formats differ, so these mappings were joined
 independently. Below16 crop/padding layouts remain unsupported.
 
-The [multipage PSMT4 proof](evidence/multipage-psmt4-proof.json) adds the existing
+The multipage PSMT4 proof adds the existing
 512-square native mode to the same depth4 branch and address calculation. All
 262,144 reference addresses and the old village mapping match; corner,
 page-boundary and shared-byte edits preserve their exact expected TXDs. Six
@@ -525,8 +519,8 @@ Raw source alpha above 128 still refuses, and hidden RGB at zero alpha is preser
 The PNG alpha convention above is reversible over raw0–128; native GS blending
 uses alpha/128 and is not simulated here. `pixel_policy` and `palette_policy`
 cannot both be set. Other direct layouts remain unsupported. The initial
-[RGBA proof](evidence/direct-rgba-proof.json) and
-[five-layout extension](evidence/direct-layouts-proof.json) bind original source
+RGBA proof and
+five-layout extension bind original source
 members, independent whole-file/pixel oracles and actual standalone CLI checks.
 Small rasters reserve complete native64×32 pages; their allocation is not simply
 width times height. No new function, writer or runtime asset bundle was added.
@@ -537,9 +531,9 @@ alpha rounding and transparent-RGB normalization, using deterministic sorted
 entries and zero-filled unused entries. Omit the field to retain the existing
 palette. Exact policy requires a candidate PNG and refuses rectangles, export,
 headerless formats, other depths and excess colors. It does not resize images.
-The [verified exact-palette increment](evidence/exact-palette-proof.json) matches
+The verified exact-palette increment matches
 five existing image fixtures byte for byte, preserves the 227-case default corpus,
-and refuses the existing 1,513-color candidate. Its [native binding](analysis/exact-palette-native-binding.md)
+and refuses the existing 1,513-color candidate. Its native binding
 keeps the calibrated upload/storage rules. Standalone conversion does not check
 ISO/CMB palette aliases or approve artwork; placement retains its own review.
 
@@ -549,18 +543,18 @@ images use the same exact branch. Both policies share normalization, histogram
 and index generation in [generatePalette](texture_palette.go); the existing
 codec retains native mapping and CLUT writes. Quantize requires the same whole
 standard PSMT8 input and refuses rectangles, export and other formats.
-The [verified increment](evidence/approximate-palette-proof.json) matches seven
+The verified increment matches seven
 independent whole-file, CLUT, pixel and RGBA oracles, including the actual
 1,513-color Goku image. Tests also cover numerical ties, empty clusters and the
 material eighth pass. Floating parity is bounded to verified cases. This adds
 5,593 production bytes and one shared function; it is capability growth.
-The [full-page correction](evidence/fullpage-tbw2-proof.json) also verifies
+The full-page correction also verifies
 128x64 and128x256 CLUT positions through the existing rule. It adds51 production
-bytes, no function or policy, and reuses the source fixture. The [final independent assessment](analysis/texture-codec-final-assessment.md)
+bytes, no function or policy, and reuses the source fixture. The final independent assessment
 closes the original codec contract. Rendering, previews and placement remain
 separate responsibilities. No ISO or visual approval follows.
 
-The [shared bitmap renderer](evidence/bitmap-render-proof.json) uses the same
+The shared bitmap renderer uses the same
 `--texture-profile` command with [HUD-label cells](profiles/textures/hud-labels.json).
 Pass an extracted original `win_p.txd` as `--source`; preview reports the result,
 and `--apply --output /new/labels.txd` publishes it. The profile pins a shared
@@ -631,7 +625,7 @@ The resulting PNG matches the candidate hash in both comparison profiles.
 For the five-label layout, reuse `profiles/textures/hud-labels.json` with the
 size and hash of your own source PNG. Each cell must fit within that image.
 
-The [native-font scaling foundation](evidence/raster-resize-proof.json) now has
+The native-font scaling foundation now has
 one pure [resizer](raster_resize.go) for Gray glyphs and RGBA word layers. It
 matches134 frozen pixel cases and8,803 independent filter coefficients, including
 alpha rounding, source stride and per-pass clipping. The source, destination
@@ -640,7 +634,7 @@ profile below now reuses this internal foundation through the existing command.
 Its4,515 production bytes and1,457-byte required notice are charged together;
 tests and fixtures are separate. See [Pillow's notice](licenses/Pillow.txt).
 
-The [native optical run proof](evidence/native-text-proof.json) uses the same
+The native optical run proof uses the same
 command with [one original mini_g01 rule](profiles/textures/mini-g01-rule1.json).
 Its shared [font descriptor](fonts/game-optical.json) holds glyph metrics and
 atlas tiles; the recipe holds wording, colors, background and layout. Runs share
@@ -670,8 +664,7 @@ stays in [outputs.go](outputs.go). Shared structs are grouped by usage:
 They share the existing `main` package; another command would need an importable
 shared package. Recipes do not require script-specific handlers. `{{PARAM:0x9000}}` and `{{ICON:0x9000}}` use the same
 self-contained source token grammar. Opaque payloads cannot use these aliases;
-measured variable layout still refuses until its semantics are bounded. See the
-[shared grammar checkpoint](evidence/icon-grammar-checkpoint.json).
+measured variable layout still refuses until its semantics are bounded.
 
 `source_context: true` opts a `stream_append` table into source-aware encoding;
 it requires measured `layout` and forbids independent `prefix_words`. The shared
@@ -711,8 +704,8 @@ Ordered patch rows require a complete `expected_hex`, `encoded_sha256` and
 `max_new_bytes`, in addition to the existing source-context append/layout guards.
 Successful serialization does not bypass native measurements, references, byte
 bounds or the strict edit validator. Unknown opaque/position-dependent patch
-applications still refuse. The [contract](analysis/ordered-text-contract.json)
-and [independent literals](testdata/source-ordered.json) describe this boundary.
+applications still refuse. The
+[independent literals](testdata/source-ordered.json) describe this boundary.
 
 A row's `numeric_bounds` declares `{"min": 1, "max": 10}` ranges in `0x7000`
 argument order. The native width validator consumes every declared range, uses
@@ -730,18 +723,17 @@ pointer/landing scopes, encoding policy and geometry checks. Tables must have th
 same source, mapping and native profile. Directory filename order, then numeric
 registry-ID order, determines allocation; reversing tables can change addresses.
 
-The [single-entry checkpoint](evidence/formatted-events-checkpoint.json) and
-[composition checkpoint](evidence/append-composition-checkpoint.json) preserve
+The single-entry checkpoint and
+composition checkpoint preserve
 separate application identities. Menu recipes pin a different staged image and
 remain outside this cohort. Selecting only `event-streams.json` retains the old
 172-entry output and its reviewed Menu chain. Neither proof establishes complete
-family coverage, gameplay or shipping readiness. Earlier literal source-context proofs
-remain in their [own checkpoint](evidence/source-context-checkpoint.json).
+family coverage, gameplay or shipping readiness.
 
 
 | Operation | Purpose | Tables |
 | --- | --- | --- |
-| `registry_author` | Guarded existing-ID English/note edits | [verified request](evidence/registry-authoring-demo-input.json) |
+| `registry_author` | Guarded existing-ID English/note edits | verified request |
 | `registry_add` | Reviewed new draft rows, content collisions and exact all-present no-ops | [precode lifecycle vectors](testdata/registry-add.json) |
 | `registry_reconcile` | Reviewed corrections and glossary proposals in one guarded ZIP of two snapshots | [paired fixtures](testdata/registry-paired.json), [example](examples/registry-reconcile/profile.json) |
 | `registry_human` | Resolve authored text against decoded/flow scope, then refresh human fields with drift/status guards | [human fixtures](testdata/registry-human.json), [example](examples/registry-human/profile.json) |
@@ -754,7 +746,7 @@ remain in their [own checkpoint](evidence/source-context-checkpoint.json).
 | `reference_candidates` | Read-only reference candidates, collisions and query summaries | [discovery queries](recipes/reports/references) |
 | `elf_layout` | Read-only LOAD headers and file-backed/BSS/unmapped address ranges | [frozen executable queries](recipes/reports/elf-layout.json) |
 | `same_length_stream` | Equal-length text with ordered controls | [inplace](recipes/inplace.json) |
-| `stream_slot` | Terminated text within a fully guarded slot; zero tail and pinned active encoding | [verified prototype](evidence/stream-slot-proof.json) |
+| `stream_slot` | Terminated text within a fully guarded slot; zero tail and pinned active encoding | verified prototype |
 | `fixed_field` | Plain glyphs padded to a fixed capacity | [rename fields](recipes/fixed-fields.json), [nicknames](recipes/nicknames.json) |
 | `pointer_check` | Exact declared data/struct pointers and LUI/ADDIU words; apply refuses | [data selector](recipes/checks/pointer-checks.json), [code selector](recipes/reports/code-references.json) |
 | `stream_append` | Coupled payload/reference allocation in an initialized blob | [event streams](recipes/initialized/native14/event-streams.json), [menu labels](recipes/initialized/menu-labels.json) |
@@ -768,10 +760,10 @@ remain in their [own checkpoint](evidence/source-context-checkpoint.json).
 positions of all controls except LINE, PAGE and END. Its complete preimage defines
 the slot; the encoding hash binds the active stream before zero padding. Existing
 strict stream/plain-field operations keep their own contracts. The
-[prototype proof](evidence/stream-slot-proof.json) verifies forward/reverse mixed
-word/text copies on synthetic sources. A separately reviewed [native label
-trial](evidence/native-slot-proof.json) translates one original slot, and the
-[canonical Japanese restoration](evidence/jp-selector-proof.json) reproduces every
+prototype proof verifies forward/reverse mixed
+word/text copies on synthetic sources. A separately reviewed native label
+trial translates one original slot, and the
+canonical Japanese restoration reproduces every
 byte of the original ISO in a new isolated copy. Native ownership remains specific
 to the reviewed slot; these are not visual or whole-game authoring claims.
 
@@ -795,7 +787,7 @@ Both check exact extents, source and replacement hashes, and equal lengths.
 `bundle_path` is relative to the recipe file. Dry runs report
 member offsets, lengths and hashes without dumping texture bytes. Apply uses the
 same exclusive copy, complete-source replan and readback as text edits. The
-[scratch-stage proof](evidence/cmb-members-stage-proof.json) establishes byte
+scratch-stage proof establishes byte
 equality with the shipping reference for these members, not visual correctness.
 `output_sha256` is an enforced whole-output digest, required for whole-file
 replacement. `target_reference_sha256` names the reference image and is not
@@ -810,8 +802,8 @@ Bundle aliases also require an `output_sha256`; they preserve the base bundle
 path and every member fact. The [latest-build asset stage](recipes/build/49ab69ac/assets.json)
 therefore reuses the existing 142 rows without copying them.
 The [rename/nickname manifests](recipes/stages/fixed-fields-current) reuse the
-original 160 rows without copying them. Their [dry run](evidence/fixed-fields-current-dry-run.json)
-and [isolated scratch proof](evidence/fixed-fields-current-proof.json) match
+original 160 rows without copying them. Their dry run
+and isolated scratch proof match
 the predicted full-image hash.
 
 For a reviewed END-driven text consumer, `line_page_reflow` lets
@@ -819,10 +811,10 @@ For a reviewed END-driven text consumer, `line_page_reflow` lets
 non-layout controls and meaningful boundary signatures, including trailing
 pauses. It requires the exact encoded SHA-256, byte ceiling, native-font width
 and per-page line limits; changed boundaries and PAGE inside active highlight
-refuse. The [40-row hint-NPC replay](evidence/hint-npcs-reflow-applied-recipe.json)
-has a [shipping-equal byte proof](evidence/hint-npcs-reflow-proof.json), but is
-[held after audit](analysis/hint40-boundary-contract-recheck.json): all 40 targets
-omit a source trailing pause. Its recipe is retained as executed evidence and
+refuse. The 40-row hint-NPC replay
+has a shipping-equal byte proof, but is
+held after audit: all 40 targets
+omit a source trailing pause. Its recipe is
 excluded from active recipes. Six other rows remain held for PAGE inside HL.
 
 ## Canonical reference verification
@@ -846,7 +838,7 @@ already does; the `pointer_check` table forbids apply, including composition.
 The [code recipe](recipes/reports/code-references.json) selects three entries and
 16 instruction words in one frozen extracted executable. It uses ELF-relative
 source mapping (`iso_elf_offset: "0x0"`), unlike the older full-ISO data recipe.
-The [proof](evidence/reference-check-proof.json) also checks a canonical-landing
+The proof also checks a canonical-landing
 pair and independent mixed data/struct/code fixtures. These are exact declared
 word guards. They do not establish text payload equality, register liveness,
 complete references, safe landing ownership or gameplay.
@@ -909,8 +901,6 @@ registry, including opaque values. Unknown metadata is not rewritten; owned fiel
 aliases and duplicate keys refuse. Existing candidate and registry-authoring
 policies are unchanged. Profiles accept at most 1 MiB; sources/registry at most
 64 MiB each, selected entries/sites at most 256, and compact report at most 64 MiB.
-See the [proof](evidence/observed-reference-proof.json)
-for frozen literal cases, native word facts and the earlier candidate byte check.
 
 `normalizeReference` now shares coordinates among expected guards, append and
 observations; `referenceTarget` shares observed word interpretation among append
@@ -949,8 +939,7 @@ files in the plain profile use bounded windows and streaming hashes, rather than
 whole-file buffering. All other workflow flags, including apply/output, refuse.
 Without the optional binding below, input IDs are attribution; this does not
 resolve live references, construct canonical English, expand runtime
-arguments, measure fit or prove gameplay. The [proof](evidence/stream-audit-proof.json)
-binds independent literal cases, refusals and the public example.
+arguments, measure fit or prove gameplay.
 
 ### Binding observed windows to declared sites
 
@@ -981,8 +970,7 @@ Bound mode also buffers the observed ELF and registry, each capped at 64 MiB,
 and inherits the reference reader's 256-entry/site limits. The reference source
 can still be streamed. Registry hash, identity and modification time are rechecked
 with the existing source lifecycle before output. Plain profiles keep their
-three-input behavior. All five example inputs count as runtime data; see the
-[proof](evidence/reference-bound-audit-proof.json) for checks and limits.
+three-input behavior. All five example inputs count as runtime data.
 
 ### Comparing canonical wording with installed streams
 
@@ -1059,7 +1047,7 @@ and malformed documents refuse before publication.
 One [plain template](recipes/reports/registry-status.md.tmpl) owns prose and layout;
 Go owns facts and Markdown-safe category labels. Unknown provenance is visible.
 The date, escaping and presentation deliberately differ from the old Markdown;
-the [verification](evidence/registry-status-proof.json) compares every meaningful
+the verification compares every meaningful
 fact independently. These are plan facts, without installed-content verification.
 The pinned template is trusted recipe data, limited to 1 MiB. A post-render
 64 MiB output check is not a CPU or memory sandbox for arbitrary templates.
@@ -1085,8 +1073,8 @@ raw keys/values remain opaque. Valid surrogate pairs and U+FFFD keys are preserv
 Unknown fields and exact JSON numbers survive; top-level and entry keys are sorted,
 and JSON formatting is normalized. Nested raw objects retain their original key order. Sources over 64 MiB refuse. Every rewritten registry snapshot also passes a
 conservative two-space formatting budget and stays within that same ceiling;
-all-present draft additions still return exact original bytes. The [checks](evidence/registry-core-checks.json)
-and [independent review](analysis/registry-core-contracts.json) use synthetic data;
+all-present draft additions still return exact original bytes. The checks
+and independent review use synthetic data;
 no canonical registry has been modified.
 
 The verified [controller](recipes/registry/controller.json) and [GP-reference](recipes/registry/gp.json)
@@ -1124,10 +1112,7 @@ exclusive copy of those bytes.
 
 This operation accepts reviewed draft data. It does not validate glyphs, speaker
 or marker parity, native fit, reference topology or patch readiness. Use the
-existing text tools for those contracts; historical batch policies remain in the
-[source study](analysis/registry-insert-contract.json). The
-[verification record](evidence/registry-add-proof.json) covers the lifecycle and
-preservation checks.
+existing text tools for those contracts.
 
 ## Pinned draft batch imports
 
@@ -1410,8 +1395,8 @@ must be nonempty. Values must be strings with valid Unicode; selected existing
 English is checked before comparing it with a replacement. Duplicate keys at
 rewritten object scopes refuse. Unknown fields and unrelated entries survive.
 
-The [executed request](evidence/registry-authoring-demo-input.json) is synthetic
-verification data, not proposed game wording. Its [proof](evidence/registry-author-proof.json)
+The executed request is synthetic
+verification data, not proposed game wording. Its proof
 checks a new 5,544-entry snapshot, exact field containment, source preservation,
 existing-output refusal and reuse by the fit preview. The canonical registry
 remains unchanged. This covers edits to existing IDs; discovery, new rows,
@@ -1441,7 +1426,7 @@ A null reference site refuses. Glyph lookup uses the reference decoder's canonic
 decimal keys; unused aliases are ignored. Readiness describes markup structure;
 it does not establish glyph coverage, layout, physical fit or gameplay.
 
-[Full metadata replacement](evidence/markup-retirement-closure.json) records caller
+Full metadata replacement records caller
 retirement, the independent reviews, regression and exclusive-copy proof. Frozen
 older proofs retain their own source and binary identities.
 
@@ -1466,13 +1451,11 @@ uses an object with an `entries` array and unique hexadecimal IDs. Decoded entri
 require string/null English and reference type. Historical helper APIs, list/map
 registry variants, formatted stdout and default output-file writes are withdrawn.
 
-[Native verification](evidence/text-shape-consumer-checkpoint.json) and the
-[read-only actual report](evidence/text-shape-actual-report.json) are recorded.
 The current snapshot excludes all three drafted rows as multi-site; separate
-synthetic comparisons establish decoded-report behavior. The [two-report closure](evidence/text-shape-retirement-closure.json)
+synthetic comparisons establish decoded-report behavior. The two-report closure
 records caller retirement, two independent reviews and the terminal regression:
 8,722 passed with the same 69 known failures. Eleven post-promotion checks pass.
-[Final accounting](analysis/text-shape-retirement-final-accounting.json) shows
+Final accounting shows
 11,806 fewer runtime/data bytes across the same selected dependency population,
 including native additions and ledger growth; this is not whole-workspace savings.
 
@@ -1507,34 +1490,32 @@ readiness. Existing fixed-delta patch profiles retain their own contracts.
 1. Compose only `bootstrap/allocation.json` and `code/loader-code.json` against the
    pristine image. Their reviewed result reserves space and installs inactive code.
 2. Apply `bootstrap/consumer-stage/` to that exact result. It activates the core
-   loader/consumers and preserves six JP seeds. See [bootstrap proof](evidence/bootstrap-proof-status.json).
-3. Apply `layout/space-width.json` to that core. The [default spacing proof](evidence/space-width-checkpoint.json)
+   loader/consumers and preserves six JP seeds.
+3. Apply `layout/space-width.json` to that core. The default spacing proof
    changes eight native instructions and yields the pinned SPACE14 source.
-4. Select `initialized/event-streams.json` against that exact source. The [172-entry proof](evidence/native14-events-checkpoint.json)
+4. Select `initialized/event-streams.json` against that exact source. The 172-entry proof
    includes fresh reviews, a new copy, completed-state and private RAM checks. The
-   [95-entry source24 proof](evidence/native-space-checkpoint.json) remains separate.
-5. Apply `initialized/menu-labels.json` to the verified172 output. Its [two-label proof](evidence/menu-labels-checkpoint.json)
+   95-entry source24 proof remains separate.
+5. Apply `initialized/menu-labels.json` to the verified172 output. Its two-label proof
    covers Name and Girl.
-6. Apply `initialized/menu-boy.json` to that result. Its [Boy proof](evidence/menu-boy-checkpoint.json)
-   completes the three labels in the rebuilt branch. [Menu closure](evidence/menu-closure.json)
+6. Apply `initialized/menu-boy.json` to that result. Its Boy proof
+   completes the three labels in the rebuilt branch. Menu closure
    covers all eight effects, guards and known callers under these prerequisites.
    Visual/gameplay verification remains open. The pristine164 example is a separate
    source profile, not a prerequisite already included in these bootstrap stages.
 
 The historical spacing transition is separate: `layout/space-width.json` changes
 all eight native SPACE instructions from 24 to 14 using the existing word operation.
-Its [checks](evidence/space-width-checks.json) and [reviews](evidence/space-width-reviews.json)
-and [scratch/RAM proof](evidence/space-width-checkpoint.json) cover the default
+Its checks and reviews
+and scratch/RAM proof cover the default
 transition. Custom values and Japanese UI behavior remain open.
 The explicit [restoration recipe](recipes/layout/space-width-restore.json) reverses
-those eight assignments on that exact SPACE14 source. The [reverse proof](evidence/reverse-word-proof.json)
+those eight assignments on that exact SPACE14 source. The reverse proof
 restores the full known SPACE24 predecessor through the same planner and copy
 writer, after two fresh independent reviews. An optional `output_sha256` is
 supported for word/slot transactions; every table must declare the same pin. Apply verifies the complete result and
 removes its new output on mismatch. Preview reports the expected pin without
 computing the target digest. This recipe cannot undo later mixed modifications.
-
-The [172-entry transition](evidence/native14-events-checkpoint.json) now has its own source/data/copy proof.
 
 An append row may be just `"0x498c90": {}`: JP and its optional header derive from
 the pinned source. Canonical references, reviewed consumer/landing ranges, actual
@@ -1545,7 +1526,7 @@ padding and any reservation bookend.
 
 Layout uses the actual source font and eight coherent native SPACE instructions.
 Relative JP/EN bounds do not establish physical fit. Earlier analysis assumed
-SPACE14 on a SPACE24 core; [the correction](evidence/native-space-correction.json)
+SPACE14 on a SPACE24 core; the correction
 retains historical byte/RAM proofs while withdrawing that width endorsement. The
 77 entries are verified only through the separate actual14 source/text transition;
 their source24 refusals remain valid.
@@ -1556,18 +1537,11 @@ variable END readers do not acquire an invented fixed read length.
 
 ## Evidence and ongoing review
 
-[Current input accounting](analysis/go-current-input-accounting.json) measures
-all Go implementation, runtime tables, fonts, notices and runnable data together;
-tests and evidence are separate. The [historical formatted-events account](analysis/formatted-events-accounting.json)
-retains its selected population and transitional Python references. Current Go
+Current Go
 operations use Python as a behavioral reference only. Moving files, adding recipes
 or keeping the same function count does not establish code reduction.
 
-[Independent audits every two hours](.goal/independent-audits.json) are purely adversarial and read-only.
-The independent reviewer challenges reuse, duplication, growth and unsupported claims; it has no
-implementation or approval authority. Root evaluates findings and owns fixes.
-
-The [four-style increment](evidence/native-styles-proof.json) enhances the same
+The four-style increment enhances the same
 rendering and texture owners, with no new function or dependency.
 [An original tutorial recipe](profiles/textures/help00-turn-order.json) reproduces
 the canonical whole artifact and6,411 native changes. Native layouts accept
@@ -1582,9 +1556,9 @@ default quantization retains its existing4,096-candidate refusal. Source policy
 requires indexed4/8 import with replacement and mask/render; export/direct32 refuse.
 This adds11,091 runtime bytes (9,071Go+2,020profile); tests18,095 and fixtures
 2,909,007 bytes are separate. Multiline groups, icons, TTF, donor reconstruction
-and other styles remain gaps. Raster is Partial; no reduction or retirement claim.
+and other styles remain gaps. No reduction or retirement claim.
 
-The [shared multiline prototype](evidence/native-line-groups-proof.json) adds
+The shared multiline prototype adds
 optional `group` data to native cells: cell-relative `box`, `lines` of colored
 runs, `leading` and `vertical_align` (`middle`/`top`). Shared layout supplies
 style/size/minimum and `align` (`center`/`left`); omit its scalar `at`/`max_width`
@@ -1596,7 +1570,7 @@ independent original whole TXD, decoded RGBA and11,735 native changes. Eight
 frozen layout examples and focused tests/CLI/build/vet checks pass; the full
 integrated/race suite is deferred. No functions added; runtime grows6,903B,
 tests4,315B/fixtures280,722B separately. Icons, TTF and donors remain future
-enhancements. Raster stays Partial; a usable toolkit does not require full
+enhancements. A usable toolkit does not require full
 historical coverage.
 
 Inline icons use the same fitted runs and approved-cell compositor. Put named
@@ -1617,8 +1591,8 @@ Each line paints its text, then copies complete original RGBA pixels into its
 icon slots before the next line paints. This preserves transparent hidden RGB
 and ordered overlap. Both source crops and whole destination rectangles must
 fit their declared bounds. Structured icon runs do not parse historical `{@...}`
-markers. The [proof](evidence/inline-icons-proof.json) covers native optical fonts;
-[TrueType authoring](evidence/truetype-raster-proof.json) now uses the same owners;
+markers. The proof covers native optical fonts;
+TrueType authoring now uses the same owners;
 donor reconstruction remains open. No new function was added.
 
 ## Artifact snapshots
@@ -1642,42 +1616,38 @@ never calls a recorded digest freshly measured. Revision provenance does not
 verify a checkout or restore a registry. Failed creates can leave an incomplete
 reserved tag for manual inspection; there is no automatic deletion or repair.
 Create/restore apply perform roughly three payload passes with bounded-memory
-streaming. The [focused proof](evidence/snapshots-proof.json) covers31-byte and
+streaming. The focused proof covers31-byte and
 2MiB sources, source preservation and corruption/publication refusals.
 The [publisher](outputs.go) now shares streaming size/digest checks and readback
 with registry and texture outputs; receipt reads reuse [readInput](inputs.go).
 One justified lifecycle owner and no helper/dependency/closure were added.
-Runtime grows11,070B/2files; tests5,519B separately. The snapshot checkpoint total was93files/731,386B; current totals are in the
-[accounting report](analysis/go-current-input-accounting.json).
-All14 core areas have scoped usable operations; the snapshot checkpoint full-family score was
-4/14; the current assessment below promotes snapshots to Full. Snapshot history imports, workspace-wide auditing and hostile concurrent
+Runtime grows11,070B/2files; tests5,519B separately.
+All14 core areas have scoped usable operations. Snapshot history imports, workspace-wide auditing and hostile concurrent
 namespace safety remain future/separate work. The earlier integrated checkpoint passes the full Go race suite below; later increments use focused checks.
 
-The [integrated toolkit checkpoint](evidence/registry-owner-proof.json) passes the
+The integrated toolkit checkpoint passes the
 complete uncached Go race suite, build, vet, formatting and scoped checks. Registry
 policy now has one [document owner](registry_authoring.go); command routing drops
 from737 to258 lines. Its existing482-line body is mechanically unchanged. This is
 ownership cleanup with568B of source/import/type overhead, not code reduction.
 
 For a new patch case, change an existing recipe/profile when behavior already
-exists. For new behavior, start with the shared owner in the
-[14-area map](analysis/reusability-coverage.md), update its contract and affected
+exists. For new behavior, start with the shared owner, update its contract and affected
 callers, and add a focused behavioral check. Add a function only when those owners
 cannot reasonably contain the responsibility. Keep read-only previews separate
 from guarded publication; unsupported cases must refuse clearly.
 
-The [snapshot family assessment](evidence/snapshot-family-proof.json) verifies the
-unchanged explicit-version management contract, bringing full core coverage to
-5/14 (35.71%). Create/index/hash/list/restore are shared operations with declarative
+The snapshot family assessment verifies the
+unchanged explicit-version management contract. Create/index/hash/list/restore are shared operations with declarative
 inputs; legacy ledger imports and workspace-wide reports are separate scope.
-The [410-path responsibility refresh](evidence/toolkit-responsibility-audit.json)
+The 410-path responsibility refresh
 provides routing to these owners while retaining historical and dynamic gaps;
 its source classifications are not additional migrated scripts.
 
 
 ## Finite ordered reconstruction — 2026-10-21
 
-The [proof](evidence/reconstruction-row-proof.json) and [independent review](evidence/reconstruction-row-review.json)
+The proof and independent review
 verify one shared flat/clear/row/column kernel inside the existing compositor,
 native importer and publisher. Current donors/text and immutable icon sources
 retain their distinct contracts. Mixed steps use explicit order and exact
@@ -1691,14 +1661,13 @@ test function. Tests+21,101B/fixture350,493B are separate. All45source vectors,
 shifted padded origins, whole native projection and focused native/core/race,
 build/vet/format checks pass. Native expected bytes use the OLD accepted codec,
 not an independent encoder. Full integration/gameplay remain deferred.
-Raster5/6,planning65/84 andcore6/14 Full/410-path counts remain unchanged.
 Other masks/morphology, PDE, exemplar, plate, radial/contour, material and
 source-art algorithms remain; one primitive cannot close .06.
 
 
 ## Reusable color-exclusion masks — 2026-10-21
 
-The [proof](evidence/reconstruction-mask-proof.json) and [independent review](evidence/reconstruction-mask-review.json)
+The proof and independent review
 verify RGB exclusions, finite ANDclauses with separate tolerances, andsat_lt
 inside the existing reconstruction selector. RasterSelection groups the oldflat
 fields; RasterErase.All adds at most32 clauses. The same kernel/nativewriter
@@ -1711,7 +1680,7 @@ retirement or milestone credit.18neworiginalwholeRGBAoutputs/twoorigins plus
 old45cases and exact5,685-byte native projection pass. Native expectation uses
 the OLD accepted codec, not an independent encoder or artwork approval.
 Focused native/core/race/build/vet/format andfreshreview pass; fullintegration
-andgameplay remain deferred. Core6/14Full,planning65/84 andraster5/6 unchanged.
+andgameplay remain deferred.
 Broader shape/OR/morphology andvisual-source algorithms remain explicit gaps.
 
 
@@ -1723,9 +1692,7 @@ scale controls. It copies source colour in original prefix order outside body
 wrapping; source copy accepts decoded b001..b7ff without expanding authored
 marker b001..b009. No fallback follows a failed marked encoding.
 This read-only audit choice adds no planner/recipe/write authority. Native fit
-and complete write validators remain separate. See
-[reuse decision](analysis/source-colour-reuse-decision.json) and
-[original policy frontier](analysis/source-colour-policy-frontier.json).
+and complete write validators remain separate.
 
 
 For inline names, [the fixed-field example](examples/fixed-audit/profile.json)
@@ -1785,8 +1752,7 @@ The read-only operation accepts one regular ELF up to 64 MiB, a nonempty aligned
 window of at most 1,048,576 words, up to eight named queries and at most 32,768
 supported rows. JSON output is buffered and bounded to 64 MiB. No registry,
 glyphmap, recipe composition or write flags are accepted. The recipe and source
-are rechecked before publication. See the [reuse decision](analysis/gp-index-reuse-decision.json)
-for the source-derived contract and remaining analysis work.
+are rechecked before publication.
 
 
 
@@ -1900,10 +1866,8 @@ pinned source/profile, not proof of callee behavior. Risk outranks uncertainty;
 a permitted call never erases its unmodeled continuation. Existing benign-reader
 pairs do not waive pointer-consumer findings.
 
-The [contract](analysis/pointer-consumer-contract.json) records limits and remaining
-interprocedural/table/getter duties. This tool grants no patch or ABI authority.
-The [retired static ELF design](analysis/retired-static-elf-design.json) is documented
-separately; it is not a Go segment/BSS growth capability.
+This tool grants no patch or ABI authority.
+The retired static ELF design is not a Go segment/BSS growth capability.
 
 ### Checking declared instruction readers
 
@@ -2013,36 +1977,6 @@ window. An unreadable reference leaves that comparison null; it never falls back
 to a registry address. These are token-line diagnostics, separate from font
 advances, physical dialogue geometry and authored-text fit. They do not change
 bookkeeping proposals or authorize a patch.
-
-### Replaying the composed reports
-
-The [frozen input bundle](evidence/joined-workflow-inputs.zip) contains synthetic
-sources, explicit profiles and independent expected facts. From the repository
-root, run the existing tools against a new temporary directory:
-
-```sh
-workflow_dir=$(mktemp -d /var/tmp/dokapon-report-demo-XXXXXXXX)
-unzip -q tools/go/evidence/joined-workflow-inputs.zip -d "$workflow_dir"
-go -C tools/go build -o "$workflow_dir/dokapon-tools" .
-"$workflow_dir/dokapon-tools" --stream-audit-profile "$workflow_dir/inputs/audit-profile.json"
-"$workflow_dir/dokapon-tools" --source "$workflow_dir/inputs/observed.elf" \
-  --registry "$workflow_dir/inputs/registry.json" --glyphmap "$workflow_dir/inputs/glyphmap.json" \
-  --fit-profile "$workflow_dir/inputs/fit-profile.json"
-"$workflow_dir/dokapon-tools" --source "$workflow_dir/inputs/registry.json" \
-  --recipes "$workflow_dir/inputs/csv-profile.json" --apply --output "$workflow_dir/registry.csv"
-"$workflow_dir/dokapon-tools" --source "$workflow_dir/inputs/registry.json" \
-  --recipes "$workflow_dir/inputs/status-profile.json" --apply --output "$workflow_dir/status.md"
-```
-
-To include structural facts, add `"line_limit": 4` to the selected entries in the
-extracted audit profile. Compare source/registry/glyph hashes and selected IDs
-before combining reports. Matching IDs alone cannot establish matching inputs;
-matching input hashes cannot establish a complete selection. The example selects
-10 of11registry rows and preserves an unreadable observed stream. CSV and status
-counts describe the plan. Its authored-fit encodings differ from the canonical
-streams because source headers are retained only in the latter; no installed-fit
-conclusion follows from those fit results. The bundle's Python files are frozen
-behavioral references, not required commands for this Go workflow.
 
 
 Shared reconstruction permissions can be pinned once on `render.permissions` with
@@ -2194,13 +2128,11 @@ native/RGBA expectations. Exact-mask and expected-target checks are separate fro
 runtime coarse rectangles and writer self-integrity. No new renderer or general
 art generator is claimed.
 
-The [current-tooling scope amendment](analysis/current-tooling-scope-v3.json) preserves exact accepted-834 history and changes two current obligations without adding Go credit. The [v3 roadmap](analysis/migration-roadmap.md) remains 76/90 proven groups and 10/15 Full families. The next bounded task is source-bound maintenance of the current documented name policy; historical F112 70% is not current, and native replay, ownership and fit remain unproved. Probe work is last.
-
 ## Source-bound name cohorts
 
 The shared `reference_cohort` report selects declarative pointer tables, preserves each slot occurrence and measures the first-END stream through existing font and grammar owners. Its explicit historical nominal policy is separate from native advances, source-grid ink and physical fit. An optional source-policy join reuses the instruction index and graph; raw buckets are capped before allocation, and known hazards remain beside UNKNOWN.
 
-Start with the [synthetic runnable example](examples/name-cohort/README.md). The [contract](analysis/name-cohort-contract.json), [proof](evidence/name-cohort-proof.json) and [reviews](evidence/name-cohort-review.json) document the 43 cases, 28 typed refusals, source limits and capability costs. The actual 207-name game census, fixed F112 alias, complete ownership and landing proof remain pending. No new handler, decoder, graph or scale interpreter was added. This is capability growth, not code reduction; coverage remains 10/15 Full and 76/90 proven, and probe work is last.
+Start with the [synthetic runnable example](examples/name-cohort/README.md). The actual 207-name game census, fixed F112 alias, complete ownership and landing proof remain pending. No new handler, decoder, graph or scale interpreter was added. This is capability growth, not code reduction.
 
 ## Synthetic declarative name-policy replay
 

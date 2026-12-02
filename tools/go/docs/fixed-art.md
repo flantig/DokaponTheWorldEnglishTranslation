@@ -9,8 +9,8 @@ those facts there; the record references its exact bytes.
 The first instance, `allmap_1.logo-a.v1`, preserves an already approved horizontal
 DOKAPON THE WORLD logo A. The earlier brand2 generator is superseded only for this
 named fixed override. This does not implement arbitrary restoration, lettering,
-Telea, exemplar, radial or material generation. Original14/84/410history remains;
-this instance grants no milestone, family or historical retirement credit.
+Telea, exemplar, radial or material generation.
+This instance grants no milestone, family or historical retirement credit.
 
 The candidate batch adds thirteen named source-cache versions through that same
 importer. Ten retain historical permission masks. `win_w` and `win_fw` instead
@@ -35,8 +35,7 @@ fixture. The old native bundle is unchanged. Race's fine generator mask excludes
 6,532 approved changes, so its new fixed reconstruction also uses an exact netdelta
 verification bound. All changes remain inside the approval script's three coarse
 rectangles. The fourteen records (including the original pilot) passed the reviewed
-Go replay. Acceptance and verification limits are canonical in
-[fixed-art-proof.json](../evidence/fixed-art-proof.json#accepted_batch_v4).
+Go replay.
 This does not complete `raster_rendering.06`.
 
 Use the existing Go tools. From the toolkit directory, build an executable into an

@@ -2,8 +2,6 @@
 
 [Open the standalone visual diagram](ARCHITECTURE.html) (offline HTML with embedded SVG).
 
-The current [v3 coverage](analysis/reusability-coverage.md) is **13/15 fully verified core families (86.67%)**, with two Partial and none Unsupported. The [granular roadmap](analysis/migration-roadmap.md) exposes all **90 acceptance groups: 85 proven (94.44%)**, six per family. Probe orchestration and evidence is Partial with **2/6** groups proven in Go. These are unweighted capability/checklist counts, not code reuse, effort, time or script migration percentages.
-
 The original14 authoring families retain their scoped usable operations. The new full probe workflow has no verified Go orchestration owner. Existing Python remains the sole production owner until identical native acceptance and explicit handover. Starting a story probe, unattended crash/stall detection, bounded recovery, safe stop/resume, preservation and bounded evidence/resource use are required. The probe owner must agree the soak duration, recovery outcomes and budgets before acceptance; earlier three-story tests do not prove unattended acceptance.
 
 The optional current-source Flatpak lifecycle now separates the pinned launch command from the exact emulator identity, derives namespace PINE from that emulator's environment, and requires independent native-exit and launcher-reap proof before card flush. Shared launch planning and complete-line startup validation serve lifecycle, saved admission and readers. Controlled known-PID tests cover split lifetimes and namespace peer guards; real Flatpak discovery, startup production, native gameplay and handover remain unexecuted and unaccepted. See the [current contract](docs/probe-records.md).
@@ -15,8 +13,6 @@ Frame math remains in `normalizeProbeFrame` and `compareProbeFrames`, with check
 A managed call reads only the source mode/story/week tags, retaining the shared lock, peer, fresh-set, source, epoch and stability checks. It returns RGB640/RGB64 in memory only after the exact owned native PNG is removed and deletion is synchronized. It creates no raw image or receipt, and its SAMPLED result cannot stand for retained raw CAPTURED evidence. Positive tests use synthetic transport and strict legacy records; the real managed owned-Go branch remains source-reviewed. Whole-run reservations, scheduling, JPEG/CSV publication, policy and native acceptance remain separate required work.
 
 The `observe-frame` lifecycle action now reuses owned admission, the event journal, capture and reporting to publish one `go-frame-capture` attempt without a save scenario. It samples the current player before capture and in both capture memory batches; a sampled mismatch preserves the raw receipt/report but leaves the step unknown. Its `go-frame-only-v1` result covers selected event/receipt/image integrity only, with no checkpoint or gameplay coverage. Unavailable receipts are reported without an image, and explicit stop remains available. Scheduling, live cadence, retention, raw-PNG deletion and JPEG policy remain separate work.
-
-The [v1 baseline](analysis/reusability-coverage-baseline.json) remains byte-identical. Its accepted808 views preserve **10/14 Full (71.43%)**, **76/84 (90.48%)** and expanded **10/17 (58.82%)** as history. The original three optional runtime groups are retained as non-additive facets of the one new core family, so v2 introduced 15 unique families, which v3 retains. Native hook/counter/ABI duties and fixed-field, narrative, positional-grid, code/hook/capacity and image-state scenario duties remain in scope. No Go/runtime implementation, new native proof, retirement or capability credit follows from this taxonomy update.
 
 Current priority: source-bound probe workflow qualification, broader required cohorts and owner-agreed unattended/resource gates. Python retains production runtime ownership until native acceptance and explicit handover.
 
@@ -223,8 +219,7 @@ address-construction sites: memory effective addresses and discarded values do
 not satisfy that contract. `run` shares profile/source checks and bounds the
 complete output. The two index fact types live with other reference contracts.
 No per-script handler, decoder framework or new function is introduced.
-See the [family selector](recipes/reports/observed-references.json) and
-[proof](evidence/observed-reference-proof.json). Strict registry Unicode validity
+See the [family selector](recipes/reports/observed-references.json). Strict registry Unicode validity
 is an input policy, independent of preserving unknown metadata in source files.
 
 ## Paired stream audit
@@ -242,8 +237,7 @@ remain available. Through-END equality and selected-window tails are separate.
 types shared by registry and audit callers. [checkJSON](inputs.go) is the existing
 registry scanner extracted once: selective opaque metadata policy is preserved,
 while the audit profile/glyphmap owns every object. No second decoder, encoder,
-writer or address mapper was introduced. See the [example](examples/stream-audit/profile.json)
-and [reuse decision](analysis/stream-audit-reuse-decision.json).
+writer or address mapper was introduced. See the [example](examples/stream-audit/profile.json).
 
 Optional `observed_family` adds a pinned registry to the same source-record slice
 and final hash/identity checks. The existing audit calls `references` for actual
@@ -251,9 +245,7 @@ declared-site facts and `inspect` for the full explicit observed window. Exact
 numeric ID sets, every valid site, one common target and one matching file-backed
 range are required before publishing. Reference windows and grammar remain
 explicit. This adds no function, decoder, mapper or CLI path. Its
-[example](examples/reference-bound-audit/profile.json),
-[reuse decision](analysis/reference-bound-audit-reuse-decision.json) and
-[proof](evidence/reference-bound-audit-proof.json) distinguish stored references
+[example](examples/reference-bound-audit/profile.json) distinguishes stored references
 from runtime reachability and complete canonical-plan reconciliation.
 
 An entry's optional canonical policy reuses the same audit lifecycle. Registry EN
@@ -263,8 +255,7 @@ side of the existing scanner and comparison loop. `references` and `inspect`
 still gate publication. Failed generation preserves independent observations
 and omits canonical comparison. Generated spans are buffer offsets. This adds
 no function, file, decoder, writer or planner bypass. See the
-[canonical example](examples/canonical-audit/profile.json) and
-[reuse decision](analysis/canonical-audit-reuse-decision.json).
+[canonical example](examples/canonical-audit/profile.json).
 
 ## Where to extend
 
@@ -272,7 +263,7 @@ Keep patch-specific values and evidence in purpose-grouped recipe JSON keyed by
 stable registry IDs, and keep English in the canonical registry. First check
 whether the existing operation accepts the new table. Extend `plan`, `encode`,
 `controls`, `inspect`, `validateEdits`, `wrapPages`, or `authorRegistry`
-when their shared behavior needs a change; use the14-area map for fit, raster,
+when their shared behavior needs a change; use the existing fit, raster,
 texture, snapshot and report owners. Do not add a handler
 per historical Python script. Update the existing cases in
 [patch_test.go](patch_test.go) for the affected contract and refusals. Character
@@ -326,7 +317,7 @@ checker, flat and weekday facts from `profiles/previews/pair-layouts.json`.
 Flat panels crop/pad unequal sources and scale their gap; weekday captions use
 `textMasks` before whole-page nearest scaling. A narrow `rgbaPNG.Opaque` method
 preserves the flat PNG alpha channel through the standard encoder. Other encoder
-callers keep their existing formats. The [final contact proof](evidence/asset-contact-score-policy-proof.json) closes
+callers keep their existing formats. The final contact proof closes
 the original source-family contract. Explicit detector status preserves unknown
 measurements while retaining eligible pages; absent records stay separate.
 
@@ -344,9 +335,7 @@ order; `RasterRender` adds optional pinned font resources. `composeCells` owns
 one working clone, allow/exclude/add geometry, step order, and per-step text byte
 containment. `reconstructRaster` owns selection, four-neighbor growth and local
 straight-RGBA interpolation. That numerical responsibility cannot reasonably live
-in font measurement, native encoding or the already broad cell compositor; the
-[reuse decision](analysis/reconstruction-row-reuse-decision.json) records the
-alternatives. Donor-only compositions load no font. Mixed compositions read the
+in font measurement, native encoding or the already broad cell compositor. Donor-only compositions load no font. Mixed compositions read the
 current canvas for text and donors, but retain immutable original icon crops.
 Native rectangles remain coarse; exact permission containment is checked before
 import and independently after native readback. `RasterSelection` now groups the
@@ -541,32 +530,32 @@ Advanced reconstruction and source-art contracts remain open.
 
 ## Ordered source text codec - 2026-11-05
 
-[Contract](analysis/ordered-text-contract.json), [proof](evidence/ordered-text-proof.json) and [review](evidence/ordered-text-review.json) bind the original finite text-codec requirements. Existing encode/controls/wrapPages share the lexer, layout and byte writer; no chapter-specific handler or new function. One local occurrence record carries token, placeholder ID, prefix/pair role and speaker boundary. Payload bytes never enter word-level layout/highlight scans. Fit, plan and canonical audit expose the same explicit source policy while preserving unknown native/write refusals.
+Contract, proof and review bind the original finite text-codec requirements. Existing encode/controls/wrapPages share the lexer, layout and byte writer; no chapter-specific handler or new function. One local occurrence record carries token, placeholder ID, prefix/pair role and speaker boundary. Payload bytes never enter word-level layout/highlight scans. Fit, plan and canonical audit expose the same explicit source policy while preserving unknown native/write refusals.
 
-111 source-policy cases, changed/noop literal bytes, context and resource refusals, exact whole-copy containment, core/native focused tests, build/vet/format/hygiene and post-guard CLI race pass. Independent review closed a duplicate-prefix-speaker override defect and independent audit 045 parallel bookkeeping finding. Full9/14, planning73/84, text6/6;410 script retirements unchanged. Unknown native fit, opaque writes, narrative E000 ABI and multi-rune authoring remain explicitly unproved. Full suite/nativefonts race/gameplay remain deferred.
+111 source-policy cases, changed/noop literal bytes, context and resource refusals, exact whole-copy containment, core/native focused tests, build/vet/format/hygiene and post-guard CLI race pass. Independent review closed a duplicate-prefix-speaker override defect and independent audit 045 parallel bookkeeping finding. Unknown native fit, opaque writes, narrative E000 ABI and multi-rune authoring remain explicitly unproved. Full suite/nativefonts race/gameplay remain deferred.
 
 
 ## Shared registry draft admission - 2026-11-05
 
-[Proof](evidence/registry-import-proof.json), [review](evidence/registry-import-review.json) and [contract](analysis/registry-import-contract.json) verify four declared JSON/CSV draft policies through the existing owner. Source policies intentionally differ; binary controls are not a lexical-import parser. Pinned input roles, normalized whole-cohort IDs, raw metadata/numbers, exact all-present bytes and the exclusive publisher are shared. CSV field spans preserve quoted CRLF after standard-library grammar validation.
+Proof, review and contract verify four declared JSON/CSV draft policies through the existing owner. Source policies intentionally differ; binary controls are not a lexical-import parser. Pinned input roles, normalized whole-cohort IDs, raw metadata/numbers, exact all-present bytes and the exclusive publisher are shared. CSV field spans preserve quoted CRLF after standard-library grammar validation.
 
 The shared JSON rewrite branch now checks the complete compact document before indentation, including inherited metadata; all rewritten snapshots fit 64 MiB. The estimate conservatively overcounts empty containers. CSV provenance is capped at512 UTF-8 bytes, retaining the original 282-byte label. Independent review found and root closed both multiplication risks. Whole outputs for author/merge/add/markup match accepted718;33 deep rows match66,538,175 bytes,34 refuse, and deep inline/import no-ops retain75,133 source bytes. No hostile-memory sandbox is claimed.
 
-Runtime grows; no function or per-script handler was added. Coverage remains 9/14, registry 3/6, planning 73/84 and410 retirements unchanged. Fixed constructor facts, missing selection/occurrence source bindings and glossary/correction/drift reconciliation remain separate work. Full suite/nativefonts race/gameplay stay deferred.
+Runtime grows; no function or per-script handler was added. Fixed constructor facts, missing selection/occurrence source bindings and glossary/correction/drift reconciliation remain separate work. Full suite/nativefonts race/gameplay stay deferred.
 
 
 ## Paired registry corrections and glossary - 2026-11-05
 
-[Proof](evidence/registry-paired-proof.json), [review](evidence/registry-paired-review.json) and [contract](analysis/registry-paired-contract.json) verify the first paired .06 slice. One fixed operation consumes three pinned roles and stages the complete pair. Existing EN/note mutation and an ordered document loop retain readable serialization, metadata and exact numbers. Fully authored suffixes keep historical wording in data; already-applied rows never append again. Held rows allow independent glossary advancement; stale or conflicting data refuses everything.
+Proof, review and contract verify the first paired .06 slice. One fixed operation consumes three pinned roles and stages the complete pair. Existing EN/note mutation and an ordered document loop retain readable serialization, metadata and exact numbers. Fully authored suffixes keep historical wording in data; already-applied rows never append again. Held rows allow independent glossary advancement; stale or conflicting data refuses everything.
 
 The ZIP contains exactly registry.json and glossary.json, deterministic Store members, closed before the existing exclusive publisher runs once. Successful return verifies a complete artifact; the pathname is visible during writing and no canonical files are installed. Unchanged members retain exact bytes/dates, deliberately improving old date-rewrite behavior. Independent50fixtures, emitted-member replay, typed/wire/source-profile/budget refusals and old route tests pass. A resulting-glossary count bug found in review is closed at the existing append guard: the final slot succeeds/replays, one extra term refuses.
 
-No new function or runtime file was added. This is capability growth, not a code reduction or script retirement. Coverage remains9/14, registry3/6, planning73/84. Human drift/force and decoded-flow/source construction remain separate unfinished responsibilities. Full suite/nativefonts race/gameplay remain deferred.
+No new function or runtime file was added. This is capability growth, not a code reduction or script retirement. Human drift/force and decoded-flow/source construction remain separate unfinished responsibilities. Full suite/nativefonts race/gameplay remain deferred.
 
 
 ## Human source and field ownership - 2026-11-05
 
-[Proof](evidence/registry-human-proof.json), [review](evidence/registry-human-review.json) and [milestone crosswalk](analysis/registry-ownership-milestone.json) close registry .06. Registry progress is4/6; the planning index is74/84 (88.10%). Core families remain9/14 (64.29%), with no script retirement or code-reuse percentage claimed. Per-pool .04/.05 duties remain.
+Proof, review and milestone crosswalk close registry .06. No script retirement or code-reuse percentage is claimed. Per-pool .04/.05 duties remain.
 
 One justified pure source resolver joins decoded winners, flow scope and named authored fields. Registry status/mutation/noop/serialization/publication stay with their existing owner. It shares insertion only for missing rows; matching, locked and drifted rows still refresh metadata. Human force never changes locked wording and only known unlocked statuses permit actual wording replacement. Selected-only metadata checks preserve unrelated incomplete records; this and unchanged-byte/date behavior deliberately differ from the old writer.
 
@@ -577,7 +566,7 @@ This increment adds one production file and one function for a distinct source r
 
 ## Registry pool responsibilities - 2026-11-05
 
-[Proof](evidence/registry-pools-proof.json), [review](evidence/registry-pools-review.json) and [original-scope assessment](analysis/registry-pools-family-assessment.json) close registry .04/.05 and its material family contract. Registry is6/6, core families10/14 (71.43%), planning76/84 (90.48%). This measures verified toolkit responsibilities, not code reuse or historical script retirement.
+Proof, review and original-scope assessment close registry .04/.05 and its material family contract. This is verified toolkit responsibility, not code reuse or historical script retirement.
 
 The existing admission owner gains the finite full_sweep policy. It checks ten required fields and the source speaker/page/glyph/apostrophe rules. Exact decoded-text hashes bind reviewed complete one-based EN-ordinal to JP-source-position marker permutations; no note substring grants a waiver. Kind-only default validation retains an explicit source weakness. This proves lexical admission, not opaque native argument bytes.
 
@@ -594,13 +583,11 @@ never changes hole filling or component connectivity. Asset tables retain the
 source crop and final clipping decisions, including sale protection clipped to
 its own sign after growth across the complete canvas.
 
-The [current-tooling scope amendment](analysis/current-tooling-scope-v3.json) preserves exact accepted-834 history and changes two current obligations without adding Go credit. The [v3 roadmap](analysis/migration-roadmap.md) remains 76/90 proven groups and 10/15 Full families. The next bounded task is source-bound maintenance of the current documented name policy; historical F112 70% is not current, and native replay, ownership and fit remain unproved. Probe work is last.
-
 ## Source-bound name cohorts
 
 The shared `reference_cohort` report selects declarative pointer tables, preserves each slot occurrence and measures the first-END stream through existing font and grammar owners. Its explicit historical nominal policy is separate from native advances, source-grid ink and physical fit. An optional source-policy join reuses the instruction index and graph; raw buckets are capped before allocation, and known hazards remain beside UNKNOWN.
 
-Start with the [synthetic runnable example](examples/name-cohort/README.md). The [contract](analysis/name-cohort-contract.json), [proof](evidence/name-cohort-proof.json) and [reviews](evidence/name-cohort-review.json) document the 43 cases, 28 typed refusals, source limits and capability costs. The actual 207-name game census, fixed F112 alias, complete ownership and landing proof remain pending. No new handler, decoder, graph or scale interpreter was added. This is capability growth, not code reduction; coverage remains 10/15 Full and 76/90 proven, and probe work is last.
+Start with the [synthetic runnable example](examples/name-cohort/README.md). The actual 207-name game census, fixed F112 alias, complete ownership and landing proof remain pending. No new handler, decoder, graph or scale interpreter was added. This is capability growth, not code reduction.
 
 ## Synthetic declarative name-policy replay
 

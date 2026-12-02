@@ -30,7 +30,3 @@ buckets retain at most 256 sites per target, plus bounded first hazard witnesses
 a limited prefix never proves complete ownership. Known hazards still refuse.
 No alias write, loaded SENT capacity, safe landing, actual 207-name census,
 whole-program ownership, native execution or physical fit is established.
-
-See the [contract](../../analysis/name-cohort-contract.json),
-[proof](../../evidence/name-cohort-proof.json) and
-[reviews](../../evidence/name-cohort-review.json).

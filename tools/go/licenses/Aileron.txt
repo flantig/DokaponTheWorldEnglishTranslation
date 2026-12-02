@@ -9,5 +9,5 @@ current creator downloads have identical bytes. SHA256:
 69853909b940023570964e29cffe30da95aea8de3627736b5cd15ab30143169f
 
 Pillow source adaptations retain the full MIT-CMU notice in Pillow.txt.
-Frozen creator notice and original font metadata are recorded in
-analysis/asset-pair-variants-contract.json and its source-only evidence pack.
+The creator notice and original font metadata were frozen and recorded when the
+source was reviewed.
