@@ -833,8 +833,7 @@ inventory are preserved.
 
 This removes obsolete executors and copied wording, not unresolved Go work. Only
 the trap pilot has its bounded native proof; the other 68 entries still need
-consumer/domain/reference/geometry closure. Counts stay **8 full / 5 historical /
-11 partial / 386 outstanding**. The checkpoint
+consumer/domain/reference/geometry closure. The checkpoint
 records caller refusals, complete regression, reviews and accounting.
 
 `legacy describe` labels the original audit facts and verification status as
@@ -1296,7 +1295,6 @@ are present or superseded: 1,227 exact, nine later twin-LUI corrections, one sit
 order change, one corrected ID/reference. The provenance
 records the last category's pen-table error and the later Git checkpoint. These
 paths now have two reviewed historical dispositions, not full Go credits.
-Current counts are 5 full Go /4 historical /10 partial /391 outstanding.
 
 13 focused checks and
 offline Ruff/compilation pass.
@@ -1470,8 +1468,7 @@ removed minus911 policy bytes =31,344 net runtime bytes removed;736 test bytes a
 separate. Cumulative27executor retirements remove124functions/0new. Charging the
 9,938B Go positional capability cost gives1,018,399B net removal in the same49-slot
 comparison (4,104,387→3,085,988B), including188,524 native source/module/all17recipes/
-selector bytes. Tests, docs, evidence and private copies are additional. Coverage
-remains8full/5reviewedhistorical/11partial/386outstanding. No image apply or gameplay
+selector bytes. Tests, docs, evidence and private copies are additional. No image apply or gameplay
 verification occurred. Next work moves to the discovery/reconciliation family.
 
 

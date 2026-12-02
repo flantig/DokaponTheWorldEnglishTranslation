@@ -258,11 +258,17 @@ a small capability-based toolkit, rather
 than one replacement per old script. Current reusable mechanics remain below.
 The read-only authoring prototype accepts new registry wording and a separate
 consumer profile, without target pins, patch locations or complete reference
-topology. From this directory, using the verified frozen scratch image:
+topology. Supply your own wording registry: a JSON object with an `entries` array
+shaped like `registry/string-registry.json`, holding one entry with a unique `id`
+and its `en` wording for every ID the profile selects (`status`, `ref_type` and
+`ref_sites` may be present as in the registry, but this preview does not need
+them). The source must be the frozen ISO that matches the profile's source pin
+(`817962e2`), which is not shipped with this repository. From this directory,
+with illustrative paths for the ISO and the wording registry:
 
 ```sh
 /var/tmp/dokapon-go-tools \
-  --source /var/tmp/dokapon-go-current-proof-jj1ik_5k/current-mod.iso \
+  --source /path/to/frozen-817962e2.iso \
   --registry /path/to/wording-registry.json \
   --glyphmap ../../extracted/glyphmap.json \
   --fit-profile profiles/fit/village-dialogue.json
@@ -1978,6 +1984,12 @@ to a registry address. These are token-line diagnostics, separate from font
 advances, physical dialogue geometry and authored-text fit. They do not change
 bookkeeping proposals or authorize a patch.
 
+For runnable composed reports, start from the checked-in
+[stream audit](examples/stream-audit), [canonical audit](examples/canonical-audit)
+and [reference-bound audit](examples/reference-bound-audit) examples. Compare
+source, registry and glyphmap hashes and the selected IDs before combining
+reports: matching IDs alone cannot establish matching inputs, and matching input
+hashes cannot establish a complete selection.
 
 Shared reconstruction permissions can be pinned once on `render.permissions` with
 `path`, `size` and `sha256`, like other render resources. The path is relative to

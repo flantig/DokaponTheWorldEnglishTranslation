@@ -1,7 +1,8 @@
 # Go migration rules
 
-This directory owns the registry-driven Go replacement. The user explicitly authorized persistent
-migration work and separate scratch patching; do not repeatedly request permission.
+This directory owns the registry-driven Go replacement. The user explicitly
+authorized persistent migration work and separate scratch patching; do not
+repeatedly request permission.
 
 ## Reuse is mandatory
 
