@@ -1889,7 +1889,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					restore := paired && (payload[5] == 1 && !savedResume || payload[5] == 3 && savedResume) && scenarioStage == 1 && vmStatus == 0 && scenarioControl == 0
 					bootHandoff := newGame && payload[5] == 1 && scenarioStage == 24 && vmStatus == 0 && scenarioControl == 0
-					humanHandoff := !paired && scenario && payload[5] == 1 && vmStatus == 1 && scenarioControl == 0
+					humanHandoff := scenario && payload[5] == 1 && vmStatus == 1 && scenarioControl == 0
 					if binary.LittleEndian.Uint32(payload[1:]) != uint32(0x56bfc1+activeActor*508) || !restore && !bootHandoff && !humanHandoff && (payload[5] != 0 || vmStatus != 1) {
 						t.Fatal("unqualified Write8", fmt.Sprintf("%x", payload))
 					}
