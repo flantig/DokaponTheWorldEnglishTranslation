@@ -268,10 +268,11 @@ func startProbeProcess(state *ProbeLifecycleProcesses, flatpak bool) error {
 // STOP sends SIGTERM; the abnormal-exit fault sends SIGKILL. At most one signal
 // goes through the pidfd, only after the full identity matched, and signaled
 // reports whether pidfd_send_signal returned 0. A target that is gone at open
-// or at send (ESRCH) reports exitedBefore with nothing sent. After a delivered
-// signal the wait polls the pidfd, and a deadline miss wraps
-// errProbeExitUnconfirmed.
-func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time) (exitedBefore, signaled bool, observationErrors []string, result error) {
+// or at send (ESRCH) reports exitedBefore with nothing sent. preSend, when
+// set, runs after every identity check and immediately before the send; its
+// error refuses with nothing sent. After a delivered signal the wait polls the
+// pidfd, and a deadline miss wraps errProbeExitUnconfirmed.
+func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time, preSend func() error) (exitedBefore, signaled bool, observationErrors []string, result error) {
 	if goruntime.GOARCH != "amd64" {
 		return false, false, nil, fmt.Errorf("stable process signaling requires the qualified Linux amd64 ABI")
 	}
@@ -298,10 +299,15 @@ func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, b
 		return false, false, nil, err
 	}
 	if signal == syscall.SIGKILL {
-		// A pending SIGKILL means another sender already acted; a second one
-		// would make this report claim an exit it did not cause.
-		if pending, err := probeSignalPending(identity.PID, signal); err != nil || pending {
-			return false, false, nil, errors.Join(err, fmt.Errorf("owned native already has a pending SIGKILL or unreadable signal state"))
+		// A pending SIGKILL or SIGTERM means another sender already acted; a
+		// second signal would make this report claim an exit it did not cause.
+		if pending, err := probeSignalPending(identity.PID, syscall.SIGKILL, syscall.SIGTERM); err != nil || pending {
+			return false, false, nil, errors.Join(err, fmt.Errorf("owned native already has a pending SIGKILL or SIGTERM, or unreadable signal state"))
+		}
+	}
+	if preSend != nil {
+		if err := preSend(); err != nil {
+			return false, false, nil, err
 		}
 	}
 	_, _, signalErr := syscall.Syscall6(424, descriptor, uintptr(signal), 0, 0, 0, 0)
@@ -313,8 +319,9 @@ func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, b
 	}
 	var lastObservationError error
 	for remaining := time.Until(deadline); remaining > 0; remaining = time.Until(deadline) {
-		// POLLIN on a pidfd means this exact process has terminated. Synthetic
-		// test roots have no such kernel state, so /proc remains the fallback.
+		// POLLIN on a pidfd means this exact process has terminated. Each poll
+		// timeout also reads /proc, which is how synthetic test roots (with no
+		// such kernel state) and observation errors are seen.
 		ready := []unix.PollFd{{Fd: int32(descriptor), Events: unix.POLLIN}}
 		if count, err := unix.Poll(ready, int(min(remaining, 10*time.Millisecond).Milliseconds())+1); err == nil && count == 1 && ready[0].Revents&unix.POLLIN != 0 {
 			return false, true, observationErrors, nil
@@ -334,8 +341,9 @@ func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, b
 }
 
 // probeSignalPending reads the thread and process pending masks of a live
-// /proc/<pid>/status. Bit signal-1 is set while that signal awaits delivery.
-func probeSignalPending(pid int, signal syscall.Signal) (bool, error) {
+// /proc/<pid>/status. Bit signal-1 is set while that signal awaits delivery;
+// any of the given signals counts.
+func probeSignalPending(pid int, signals ...syscall.Signal) (bool, error) {
 	status, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "status"))
 	if err != nil {
 		return false, err
@@ -350,8 +358,10 @@ func probeSignalPending(pid int, signal syscall.Signal) (bool, error) {
 		if err != nil {
 			return false, fmt.Errorf("pending signal mask unreadable: %w", err)
 		}
-		if mask&(1<<(uint(signal)-1)) != 0 {
-			return true, nil
+		for _, signal := range signals {
+			if mask&(1<<(uint(signal)-1)) != 0 {
+				return true, nil
+			}
 		}
 		found++
 	}
@@ -392,8 +402,10 @@ func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error
 // the controller detects the exit and owns disposal and recovery.
 //
 // It signals only while that controller still holds lifecycle.lock and its
-// newest durable effect is an unfinished watch-progress, so it cannot race a
-// STOP or a relaunch. The startup receipt must be the profile's own (a
+// newest durable effect is an unfinished watch-progress, and it checks that
+// phase again immediately before the signal. A STOP or relaunch the controller
+// has already made durable therefore refuses it; one that starts after that
+// last check is not excluded, only made unlikely. The startup receipt must be the profile's own (a
 // completed step of this epoch carries its hash and the profile facts hash),
 // and it stays flocked for the whole call, so a concurrent second fault
 // refuses. A later epoch, an exited target or any identity difference refuses
@@ -459,8 +471,11 @@ func faultProbeNative(raw []byte) (report ProbeFaultReport, result error) {
 	}
 	defer receiptFile.Close()
 	receiptInfo, err := receiptFile.Stat()
+	if err != nil {
+		return report, fmt.Errorf("fault startup receipt must be a private regular file: %w", err)
+	}
 	stat, ok := receiptInfo.Sys().(*syscall.Stat_t)
-	if err != nil || !ok || !receiptInfo.Mode().IsRegular() || receiptInfo.Mode().Perm()&0077 != 0 || stat.Uid != uint32(os.Getuid()) {
+	if !ok || !receiptInfo.Mode().IsRegular() || receiptInfo.Mode().Perm()&0077 != 0 || stat.Uid != uint32(os.Getuid()) {
 		return report, fmt.Errorf("fault startup receipt must be a private regular file")
 	}
 	if err := syscall.Flock(int(receiptFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
@@ -494,7 +509,10 @@ func faultProbeNative(raw []byte) (report ProbeFaultReport, result error) {
 	case native.ExecutableSHA256 != profile.Program.SHA256 || native.ISOSHA256 != profile.Inputs["iso"].SHA256:
 		return report, fmt.Errorf("fault target build or ISO differs from the profile")
 	}
-	if err := checkProbeFaultPhase(anchor, profile, request.Epoch, fmt.Sprintf("%x", sha256.Sum256(receiptRaw))); err != nil {
+	phase := func() error {
+		return checkProbeFaultPhase(anchor, profile, request.Epoch, fmt.Sprintf("%x", sha256.Sum256(receiptRaw)))
+	}
+	if err := phase(); err != nil {
 		return report, err
 	}
 	card, err := readInput(filepath.Join(profileDir, "PCSX2", "memcards", "probe-slot1.ps2"), 64<<20)
@@ -504,7 +522,7 @@ func faultProbeNative(raw []byte) (report ProbeFaultReport, result error) {
 
 	report = ProbeFaultReport{Version: 1, Session: profile.Session, Epoch: request.Epoch, Native: native, CardSHA256Before: fmt.Sprintf("%x", sha256.Sum256(card)), RequestedAt: time.Now().UTC()}
 	deadline := time.Now().Add(time.Duration(profile.StopTimeoutMS) * time.Millisecond)
-	exitedBefore, signaled, observations, err := stopProbeProcess(ProbeMemoryRuntime{Root: profile.Root}, native, profile.Program.SHA256, syscall.SIGKILL, deadline)
+	exitedBefore, signaled, observations, err := stopProbeProcess(ProbeMemoryRuntime{Root: profile.Root}, native, profile.Program.SHA256, syscall.SIGKILL, deadline, phase)
 	report.ObservationErrors = observations
 	if signaled {
 		report.Signal = "SIGKILL"

@@ -97,7 +97,7 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 			continue
 		}
 		seen[key] = true
-		exited, _, observations, err := stopProbeProcess(runtime, identity, build, syscall.SIGTERM, deadline)
+		exited, _, observations, err := stopProbeProcess(runtime, identity, build, syscall.SIGTERM, deadline, nil)
 		exitedBeforeStop = exitedBeforeStop || exited
 		observationErrors = append(observationErrors, observations...)
 		if err != nil {

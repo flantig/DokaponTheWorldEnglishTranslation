@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -138,6 +139,11 @@ func TestProbeFaultNative(t *testing.T) {
 	}{
 		{name: "profile-pin-differs", refusal: "fault lifecycle profile differs from its pin", pin: func(in RegistryInput) RegistryInput { in.SHA256 = strings.Repeat("0", 64); return in }},
 		{name: "controller-absent", refusal: "fault requires a running lifecycle controller", setup: func() func() { return func() {} }},
+		{name: "watch-already-complete", refusal: "fault requires an unfinished watch-progress effect", setup: func() func() {
+			done := filepath.Join(receipts, "10002-watch.complete.json")
+			write(done, ProbeLifecycleStep{Status: "UNKNOWN"}, 0600)
+			return func() { _ = os.Remove(done) }
+		}},
 		{name: "controller-mid-stop", refusal: "newest effect to be watch-progress", setup: func() func() {
 			stop := filepath.Join(receipts, "10003-stop-00-terminate.pending.json")
 			write(stop, ProbeLifecycleEffect{Phase: "pending"}, 0600)
@@ -241,5 +247,84 @@ func TestProbeFaultNative(t *testing.T) {
 	status, ok := child.ProcessState.Sys().(syscall.WaitStatus)
 	if !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
 		t.Fatalf("target did not exit by SIGKILL: %v", child.ProcessState)
+	}
+}
+
+// TestProbeStopSignal covers the signal outcomes of the shared owner below the
+// fault and STOP callers: a target gone at send reports an exit before the
+// signal, a pending signal refuses, and a target that ignores SIGTERM leaves
+// a delivered but unconfirmed signal.
+func TestProbeStopSignal(t *testing.T) {
+	start := func(script string) (*exec.Cmd, ProbeProcessRecord) {
+		child := exec.Command("/bin/sh", "-c", script)
+		if _, err := child.StdinPipe(); err != nil {
+			t.Fatal(err)
+		}
+		if err := child.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_ = child.Process.Kill()
+			_ = child.Wait()
+		})
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			record, err := observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_launcher"}, child.Process.Pid, nil, "")
+			if err == nil && slices.Contains(record.Cmdline, script) {
+				return child, record
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("child never reached its exec image: %v", err)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	for _, row := range []struct {
+		name, script string
+		signal       syscall.Signal
+		pendingTERM  bool // stop the child and leave a SIGTERM pending first
+		reapAtSend   bool // the child exits and is reaped right before the send
+		exitedBefore bool
+		signaled     bool
+		refusal      string
+		unconfirmed  bool
+	}{
+		// STOP racing a natural exit: ESRCH at send is an exit before STOP.
+		{name: "stop-esrch-at-send", script: "read line", signal: syscall.SIGTERM, reapAtSend: true, exitedBefore: true},
+		{name: "fault-esrch-at-send", script: "read line", signal: syscall.SIGKILL, reapAtSend: true, exitedBefore: true},
+		{name: "fault-pending-signal", script: "read line", signal: syscall.SIGKILL, pendingTERM: true, refusal: "pending SIGKILL or SIGTERM"},
+		{name: "stop-unconfirmed", script: "trap '' TERM; read line", signal: syscall.SIGTERM, signaled: true, unconfirmed: true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			child, record := start(row.script)
+			if row.pendingTERM {
+				// A stopped process keeps SIGTERM pending until it continues.
+				if err := child.Process.Signal(syscall.SIGSTOP); err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(50 * time.Millisecond)
+				if err := child.Process.Signal(syscall.SIGTERM); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var preSend func() error
+			if row.reapAtSend {
+				preSend = func() error {
+					_ = child.Process.Kill()
+					_ = child.Wait()
+					return nil
+				}
+			}
+			exitedBefore, signaled, _, err := stopProbeProcess(ProbeMemoryRuntime{}, record, record.ExecutableSHA256, row.signal, time.Now().Add(200*time.Millisecond), preSend)
+			switch {
+			case exitedBefore != row.exitedBefore || signaled != row.signaled:
+				t.Fatalf("exited before %t, signaled %t: %v", exitedBefore, signaled, err)
+			case row.refusal != "" && (err == nil || !strings.Contains(err.Error(), row.refusal)):
+				t.Fatalf("want refusal %q, got %v", row.refusal, err)
+			case row.unconfirmed != errors.Is(err, errProbeExitUnconfirmed):
+				t.Fatalf("unconfirmed exit: %v", err)
+			case row.refusal == "" && !row.unconfirmed && err != nil:
+				t.Fatal(err)
+			}
+		})
 	}
 }
