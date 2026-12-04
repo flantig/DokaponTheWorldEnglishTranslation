@@ -40,6 +40,7 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeCaptureRuntime := flags.String("probe-capture-runtime", "", "explicit owned capture roots/backend; requires --probe-capture")
 	probeLifecyclePath := flags.String("probe-lifecycle", "", "bounded owned lifecycle profile; direct-child/event-sink offline slice")
 	probeSequencePath := flags.String("probe-sequence", "", "three immutable source-recipe profiles with verified postflush card carry")
+	probeFaultPath := flags.String("probe-fault", "", "one pinned SIGKILL through a pidfd to the exact owned emulator of a running lifecycle session")
 	probeCardBefore := flags.String("probe-card-before", "", "read-only PS2 memory card image before a save; requires --probe-card-after")
 	probeCardAfter := flags.String("probe-card-after", "", "read-only PS2 memory card image after a save; reports both directory trees and their difference")
 	snapshot := flags.String("snapshot", "", "artifact snapshot operation: create, list or restore")
@@ -87,13 +88,19 @@ func run(args []string, stdout io.Writer) (err error) {
 	if (*probeCapturePath != "") != (*probeCaptureRuntime != "") {
 		return fmt.Errorf("probe capture requires its explicit runtime descriptor")
 	}
-	if *probeRecordsPath != "" || *probeEvidencePath != "" || *probeMemoryPath != "" || *probeCapturePath != "" || *probeLifecyclePath != "" || *probeSequencePath != "" {
+	if *probeRecordsPath != "" || *probeEvidencePath != "" || *probeMemoryPath != "" || *probeCapturePath != "" || *probeLifecyclePath != "" || *probeSequencePath != "" || *probeFaultPath != "" {
 		path, noun, limit := *probeRecordsPath, "records", int64(1<<20)
 		if *probeSequencePath != "" {
 			if *probeRecordsPath != "" || *probeEvidencePath != "" || *probeMemoryPath != "" || *probeCapturePath != "" || *probeLifecyclePath != "" {
 				return fmt.Errorf("probe sequence is separate from other probe operations")
 			}
 			path, noun, limit = *probeSequencePath, "sequence", 4<<20
+		}
+		if *probeFaultPath != "" {
+			if *probeRecordsPath != "" || *probeEvidencePath != "" || *probeMemoryPath != "" || *probeCapturePath != "" || *probeLifecyclePath != "" || *probeSequencePath != "" {
+				return fmt.Errorf("probe fault is separate from other probe operations")
+			}
+			path, noun, limit = *probeFaultPath, "fault", 65536
 		}
 		if *probeLifecyclePath != "" {
 			if *probeRecordsPath != "" || *probeEvidencePath != "" || *probeMemoryPath != "" || *probeCapturePath != "" {
@@ -155,6 +162,12 @@ func run(args []string, stdout io.Writer) (err error) {
 			report, err = result, runErr
 		case "sequence":
 			report, err = runProbeSequence(data)
+		case "fault":
+			result, faultErr := faultProbeNative(data)
+			if faultErr != nil && result.Session != "" {
+				return errors.Join(faultErr, json.NewEncoder(stdout).Encode(result))
+			}
+			report, err = result, faultErr
 		}
 		if err != nil {
 			return err

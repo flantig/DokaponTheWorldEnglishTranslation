@@ -219,13 +219,29 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2) {
 		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
 	}
+	// The controller limit is the earlier of the frame-sampling duration and the
+	// outer wall deadline, in whole seconds from process start so a partial second
+	// only makes the cutoff earlier.
+	var limitSeconds uint64
+	if frames := profile.Frames; frames != nil {
+		limitSeconds = frames.MaxRunSeconds
+	}
+	if profile.WallDeadline != nil {
+		window := profile.WallDeadline.Sub(started)
+		if window < time.Second || window > 7*24*time.Hour {
+			return report, fmt.Errorf("outer wall deadline must fall 1s..7d after controller start")
+		}
+		if wall := uint64(window / time.Second); limitSeconds == 0 || wall < limitSeconds {
+			limitSeconds = wall
+		}
+	}
 	var timing *ProbeLifecycleTiming
 	var cleanupStarted time.Time
-	if frames := profile.Frames; frames != nil {
-		limit := time.Duration(frames.MaxRunSeconds) * time.Second
+	if limitSeconds > 0 {
+		limit := time.Duration(limitSeconds) * time.Second
 		// A53b took 14.52s from the last UI request through durable STOP, including ISO rehash.
 		reserve := min(30*time.Second, limit/20)
-		timing = &ProbeLifecycleTiming{LimitSeconds: frames.MaxRunSeconds, StopReserveNS: reserve.Nanoseconds(), workDeadline: started.Add(limit - reserve)}
+		timing = &ProbeLifecycleTiming{LimitSeconds: limitSeconds, StopReserveNS: reserve.Nanoseconds(), workDeadline: started.Add(limit - reserve)}
 		defer func() {
 			report.Timing = timing.snapshot(started, cleanupStarted)
 			if report.Timing.WorkExpired || report.Timing.Overrun {

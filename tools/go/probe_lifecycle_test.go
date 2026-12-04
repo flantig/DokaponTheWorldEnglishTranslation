@@ -6552,6 +6552,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		attempts     int
 		budget       uint64
 		elapsed      time.Duration
+		wall         bool
 	}{
 		{name: "deadline-during-cold-terminate", operations: []string{"initial", "cold", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED"}, budget: 2},
 		{name: "deadline-during-stop", operations: []string{"initial", "stop"}, statuses: []string{"COMPLETED", "COMPLETED"}, budget: 2},
@@ -6559,6 +6560,8 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		{name: "deadline-during-settle", operations: []string{"initial", "pause", "stop", "recover", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, budget: 2},
 		{name: "deadline-before-launch", operations: []string{"initial", "stop"}, statuses: []string{"REFUSED", "REFUSED"}, budget: 2, elapsed: 3 * time.Second},
 		{name: "deadline-during-owned-startup", operations: []string{"initial", "watch", "stop"}, statuses: []string{"UNKNOWN", "REFUSED", "COMPLETED"}, budget: 2},
+		{name: "wall-deadline-before-launch", operations: []string{"initial", "stop"}, statuses: []string{"REFUSED", "REFUSED"}, budget: 2, elapsed: 3 * time.Second, wall: true},
+		{name: "wall-deadline-during-owned-startup", operations: []string{"initial", "watch", "stop"}, statuses: []string{"UNKNOWN", "REFUSED", "COMPLETED"}, budget: 2, wall: true},
 		{name: "non-stop-tail", operations: []string{"initial", "stop", "watch"}},
 		{name: "recover-without-stop", operations: []string{"initial", "recover"}},
 		{name: "recover-without-budget", operations: []string{"initial", "stop", "recover"}, noPolicy: true},
@@ -6568,8 +6571,15 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		t.Run(row.name, func(t *testing.T) {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
+			started := time.Now().Add(-row.elapsed)
 			if row.budget != 0 {
-				candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: row.budget, MaxRetainedFrames: 16, MaxManagedFiles: 256, MaxManagedBytes: 512 << 20, MaxJournalBytes: 1 << 20}
+				if row.wall {
+					// The outer wall deadline alone must drive the same controller cutoff.
+					wall := started.Add(time.Duration(row.budget) * time.Second)
+					candidate.WallDeadline = &wall
+				} else {
+					candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: row.budget, MaxRetainedFrames: 16, MaxManagedFiles: 256, MaxManagedBytes: 512 << 20, MaxJournalBytes: 1 << 20}
+				}
 				switch row.name {
 				case "deadline-during-settle", "deadline-during-settle-exhausted":
 					if row.name == "deadline-during-settle-exhausted" {
@@ -6593,7 +6603,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 			}
 			input, _ := json.Marshal(candidate)
-			outcome, err := runProbeLifecycle(input, time.Now().Add(-row.elapsed))
+			outcome, err := runProbeLifecycle(input, started)
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, observed := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); observed == nil {

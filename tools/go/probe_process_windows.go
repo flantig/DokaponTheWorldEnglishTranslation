@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -194,8 +195,12 @@ func startProbeProcess(state *ProbeLifecycleProcesses, flatpak bool) error {
 }
 
 // stopProbeProcess passively awaits the originally launched process after
-// validating its identity. The operator owns the orderly application close.
-func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, deadline time.Time) (exitedBefore bool, observations []string, result error) {
+// validating its identity. The operator owns the orderly application close, so
+// Windows accepts only the STOP request (SIGTERM) and never sends a signal.
+func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time) (exitedBefore bool, observations []string, result error) {
+	if signal != syscall.SIGTERM {
+		return false, nil, fmt.Errorf("Windows never signals the owned emulator")
+	}
 	if runtime.Process == nil || runtime.Process.Pid != identity.PID {
 		return false, nil, fmt.Errorf("Windows exit observation requires the actual launched process handle")
 	}

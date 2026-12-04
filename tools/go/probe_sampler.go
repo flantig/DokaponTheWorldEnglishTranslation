@@ -43,9 +43,18 @@ func (timing ProbeLifecycleTiming) snapshot(started, cleanupStarted time.Time) *
 // waitProbeFrame preserves the caller's original monotonic wait barrier while
 // servicing the same cooperative tick. Acquisition work can extend a wait, never
 // shorten it; absent/unadmitted sampling retains the historical sleep behavior.
+// Without a sampler, a controller cutoff (the outer wall deadline) still bounds
+// the wait outside STOP, so frameless sessions stop work at the same instant.
 func waitProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal, state *ProbeFrameRun, duration time.Duration) error {
 	if state == nil || state.Finalizing {
-		time.Sleep(duration)
+		var cutoff *ProbeLifecycleTiming
+		if state == nil && journal != nil && !journal.Finalizing {
+			cutoff = journal.timing
+		}
+		time.Sleep(time.Until(cutoff.bound(time.Now().Add(duration))))
+		if cutoff.expired(time.Now()) {
+			return fmt.Errorf(probeControllerCutoff)
+		}
 		return nil
 	}
 	var timing *ProbeLifecycleTiming

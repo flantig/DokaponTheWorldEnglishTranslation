@@ -261,9 +261,14 @@ func startProbeProcess(state *ProbeLifecycleProcesses, flatpak bool) error {
 
 // stopProbeProcess binds a pidfd before revalidation. It never falls back to a
 // numeric PID signal, and an observation failure never proves native exit.
-func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, deadline time.Time) (exitedBefore bool, observationErrors []string, result error) {
+// STOP sends SIGTERM; the abnormal-exit fault sends SIGKILL. Either way exactly
+// one signal goes through the pidfd, and only after the full identity matched.
+func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time) (exitedBefore bool, observationErrors []string, result error) {
 	if goruntime.GOARCH != "amd64" {
 		return false, nil, fmt.Errorf("stable process signaling requires the qualified Linux amd64 ABI")
+	}
+	if signal != syscall.SIGTERM && signal != syscall.SIGKILL {
+		return false, nil, fmt.Errorf("owned process signal must be SIGTERM or SIGKILL")
 	}
 	descriptor, _, openErr := syscall.Syscall(434, uintptr(identity.PID), 0, 0)
 	if openErr != 0 {
@@ -283,7 +288,7 @@ func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, b
 		syscall.Close(int(descriptor))
 		return false, nil, err
 	}
-	_, _, signalErr := syscall.Syscall6(424, descriptor, uintptr(syscall.SIGTERM), 0, 0, 0, 0)
+	_, _, signalErr := syscall.Syscall6(424, descriptor, uintptr(signal), 0, 0, 0, 0)
 	syscall.Close(int(descriptor))
 	if signalErr != 0 && signalErr != syscall.ESRCH {
 		return false, nil, signalErr
