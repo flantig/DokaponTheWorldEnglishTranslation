@@ -55,7 +55,9 @@ type ProbeLifecycleProfile struct {
 	Storage        *ProbeStorageSpec        `json:"storage_observation,omitempty"`
 	// WallDeadline is the outer wall-clock deadline for this session. It shares
 	// the frame-sampling cutoff: ordinary work stops at the earlier limit minus the
-	// STOP reserve, STOP and disposal still finish, and lateness is reported.
+	// STOP reserve, STOP and disposal still finish, and lateness is reported. A
+	// passed deadline admits only STOP and replay. It is excluded from the facts
+	// hash so a later invocation may replay with a new deadline.
 	WallDeadline *time.Time `json:"wall_deadline,omitempty"`
 }
 
@@ -208,6 +210,7 @@ type ProbeLifecycleTiming struct {
 	WorkExpired   bool   `json:"work_cutoff_reached"`
 	Overrun       bool   `json:"overall_deadline_reached"`
 	workDeadline  time.Time
+	wallCutoff    time.Time // zero unless wall_deadline is set
 }
 
 type ProbeLifecycleReport struct {

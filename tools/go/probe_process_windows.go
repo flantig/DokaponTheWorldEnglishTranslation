@@ -197,18 +197,18 @@ func startProbeProcess(state *ProbeLifecycleProcesses, flatpak bool) error {
 // stopProbeProcess passively awaits the originally launched process after
 // validating its identity. The operator owns the orderly application close, so
 // Windows accepts only the STOP request (SIGTERM) and never sends a signal.
-func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time) (exitedBefore bool, observations []string, result error) {
+func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time) (exitedBefore, signaled bool, observations []string, result error) {
 	if signal != syscall.SIGTERM {
-		return false, nil, fmt.Errorf("Windows never signals the owned emulator")
+		return false, false, nil, fmt.Errorf("Windows never signals the owned emulator")
 	}
 	if runtime.Process == nil || runtime.Process.Pid != identity.PID {
-		return false, nil, fmt.Errorf("Windows exit observation requires the actual launched process handle")
+		return false, false, nil, fmt.Errorf("Windows exit observation requires the actual launched process handle")
 	}
 	if observed, err := observeProbeProcess(runtime, identity.PID, &identity, build); err != nil {
 		if errors.Is(err, os.ErrProcessDone) && observed.PID == identity.PID && observed.State == "EXITED" && observed.Windows != nil {
-			return true, nil, nil
+			return true, false, nil, nil
 		}
-		return false, nil, err
+		return false, false, nil, err
 	}
 	err := runtime.Process.WithHandle(func(raw uintptr) {
 		remainingMS := max(0, min(time.Until(deadline).Milliseconds(), int64(0xfffffffe)))
@@ -222,7 +222,7 @@ func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, b
 			result = fmt.Errorf("Windows owned handle returned unexpected wait state %d", status)
 		}
 	})
-	return false, nil, errors.Join(result, err)
+	return false, false, nil, errors.Join(result, err)
 }
 
 // reapProbeLauncher waits/disposes only a terminated direct child. No numeric
@@ -254,4 +254,9 @@ func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error
 	}
 	state.Command, state.LauncherReaped = nil, true
 	return nil
+}
+
+// faultProbeNative needs a Linux pidfd; Windows never signals the emulator.
+func faultProbeNative(raw []byte) (ProbeFaultReport, error) {
+	return ProbeFaultReport{}, fmt.Errorf("the abnormal-exit fault requires Linux pidfd signaling")
 }

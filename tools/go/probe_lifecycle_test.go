@@ -6552,7 +6552,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		attempts     int
 		budget       uint64
 		elapsed      time.Duration
-		wall         bool
+		wall         time.Duration // outer wall deadline relative to controller start
 	}{
 		{name: "deadline-during-cold-terminate", operations: []string{"initial", "cold", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED"}, budget: 2},
 		{name: "deadline-during-stop", operations: []string{"initial", "stop"}, statuses: []string{"COMPLETED", "COMPLETED"}, budget: 2},
@@ -6560,8 +6560,10 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		{name: "deadline-during-settle", operations: []string{"initial", "pause", "stop", "recover", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, budget: 2},
 		{name: "deadline-before-launch", operations: []string{"initial", "stop"}, statuses: []string{"REFUSED", "REFUSED"}, budget: 2, elapsed: 3 * time.Second},
 		{name: "deadline-during-owned-startup", operations: []string{"initial", "watch", "stop"}, statuses: []string{"UNKNOWN", "REFUSED", "COMPLETED"}, budget: 2},
-		{name: "wall-deadline-before-launch", operations: []string{"initial", "stop"}, statuses: []string{"REFUSED", "REFUSED"}, budget: 2, elapsed: 3 * time.Second, wall: true},
-		{name: "wall-deadline-during-owned-startup", operations: []string{"initial", "watch", "stop"}, statuses: []string{"UNKNOWN", "REFUSED", "COMPLETED"}, budget: 2, wall: true},
+		// A wall-bound run keeps the full 30s STOP reserve, so 31s leaves 1s of work.
+		{name: "wall-deadline-passed-at-entry", operations: []string{"initial", "stop"}, statuses: []string{"REFUSED", "REFUSED"}, wall: -time.Second},
+		{name: "wall-deadline-during-owned-startup", operations: []string{"initial", "watch", "stop"}, statuses: []string{"UNKNOWN", "REFUSED", "COMPLETED"}, wall: 31 * time.Second},
+		{name: "wall-deadline-replay", operations: []string{"initial", "stop"}, statuses: []string{"COMPLETED", "COMPLETED"}, wall: 31 * time.Second},
 		{name: "non-stop-tail", operations: []string{"initial", "stop", "watch"}},
 		{name: "recover-without-stop", operations: []string{"initial", "recover"}},
 		{name: "recover-without-budget", operations: []string{"initial", "stop", "recover"}, noPolicy: true},
@@ -6572,14 +6574,16 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
 			started := time.Now().Add(-row.elapsed)
-			if row.budget != 0 {
-				if row.wall {
-					// The outer wall deadline alone must drive the same controller cutoff.
-					wall := started.Add(time.Duration(row.budget) * time.Second)
-					candidate.WallDeadline = &wall
-				} else {
-					candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: row.budget, MaxRetainedFrames: 16, MaxManagedFiles: 256, MaxManagedBytes: 512 << 20, MaxJournalBytes: 1 << 20}
+			if row.wall != 0 {
+				wall := started.Add(row.wall).Round(0)
+				candidate.WallDeadline = &wall
+				if row.name == "wall-deadline-during-owned-startup" {
+					candidate.ProgramArgs = append(slices.Clone(candidate.ProgramArgs), "verify-status-stuck")
 				}
+				candidate.ReadyTimeoutMS, candidate.StopTimeoutMS = 8000, 5000
+			}
+			if row.budget != 0 {
+				candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: row.budget, MaxRetainedFrames: 16, MaxManagedFiles: 256, MaxManagedBytes: 512 << 20, MaxJournalBytes: 1 << 20}
 				switch row.name {
 				case "deadline-during-settle", "deadline-during-settle-exhausted":
 					if row.name == "deadline-during-settle-exhausted" {
@@ -6629,6 +6633,31 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 				}
 			}
 			last := outcome.Steps[len(outcome.Steps)-1]
+			if row.wall != 0 {
+				timing := outcome.Timing
+				switch row.name {
+				case "wall-deadline-passed-at-entry":
+					// Admitted with no work window: nothing launches, nothing stops.
+					if outcome.Status != "INCOMPLETE" || timing == nil || timing.LimitSeconds != 0 || timing.StopReserveNS != 0 || !timing.WorkExpired || !timing.Overrun || outcome.Steps[0].Reason != probeControllerCutoff || len(outcome.Steps[0].Effects) != 0 || last.Owned != nil {
+						t.Fatalf("passed wall deadline: %+v %+v", timing, outcome.Steps)
+					}
+				case "wall-deadline-during-owned-startup":
+					if outcome.Status != "INCOMPLETE" || timing == nil || timing.LimitSeconds != 31 || timing.StopReserveNS != int64(30*time.Second) || !timing.WorkExpired || timing.Overrun || outcome.Steps[0].Reason != probeControllerCutoff || !slices.Equal(last.Effects, []string{"terminate", "flush"}) {
+						t.Fatalf("frameless wall cutoff during startup: %+v %+v", timing, outcome.Steps)
+					}
+				case "wall-deadline-replay":
+					// A later invocation with a deadline already past replays the
+					// completed steps and keeps the recorded limits.
+					passed := time.Now().Add(-time.Second).Round(0)
+					candidate.WallDeadline = &passed
+					again, _ := json.Marshal(candidate)
+					replay, err := runProbeLifecycle(again, time.Now())
+					if err != nil || outcome.Status != "COMPLETED" || len(replay.Steps) != 2 || !replay.Steps[0].Replayed || !replay.Steps[1].Replayed || replay.DisposalTiming == nil || outcome.DisposalTiming == nil || *replay.DisposalTiming != *outcome.DisposalTiming || replay.DisposalTiming.LimitSeconds != 31 {
+						t.Fatalf("wall deadline replay: %+v %+v %v", outcome, replay, err)
+					}
+				}
+				return
+			}
 			if row.budget != 0 {
 				timing := outcome.Timing
 				if row.name == "deadline-during-cold-terminate" {
