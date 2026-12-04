@@ -134,7 +134,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 	watchAdvance := slices.Contains(os.Args, "watch-advance")
 	watchStall := slices.Contains(os.Args, "watch-stall")
 	watchCrash := slices.Contains(os.Args, "watch-crash")
-	// watch-campaign-target and watch-campaign-finale script one poll per mode read.
+	// watch-campaign-target and watch-campaign-finale script story, mode and
+	// controls per watch poll, and accept COM re-flip writes only.
 	watchCampaign := ""
 	for _, argument := range os.Args {
 		if strings.HasPrefix(argument, "watch-campaign-") {
@@ -381,7 +382,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 			}
 		}
-		if scenario {
+		if scenario || watchCampaign != "" {
 			// The controlled VM observes input independently, as a real renderer
 			// would; capture must not need another memory request to create PNG.
 			events, _ := os.ReadFile(filepath.Join(root, "pad-events.bin"))
@@ -2011,32 +2012,22 @@ func TestProbeLifecycleChild(t *testing.T) {
 			}
 			if reply == nil {
 				campaignPlayer := -1
-				if len(payload) >= 5 && payload[0] != 15 {
+				if watchCampaign != "" && len(payload) >= 5 {
 					offset := int64(binary.LittleEndian.Uint32(payload[1:5])) - 0x56bfc1
 					if offset >= 0 && offset%508 == 0 && offset/508 < 4 {
 						campaignPlayer = int(offset / 508)
 					}
 				}
 				switch {
+				// A campaign poll ends with the player 3 control read, so the
+				// script advances there; capture tag reads never move it.
 				case watchCampaign != "" && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}):
 					modeReads++
-					if modeReads > 1 {
-						watchSample++
-					}
-					// The first read answers launch verification with the boot width.
-					mode = 608
-					if watchSample > 0 {
-						mode = 0x250
-					}
+					mode = 0x250
 					switch {
-					case watchCampaign == "target" && watchSample == 3:
-						campaignControls[1] = 0
-					case watchCampaign == "finale" && watchSample == 2:
-						campaignControls[2] = 0
-					case watchCampaign == "finale" && watchSample >= 3:
-						campaignControls = [4]byte{}
-					}
-					if watchCampaign == "finale" && watchSample >= 2 {
+					case modeReads == 1:
+						mode = 608 // The boot width answers launch verification.
+					case watchCampaign == "finale" && watchSample >= 1:
 						mode = 0x280
 					}
 					reply = []byte{7, 0, 0, 0, 0, 0, 0}
@@ -2044,12 +2035,23 @@ func TestProbeLifecycleChild(t *testing.T) {
 				case watchCampaign != "" && bytes.Equal(payload, []byte{1, 0x98, 0xb5, 0x56, 0}):
 					story := uint16(49)
 					if watchCampaign == "target" {
-						story = uint16(min(3, max(1, watchSample-1)))
+						story = uint16(min(3, max(1, watchSample)))
 					}
 					reply = []byte{7, 0, 0, 0, 0, 0, 0}
 					binary.LittleEndian.PutUint16(reply[5:], story)
 				case watchCampaign != "" && campaignPlayer >= 0 && len(payload) == 5 && payload[0] == 0:
 					reply = []byte{6, 0, 0, 0, 0, campaignControls[campaignPlayer]}
+					if campaignPlayer == 3 {
+						watchSample++
+						switch {
+						case watchCampaign == "target" && watchSample == 2:
+							campaignControls[1] = 0
+						case watchCampaign == "finale" && watchSample == 1:
+							campaignControls[2] = 0
+						case watchCampaign == "finale" && watchSample >= 3:
+							campaignControls = [4]byte{}
+						}
+					}
 				case watchCampaign != "" && campaignPlayer >= 0 && len(payload) == 6 && payload[0] == 4:
 					if campaignControls[campaignPlayer] != 0 || payload[5] != 1 {
 						t.Fatal("campaign re-flip of a non-human player or to a non-COM value", fmt.Sprintf("%x", payload))
@@ -5462,10 +5464,6 @@ func TestProbeLifecycle(t *testing.T) {
 				Replay               bool `json:"last_stop_replay"`
 				Recoveries           int  `json:"recovery_attempts"`
 				MaxRecoveries        int  `json:"max_recoveries"`
-				UntilStory           int  `json:"until_story"`
-				MaxPolls             int  `json:"max_polls"`
-				FinaleHoldMS         int  `json:"finale_hold_ms"`
-				Reflips              int  `json:"reflips"`
 			}
 		}
 		policyRaw, err := os.ReadFile("testdata/probe-lifecycle-policy.json")
@@ -5493,15 +5491,6 @@ func TestProbeLifecycle(t *testing.T) {
 			if sample.MaxRecoveries > 0 {
 				policy.MaxRecoveries = sample.MaxRecoveries
 			}
-			policy.UntilStory = sample.UntilStory
-			if sample.MaxPolls > 0 {
-				policy.MaxPolls = sample.MaxPolls
-			}
-			originalActions := probeLifecycleActions
-			if sample.FinaleHoldMS > 0 {
-				// A controlled 50ms hold stands in for the 60s post-clear hold.
-				probeLifecycleActions = bytes.Replace(originalActions, []byte(`"hold_ms": 60000`), []byte(fmt.Sprintf(`"hold_ms": %d`, sample.FinaleHoldMS)), 1)
-			}
 			candidate.Policy = &policy
 			childArg := sample.Child
 			if childArg == "watch-exit" {
@@ -5523,7 +5512,6 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			input, _ := json.Marshal(candidate)
 			outcome, err := runProbeLifecycle(input, time.Now())
-			probeLifecycleActions = originalActions
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
@@ -5554,20 +5542,6 @@ func TestProbeLifecycle(t *testing.T) {
 							t.Errorf("%s typed watch %+v", sample.ID, step)
 						}
 					}
-				}
-			}
-			if sample.UntilStory > 0 {
-				watch := outcome.Steps[1]
-				journal, readErr := os.ReadFile(filepath.Join(candidate.Root, "events.jsonl"))
-				var progress []map[string]any
-				for _, line := range bytes.Split(bytes.TrimSpace(journal), []byte("\n")) {
-					var event map[string]any
-					if json.Unmarshal(line, &event) == nil && event["event"] == "go-watch-progress" {
-						progress = append(progress, event)
-					}
-				}
-				if readErr != nil || watch.WatchOutcome != sample.Outcome || watch.Reflips != sample.Reflips || len(progress) != watch.Samples || len(progress) == 0 || progress[len(progress)-1]["outcome"] != sample.Outcome {
-					t.Errorf("%s campaign watch %+v progress events %d %v", sample.ID, watch, len(progress), readErr)
 				}
 			}
 			if sample.ID == "advance" {
@@ -6873,7 +6847,12 @@ func TestProbeLifecycle(t *testing.T) {
 	}
 }
 
-func TestProbeLifecycleRecoveryBudget(t *testing.T) {
+// probeLifecycleTestProfile builds the controlled-child profile shared by the
+// standalone lifecycle tests: this test binary as the program, the scaled Go
+// policy fixture and synthetic source inputs. It returns the source card bytes
+// so a test can prove the original card unchanged.
+func probeLifecycleTestProfile(t *testing.T, session string, childArgs ...string) (ProbeLifecycleProfile, string) {
+	t.Helper()
 	t.Setenv("DOKAPON_PROBE_LIFECYCLE_CHILD", "1")
 	var source struct {
 		SourceFormat string `json:"source_format"`
@@ -6904,9 +6883,9 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := ProbeLifecycleProfile{
-		Version: 1, SourceFormat: source.SourceFormat, Session: "offline-recovery-budget",
+		Version: 1, SourceFormat: source.SourceFormat, Session: session,
 		Program:     RegistryInput{Path: executable, Size: int64(len(program)), SHA256: fmt.Sprintf("%x", sha256.Sum256(program))},
-		ProgramArgs: []string{"-test.run=^TestProbeLifecycleChild$", "--", "watch-stall"},
+		ProgramArgs: append([]string{"-test.run=^TestProbeLifecycleChild$", "--"}, childArgs...),
 		Inputs:      map[string]RegistryInput{}, Policy: &policyFixture.Policy,
 		ReadyTimeoutMS: 2000, StopTimeoutMS: 2000, QuietMS: 20,
 	}
@@ -6918,6 +6897,11 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		}
 		profile.Inputs[role] = RegistryInput{Path: path, Size: int64(len(content)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(content)))}
 	}
+	return profile, source.SourceCard
+}
+
+func TestProbeLifecycleRecoveryBudget(t *testing.T) {
+	profile, sourceCard := probeLifecycleTestProfile(t, "offline-recovery-budget", "watch-stall")
 	for _, row := range []struct {
 		name, reason string
 		operations   []string
@@ -7043,7 +7027,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 					if outcome.Status != "INCOMPLETE" || timing == nil || !timing.WorkExpired || !timing.Overrun || cold.Reason != probeControllerCutoff || !slices.Equal(cold.Effects, []string{"terminate"}) || cold.CardBefore != before || cold.CardAfter != "" {
 						t.Fatalf("interrupted cold termination: %+v", outcome)
 					}
-					if !slices.Equal(last.Effects, []string{"terminate", "flush"}) || last.CardAfter == before || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != last.CardAfter || sourceErr != nil || string(original) != source.SourceCard || logErr != nil || len(logs) != 1 {
+					if !slices.Equal(last.Effects, []string{"terminate", "flush"}) || last.CardAfter == before || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != last.CardAfter || sourceErr != nil || string(original) != sourceCard || logErr != nil || len(logs) != 1 {
 						t.Fatalf("cold relaunch or missing stable flush: %+v %v %v %v %v", last, logs, cardErr, sourceErr, logErr)
 					}
 					return
@@ -7104,7 +7088,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 						t.Fatalf("replay lost original overrun: %+v %v", replay, err)
 					}
 				}
-				if data, err := os.ReadFile(candidate.Inputs["card"].Path); err != nil || string(data) != source.SourceCard {
+				if data, err := os.ReadFile(candidate.Inputs["card"].Path); err != nil || string(data) != sourceCard {
 					t.Fatal("deadline changed the original card", err)
 				}
 				return

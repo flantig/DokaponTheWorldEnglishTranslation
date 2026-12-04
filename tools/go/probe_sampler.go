@@ -273,7 +273,11 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			visual := completed.Sub(state.Started).Seconds()
 			state.Summary.LastVisualSeconds = &visual
 		}
-		if mean < 2 {
+		minChange := 2.0
+		if state.Policy.MinChange != nil {
+			minChange = *state.Policy.MinChange
+		}
+		if mean < minChange {
 			break
 		}
 		if err := publishProbeFrame(profile, journal, state, sample, receipt, completed); err != nil {
@@ -282,7 +286,7 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		break
 	}
 	if attempted {
-		state.NextAttempt = time.Now().Add(4 * time.Second)
+		state.NextAttempt = time.Now().Add(state.Policy.captureInterval())
 	}
 	state.NextWake = state.Started.Add(time.Duration(state.Policy.MaxRunSeconds) * time.Second)
 	if journal != nil && !state.Finalizing {

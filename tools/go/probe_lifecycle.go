@@ -216,7 +216,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if profile.Requests[lastRequestIndex].Operation != "stop" && !terminalRecovery {
 		return report, fmt.Errorf("bounded lifecycle slice must end with an explicit stop request")
 	}
-	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2) {
+	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2 || frames.CaptureIntervalMS < 0 || frames.CaptureIntervalMS > 60000 || frames.MinChange != nil && (*frames.MinChange < 0 || *frames.MinChange > 255) || frames.FramesPerPart > 1<<16) {
 		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
 	}
 	// The controller limit is the earlier of the frame-sampling duration and the
@@ -4954,7 +4954,7 @@ requests:
 							frameRun.Runtime = ProbeCaptureRuntime{Memory: ProbeMemoryRuntime{Provenance: "owned_go", Root: profile.Root, TimeoutMS: 1000, Evidence: &RegistryInput{Path: path, Size: int64(len(admission)), SHA256: digest}}, Snapshots: filepath.Join(dataRoot, "snaps"), Output: captureRoot, BackendPID: os.Getpid()}
 							frameRun.Ready, frameRun.Finalizing, frameRun.EpochStarted = false, false, now
 							frameEpochReady = true
-							frameRun.NextAttempt, frameRun.Previous = now.Add(4*time.Second), nil
+							frameRun.NextAttempt, frameRun.Previous = now.Add(frameRun.Policy.captureInterval()), nil
 							frameRun.Summary.Epoch, frameRun.Summary.EpochCaptures = epoch, 0
 							frameRun.Summary.FinalCaptureGapSeconds = nil
 							frameRun.Summary.PreviousComparisonHash = ""
@@ -5008,7 +5008,7 @@ requests:
 		}
 		if frameEpochReady {
 			if step.Status == "COMPLETED" {
-				frameRun.Ready, frameRun.NextAttempt = true, time.Now().Add(4*time.Second)
+				frameRun.Ready, frameRun.NextAttempt = true, time.Now().Add(frameRun.Policy.captureInterval())
 				frameRun.OrdinaryCaptureInhibited = false
 			} else {
 				frameRun.Summary.Status, frameRun.Summary.Failure = "UNKNOWN", "frame sampler owned-ready completion is not durable"

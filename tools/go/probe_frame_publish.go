@@ -98,43 +98,52 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	}
 	checkpoint := receipt.Checkpoint > 0
 	quality, kind := 82, "go-frame-retained"
-	relative := fmt.Sprintf("f%04d.jpg", state.Summary.SelectedCommits+1)
-	if checkpoint {
+	// folder is the private subdirectory the JPEG goes in, if any. relative
+	// uses "/" because it is also the frames.csv path.
+	number := state.Summary.SelectedCommits + 1
+	folder, relative := "", fmt.Sprintf("f%04d.jpg", number)
+	switch {
+	case checkpoint:
 		quality, kind = 75, "go-checkpoint-jpeg"
-		relative = filepath.Join("checkpoint-frames", receipt.CaptureID+".jpg")
+		folder, relative = "checkpoint-frames", receipt.CaptureID+".jpg"
+	case state.Policy.FramesPerPart > 0:
+		folder = fmt.Sprintf("part-%03d", (number-1)/state.Policy.FramesPerPart+1)
+	}
+	if folder != "" {
+		relative = folder + "/" + relative
 	}
 	jpegBytes, codec, err := state.Policy.JPEGEncoder.encode(sample.Normalized, quality)
 	if err != nil {
 		return err
 	}
-	if checkpoint {
-		directory := filepath.Join(profile.Root, "checkpoint-frames")
-		created, createErr := openProbeFileAt(rootDirectory, "checkpoint-frames", os.O_CREATE|os.O_EXCL, os.ModeDir|0700)
+	if folder != "" {
+		directory := filepath.Join(profile.Root, folder)
+		created, createErr := openProbeFileAt(rootDirectory, folder, os.O_CREATE|os.O_EXCL, os.ModeDir|0700)
 		if created != nil {
 			defer created.Close()
 		}
 		info, statErr := os.Lstat(directory)
 		canonical, canonicalErr := filepath.EvalSymlinks(directory)
 		if createErr != nil && !os.IsExist(createErr) || statErr != nil || canonicalErr != nil || canonical != directory || !info.IsDir() {
-			return fmt.Errorf("checkpoint JPEG directory is not private and canonical")
+			return fmt.Errorf("frame JPEG directory %s is not private and canonical", folder)
 		}
 		_, _, verified, authorityErr := probeFileAuthority(directory, info, probePrivateDirectory)
 		pin := state.Budget.Roots[directory]
 		if authorityErr != nil || pin != nil && !os.SameFile(pin, verified) {
-			return fmt.Errorf("checkpoint JPEG directory authority differs")
+			return fmt.Errorf("frame JPEG directory %s authority differs", folder)
 		}
 		if created != nil {
 			if opened, err := created.Stat(); err != nil || !os.SameFile(verified, opened) {
-				return fmt.Errorf("checkpoint JPEG created directory changed")
+				return fmt.Errorf("frame JPEG created directory %s changed", folder)
 			}
 			if err := rootDirectory.Sync(); err != nil {
-				return fmt.Errorf("checkpoint JPEG directory durability unknown")
+				return fmt.Errorf("frame JPEG directory %s durability unknown", folder)
 			}
 		}
 		state.Budget.Roots[directory] = verified
 	}
 	jpegSHA := fmt.Sprintf("%x", sha256.Sum256(jpegBytes))
-	jpegPath := filepath.Join(profile.Root, relative)
+	jpegPath := filepath.Join(profile.Root, filepath.FromSlash(relative))
 	jpegClaim := ProbeArtifactClaim{ID: "frame-jpeg:" + relative, Path: jpegPath, MaxFinalBytes: uint64(len(jpegBytes)), Class: probeArtifactNormal}
 	if err := accountProbeArtifacts(state.Budget, probeArtifactReserve, []ProbeArtifactClaim{jpegClaim}); err != nil {
 		return fmt.Errorf("frame JPEG reservation: %w", err)

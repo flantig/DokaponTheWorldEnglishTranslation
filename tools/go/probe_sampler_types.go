@@ -16,6 +16,21 @@ type ProbeFramePolicy struct {
 	MaxJournalBytes       uint64            `json:"max_journal_bytes"`
 	RetainFirstRawWitness bool              `json:"retain_first_raw_witness,omitempty"`
 	JPEGEncoder           *ProbeJPEGEncoder `json:"jpeg_encoder,omitempty"`
+	// CaptureIntervalMS is the wait after each ordinary capture attempt; zero
+	// keeps 4s. MinChange is the mean pixel change a frame needs to be kept;
+	// unset keeps 2, so an explicit 0 keeps every frame. FramesPerPart > 0
+	// files frames as part-NNN/fNNNN.jpg with that many per folder.
+	CaptureIntervalMS int      `json:"capture_interval_ms,omitempty"`
+	MinChange         *float64 `json:"min_change,omitempty"`
+	FramesPerPart     uint64   `json:"frames_per_part,omitempty"`
+}
+
+// captureInterval is the wait after each ordinary capture attempt.
+func (policy ProbeFramePolicy) captureInterval() time.Duration {
+	if policy.CaptureIntervalMS == 0 {
+		return 4 * time.Second
+	}
+	return time.Duration(policy.CaptureIntervalMS) * time.Millisecond
 }
 
 // ProbeFrameSummary distinguishes successful sampling from retained publication.

@@ -2,7 +2,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -265,6 +267,84 @@ func TestProbeWatchTraceReplay(t *testing.T) {
 				t.Fatal("trace read", polls, err)
 			}
 			t.Logf("polls=%d stall_marks=%d reflips=%d end=%q", polls, stalls, reflips, outcome)
+		})
+	}
+}
+
+// TestProbeLifecycleCampaign drives the controlled child through a whole
+// campaign watch with campaign frame settings: story target, one re-flip,
+// one progress event per poll, and every frame kept in part folders.
+func TestProbeLifecycleCampaign(t *testing.T) {
+	for _, row := range []struct {
+		name, child     string
+		until           int
+		frames          bool
+		outcome         string
+		samples         int // zero when the finale hold makes the count timing-bound
+		holdMS, reflips int
+	}{
+		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1},
+		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			profile, sourceCard := probeLifecycleTestProfile(t, "offline-campaign", row.child)
+			profile.Root = privateProbeTestRoot(t)
+			policy := *profile.Policy
+			policy.PollMS, policy.MaxPolls, policy.UntilStory = 1000, 50, row.until
+			policy.WarnRepeats, policy.TerminalRepeats = 10, 60
+			if row.holdMS > 0 {
+				// A controlled hold stands in for the 60s post-clear hold.
+				original := probeLifecycleActions
+				probeLifecycleActions = bytes.Replace(original, []byte(`"hold_ms": 60000`), []byte(fmt.Sprintf(`"hold_ms": %d`, row.holdMS)), 1)
+				t.Cleanup(func() { probeLifecycleActions = original })
+				policy.PollMS = 20
+			}
+			profile.Policy = &policy
+			if row.frames {
+				zero := 0.0
+				profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 90, MaxRetainedFrames: 4096, MaxManagedFiles: 4096, MaxManagedBytes: 512 << 20, MaxJournalBytes: 8 << 20, CaptureIntervalMS: 50, MinChange: &zero, FramesPerPart: 2}
+			}
+			for index, operation := range []string{"initial", "watch", "stop"} {
+				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+			}
+			input, _ := json.Marshal(profile)
+			result, err := runProbeLifecycle(input, time.Now())
+			if err != nil || result.Status != "COMPLETED" || len(result.Steps) != 3 {
+				t.Fatalf("campaign lifecycle: %+v %v", result, err)
+			}
+			watch := result.Steps[1]
+			journal, err := os.ReadFile(filepath.Join(profile.Root, "events.jsonl"))
+			progress := bytes.Count(journal, []byte(`"event":"go-watch-progress"`))
+			if err != nil || watch.WatchOutcome != row.outcome || watch.Reflips != row.reflips || row.samples != 0 && watch.Samples != row.samples || progress != watch.Samples {
+				t.Fatalf("campaign watch: %+v progress=%d %v\n%s", watch, progress, err, journal)
+			}
+			if card, err := os.ReadFile(profile.Inputs["card"].Path); err != nil || string(card) != sourceCard {
+				t.Fatal("campaign changed the source card", err)
+			}
+			if !row.frames {
+				return
+			}
+			frames := result.Frames
+			csv, err := os.ReadFile(filepath.Join(profile.Root, "frames.csv"))
+			if err != nil || frames == nil {
+				t.Fatal("campaign frames", err)
+			}
+			rows := strings.Split(strings.TrimSuffix(string(csv), "\n"), "\n")[1:]
+			layout := regexp.MustCompile(`^part-[0-9]{3}/f[0-9]{4,}\.jpg,[0-9]+\.[0-9]{1,2},0x[0-9a-f]+,[0-9]+,[0-9]+$`)
+			for index, line := range rows {
+				name, _, _ := strings.Cut(line, ",")
+				if !layout.MatchString(line) || name != fmt.Sprintf("part-%03d/f%04d.jpg", index/2+1, index+1) {
+					t.Fatal("frame row outside the part layout", index, line)
+				}
+				if _, err := os.Stat(filepath.Join(profile.Root, name)); err != nil {
+					t.Fatal("frame row names no JPEG", err)
+				}
+			}
+			// The fixture repeats one image, so only a zero threshold keeps them
+			// all, and a 4s cadence could not fit this many into four 1s polls.
+			if len(rows) < 8 || uint64(len(rows)) != frames.SelectedCommits || frames.SelectedCommits != frames.SampleSuccesses {
+				t.Fatalf("cadence or zero change threshold not applied: rows=%d %+v", len(rows), frames)
+			}
 		})
 	}
 }
