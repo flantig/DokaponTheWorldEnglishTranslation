@@ -12,6 +12,7 @@ import (
 	goruntime "runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -96,7 +97,7 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 			continue
 		}
 		seen[key] = true
-		exited, observations, err := stopProbeProcess(runtime, identity, build, deadline)
+		exited, _, observations, err := stopProbeProcess(runtime, identity, build, syscall.SIGTERM, deadline, nil)
 		exitedBeforeStop = exitedBeforeStop || exited
 		observationErrors = append(observationErrors, observations...)
 		if err != nil {
@@ -151,3 +152,7 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 	}
 	return exitedBeforeStop, result
 }
+
+// errProbeExitUnconfirmed marks a signal that was delivered while the native
+// exit was not observed before the deadline.
+var errProbeExitUnconfirmed = errors.New("owned native exit remains unconfirmed")

@@ -20,8 +20,10 @@ func (timing *ProbeLifecycleTiming) bound(local time.Time) time.Time {
 }
 
 // expired is checked at work admission points. STOP and disposal never use it.
+// The wall cutoff is compared without the monotonic reading, so time the host
+// spent asleep still counts against an outer wall deadline.
 func (timing *ProbeLifecycleTiming) expired(now time.Time) bool {
-	if timing == nil || now.Before(timing.workDeadline) {
+	if timing == nil || now.Before(timing.workDeadline) && (timing.wallCutoff.IsZero() || now.Round(0).Before(timing.wallCutoff)) {
 		return false
 	}
 	timing.WorkExpired = true
@@ -31,7 +33,7 @@ func (timing *ProbeLifecycleTiming) expired(now time.Time) bool {
 // snapshot observes one monotonic instant without changing the live cutoff.
 func (timing ProbeLifecycleTiming) snapshot(started, cleanupStarted time.Time) *ProbeLifecycleTiming {
 	now := time.Now()
-	timing.workDeadline = time.Time{}
+	timing.workDeadline, timing.wallCutoff = time.Time{}, time.Time{}
 	timing.ElapsedNS = now.Sub(started).Nanoseconds()
 	if !cleanupStarted.IsZero() {
 		timing.CleanupNS += now.Sub(cleanupStarted).Nanoseconds()
@@ -43,9 +45,18 @@ func (timing ProbeLifecycleTiming) snapshot(started, cleanupStarted time.Time) *
 // waitProbeFrame preserves the caller's original monotonic wait barrier while
 // servicing the same cooperative tick. Acquisition work can extend a wait, never
 // shorten it; absent/unadmitted sampling retains the historical sleep behavior.
+// Without a sampler, a controller cutoff (the outer wall deadline) still bounds
+// the wait outside STOP, so frameless sessions stop work at the same instant.
 func waitProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal, state *ProbeFrameRun, duration time.Duration) error {
 	if state == nil || state.Finalizing {
-		time.Sleep(duration)
+		var cutoff *ProbeLifecycleTiming
+		if state == nil && journal != nil && !journal.Finalizing {
+			cutoff = journal.timing
+		}
+		time.Sleep(time.Until(cutoff.bound(time.Now().Add(duration))))
+		if cutoff.expired(time.Now()) {
+			return fmt.Errorf(probeControllerCutoff)
+		}
 		return nil
 	}
 	var timing *ProbeLifecycleTiming

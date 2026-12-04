@@ -53,6 +53,12 @@ type ProbeLifecycleProfile struct {
 	Resume         *ProbeLifecycleResume    `json:"resume,omitempty"`
 	Scenario       *ProbeScenarioSpec       `json:"scenario,omitempty"`
 	Storage        *ProbeStorageSpec        `json:"storage_observation,omitempty"`
+	// WallDeadline is the outer wall-clock deadline for this session. It shares
+	// the frame-sampling cutoff: ordinary work stops at the earlier limit minus the
+	// STOP reserve, STOP and disposal still finish, and lateness is reported. A
+	// passed deadline admits only STOP and replay. It is excluded from the facts
+	// hash so a later invocation may replay with a new deadline.
+	WallDeadline *time.Time `json:"wall_deadline,omitempty"`
 }
 
 // ProbeFlatpakLaunch separates the submitted launcher from the emulator artifact.
@@ -65,6 +71,29 @@ type ProbeFlatpakLaunch struct {
 	ISOAlias       string                   `json:"iso_alias,omitempty"`
 	RuntimeArgv0   string                   `json:"runtime_argv0"`
 	BIOSCompanions map[string]RegistryInput `json:"bios_companions,omitempty"`
+}
+
+// ProbeFaultRequest asks for one abnormal exit of the owned emulator in a
+// running lifecycle session. Profile pins the exact profile the controller runs,
+// and Epoch names the startup receipt whose native process is the only target.
+type ProbeFaultRequest struct {
+	Version int           `json:"version"`
+	Profile RegistryInput `json:"profile"`
+	Epoch   int           `json:"epoch"`
+}
+
+// ProbeFaultReport records the identity proved before the single SIGKILL and
+// the observed exit. It is evidence only; the controller owns disposal.
+type ProbeFaultReport struct {
+	Version           int                `json:"version"`
+	Session           string             `json:"session"`
+	Epoch             int                `json:"epoch"`
+	Native            ProbeProcessRecord `json:"native"`
+	CardSHA256Before  string             `json:"card_sha256_before"`
+	Signal            string             `json:"signal,omitempty"`
+	RequestedAt       time.Time          `json:"requested_at"`
+	ExitConfirmedAt   *time.Time         `json:"exit_confirmed_at,omitempty"`
+	ObservationErrors []string           `json:"post_signal_observation_errors,omitempty"`
 }
 
 // ProbeStartupFacts freezes current-epoch evidence emitted by the owned runtime.
@@ -181,6 +210,7 @@ type ProbeLifecycleTiming struct {
 	WorkExpired   bool   `json:"work_cutoff_reached"`
 	Overrun       bool   `json:"overall_deadline_reached"`
 	workDeadline  time.Time
+	wallCutoff    time.Time // zero unless wall_deadline is set
 }
 
 type ProbeLifecycleReport struct {

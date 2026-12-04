@@ -219,13 +219,34 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2) {
 		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
 	}
+	// The controller limit is the earlier of the frame-sampling duration and the
+	// outer wall deadline, in whole seconds from process start so a partial second
+	// only makes the cutoff earlier. A wall deadline that has already passed still
+	// admits the run: only STOP and replay of completed steps remain.
+	var limit time.Duration
+	limited := false
+	if frames := profile.Frames; frames != nil {
+		limit, limited = time.Duration(frames.MaxRunSeconds)*time.Second, true
+	}
+	reserve := min(30*time.Second, limit/20)
+	var wallCutoff time.Time
+	if profile.WallDeadline != nil {
+		window := profile.WallDeadline.Sub(started)
+		if window > 7*24*time.Hour {
+			return report, fmt.Errorf("outer wall deadline must fall within 7d of controller start")
+		}
+		window = max(0, window.Truncate(time.Second))
+		if !limited || window < limit {
+			// A53b took 14.52s from the last UI request through durable STOP, so
+			// a wall-bound run keeps the full reserve even in a short window.
+			limit, limited, reserve = window, true, min(30*time.Second, window)
+		}
+		wallCutoff = profile.WallDeadline.Round(0).Add(-min(30*time.Second, window))
+	}
 	var timing *ProbeLifecycleTiming
 	var cleanupStarted time.Time
-	if frames := profile.Frames; frames != nil {
-		limit := time.Duration(frames.MaxRunSeconds) * time.Second
-		// A53b took 14.52s from the last UI request through durable STOP, including ISO rehash.
-		reserve := min(30*time.Second, limit/20)
-		timing = &ProbeLifecycleTiming{LimitSeconds: frames.MaxRunSeconds, StopReserveNS: reserve.Nanoseconds(), workDeadline: started.Add(limit - reserve)}
+	if limited {
+		timing = &ProbeLifecycleTiming{LimitSeconds: uint64(limit / time.Second), StopReserveNS: reserve.Nanoseconds(), workDeadline: started.Add(limit - reserve), wallCutoff: wallCutoff}
 		defer func() {
 			report.Timing = timing.snapshot(started, cleanupStarted)
 			if report.Timing.WorkExpired || report.Timing.Overrun {
@@ -233,26 +254,8 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 			}
 		}()
 	}
-	if profile.CheckingTapMS == 0 {
-		profile.CheckingTapMS = 100
-	} else if profile.CheckingTapMS < 10 || profile.CheckingTapMS > 1000 {
-		return report, fmt.Errorf("Checking tap duration is outside 10..1000ms")
-	}
-	if profile.ReadyTimeoutMS == 0 {
-		profile.ReadyTimeoutMS = 10000
-	}
-	if profile.StopTimeoutMS == 0 {
-		profile.StopTimeoutMS = 10000
-	}
-	if profile.QuietMS == 0 {
-		profile.QuietMS = 15000
-	}
-	readyLimit := 10000
-	if profile.Flatpak != nil {
-		readyLimit = 60000
-	}
-	if profile.ReadyTimeoutMS < 1 || profile.ReadyTimeoutMS > readyLimit || profile.StopTimeoutMS < 1 || profile.StopTimeoutMS > 10000 || profile.QuietMS < 1 || profile.QuietMS > 15000 {
-		return report, fmt.Errorf("lifecycle deadlines exceed bounded first-slice limits")
+	if err := defaultProbeLifecycleDeadlines(&profile); err != nil {
+		return report, err
 	}
 	if len(profile.Inputs) != 4 {
 		return report, fmt.Errorf("lifecycle requires iso/settings/bios/card input roles")
@@ -490,10 +493,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 	}
 	report = ProbeLifecycleReport{Version: 1, SourceFormat: profile.SourceFormat, Session: profile.Session, Status: "COMPLETED", Steps: []ProbeLifecycleStep{}, SourceSHA256: map[string]string{}, PadLayoutSHA256: fmt.Sprintf("%x", sha256.Sum256(probePadLayout)), Limits: "Offline Go-owned direct-child/event-sink lifecycle and qualified saved-source resume. No native emulator/device/SDL/BIOS/card acceptance, legacy fixed-file IPC compatibility, Continue/restored-state proof, gameplay coverage or full.05 credit. Resource/soak agreement and native qualification remain pending."}
-	facts := profile
-	facts.Requests = nil
-	factsBytes, _ := json.Marshal(facts)
-	factsSHA := fmt.Sprintf("%x", sha256.Sum256(factsBytes))
+	factsSHA := probeLifecycleFactsSHA(profile)
 	roleOrder := []string{"iso", "settings", "bios", "card", "program"}
 	sourceInputs := map[string]RegistryInput{}
 	for role, input := range profile.Inputs {
@@ -673,7 +673,19 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 			return report, fmt.Errorf("resume evidence is malformed")
 		}
 		loaded := map[string][]byte{}
-		for _, role := range []string{"run", "sequence", "events", "card"} {
+		// The legacy Python lineage pins a sequence and its JSONL beside the run.
+		// A Go story run is its own lifecycle report; its evidence file keeps the
+		// checkpoint events it was qualified with, so it has no events role.
+		var roles []string
+		switch resumeEvidence.SourceSchema {
+		case "probe-evidence-legacy-2026-11-13":
+			roles = []string{"run", "sequence", "events", "card"}
+		case "probe-evidence-go-v1":
+			roles = []string{"run", "card"}
+		default:
+			return report, fmt.Errorf("unsupported resume source schema")
+		}
+		for _, role := range roles {
 			if timing.expired(time.Now()) {
 				return report, nil
 			}
@@ -701,49 +713,69 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 		resumeFacts.Run, resumeFacts.Sequence = loaded["run"], loaded["sequence"]
 		resumeFacts.Screenshots = map[string]RegistryInput{}
-		resumeEvidence.Events = nil
-		offset := int64(0)
-		lines := bytes.SplitAfter(loaded["events"], []byte{'\n'})
-		for _, line := range lines {
-			if len(line) == 0 {
-				continue
+		switch resumeEvidence.SourceSchema {
+		case "probe-evidence-go-v1":
+			// The evidence must be the exact file the accepting restore published.
+			var source ProbeLifecycleReport
+			var record *RegistryInput
+			if json.Unmarshal(loaded["run"], &source) != nil {
+				return report, fmt.Errorf("resume source run is not a lifecycle report")
 			}
-			if line[len(line)-1] != '\n' {
-				return report, fmt.Errorf("resume event stream has a partial final record")
-			}
-			data := bytes.TrimSuffix(line, []byte{'\n'})
-			if len(data) == 0 {
-				return report, fmt.Errorf("resume event stream has an empty record")
-			}
-			resumeEvidence.Events = append(resumeEvidence.Events, ProbeEvidenceEvent{Offset: offset, Data: bytes.Clone(data)})
-			offset += int64(len(line))
-			var event struct {
-				Event      string `json:"event"`
-				Checkpoint int    `json:"checkpoint"`
-				Screenshot string `json:"screenshot"`
-			}
-			if json.Unmarshal(data, &event) != nil {
-				return report, fmt.Errorf("resume event stream malformed")
-			}
-			if slices.Contains(resumeFacts.AcceptedCheckpoints, event.Checkpoint) && (event.Event == "save-complete" || event.Event == "reload-verified") {
-				if event.Screenshot == "" || filepath.IsAbs(event.Screenshot) || filepath.Clean(event.Screenshot) != event.Screenshot || strings.HasPrefix(event.Screenshot, "..") {
-					return report, fmt.Errorf("resume screenshot path is invalid")
+			for _, step := range source.Steps {
+				if step.Request.Operation == "restore" {
+					record = step.Evidence
 				}
-				path := filepath.Join(filepath.Dir(resumeFacts.Artifacts["events"].Path), event.Screenshot)
-				resolved, err := filepath.EvalSymlinks(path)
-				rel, relErr := filepath.Rel(resumeRoot, path)
-				info, statErr := os.Lstat(path)
-				if err != nil || relErr != nil || resolved != path || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 != 0 || info.Size() < 1 || info.Size() > 16<<20 {
-					return report, fmt.Errorf("resume screenshot is missing or mutable")
-				}
-				contents, err := readInput(path, 16<<20)
-				if err != nil {
-					return report, err
-				}
-				input := RegistryInput{Path: path, Size: int64(len(contents)), SHA256: fmt.Sprintf("%x", sha256.Sum256(contents))}
-				resumeFacts.Screenshots[event.Screenshot] = input
-				sourceInputs["resume-shot-"+event.Screenshot] = input
 			}
+			if record == nil || record.Size != int64(len(rawEvidence)) || record.SHA256 != fmt.Sprintf("%x", sha256.Sum256(rawEvidence)) {
+				return report, fmt.Errorf("resume evidence differs from the accepting restore step's record")
+			}
+		case "probe-evidence-legacy-2026-11-13":
+			resumeEvidence.Events = nil
+			offset := int64(0)
+			lines := bytes.SplitAfter(loaded["events"], []byte{'\n'})
+			for _, line := range lines {
+				if len(line) == 0 {
+					continue
+				}
+				if line[len(line)-1] != '\n' {
+					return report, fmt.Errorf("resume event stream has a partial final record")
+				}
+				data := bytes.TrimSuffix(line, []byte{'\n'})
+				if len(data) == 0 {
+					return report, fmt.Errorf("resume event stream has an empty record")
+				}
+				resumeEvidence.Events = append(resumeEvidence.Events, ProbeEvidenceEvent{Offset: offset, Data: bytes.Clone(data)})
+				offset += int64(len(line))
+				var event struct {
+					Event      string `json:"event"`
+					Checkpoint int    `json:"checkpoint"`
+					Screenshot string `json:"screenshot"`
+				}
+				if json.Unmarshal(data, &event) != nil {
+					return report, fmt.Errorf("resume event stream malformed")
+				}
+				if slices.Contains(resumeFacts.AcceptedCheckpoints, event.Checkpoint) && (event.Event == "save-complete" || event.Event == "reload-verified") {
+					if event.Screenshot == "" || filepath.IsAbs(event.Screenshot) || filepath.Clean(event.Screenshot) != event.Screenshot || strings.HasPrefix(event.Screenshot, "..") {
+						return report, fmt.Errorf("resume screenshot path is invalid")
+					}
+					path := filepath.Join(filepath.Dir(resumeFacts.Artifacts["events"].Path), event.Screenshot)
+					resolved, err := filepath.EvalSymlinks(path)
+					rel, relErr := filepath.Rel(resumeRoot, path)
+					info, statErr := os.Lstat(path)
+					if err != nil || relErr != nil || resolved != path || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 != 0 || info.Size() < 1 || info.Size() > 16<<20 {
+						return report, fmt.Errorf("resume screenshot is missing or mutable")
+					}
+					contents, err := readInput(path, 16<<20)
+					if err != nil {
+						return report, err
+					}
+					input := RegistryInput{Path: path, Size: int64(len(contents)), SHA256: fmt.Sprintf("%x", sha256.Sum256(contents))}
+					resumeFacts.Screenshots[event.Screenshot] = input
+					sourceInputs["resume-shot-"+event.Screenshot] = input
+				}
+			}
+		default:
+			return report, fmt.Errorf("unsupported resume source schema")
 		}
 		for role := range sourceInputs {
 			if strings.HasPrefix(role, "resume-shot-") {
@@ -795,9 +827,10 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	var frameRun *ProbeFrameRun
 	var artifactBudget *ProbeArtifactBudget
 	artifactClass := probeArtifactNormal
-	sampledReplay := false
-	if profile.Frames != nil {
-		completed := 0
+	// A full replay republishes nothing: its timing comes from the recorded
+	// controller-timing.json, with or without frame sampling.
+	completed := 0
+	if timing != nil {
 		for _, request := range profile.Requests {
 			if _, err := os.Lstat(filepath.Join(receiptDir, request.Nonce+".complete.json")); err == nil {
 				completed++
@@ -805,11 +838,12 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 				return report, err
 			}
 		}
-		if completed != 0 && completed != len(profile.Requests) {
-			return report, fmt.Errorf("sampled lifecycle continuation needs an independently admitted run; partial saved state cannot reset ordinals or comparison samples")
-		}
-		sampledReplay = completed == len(profile.Requests)
 	}
+	fullReplay := timing != nil && completed == len(profile.Requests)
+	if profile.Frames != nil && completed != 0 && !fullReplay {
+		return report, fmt.Errorf("sampled lifecycle continuation needs an independently admitted run; partial saved state cannot reset ordinals or comparison samples")
+	}
+	sampledReplay := profile.Frames != nil && fullReplay
 	if profile.Frames != nil && !sampledReplay {
 		// Each admitted stop needs pending/completed effect records, a completed
 		// step and cleanup facts. Two more records cover automatic disposal.
@@ -893,6 +927,13 @@ requests:
 		artifactClass = probeArtifactNormal
 		journal.Finalizing = false
 		workTiming := timing
+		// A step that already completed is replayed, not run, so a passed cutoff
+		// (for example a wall deadline reached by an earlier invocation) admits it.
+		_, completedErr := os.Lstat(filepath.Join(receiptDir, request.Nonce+".complete.json"))
+		alreadyCompleted := noncePattern.MatchString(request.Nonce) && completedErr == nil
+		if alreadyCompleted {
+			workTiming = nil
+		}
 		if request.Operation != "stop" && !cleanupStarted.IsZero() {
 			timing.CleanupNS += time.Since(cleanupStarted).Nanoseconds()
 			cleanupStarted = time.Time{}
@@ -906,7 +947,7 @@ requests:
 				cleanupStarted = time.Now()
 			}
 			outstanding := processes.Launched && (cardFlushPending || !processes.NativeExited || !processes.LauncherReaped || len(processes.Unqualified) != 0)
-			if timing.expired(time.Now()) && !outstanding && !sampledReplay {
+			if timing.expired(time.Now()) && !outstanding && !sampledReplay && !alreadyCompleted {
 				step.Reason = "safe stop requires an established owned child"
 				report.Status = "INCOMPLETE"
 				report.Steps = append(report.Steps, step)
@@ -1166,6 +1207,8 @@ requests:
 			}
 			recoveryAttempts++
 			step.RecoveryAttempts, step.CardAfter = recoveryAttempts, lastSafeCardSHA
+			// The relaunch boots fresh, so no warm, cold or restore fact carries over.
+			warmVerified, coldVerified, restored = false, false, false
 		}
 		step.Status = "UNKNOWN"
 		step.ProfileSHA256 = factsSHA
@@ -1252,7 +1295,8 @@ requests:
 					loadMethod = strings.TrimSuffix(loadMethod, "-load")
 					if request.Operation == "load-saved" {
 						// Historical payload is an expectation only. Find the most
-						// recent durable boot/reset in this actual native epoch.
+						// recent durable boot/reset in this actual native epoch. A
+						// completed recover relaunches from boot exactly like resume.
 						loadMethod = ""
 						for prior := len(report.Steps) - 1; prior >= 0; prior-- {
 							candidate := report.Steps[prior]
@@ -1262,12 +1306,12 @@ requests:
 							if candidate.Request.Operation == "load-saved" {
 								break
 							}
-							if slices.Contains([]string{"resume", "warm", "cold"}, candidate.Request.Operation) {
+							if slices.Contains([]string{"resume", "recover", "warm", "cold"}, candidate.Request.Operation) {
 								loadMethod = candidate.Request.Operation
 								break
 							}
 						}
-						if loadMethod == "resume" {
+						if loadMethod == "resume" || loadMethod == "recover" {
 							loadMethod = "boot"
 						}
 						if loadMethod != "boot" && loadMethod != "warm" && loadMethod != "cold" || loadMethod == "cold" && !warmVerified || loadMethod != "boot" && scenarioSaved == nil || resumeFacts.Slot == nil || *resumeFacts.Slot < 0 || resumeFacts.Actor == nil || *resumeFacts.Actor > 3 || resumeFacts.OriginalControl == nil || *resumeFacts.OriginalControl < 1 || *resumeFacts.OriginalControl > 3 {
@@ -5024,24 +5068,29 @@ requests:
 		// This immutable observation ends after the pad and process finalizers.
 		// The returned invocation timing additionally includes publishing this file.
 		receiptPath := filepath.Join(receiptDir, "controller-timing.json")
-		canonical, _ := json.Marshal(profile)
+		// The wall deadline is recorded beside the hash, not in it: a replay keeps
+		// the recorded limits even when invoked with a later deadline.
+		canonicalProfile := profile
+		canonicalProfile.WallDeadline = nil
+		canonical, _ := json.Marshal(canonicalProfile)
 		profileSHA := fmt.Sprintf("%x", sha256.Sum256(canonical))
 		receipt := struct {
 			ProfileSHA256 string                `json:"profile_sha256"`
+			WallDeadline  *time.Time            `json:"wall_deadline,omitempty"`
 			Status        string                `json:"status"`
 			Timing        *ProbeLifecycleTiming `json:"timing"`
-		}{ProfileSHA256: profileSHA}
-		if sampledReplay {
+		}{ProfileSHA256: profileSHA, WallDeadline: profile.WallDeadline}
+		if fullReplay {
 			raw, err := readInput(receiptPath, 4096)
 			required := len(report.Steps) > 0 && report.Steps[len(report.Steps)-1].TimingReceipt
 			if err == nil {
-				receipt.ProfileSHA256 = ""
+				receipt.ProfileSHA256, receipt.WallDeadline = "", nil
 				err = checkJSON(checkedJSON{raw: raw, allObjects: true, text: true, nonNull: true})
 				if err == nil {
 					err = json.Unmarshal(raw, &receipt)
 				}
 				saved := receipt.Timing
-				if err != nil || saved == nil || receipt.ProfileSHA256 != profileSHA || saved.LimitSeconds != timing.LimitSeconds || saved.StopReserveNS != timing.StopReserveNS || saved.ElapsedNS <= 0 || saved.CleanupNS < 0 || saved.CleanupNS > saved.ElapsedNS || saved.Overrun != (saved.ElapsedNS >= (time.Duration(saved.LimitSeconds)*time.Second).Nanoseconds()) || receipt.Status != "COMPLETED" && receipt.Status != "INCOMPLETE" {
+				if err != nil || saved == nil || receipt.ProfileSHA256 != profileSHA || profile.WallDeadline == nil && receipt.WallDeadline == nil && (saved.LimitSeconds != timing.LimitSeconds || saved.StopReserveNS != timing.StopReserveNS) || saved.ElapsedNS <= 0 || saved.CleanupNS < 0 || saved.CleanupNS > saved.ElapsedNS || saved.Overrun != (saved.ElapsedNS >= (time.Duration(saved.LimitSeconds)*time.Second).Nanoseconds()) || receipt.Status != "COMPLETED" && receipt.Status != "INCOMPLETE" {
 					report.Status = "INCOMPLETE"
 					return report, fmt.Errorf("invalid recorded controller timing")
 				}
@@ -5226,4 +5275,41 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 	journal.Bytes, journal.Info = next, current
 	journal.Events = append(journal.Events, published)
 	return published, nil
+}
+
+// defaultProbeLifecycleDeadlines fills the controller's default deadlines and
+// bounds them. The fault tool applies the same defaults, so both compute the
+// same profile facts hash for one session.
+func defaultProbeLifecycleDeadlines(profile *ProbeLifecycleProfile) error {
+	if profile.CheckingTapMS == 0 {
+		profile.CheckingTapMS = 100
+	} else if profile.CheckingTapMS < 10 || profile.CheckingTapMS > 1000 {
+		return fmt.Errorf("Checking tap duration is outside 10..1000ms")
+	}
+	if profile.ReadyTimeoutMS == 0 {
+		profile.ReadyTimeoutMS = 10000
+	}
+	if profile.StopTimeoutMS == 0 {
+		profile.StopTimeoutMS = 10000
+	}
+	if profile.QuietMS == 0 {
+		profile.QuietMS = 15000
+	}
+	readyLimit := 10000
+	if profile.Flatpak != nil {
+		readyLimit = 60000
+	}
+	if profile.ReadyTimeoutMS < 1 || profile.ReadyTimeoutMS > readyLimit || profile.StopTimeoutMS < 1 || profile.StopTimeoutMS > 10000 || profile.QuietMS < 1 || profile.QuietMS > 15000 {
+		return fmt.Errorf("lifecycle deadlines exceed bounded first-slice limits")
+	}
+	return nil
+}
+
+// probeLifecycleFactsSHA pins the session facts that step receipts carry as
+// profile_sha256. Requests and the outer wall deadline are left out, so a later
+// invocation of the same session may replay with a new deadline.
+func probeLifecycleFactsSHA(profile ProbeLifecycleProfile) string {
+	profile.Requests, profile.WallDeadline = nil, nil
+	raw, _ := json.Marshal(profile)
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }

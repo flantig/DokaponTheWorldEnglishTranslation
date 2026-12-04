@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
@@ -1239,129 +1238,231 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 		}
 	}
 	if resume := bundle.Resume; resume != nil {
-		isAbs, clean, join, dir := filepath.IsAbs, filepath.Clean, filepath.Join, filepath.Dir
-		if bundle.SourceSchema == "probe-evidence-legacy-2026-11-13" {
-			isAbs, clean, join, dir = path.IsAbs, path.Clean, path.Join, path.Dir
-		}
-		if resume.Seed == nil || resume.Slot == nil || resume.Actor == nil || resume.OriginalControl == nil || *resume.OriginalControl < 1 || *resume.OriginalControl > 3 || resume.Expected == nil || resume.ISOSHA256 != report.ISOSHA256 || len(resume.AcceptedCheckpoints) == 0 || len(resume.ScheduledIntervals) == 0 || len(resume.ScheduledIntervals) >= 4096 || !isAbs(resume.SourceFrameRoot) || clean(resume.SourceFrameRoot) != resume.SourceFrameRoot {
+		if resume.Seed == nil || resume.Slot == nil || resume.Actor == nil || resume.OriginalControl == nil || *resume.OriginalControl < 1 || *resume.OriginalControl > 3 || resume.Expected == nil || resume.ISOSHA256 != report.ISOSHA256 || len(resume.AcceptedCheckpoints) == 0 || len(resume.ScheduledIntervals) == 0 || len(resume.ScheduledIntervals) >= 4096 {
 			return report, fmt.Errorf("resume requires bounded complete source receipt facts")
 		}
-		var run struct {
-			RunID     string `json:"run_id"`
-			ISO       string `json:"iso_sha256"`
-			End       string `json:"end_reason"`
-			Fail      *bool  `json:"fail"`
-			Cleanup   *bool  `json:"cleanup_complete"`
-			Stopped   *bool  `json:"owned_emulator_stopped"`
-			Card      string `json:"private_card_final_sha256"`
-			Completed []int  `json:"completed_checkpoints"`
-			Profile   struct {
-				Datapath string `json:"datapath"`
-			} `json:"private_profile"`
-			Config struct {
-				Scenario  string  `json:"scenario"`
-				Seed      *uint64 `json:"seed"`
-				Intervals []int   `json:"interval_seconds"`
-				Session   string  `json:"session"`
-			} `json:"checkpoint_config"`
-		}
-		var sequence struct {
-			Status string `json:"status"`
-			ISO    string `json:"iso_sha256"`
-			Runs   []struct {
-				Run    string          `json:"run"`
-				Result json.RawMessage `json:"result"`
-			} `json:"runs"`
-		}
-		if json.Unmarshal(resume.Run, &run) != nil || json.Unmarshal(resume.Sequence, &sequence) != nil || run.Fail == nil || !*run.Fail || run.Cleanup == nil || !*run.Cleanup || run.Stopped == nil || !*run.Stopped || run.ISO != report.ISOSHA256 || run.RunID != report.RunID || run.End != "autoplay_failure" || run.Config.Seed == nil || *run.Config.Seed != *resume.Seed || run.Config.Scenario != "first-create" || run.Config.Session != report.Session || !reflect.DeepEqual(run.Config.Intervals, []int{3600, 10800}) || run.Profile.Datapath != join(resume.SourceFrameRoot, "profile") || sequence.Status != "failed" || sequence.ISO != report.ISOSHA256 || len(sequence.Runs) == 0 || sequence.Runs[0].Run != resume.SourceFrameRoot || !hashPattern.MatchString(run.Card) || resume.Artifacts["card"].SHA256 != run.Card {
-			return report, fmt.Errorf("resume prior run, cleanup, card, seed or sequence linkage differs")
-		}
-		var sourceRun, sequenceResult any
-		runDecoder := json.NewDecoder(bytes.NewReader(resume.Run))
-		runDecoder.UseNumber()
-		resultDecoder := json.NewDecoder(bytes.NewReader(sequence.Runs[0].Result))
-		resultDecoder.UseNumber()
-		if runDecoder.Decode(&sourceRun) != nil || resultDecoder.Decode(&sequenceResult) != nil || !reflect.DeepEqual(sourceRun, sequenceResult) {
-			return report, fmt.Errorf("resume sequence does not contain the complete prior run")
-		}
-		var admitted ProbeRecordBundle
-		_ = json.Unmarshal(bundle.Admission, &admitted)
-		if admitted.RunRoot != resume.SourceFrameRoot {
-			return report, fmt.Errorf("resume admitted run root differs")
-		}
-		prefix := []int{}
-		for _, checkpoint := range report.Checkpoints {
-			if checkpoint.Status == "PASS" {
-				prefix = append(prefix, checkpoint.Checkpoint)
-			} else if checkpoint.Checkpoint != resume.FailedCheckpoint || checkpoint.Status == "FAIL" {
-				return report, fmt.Errorf("resume accepted prefix contains inconsistent checkpoint evidence")
+		// Each provenance proves its own run, card and saved-owner lineage and
+		// yields the source's seeded schedule prefix. Coverage, the saved owner
+		// and the production draws are checked once after the switch.
+		var schedule []int
+		switch bundle.SourceSchema {
+		case "probe-evidence-legacy-2026-11-13":
+			isAbs, clean, join, dir := path.IsAbs, path.Clean, path.Join, path.Dir
+			if !isAbs(resume.SourceFrameRoot) || clean(resume.SourceFrameRoot) != resume.SourceFrameRoot {
+				return report, fmt.Errorf("resume requires bounded complete source receipt facts")
 			}
+			var run struct {
+				RunID     string `json:"run_id"`
+				ISO       string `json:"iso_sha256"`
+				End       string `json:"end_reason"`
+				Fail      *bool  `json:"fail"`
+				Cleanup   *bool  `json:"cleanup_complete"`
+				Stopped   *bool  `json:"owned_emulator_stopped"`
+				Card      string `json:"private_card_final_sha256"`
+				Completed []int  `json:"completed_checkpoints"`
+				Profile   struct {
+					Datapath string `json:"datapath"`
+				} `json:"private_profile"`
+				Config struct {
+					Scenario  string  `json:"scenario"`
+					Seed      *uint64 `json:"seed"`
+					Intervals []int   `json:"interval_seconds"`
+					Session   string  `json:"session"`
+				} `json:"checkpoint_config"`
+			}
+			var sequence struct {
+				Status string `json:"status"`
+				ISO    string `json:"iso_sha256"`
+				Runs   []struct {
+					Run    string          `json:"run"`
+					Result json.RawMessage `json:"result"`
+				} `json:"runs"`
+			}
+			if json.Unmarshal(resume.Run, &run) != nil || json.Unmarshal(resume.Sequence, &sequence) != nil || run.Fail == nil || !*run.Fail || run.Cleanup == nil || !*run.Cleanup || run.Stopped == nil || !*run.Stopped || run.ISO != report.ISOSHA256 || run.RunID != report.RunID || run.End != "autoplay_failure" || run.Config.Seed == nil || *run.Config.Seed != *resume.Seed || run.Config.Scenario != "first-create" || run.Config.Session != report.Session || !reflect.DeepEqual(run.Config.Intervals, []int{3600, 10800}) || run.Profile.Datapath != join(resume.SourceFrameRoot, "profile") || sequence.Status != "failed" || sequence.ISO != report.ISOSHA256 || len(sequence.Runs) == 0 || sequence.Runs[0].Run != resume.SourceFrameRoot || !hashPattern.MatchString(run.Card) || resume.Artifacts["card"].SHA256 != run.Card {
+				return report, fmt.Errorf("resume prior run, cleanup, card, seed or sequence linkage differs")
+			}
+			var sourceRun, sequenceResult any
+			runDecoder := json.NewDecoder(bytes.NewReader(resume.Run))
+			runDecoder.UseNumber()
+			resultDecoder := json.NewDecoder(bytes.NewReader(sequence.Runs[0].Result))
+			resultDecoder.UseNumber()
+			if runDecoder.Decode(&sourceRun) != nil || resultDecoder.Decode(&sequenceResult) != nil || !reflect.DeepEqual(sourceRun, sequenceResult) {
+				return report, fmt.Errorf("resume sequence does not contain the complete prior run")
+			}
+			var admitted ProbeRecordBundle
+			_ = json.Unmarshal(bundle.Admission, &admitted)
+			if admitted.RunRoot != resume.SourceFrameRoot {
+				return report, fmt.Errorf("resume admitted run root differs")
+			}
+			prefix := []int{}
+			for _, checkpoint := range report.Checkpoints {
+				if checkpoint.Status == "PASS" {
+					prefix = append(prefix, checkpoint.Checkpoint)
+				} else if checkpoint.Checkpoint != resume.FailedCheckpoint || checkpoint.Status == "FAIL" {
+					return report, fmt.Errorf("resume accepted prefix contains inconsistent checkpoint evidence")
+				}
+			}
+			if !reflect.DeepEqual(prefix, resume.AcceptedCheckpoints) || !reflect.DeepEqual(prefix, run.Completed) || resume.FailedCheckpoint != prefix[len(prefix)-1]+1 {
+				return report, fmt.Errorf("resume accepted prefix or coverage differs from derived events")
+			}
+			for _, row := range report.Rows {
+				if row.Status != "PASS" {
+					return report, fmt.Errorf("resume comparison evidence is incomplete or mismatched")
+				}
+			}
+			var saved, cold, control, failure int = -1, -1, -1, -1
+			created := false
+			schedule = []int{}
+			for index, event := range events {
+				var detail struct {
+					Screenshot string `json:"screenshot"`
+					Interval   *int   `json:"interval_seconds"`
+				}
+				_ = json.Unmarshal(bundle.Events[index].Data, &detail)
+				switch event.EventID {
+				case resume.SaveEvent:
+					saved = index
+				case resume.ColdLoadEvent:
+					cold = index
+				case resume.ControlEvent:
+					control = index
+				case resume.FailureEvent:
+					failure = index
+				}
+				if event.Event == "resumed" && event.Checkpoint == resume.FailedCheckpoint {
+					return report, fmt.Errorf("resume failed checkpoint was already resumed")
+				}
+				if event.Event == "card-data-created" && slices.Contains(prefix, event.Checkpoint) {
+					created = true
+				}
+				if event.Event == "checkpoint-scheduled" {
+					if detail.Interval == nil {
+						return report, fmt.Errorf("resume scheduled event has no interval")
+					}
+					schedule = append(schedule, *detail.Interval)
+				}
+				if slices.Contains(prefix, event.Checkpoint) && (event.Event == "save-complete" || event.Event == "reload-verified") {
+					shot := resume.Screenshots[detail.Screenshot]
+					if detail.Screenshot == "" || isAbs(detail.Screenshot) || clean(detail.Screenshot) != detail.Screenshot || strings.HasPrefix(detail.Screenshot, "..") || shot.Path != join(dir(resume.Artifacts["events"].Path), detail.Screenshot) || shot.Size < 1 || !hashPattern.MatchString(shot.SHA256) {
+						return report, fmt.Errorf("resume accepted checkpoint screenshot evidence missing")
+					}
+				}
+			}
+			if !created || saved < 0 || cold < 0 || control < 0 || failure < 0 || !(control < saved && saved < cold && cold < failure) {
+				return report, fmt.Errorf("resume first-create or failed-prefix event order differs")
+			}
+			savedEvent, coldEvent, controlEvent, failureEvent := events[saved], events[cold], events[control], events[failure]
+			if savedEvent.Event != "save-complete" || coldEvent.Event != "load-board" || controlEvent.Event != "takeover-write-ack" || failureEvent.Event != "failure" || savedEvent.Checkpoint != resume.FailedCheckpoint || coldEvent.Checkpoint != resume.FailedCheckpoint || failureEvent.Checkpoint != resume.FailedCheckpoint || savedEvent.Slot == nil || *savedEvent.Slot != *resume.Slot || !reflect.DeepEqual(savedEvent.State, resume.Expected) || !reflect.DeepEqual(coldEvent.State, resume.Expected) {
+				return report, fmt.Errorf("resume saved payload, native slot or failed prefix differs")
+			}
+			var takeover struct {
+				Response [][]*int `json:"response"`
+				Player   *uint32  `json:"player"`
+				Original *uint32  `json:"original_control"`
+			}
+			var failed struct {
+				Error string `json:"error"`
+			}
+			_ = json.Unmarshal(bundle.Events[control].Data, &takeover)
+			_ = json.Unmarshal(bundle.Events[failure].Data, &failed)
+			if takeover.Player == nil || *takeover.Player != *resume.Actor || takeover.Original == nil || *takeover.Original != *resume.OriginalControl || len(takeover.Response) != 1 || len(takeover.Response[0]) != 2 || takeover.Response[0][0] == nil || *takeover.Response[0][0] != 0 || takeover.Response[0][1] != nil || failed.Error != "RuntimeError: missing checkpoint screenshot: load-board" || resume.Expected.Current == nil || *resume.Expected.Current != *resume.Actor || len(resume.Expected.Players) != 4 {
+				return report, fmt.Errorf("resume saved control or failure provenance differs")
+			}
+		case "probe-evidence-go-v1":
+			// A Go story run is its own lifecycle report: its restore accepted
+			// checkpoints 1..N and the final STOP is the only step after it.
+			if resume.SourceFrameRoot != "" || resume.FailedCheckpoint != 0 || resume.SaveEvent != 0 || resume.ColdLoadEvent != 0 || resume.ControlEvent != 0 || resume.FailureEvent != 0 || len(resume.Sequence) != 0 || len(resume.Screenshots) != 0 {
+				return report, fmt.Errorf("Go resume receipt carries legacy-only source fields")
+			}
+			_, hasRun := resume.Artifacts["run"]
+			_, hasCard := resume.Artifacts["card"]
+			if !hasRun || !hasCard || len(resume.Artifacts) != 2 {
+				return report, fmt.Errorf("Go resume receipt names artifacts other than run and card")
+			}
+			if bundle.Cohort != "go-story-checkpoints-v1" || report.Status != "PASS" {
+				return report, fmt.Errorf("Go resume source must be a passing story checkpoint run")
+			}
+			var run ProbeLifecycleReport
+			if json.Unmarshal(resume.Run, &run) != nil || run.Status != "COMPLETED" || run.Session != report.Session || run.Session != report.RunID || run.SourceSHA256["iso"] != report.ISOSHA256 || len(run.Steps) < 3 {
+				return report, fmt.Errorf("Go resume source run is incomplete or names another session or ISO")
+			}
+			if run.Steps[0].Request.Operation != "initial" {
+				return report, fmt.Errorf("Go resume source must start from a fresh initial launch")
+			}
+			accepting, cold := -1, -1
+			for index, step := range run.Steps {
+				if step.Status != "COMPLETED" || step.Replayed {
+					return report, fmt.Errorf("Go resume source steps must all complete without replay")
+				}
+				if step.ResumeEvidenceSHA256 != "" {
+					return report, fmt.Errorf("Go resume source must not descend from a resume")
+				}
+				switch step.Request.Operation {
+				case "restore":
+					accepting = index
+				case "cold-load":
+					cold = index
+				}
+			}
+			stop := run.Steps[len(run.Steps)-1]
+			if accepting != len(run.Steps)-2 || stop.Request.Operation != "stop" || stop.Owned == nil || !hashPattern.MatchString(stop.CardAfter) || stop.Epoch != report.Epoch {
+				return report, fmt.Errorf("Go resume source must end with its accepting restore and the final stop")
+			}
+			// The restore step records no card of its own; the checkpoint's cold
+			// load does, and nothing but STOP may run after the restore.
+			if cold < 0 || cold > accepting || run.Steps[cold].CardAfter != stop.CardAfter || resume.Artifacts["card"].SHA256 != stop.CardAfter {
+				return report, fmt.Errorf("Go resume card differs from the checkpoint cold load or the final stop")
+			}
+			restore := run.Steps[accepting]
+			accepted := []int{}
+			for index, checkpoint := range report.Checkpoints {
+				if checkpoint.Status != "PASS" || checkpoint.Checkpoint != index+1 {
+					return report, fmt.Errorf("Go resume checkpoints must be 1..N and all PASS")
+				}
+				accepted = append(accepted, checkpoint.Checkpoint)
+			}
+			if restore.Checkpoint == nil || !reflect.DeepEqual(accepted, resume.AcceptedCheckpoints) {
+				return report, fmt.Errorf("Go resume accepted checkpoints differ from the evidence")
+			}
+			recorded, _ := json.Marshal([]any{restore.Checkpoint.Checkpoints, restore.Checkpoint.CoveredAreas})
+			derived, _ := json.Marshal([]any{report.Checkpoints, report.CoveredAreas})
+			if !bytes.Equal(recorded, derived) {
+				return report, fmt.Errorf("Go resume evidence differs from the accepting restore's checkpoint report")
+			}
+			// The accepting restore drew one interval per accepted checkpoint plus
+			// the next one; the resumed run continues with the draw after those.
+			schedule = restore.ScheduledIntervals
+			if len(schedule) != len(accepted)+1 {
+				return report, fmt.Errorf("Go resume schedule must hold the accepting restore's N+1 draws")
+			}
+			// First-create saves checkpoint 1 twice; the last save (the resave) is
+			// the one the cold load verified.
+			type savedFacts struct {
+				Event           string           `json:"event"`
+				Checkpoint      int              `json:"checkpoint"`
+				State           *ProbeSavedState `json:"state"`
+				Slot            *int             `json:"slot"`
+				Actor           *uint32          `json:"actor"`
+				OriginalControl *uint32          `json:"original_control"`
+			}
+			var saved *savedFacts
+			for _, event := range bundle.Events {
+				var facts savedFacts
+				if json.Unmarshal(event.Data, &facts) == nil && facts.Event == "save-complete" && facts.Checkpoint == len(accepted) {
+					saved = &facts
+				}
+			}
+			if saved == nil || saved.Slot == nil || *saved.Slot != *resume.Slot || saved.Actor == nil || *saved.Actor != *resume.Actor || saved.OriginalControl == nil || *saved.OriginalControl != *resume.OriginalControl || !reflect.DeepEqual(saved.State, resume.Expected) {
+				return report, fmt.Errorf("Go resume slot, owner or state differs from the last save of checkpoint N")
+			}
+		default:
+			return report, fmt.Errorf("unsupported resume source schema")
 		}
-		if !reflect.DeepEqual(prefix, resume.AcceptedCheckpoints) || !reflect.DeepEqual(prefix, run.Completed) || resume.FailedCheckpoint != prefix[len(prefix)-1]+1 || !reflect.DeepEqual(resume.Coverage, report.CoveredAreas) {
+		if !reflect.DeepEqual(resume.Coverage, report.CoveredAreas) {
 			return report, fmt.Errorf("resume accepted prefix or coverage differs from derived events")
 		}
-		for _, row := range report.Rows {
-			if row.Status != "PASS" {
-				return report, fmt.Errorf("resume comparison evidence is incomplete or mismatched")
-			}
-		}
-		var saved, cold, control, failure int = -1, -1, -1, -1
-		created := false
-		schedule := []int{}
-		for index, event := range events {
-			var detail struct {
-				Screenshot string `json:"screenshot"`
-				Interval   *int   `json:"interval_seconds"`
-			}
-			_ = json.Unmarshal(bundle.Events[index].Data, &detail)
-			switch event.EventID {
-			case resume.SaveEvent:
-				saved = index
-			case resume.ColdLoadEvent:
-				cold = index
-			case resume.ControlEvent:
-				control = index
-			case resume.FailureEvent:
-				failure = index
-			}
-			if event.Event == "resumed" && event.Checkpoint == resume.FailedCheckpoint {
-				return report, fmt.Errorf("resume failed checkpoint was already resumed")
-			}
-			if event.Event == "card-data-created" && slices.Contains(prefix, event.Checkpoint) {
-				created = true
-			}
-			if event.Event == "checkpoint-scheduled" {
-				if detail.Interval == nil {
-					return report, fmt.Errorf("resume scheduled event has no interval")
-				}
-				schedule = append(schedule, *detail.Interval)
-			}
-			if slices.Contains(prefix, event.Checkpoint) && (event.Event == "save-complete" || event.Event == "reload-verified") {
-				shot := resume.Screenshots[detail.Screenshot]
-				if detail.Screenshot == "" || isAbs(detail.Screenshot) || clean(detail.Screenshot) != detail.Screenshot || strings.HasPrefix(detail.Screenshot, "..") || shot.Path != join(dir(resume.Artifacts["events"].Path), detail.Screenshot) || shot.Size < 1 || !hashPattern.MatchString(shot.SHA256) {
-					return report, fmt.Errorf("resume accepted checkpoint screenshot evidence missing")
-				}
-			}
-		}
-		if !created || saved < 0 || cold < 0 || control < 0 || failure < 0 || !(control < saved && saved < cold && cold < failure) {
-			return report, fmt.Errorf("resume first-create or failed-prefix event order differs")
-		}
-		savedEvent, coldEvent, controlEvent, failureEvent := events[saved], events[cold], events[control], events[failure]
-		if savedEvent.Event != "save-complete" || coldEvent.Event != "load-board" || controlEvent.Event != "takeover-write-ack" || failureEvent.Event != "failure" || savedEvent.Checkpoint != resume.FailedCheckpoint || coldEvent.Checkpoint != resume.FailedCheckpoint || failureEvent.Checkpoint != resume.FailedCheckpoint || savedEvent.Slot == nil || *savedEvent.Slot != *resume.Slot || !reflect.DeepEqual(savedEvent.State, resume.Expected) || !reflect.DeepEqual(coldEvent.State, resume.Expected) {
-			return report, fmt.Errorf("resume saved payload, native slot or failed prefix differs")
-		}
-		var takeover struct {
-			Response [][]*int `json:"response"`
-			Player   *uint32  `json:"player"`
-			Original *uint32  `json:"original_control"`
-		}
-		var failed struct {
-			Error string `json:"error"`
-		}
-		_ = json.Unmarshal(bundle.Events[control].Data, &takeover)
-		_ = json.Unmarshal(bundle.Events[failure].Data, &failed)
-		if takeover.Player == nil || *takeover.Player != *resume.Actor || takeover.Original == nil || *takeover.Original != *resume.OriginalControl || len(takeover.Response) != 1 || len(takeover.Response[0]) != 2 || takeover.Response[0][0] == nil || *takeover.Response[0][0] != 0 || takeover.Response[0][1] != nil || failed.Error != "RuntimeError: missing checkpoint screenshot: load-board" || resume.Expected.Current == nil || *resume.Expected.Current != *resume.Actor || len(resume.Expected.Players) != 4 {
-			return report, fmt.Errorf("resume saved control or failure provenance differs")
+		if resume.Expected.Current == nil || *resume.Expected.Current != *resume.Actor || len(resume.Expected.Players) != 4 {
+			return report, fmt.Errorf("resume saved actor/control ownership differs")
 		}
 		for index, player := range resume.Expected.Players {
 			if player.Control == nil || (*player.Control == 0) != (uint32(index) == *resume.Actor) {

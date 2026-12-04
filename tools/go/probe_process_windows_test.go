@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -93,7 +94,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(fresh, owned) {
 			t.Fatalf("creation/image/argv recheck: %+v, %v", fresh, err)
 		}
-		if exited, _, err := stopProbeProcess(runtime, owned, build, time.Now().Add(25*time.Millisecond)); exited || err == nil || err.Error() != "operator must close the owned Windows emulator normally before STOP can complete" {
+		if exited, _, _, err := stopProbeProcess(runtime, owned, build, syscall.SIGTERM, time.Now().Add(25*time.Millisecond), nil); exited || err == nil || err.Error() != "operator must close the owned Windows emulator normally before STOP can complete" {
 			t.Fatal("live child retirement requires operator close", exited, err)
 		}
 	})
@@ -110,7 +111,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 		birth := uint64(creation.HighDateTime)<<32 | uint64(creation.LowDateTime)
 		expected := ProbeProcessRecord{PID: pid, Windows: &ProbeWindowsProcess{CreationFILETIME: birth, Assurance: probeWindowsProcessAssurance}}
 		deadline := time.Now().Add(3 * time.Second)
-		if exited, _, err := stopProbeProcess(ProbeMemoryRuntime{}, expected, build, deadline); err == nil || exited {
+		if exited, _, _, err := stopProbeProcess(ProbeMemoryRuntime{}, expected, build, syscall.SIGTERM, deadline, nil); err == nil || exited {
 			t.Fatal("stop accepted a missing launched process handle")
 		}
 		if err := reapProbeLauncher(&state, deadline); err == nil || state.Command != child || state.LauncherReaped {
@@ -128,7 +129,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 		wrongBirth := *expected.Windows
 		wrongBirth.CreationFILETIME++
 		stale := ProbeProcessRecord{PID: pid, Windows: &wrongBirth}
-		if exited, _, err := stopProbeProcess(runtime, stale, build, deadline); err == nil || exited {
+		if exited, _, _, err := stopProbeProcess(runtime, stale, build, syscall.SIGTERM, deadline, nil); err == nil || exited {
 			t.Fatal("signaled child with different creation time qualified exit")
 		}
 		// Recreate the exact boundary after a timed-out attempt. The kernel
@@ -142,7 +143,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 		if exited, err := terminateProbeProcesses(&state, runtime, build, time.Second, nil); err != nil || !exited || state.CleanupAttempts != 2 || !state.NativeExited || !state.LauncherReaped || state.Command != nil || len(state.Candidates) != 0 {
 			t.Fatal("retry failed to prove and reap the retained child", exited, err, state)
 		}
-		if exited, _, err := stopProbeProcess(runtime, expected, build, deadline); err == nil || exited {
+		if exited, _, _, err := stopProbeProcess(runtime, expected, build, syscall.SIGTERM, deadline, nil); err == nil || exited {
 			t.Fatal("released handle qualified native exit again")
 		}
 	})
