@@ -4650,7 +4650,7 @@ func TestProbeLifecycle(t *testing.T) {
 			run.Steps = slices.Clone(source.Steps)
 			bundle.Events = slices.Clone(evidence.Events)
 			state := *saved.State
-			receipt := ProbeResumeFacts{ISOSHA256: profile.Inputs["iso"].SHA256, Seed: &seed, AcceptedCheckpoints: []int{1}, Slot: saved.Slot, Actor: saved.Actor, OriginalControl: saved.OriginalControl, Expected: &state, Coverage: source.Steps[10].Checkpoint.CoveredAreas, ScheduledIntervals: draws[:len(calibrated)]}
+			receipt := ProbeResumeFacts{ISOSHA256: profile.Inputs["iso"].SHA256, Seed: &seed, AcceptedCheckpoints: []int{1}, Slot: saved.Slot, Actor: saved.Actor, OriginalControl: saved.OriginalControl, Expected: &state, Coverage: source.Steps[10].Checkpoint.CoveredAreas, ScheduledIntervals: draws[:len(calibrated)], Artifacts: map[string]RegistryInput{}}
 			rewritten := change != nil && change(&run, &receipt, &bundle)
 			root := privateProbeTestRoot(t)
 			runRaw, _ := json.Marshal(run)
@@ -4658,7 +4658,6 @@ func TestProbeLifecycle(t *testing.T) {
 			if rewritten {
 				bundleRaw, _ = json.Marshal(bundle)
 			}
-			receipt.Artifacts = map[string]RegistryInput{}
 			for name, data := range map[string][]byte{"run.json": runRaw, "card.ps2": finalCard} {
 				path := filepath.Join(root, name)
 				if err := os.WriteFile(path, data, 0400); err != nil {
@@ -4756,6 +4755,42 @@ func TestProbeLifecycle(t *testing.T) {
 			}},
 			{"iso-differs", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
 				run.SourceSHA256 = map[string]string{"iso": strings.Repeat("6", 64)}
+				return false
+			}},
+			{"wrong-cohort", "Go resume source must be a passing story checkpoint run", func(_ *ProbeLifecycleReport, _ *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool {
+				evidence.Cohort, evidence.Story = "go-checkpoint-only-v1", nil
+				return true
+			}},
+			{"legacy-field", "Go resume receipt carries legacy-only source fields", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				receipt.SaveEvent = 1
+				return false
+			}},
+			{"extra-artifact", "Go resume receipt names artifacts other than run and card", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				receipt.Artifacts["events"] = RegistryInput{Path: "/events.jsonl"}
+				return false
+			}},
+			{"replayed-step", "Go resume source steps must all complete without replay", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[2].Replayed = true
+				return false
+			}},
+			{"unknown-step", "Go resume source steps must all complete without replay", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[2].Status = "UNKNOWN"
+				return false
+			}},
+			{"session-differs", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Session = "other-session"
+				return false
+			}},
+			{"stop-epoch-differs", "Go resume source must end with its accepting restore and the final stop", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[11].Epoch++
+				return false
+			}},
+			{"accepted-differs", "Go resume accepted checkpoints differ from the evidence", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				receipt.AcceptedCheckpoints = []int{1, 2}
+				return false
+			}},
+			{"schedule-not-n-plus-1", "Go resume schedule must hold the accepting restore's N+1 draws", func(run *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[10].ScheduledIntervals, receipt.ScheduledIntervals = draws[:1], draws[:1]
 				return false
 			}},
 			// Every save event is bound to its capture log, so a saved state whose

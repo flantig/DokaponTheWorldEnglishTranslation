@@ -676,9 +676,14 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		// The legacy Python lineage pins a sequence and its JSONL beside the run.
 		// A Go story run is its own lifecycle report; its evidence file keeps the
 		// checkpoint events it was qualified with, so it has no events role.
-		roles := []string{"run", "sequence", "events", "card"}
-		if resumeEvidence.SourceSchema == "probe-evidence-go-v1" {
+		var roles []string
+		switch resumeEvidence.SourceSchema {
+		case "probe-evidence-legacy-2026-11-13":
+			roles = []string{"run", "sequence", "events", "card"}
+		case "probe-evidence-go-v1":
 			roles = []string{"run", "card"}
+		default:
+			return report, fmt.Errorf("unsupported resume source schema")
 		}
 		for _, role := range roles {
 			if timing.expired(time.Now()) {
@@ -724,7 +729,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 			if record == nil || record.Size != int64(len(rawEvidence)) || record.SHA256 != fmt.Sprintf("%x", sha256.Sum256(rawEvidence)) {
 				return report, fmt.Errorf("resume evidence differs from the accepting restore step's record")
 			}
-		default:
+		case "probe-evidence-legacy-2026-11-13":
 			resumeEvidence.Events = nil
 			offset := int64(0)
 			lines := bytes.SplitAfter(loaded["events"], []byte{'\n'})
@@ -769,6 +774,8 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 					sourceInputs["resume-shot-"+event.Screenshot] = input
 				}
 			}
+		default:
+			return report, fmt.Errorf("unsupported resume source schema")
 		}
 		for role := range sourceInputs {
 			if strings.HasPrefix(role, "resume-shot-") {

@@ -405,12 +405,14 @@ func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error
 // newest durable effect is an unfinished watch-progress, and it checks that
 // phase again immediately before the signal. A STOP or relaunch the controller
 // has already made durable therefore refuses it; one that starts after that
-// last check is not excluded, only made unlikely. The startup receipt must be the profile's own (a
-// completed step of this epoch carries its hash and the profile facts hash),
-// and it stays flocked for the whole call, so a concurrent second fault
-// refuses. A later epoch, an exited target or any identity difference refuses
-// with no signal. report.Signal names only a signal the kernel accepted; an
-// error wrapping errProbeExitUnconfirmed came after that signal.
+// last check is not excluded, only made unlikely.
+//
+// The startup receipt must be the profile's own (a completed step of this
+// epoch carries its hash and the profile facts hash), and it stays flocked for
+// the whole call, so a concurrent second fault refuses. A later epoch, an
+// exited target or any identity difference refuses with no signal.
+// report.Signal names only a signal the kernel accepted; an error wrapping
+// errProbeExitUnconfirmed came after that signal.
 func faultProbeNative(raw []byte) (report ProbeFaultReport, result error) {
 	if err := checkJSON(checkedJSON{raw: raw, allObjects: true, text: true, nonNull: true}); err != nil {
 		return report, err

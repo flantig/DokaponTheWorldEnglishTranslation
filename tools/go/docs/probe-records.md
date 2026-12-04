@@ -166,6 +166,15 @@ The current offline batch adds guarded pause/resume, bounded watch/recovery/atte
 
 Saved artifacts and card restoration into a fresh owned root/epoch are not actual Continue, restored gameplay or a `.06` scenario producer. Native device/profile/material acceptance, owner resource/soak/retention agreement, `.03` diagnostic/native qualification and `.04` native/derivative gaps remain held. Go policy caps are explicit, not a claimed legacy24-skip cap or automatic-restart default. No native command or handover is supplied here; `.05` remains uncredited.
 
+A Go story run can also be the saved-facts source (evidence `source_schema` `probe-evidence-go-v1`, cohort `go-story-checkpoints-v1`). The receipt names only the `run` (the source's lifecycle report) and `card` artifacts. There is no sequence, event stream or screenshot role, and legacy-only receipt fields must be absent. The evidence file must be byte-identical to the accepting `restore` step's `evidence` record: the loader compares its size and SHA-256 with that record, then sets `resume` and `loaded_run` itself. The qualifier refuses:
+
+- a source that is not a passing story checkpoint run, or a run that is not COMPLETED or names another session or ISO;
+- a first step other than `initial`, any step with `resume_evidence_sha256`, and any replayed or non-COMPLETED step;
+- any step but the final `stop` after the accepting `restore`, a STOP epoch other than the evidence epoch, and a STOP card that differs from the checkpoint's `cold-load` card or the receipt card;
+- accepted checkpoints other than exactly 1..N, a schedule that is not the restore's N+1 uncalibrated draws, and a slot, owner or state that differs from the last `save-complete` of checkpoint N.
+
+The resumed run continues with draw N+2. The source's seed and calibration are not in its lifecycle report: the receipt supplies the seed, and a calibrated schedule is refused only because its draws differ.
+
 The guarded saved-card lifecycle extends a qualified `resume` without treating
 its archived fingerprint as current RAM. Set `resume` to the pinned receipt and
 evidence under a readonly source root, keep the admitted seed, use a different

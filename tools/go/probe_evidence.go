@@ -1365,7 +1365,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			}
 			_ = json.Unmarshal(bundle.Events[control].Data, &takeover)
 			_ = json.Unmarshal(bundle.Events[failure].Data, &failed)
-			if takeover.Player == nil || *takeover.Player != *resume.Actor || takeover.Original == nil || *takeover.Original != *resume.OriginalControl || len(takeover.Response) != 1 || len(takeover.Response[0]) != 2 || takeover.Response[0][0] == nil || *takeover.Response[0][0] != 0 || takeover.Response[0][1] != nil || failed.Error != "RuntimeError: missing checkpoint screenshot: load-board" {
+			if takeover.Player == nil || *takeover.Player != *resume.Actor || takeover.Original == nil || *takeover.Original != *resume.OriginalControl || len(takeover.Response) != 1 || len(takeover.Response[0]) != 2 || takeover.Response[0][0] == nil || *takeover.Response[0][0] != 0 || takeover.Response[0][1] != nil || failed.Error != "RuntimeError: missing checkpoint screenshot: load-board" || resume.Expected.Current == nil || *resume.Expected.Current != *resume.Actor || len(resume.Expected.Players) != 4 {
 				return report, fmt.Errorf("resume saved control or failure provenance differs")
 			}
 		case "probe-evidence-go-v1":
@@ -1373,6 +1373,11 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			// checkpoints 1..N and the final STOP is the only step after it.
 			if resume.SourceFrameRoot != "" || resume.FailedCheckpoint != 0 || resume.SaveEvent != 0 || resume.ColdLoadEvent != 0 || resume.ControlEvent != 0 || resume.FailureEvent != 0 || len(resume.Sequence) != 0 || len(resume.Screenshots) != 0 {
 				return report, fmt.Errorf("Go resume receipt carries legacy-only source fields")
+			}
+			_, hasRun := resume.Artifacts["run"]
+			_, hasCard := resume.Artifacts["card"]
+			if !hasRun || !hasCard || len(resume.Artifacts) != 2 {
+				return report, fmt.Errorf("Go resume receipt names artifacts other than run and card")
 			}
 			if bundle.Cohort != "go-story-checkpoints-v1" || report.Status != "PASS" {
 				return report, fmt.Errorf("Go resume source must be a passing story checkpoint run")
@@ -1432,24 +1437,22 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			}
 			// First-create saves checkpoint 1 twice; the last save (the resave) is
 			// the one the cold load verified.
-			var saved struct {
+			type savedFacts struct {
+				Event           string           `json:"event"`
+				Checkpoint      int              `json:"checkpoint"`
 				State           *ProbeSavedState `json:"state"`
 				Slot            *int             `json:"slot"`
 				Actor           *uint32          `json:"actor"`
 				OriginalControl *uint32          `json:"original_control"`
 			}
-			found := false
+			var saved *savedFacts
 			for _, event := range bundle.Events {
-				var kind struct {
-					Event      string `json:"event"`
-					Checkpoint int    `json:"checkpoint"`
-				}
-				if json.Unmarshal(event.Data, &kind) == nil && kind.Event == "save-complete" && kind.Checkpoint == len(accepted) {
-					saved.State, saved.Slot, saved.Actor, saved.OriginalControl = nil, nil, nil, nil
-					found = json.Unmarshal(event.Data, &saved) == nil
+				var facts savedFacts
+				if json.Unmarshal(event.Data, &facts) == nil && facts.Event == "save-complete" && facts.Checkpoint == len(accepted) {
+					saved = &facts
 				}
 			}
-			if !found || saved.Slot == nil || *saved.Slot != *resume.Slot || saved.Actor == nil || *saved.Actor != *resume.Actor || saved.OriginalControl == nil || *saved.OriginalControl != *resume.OriginalControl || !reflect.DeepEqual(saved.State, resume.Expected) {
+			if saved == nil || saved.Slot == nil || *saved.Slot != *resume.Slot || saved.Actor == nil || *saved.Actor != *resume.Actor || saved.OriginalControl == nil || *saved.OriginalControl != *resume.OriginalControl || !reflect.DeepEqual(saved.State, resume.Expected) {
 				return report, fmt.Errorf("Go resume slot, owner or state differs from the last save of checkpoint N")
 			}
 		default:

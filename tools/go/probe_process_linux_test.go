@@ -283,6 +283,7 @@ func TestProbeStopSignal(t *testing.T) {
 		signal       syscall.Signal
 		pendingTERM  bool // stop the child and leave a SIGTERM pending first
 		reapAtSend   bool // the child exits and is reaped right before the send
+		preSendFails bool // the caller's last check refuses right before the send
 		exitedBefore bool
 		signaled     bool
 		refusal      string
@@ -291,7 +292,10 @@ func TestProbeStopSignal(t *testing.T) {
 		// STOP racing a natural exit: ESRCH at send is an exit before STOP.
 		{name: "stop-esrch-at-send", script: "read line", signal: syscall.SIGTERM, reapAtSend: true, exitedBefore: true},
 		{name: "fault-esrch-at-send", script: "read line", signal: syscall.SIGKILL, reapAtSend: true, exitedBefore: true},
+		// SIGKILL cannot stay pending (it is delivered even to a stopped task), so
+		// a pending SIGTERM exercises the same SigPnd/ShdPnd mask reading.
 		{name: "fault-pending-signal", script: "read line", signal: syscall.SIGKILL, pendingTERM: true, refusal: "pending SIGKILL or SIGTERM"},
+		{name: "fault-presend-refuses", script: "read line", signal: syscall.SIGKILL, preSendFails: true, refusal: "phase changed"},
 		{name: "stop-unconfirmed", script: "trap '' TERM; read line", signal: syscall.SIGTERM, signaled: true, unconfirmed: true},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -307,6 +311,9 @@ func TestProbeStopSignal(t *testing.T) {
 				}
 			}
 			var preSend func() error
+			if row.preSendFails {
+				preSend = func() error { return errors.New("phase changed") }
+			}
 			if row.reapAtSend {
 				preSend = func() error {
 					_ = child.Process.Kill()
@@ -324,6 +331,13 @@ func TestProbeStopSignal(t *testing.T) {
 				t.Fatalf("unconfirmed exit: %v", err)
 			case row.refusal == "" && !row.unconfirmed && err != nil:
 				t.Fatal(err)
+			}
+			if row.refusal != "" {
+				// Nothing was sent: the child, as its parent sees it, has not exited.
+				var status syscall.WaitStatus
+				if pid, err := syscall.Wait4(child.Process.Pid, &status, syscall.WNOHANG, nil); err != nil || pid != 0 {
+					t.Fatalf("refused signal disturbed the child: %d %v", pid, err)
+				}
 			}
 		})
 	}
