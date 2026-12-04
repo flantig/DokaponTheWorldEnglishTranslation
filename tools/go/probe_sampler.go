@@ -6,10 +6,29 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
 const probeControllerCutoff = "controller work deadline reached; orderly stop reserved"
+
+// probeWatchPINEWindow bounds how long a watch keeps retrying a live owned
+// emulator whose PINE does not answer, about the campaign driver's six tries.
+var probeWatchPINEWindow = 40 * time.Second // A variable only so tests can shorten it.
+
+const probePINEUnreachable = "owned PINE unreachable through the bounded watch retry window"
+
+// probeTransientCaptureFailures are capture failure reasons (prefixes) a long
+// run outlives: they count as capture errors, and only the 120s successful
+// capture gap ends the run. Identity and authority refusals stay fatal. A
+// missed snapshot deadline is not listed: the sampler still refuses it.
+var probeTransientCaptureFailures = []string{
+	"capture lock timeout",
+	"capture pre-read: ",
+	"capture lacks known source frame tags",
+	"capture backend connection failed",
+}
 
 // bound keeps the original local limit for routes without a controller budget.
 func (timing *ProbeLifecycleTiming) bound(local time.Time) time.Time {
@@ -225,6 +244,20 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		}
 		if captureErr != nil || receipt.Status != "SAMPLED" {
 			state.Summary.CaptureErrors++
+			transient := slices.ContainsFunc(probeTransientCaptureFailures, func(prefix string) bool {
+				return strings.HasPrefix(receipt.Reason, prefix)
+			})
+			if transient {
+				// The native slot is released only if no snapshot was born, so
+				// a PNG written into the slot still ends the run as before.
+				claim.ExpectedInfo = state.Budget.SnapshotRoots[state.Runtime.Snapshots]
+				if err := accountProbeArtifacts(state.Budget, probeArtifactRelease, []ProbeArtifactClaim{claim}); err != nil {
+					failure = fmt.Errorf("frame sampler capture %s: native slot release: %w", receipt.Reason, err)
+					break
+				}
+				state.NativeSlot = nil
+				break
+			}
 			if receipt.ManagedFailure != probeCaptureObservation {
 				failure = fmt.Errorf("frame sampler capture %s: %s: %v", receipt.ManagedFailure, receipt.Reason, captureErr)
 				break

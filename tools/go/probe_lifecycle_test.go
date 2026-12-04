@@ -143,6 +143,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 	}
 	campaignControls := [4]byte{1, 1, 1, 1}
+	preReadRefusal := slices.Contains(os.Args, "capture-pre-read-refusal")
 	exitMarker := ""
 	for _, argument := range os.Args {
 		if strings.HasPrefix(argument, "watch-exit=") {
@@ -548,6 +549,16 @@ func TestProbeLifecycleChild(t *testing.T) {
 			if _, err := io.ReadFull(connection, payload); err != nil {
 				t.Error(err)
 				break
+			}
+			if watchCampaign == "silent" && watchSample >= 2 {
+				break // A live emulator whose PINE stops answering.
+			}
+			if preReadRefusal && frameIndex == 0 && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}) {
+				// Only a capture opens its connection with a tag read; refuse the first one.
+				preReadRefusal = false
+				_, _ = connection.Write([]byte{7, 0, 0, 0, 1, 0, 0})
+				frameIndex++
+				continue
 			}
 			if replacePeer {
 				replacePeer = false

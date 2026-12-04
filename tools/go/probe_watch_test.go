@@ -282,12 +282,22 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		outcome         string
 		samples         int // zero when the finale hold makes the count timing-bound
 		holdMS, reflips int
+		status          string // watch step status; empty means COMPLETED
+		pineWindow      time.Duration
+		extra           string
+		captureErrors   uint64
 	}{
 		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1},
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1},
+		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1},
+		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, status: "UNKNOWN", samples: 2, pineWindow: 3 * time.Second},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			profile, sourceCard := probeLifecycleTestProfile(t, "offline-campaign", row.child)
+			args := []string{row.child}
+			if row.extra != "" {
+				args = append(args, row.extra)
+			}
+			profile, sourceCard := probeLifecycleTestProfile(t, "offline-campaign", args...)
 			profile.Root = privateProbeTestRoot(t)
 			policy := *profile.Policy
 			policy.PollMS, policy.MaxPolls, policy.UntilStory = 1000, 50, row.until
@@ -300,6 +310,11 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				policy.PollMS = 20
 			}
 			profile.Policy = &policy
+			if row.pineWindow > 0 {
+				original := probeWatchPINEWindow
+				probeWatchPINEWindow = row.pineWindow
+				t.Cleanup(func() { probeWatchPINEWindow = original })
+			}
 			if row.frames {
 				zero := 0.0
 				profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 90, MaxRetainedFrames: 4096, MaxManagedFiles: 4096, MaxManagedBytes: 512 << 20, MaxJournalBytes: 8 << 20, CaptureIntervalMS: 50, MinChange: &zero, FramesPerPart: 2}
@@ -309,10 +324,16 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			}
 			input, _ := json.Marshal(profile)
 			result, err := runProbeLifecycle(input, time.Now())
+			watch := result.Steps[min(1, len(result.Steps)-1)]
+			if row.status == "UNKNOWN" {
+				if err != nil || len(result.Steps) != 3 || watch.Status != "UNKNOWN" || !strings.HasPrefix(watch.Reason, probePINEUnreachable) || watch.Samples != row.samples || result.Steps[2].Status != "COMPLETED" {
+					t.Fatalf("PINE window: %+v %v", result, err)
+				}
+				return
+			}
 			if err != nil || result.Status != "COMPLETED" || len(result.Steps) != 3 {
 				t.Fatalf("campaign lifecycle: %+v %v", result, err)
 			}
-			watch := result.Steps[1]
 			journal, err := os.ReadFile(filepath.Join(profile.Root, "events.jsonl"))
 			progress := bytes.Count(journal, []byte(`"event":"go-watch-progress"`))
 			if err != nil || watch.WatchOutcome != row.outcome || watch.Reflips != row.reflips || row.samples != 0 && watch.Samples != row.samples || progress != watch.Samples {
@@ -342,7 +363,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			}
 			// The fixture repeats one image, so only a zero threshold keeps them
 			// all, and a 4s cadence could not fit this many into four 1s polls.
-			if len(rows) < 8 || uint64(len(rows)) != frames.SelectedCommits || frames.SelectedCommits != frames.SampleSuccesses {
+			if len(rows) < 8 || uint64(len(rows)) != frames.SelectedCommits || frames.SelectedCommits != frames.SampleSuccesses || frames.CaptureErrors != row.captureErrors || frames.Failure != "" {
 				t.Fatalf("cadence or zero change threshold not applied: rows=%d %+v", len(rows), frames)
 			}
 		})

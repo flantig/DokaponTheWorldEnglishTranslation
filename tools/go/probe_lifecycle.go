@@ -4095,6 +4095,24 @@ requests:
 					deadline = time.Now().Add(time.Duration(profile.Policy.PollMS*pollLimit+profile.ReadyTimeoutMS) * time.Millisecond)
 				}
 				var watchState ProbeWatchState
+				// retryWatchPINE waits out one backoff step of the bounded watch PINE
+				// window (2s, 4s, ... capped at 10s) and returns the refusal reason
+				// once the window is spent. A successful read resets the window.
+				var pineFailedSince time.Time
+				pineRetries := 0
+				retryWatchPINE := func(cause error) string {
+					if pineFailedSince.IsZero() {
+						pineFailedSince = time.Now()
+					}
+					if time.Since(pineFailedSince) >= probeWatchPINEWindow {
+						return probePINEUnreachable + ": " + cause.Error()
+					}
+					pineRetries++
+					if err := waitProbeFrame(profile, &journal, frameRun, min(time.Duration(2*pineRetries)*time.Second, 10*time.Second)); err != nil {
+						return err.Error()
+					}
+					return ""
+				}
 				verified := false
 				verifyStarted := time.Now()
 				launchStatusReady := false
@@ -4205,6 +4223,14 @@ requests:
 							step.Reason = "owned PINE endpoint dial failed after launch status"
 							break actions
 						}
+						if watch {
+							if reason := retryWatchPINE(err); reason != "" {
+								step.Reason = reason
+								break actions
+							}
+							polls-- // A retry is not a watch poll.
+							continue
+						}
 						if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {
 							step.Reason = err.Error()
 							break actions
@@ -4287,8 +4313,17 @@ requests:
 					}
 					readEnded := time.Now()
 					_ = connection.Close()
+					if err != nil && watch {
+						if reason := retryWatchPINE(err); reason != "" {
+							step.Reason = reason
+							break actions
+						}
+						polls-- // A retry is not a watch poll.
+						continue
+					}
+					pineFailedSince, pineRetries = time.Time{}, 0
 					if err != nil {
-						if watch || statusOnly || effect == "verify" {
+						if statusOnly || effect == "verify" {
 							step.Reason = "owned observation failed: " + err.Error()
 							break actions
 						}
