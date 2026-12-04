@@ -673,7 +673,14 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 			return report, fmt.Errorf("resume evidence is malformed")
 		}
 		loaded := map[string][]byte{}
-		for _, role := range []string{"run", "sequence", "events", "card"} {
+		// The legacy Python lineage pins a sequence and its JSONL beside the run.
+		// A Go story run is its own lifecycle report; its evidence file keeps the
+		// checkpoint events it was qualified with, so it has no events role.
+		roles := []string{"run", "sequence", "events", "card"}
+		if resumeEvidence.SourceSchema == "probe-evidence-go-v1" {
+			roles = []string{"run", "card"}
+		}
+		for _, role := range roles {
 			if timing.expired(time.Now()) {
 				return report, nil
 			}
@@ -701,48 +708,66 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 		resumeFacts.Run, resumeFacts.Sequence = loaded["run"], loaded["sequence"]
 		resumeFacts.Screenshots = map[string]RegistryInput{}
-		resumeEvidence.Events = nil
-		offset := int64(0)
-		lines := bytes.SplitAfter(loaded["events"], []byte{'\n'})
-		for _, line := range lines {
-			if len(line) == 0 {
-				continue
+		switch resumeEvidence.SourceSchema {
+		case "probe-evidence-go-v1":
+			// The evidence must be the exact file the accepting restore published.
+			var source ProbeLifecycleReport
+			var record *RegistryInput
+			if json.Unmarshal(loaded["run"], &source) != nil {
+				return report, fmt.Errorf("resume source run is not a lifecycle report")
 			}
-			if line[len(line)-1] != '\n' {
-				return report, fmt.Errorf("resume event stream has a partial final record")
-			}
-			data := bytes.TrimSuffix(line, []byte{'\n'})
-			if len(data) == 0 {
-				return report, fmt.Errorf("resume event stream has an empty record")
-			}
-			resumeEvidence.Events = append(resumeEvidence.Events, ProbeEvidenceEvent{Offset: offset, Data: bytes.Clone(data)})
-			offset += int64(len(line))
-			var event struct {
-				Event      string `json:"event"`
-				Checkpoint int    `json:"checkpoint"`
-				Screenshot string `json:"screenshot"`
-			}
-			if json.Unmarshal(data, &event) != nil {
-				return report, fmt.Errorf("resume event stream malformed")
-			}
-			if slices.Contains(resumeFacts.AcceptedCheckpoints, event.Checkpoint) && (event.Event == "save-complete" || event.Event == "reload-verified") {
-				if event.Screenshot == "" || filepath.IsAbs(event.Screenshot) || filepath.Clean(event.Screenshot) != event.Screenshot || strings.HasPrefix(event.Screenshot, "..") {
-					return report, fmt.Errorf("resume screenshot path is invalid")
+			for _, step := range source.Steps {
+				if step.Request.Operation == "restore" {
+					record = step.Evidence
 				}
-				path := filepath.Join(filepath.Dir(resumeFacts.Artifacts["events"].Path), event.Screenshot)
-				resolved, err := filepath.EvalSymlinks(path)
-				rel, relErr := filepath.Rel(resumeRoot, path)
-				info, statErr := os.Lstat(path)
-				if err != nil || relErr != nil || resolved != path || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 != 0 || info.Size() < 1 || info.Size() > 16<<20 {
-					return report, fmt.Errorf("resume screenshot is missing or mutable")
+			}
+			if record == nil || record.Size != int64(len(rawEvidence)) || record.SHA256 != fmt.Sprintf("%x", sha256.Sum256(rawEvidence)) {
+				return report, fmt.Errorf("resume evidence differs from the accepting restore step's record")
+			}
+		default:
+			resumeEvidence.Events = nil
+			offset := int64(0)
+			lines := bytes.SplitAfter(loaded["events"], []byte{'\n'})
+			for _, line := range lines {
+				if len(line) == 0 {
+					continue
 				}
-				contents, err := readInput(path, 16<<20)
-				if err != nil {
-					return report, err
+				if line[len(line)-1] != '\n' {
+					return report, fmt.Errorf("resume event stream has a partial final record")
 				}
-				input := RegistryInput{Path: path, Size: int64(len(contents)), SHA256: fmt.Sprintf("%x", sha256.Sum256(contents))}
-				resumeFacts.Screenshots[event.Screenshot] = input
-				sourceInputs["resume-shot-"+event.Screenshot] = input
+				data := bytes.TrimSuffix(line, []byte{'\n'})
+				if len(data) == 0 {
+					return report, fmt.Errorf("resume event stream has an empty record")
+				}
+				resumeEvidence.Events = append(resumeEvidence.Events, ProbeEvidenceEvent{Offset: offset, Data: bytes.Clone(data)})
+				offset += int64(len(line))
+				var event struct {
+					Event      string `json:"event"`
+					Checkpoint int    `json:"checkpoint"`
+					Screenshot string `json:"screenshot"`
+				}
+				if json.Unmarshal(data, &event) != nil {
+					return report, fmt.Errorf("resume event stream malformed")
+				}
+				if slices.Contains(resumeFacts.AcceptedCheckpoints, event.Checkpoint) && (event.Event == "save-complete" || event.Event == "reload-verified") {
+					if event.Screenshot == "" || filepath.IsAbs(event.Screenshot) || filepath.Clean(event.Screenshot) != event.Screenshot || strings.HasPrefix(event.Screenshot, "..") {
+						return report, fmt.Errorf("resume screenshot path is invalid")
+					}
+					path := filepath.Join(filepath.Dir(resumeFacts.Artifacts["events"].Path), event.Screenshot)
+					resolved, err := filepath.EvalSymlinks(path)
+					rel, relErr := filepath.Rel(resumeRoot, path)
+					info, statErr := os.Lstat(path)
+					if err != nil || relErr != nil || resolved != path || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0222 != 0 || info.Size() < 1 || info.Size() > 16<<20 {
+						return report, fmt.Errorf("resume screenshot is missing or mutable")
+					}
+					contents, err := readInput(path, 16<<20)
+					if err != nil {
+						return report, err
+					}
+					input := RegistryInput{Path: path, Size: int64(len(contents)), SHA256: fmt.Sprintf("%x", sha256.Sum256(contents))}
+					resumeFacts.Screenshots[event.Screenshot] = input
+					sourceInputs["resume-shot-"+event.Screenshot] = input
+				}
 			}
 		}
 		for role := range sourceInputs {
@@ -1175,6 +1200,8 @@ requests:
 			}
 			recoveryAttempts++
 			step.RecoveryAttempts, step.CardAfter = recoveryAttempts, lastSafeCardSHA
+			// The relaunch boots fresh, so no warm, cold or restore fact carries over.
+			warmVerified, coldVerified, restored = false, false, false
 		}
 		step.Status = "UNKNOWN"
 		step.ProfileSHA256 = factsSHA
@@ -1261,7 +1288,8 @@ requests:
 					loadMethod = strings.TrimSuffix(loadMethod, "-load")
 					if request.Operation == "load-saved" {
 						// Historical payload is an expectation only. Find the most
-						// recent durable boot/reset in this actual native epoch.
+						// recent durable boot/reset in this actual native epoch. A
+						// completed recover relaunches from boot exactly like resume.
 						loadMethod = ""
 						for prior := len(report.Steps) - 1; prior >= 0; prior-- {
 							candidate := report.Steps[prior]
@@ -1271,12 +1299,12 @@ requests:
 							if candidate.Request.Operation == "load-saved" {
 								break
 							}
-							if slices.Contains([]string{"resume", "warm", "cold"}, candidate.Request.Operation) {
+							if slices.Contains([]string{"resume", "recover", "warm", "cold"}, candidate.Request.Operation) {
 								loadMethod = candidate.Request.Operation
 								break
 							}
 						}
-						if loadMethod == "resume" {
+						if loadMethod == "resume" || loadMethod == "recover" {
 							loadMethod = "boot"
 						}
 						if loadMethod != "boot" && loadMethod != "warm" && loadMethod != "cold" || loadMethod == "cold" && !warmVerified || loadMethod != "boot" && scenarioSaved == nil || resumeFacts.Slot == nil || *resumeFacts.Slot < 0 || resumeFacts.Actor == nil || *resumeFacts.Actor > 3 || resumeFacts.OriginalControl == nil || *resumeFacts.OriginalControl < 1 || *resumeFacts.OriginalControl > 3 {

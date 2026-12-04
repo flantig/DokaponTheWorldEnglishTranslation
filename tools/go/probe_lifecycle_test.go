@@ -311,7 +311,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 	padBytes, _ := os.ReadFile(filepath.Join(root, "pad-events.bin"))
 	if paired {
 		for _, name := range pending {
-			if strings.Contains(name, "-cold-load-") || savedResume && strings.Contains(name, "-cold-") {
+			// A recover relaunches like a cold boot: earlier pad events belong to the old epoch.
+			if strings.Contains(name, "-cold-load-") || savedResume && (strings.Contains(name, "-cold-") || strings.Contains(name, "-recover-")) {
 				scenarioStage = 8
 				scenarioControl = 2
 				eventOffset = len(padBytes)
@@ -3675,7 +3676,7 @@ func TestProbeLifecycle(t *testing.T) {
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-file-phase-late-text", "direct-human-save-dialog-card-checking-file-phase-late-dialog")
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-message-rows", "direct-human-save-dialog-card-checking-message-rows-static", "direct-human-save-dialog-card-checking-message-rows-changed")
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
-	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-recover", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -3879,13 +3880,13 @@ func TestProbeLifecycle(t *testing.T) {
 					}
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "frame-no-trace", "direct-human-file-menu")
 				}
-				if variant != "boot" && !strings.HasPrefix(variant, "direct-human") {
+				if variant != "boot" && variant != "boot-recover" && !strings.HasPrefix(variant, "direct-human") {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-"+strings.TrimPrefix(variant, "boot-"))
 				}
 				if variant == "boot-quiet-file-message-stale" {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-quiet-file-message")
 				}
-				if variant == "boot" || variant == "boot-post-checking-title" || variant == "boot-post-checking-title-repeat" || variant == "boot-post-checking-title-mixed" || variant == "boot-post-checking-title-near" || variant == "boot-post-checking-title-wrong-mode" || variant == "boot-title-first-checking-repeat" || variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" || variant == "boot-skeleton-checking-source" || variant == "boot-partial-checking-source" || variant == "boot-empty-checking-story" {
+				if variant == "boot" || variant == "boot-recover" || variant == "boot-post-checking-title" || variant == "boot-post-checking-title-repeat" || variant == "boot-post-checking-title-mixed" || variant == "boot-post-checking-title-near" || variant == "boot-post-checking-title-wrong-mode" || variant == "boot-title-first-checking-repeat" || variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" || variant == "boot-skeleton-checking-source" || variant == "boot-partial-checking-source" || variant == "boot-empty-checking-story" {
 					candidate.ProgramArgs = append(candidate.ProgramArgs, "saved-partial-checking", "saved-passive-checking", "saved-empty-checking", "saved-skeleton-checking", "saved-title-skeleton")
 				}
 				glyphs := map[string]string{}
@@ -3908,10 +3909,10 @@ func TestProbeLifecycle(t *testing.T) {
 						candidate.Scenario.TimeoutMS = 15000
 					}
 				}
-				if variant == "boot" {
+				if variant == "boot" || variant == "boot-recover" {
 					candidate.CheckingTapMS = 500
 				}
-				if variant == "boot" || variant == "boot-populated-load-transition" {
+				if variant == "boot" || variant == "boot-recover" || variant == "boot-populated-load-transition" {
 					// Match the real saved-load allowance; independent refusal clocks stay shorter.
 					candidate.Scenario.TimeoutMS = 180000
 				}
@@ -3920,7 +3921,10 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				candidate.Requests = nil
 				operations := []string{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}
-				if directAfterLoad {
+				if variant == "boot-recover" {
+					// A stalled watch earns the one recovery; its relaunch is a boot Load.
+					operations = []string{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "stop"}
+				} else if directAfterLoad {
 					operations = []string{"resume", "load-saved", "scenario", "stop"}
 				} else if strings.HasPrefix(variant, "direct-human") {
 					operations = []string{"resume", "scenario", "stop"}
@@ -3929,7 +3933,7 @@ func TestProbeLifecycle(t *testing.T) {
 					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
 				}
 			}
-			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" && variant != "boot-post-checking-title" && variant != "boot-quiet-file-message" {
+			if strings.HasPrefix(variant, "boot-") && variant != "boot-recover" && variant != "boot-populated-load-transition" && variant != "boot-post-checking-title" && variant != "boot-quiet-file-message" {
 				last := 4
 				if variant == "boot-navigation-stale" || variant == "boot-select-dialog" {
 					last = 5
@@ -4288,6 +4292,26 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				return
 			}
+			if variant == "boot-recover" {
+				var loaded struct {
+					Method string `json:"method"`
+				}
+				raw, err := os.ReadFile(filepath.Join(candidate.Root, "receipts", "6-load-saved.saved-lifecycle.json"))
+				statuses := []string{}
+				for _, step := range outcome.Steps {
+					statuses = append(statuses, step.Status)
+				}
+				if runErr != nil || !slices.Equal(statuses, []string{"COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED"}) || err != nil || json.Unmarshal(raw, &loaded) != nil || loaded.Method != "boot" {
+					for _, step := range outcome.Steps {
+						t.Log(step.Request.Nonce, step.Status, step.Reason)
+						if data, err := os.ReadFile(filepath.Join(candidate.Root, fmt.Sprintf("child-epoch-%d.log", step.Epoch))); err == nil {
+							t.Logf("child log tail epoch%d: %s", step.Epoch, data[max(0, len(data)-2048):])
+						}
+					}
+					t.Fatalf("load-saved after recover: method %q %v %v", loaded.Method, err, runErr)
+				}
+				return
+			}
 			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" {
 				failure := outcome.Steps[len(outcome.Steps)-2]
 				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
@@ -4526,6 +4550,229 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 		})
 	}
+	// A Go story run is its own saved-facts source. One first-create run on the
+	// controlled VM is assembled the way the native S0b step assembles it, with
+	// the accepting restore's schedule replaced by the production draws a native
+	// (uncalibrated) run records.
+	t.Run("resume-go", func(t *testing.T) {
+		initialCard, err := os.ReadFile("testdata/probe-sequence-card-H0.bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		glyphs := map[string]string{}
+		for character := 32; character < 127; character++ {
+			glyphs[strconv.Itoa(character)] = string(rune(character))
+		}
+		glyphRaw, _ := json.Marshal(glyphs)
+		staged := map[string][]byte{"go-resume-card-H0.bin": initialCard, "go-resume-glyphmap.json": glyphRaw}
+		pins := map[string]RegistryInput{}
+		for name, data := range staged {
+			path := filepath.Join(sources, name)
+			if err := os.WriteFile(path, data, 0400); err != nil {
+				t.Fatal(err)
+			}
+			pins[name] = RegistryInput{Path: path, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+		}
+		seed := uint64(17)
+		producer := profile
+		producer.Root = privateProbeTestRoot(t)
+		producer.Session = "go-resume-source"
+		producer.ReadyTimeoutMS = 10000
+		producer.Seed = &seed
+		producer.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-newgame", "sequence-run1")
+		producer.Inputs = map[string]RegistryInput{}
+		for role, input := range profile.Inputs {
+			producer.Inputs[role] = input
+		}
+		producer.Inputs["card"] = pins["go-resume-card-H0.bin"]
+		producer.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: pins["go-resume-glyphmap.json"], TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096, Recipe: "first-create", Calibration: true, NoTutorial: true, FrontEndTimeoutMS: 120000}
+		producer.Requests = nil
+		for ordinal, operation := range []string{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"} {
+			producer.Requests = append(producer.Requests, ProbeLifecycleRequest{Session: producer.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
+		}
+		stopOwned := func(steps []ProbeLifecycleStep) {
+			for _, step := range steps {
+				if step.Owned != nil {
+					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, profile.Program.SHA256); err == nil {
+						_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
+						var status syscall.WaitStatus
+						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+					}
+				}
+			}
+		}
+		input, _ := json.Marshal(producer)
+		source, err := runProbeLifecycle(input, time.Now())
+		stopOwned(source.Steps)
+		if err != nil || source.Status != "COMPLETED" || len(source.Steps) != 12 || source.Steps[10].Evidence == nil {
+			for _, step := range source.Steps {
+				t.Log(step.Request.Nonce, step.Status, step.Reason)
+			}
+			t.Fatalf("Go story source: %s %v", source.Status, err)
+		}
+		calibrated := slices.Clone(source.Steps[10].ScheduledIntervals)
+		draws, err := probeCheckpointIntervals(seed, len(calibrated)+1)
+		if err != nil || len(calibrated) != 2 {
+			t.Fatal("production draws", calibrated, err)
+		}
+		source.Steps[10].ScheduledIntervals = draws[:len(calibrated)]
+		evidenceRaw, err := os.ReadFile(source.Steps[10].Evidence.Path)
+		finalCard, cardErr := os.ReadFile(filepath.Join(producer.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
+		var evidence ProbeEvidenceBundle
+		if err != nil || cardErr != nil || json.Unmarshal(evidenceRaw, &evidence) != nil {
+			t.Fatal("Go story source outputs", err, cardErr)
+		}
+		var saved struct {
+			State           *ProbeSavedState `json:"state"`
+			Slot            *int             `json:"slot"`
+			Actor           *uint32          `json:"actor"`
+			OriginalControl *uint32          `json:"original_control"`
+		}
+		lastSave := -1
+		for index, event := range evidence.Events {
+			if strings.Contains(string(event.Data), `"event":"save-complete"`) {
+				lastSave = index
+			}
+		}
+		if lastSave < 0 || json.Unmarshal(evidence.Events[lastSave].Data, &saved) != nil || saved.State == nil || saved.Actor == nil {
+			t.Fatal("Go story source lacks its checkpoint save")
+		}
+
+		// assemble writes one S0b source root. Rows change the run report, the
+		// receipt or the evidence before it is written.
+		type assembled struct {
+			resume    ProbeLifecycleResume
+			card      RegistryInput
+			qualifier []byte
+		}
+		assemble := func(change func(run *ProbeLifecycleReport, receipt *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool) assembled {
+			run, bundle := source, evidence
+			run.Steps = slices.Clone(source.Steps)
+			bundle.Events = slices.Clone(evidence.Events)
+			state := *saved.State
+			receipt := ProbeResumeFacts{ISOSHA256: profile.Inputs["iso"].SHA256, Seed: &seed, AcceptedCheckpoints: []int{1}, Slot: saved.Slot, Actor: saved.Actor, OriginalControl: saved.OriginalControl, Expected: &state, Coverage: source.Steps[10].Checkpoint.CoveredAreas, ScheduledIntervals: draws[:len(calibrated)]}
+			rewritten := change != nil && change(&run, &receipt, &bundle)
+			root := privateProbeTestRoot(t)
+			runRaw, _ := json.Marshal(run)
+			bundleRaw := evidenceRaw
+			if rewritten {
+				bundleRaw, _ = json.Marshal(bundle)
+			}
+			receipt.Artifacts = map[string]RegistryInput{}
+			for name, data := range map[string][]byte{"run.json": runRaw, "card.ps2": finalCard} {
+				path := filepath.Join(root, name)
+				if err := os.WriteFile(path, data, 0400); err != nil {
+					t.Fatal(err)
+				}
+				receipt.Artifacts[strings.TrimSuffix(strings.TrimSuffix(name, ".json"), ".ps2")] = RegistryInput{Path: path, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+			}
+			receiptRaw, _ := json.Marshal(receipt)
+			result := assembled{resume: ProbeLifecycleResume{Root: root}, card: receipt.Artifacts["card"]}
+			for name, data := range map[string][]byte{"resume-receipt.json": receiptRaw, "resume-evidence.json": bundleRaw} {
+				path := filepath.Join(root, name)
+				if err := os.WriteFile(path, data, 0400); err != nil {
+					t.Fatal(err)
+				}
+				pin := RegistryInput{Path: path, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+				if name == "resume-receipt.json" {
+					result.resume.Receipt = pin
+				} else {
+					result.resume.Evidence = pin
+				}
+			}
+			// The qualifier sees what the loader builds: the evidence plus the
+			// receipt with the run report loaded.
+			receipt.Run = runRaw
+			bundle.Resume = &receipt
+			result.qualifier, _ = json.Marshal(bundle)
+			return result
+		}
+		consume := func(source assembled) (ProbeLifecycleReport, error) {
+			consumer := profile
+			consumer.Root = privateProbeTestRoot(t)
+			consumer.Session = "go-resume-consumer"
+			consumer.Seed = &seed
+			consumer.Inputs = map[string]RegistryInput{}
+			for role, input := range profile.Inputs {
+				consumer.Inputs[role] = input
+			}
+			consumer.Inputs["card"] = source.card
+			consumer.Resume = &source.resume
+			consumer.Requests = []ProbeLifecycleRequest{{Session: consumer.Session, Operation: "resume", Phase: "requested", Nonce: "1-resume"}, {Session: consumer.Session, Operation: "stop", Phase: "requested", Nonce: "2-stop"}}
+			input, _ := json.Marshal(consumer)
+			outcome, err := runProbeLifecycle(input, time.Now())
+			stopOwned(outcome.Steps)
+			return outcome, err
+		}
+
+		t.Run("qualifies", func(t *testing.T) {
+			source := assemble(nil)
+			qualified, err := reportProbeEvidence(source.qualifier)
+			if err != nil || qualified.ResumeStatus != "QUALIFIED_SAVED_FACTS" || qualified.ResumeNextInterval == nil || *qualified.ResumeNextInterval != draws[len(calibrated)] {
+				t.Fatalf("Go provenance: %+v %v", qualified.ResumeNextInterval, err)
+			}
+			// The loader accepts it with no sequence, events or screenshot facts.
+			outcome, err := consume(source)
+			if err != nil || len(outcome.Steps) != 2 || outcome.Steps[0].Status != "COMPLETED" || outcome.Steps[0].ResumeEvidenceSHA256 == "" || outcome.Steps[0].Epoch != qualified.Epoch+1 {
+				t.Fatalf("Go provenance resume: %+v %v", outcome.Steps, err)
+			}
+		})
+		t.Run("evidence-not-the-restore-record", func(t *testing.T) {
+			source := assemble(func(_ *ProbeLifecycleReport, _ *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool {
+				evidence.Cohort += " "
+				return true
+			})
+			if _, err := consume(source); err == nil || err.Error() != "resume evidence differs from the accepting restore step's record" {
+				t.Fatalf("rewritten evidence: %v", err)
+			}
+		})
+		for _, row := range []struct {
+			name, refusal string
+			change        func(run *ProbeLifecycleReport, receipt *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool
+		}{
+			{"first-step-resume", "Go resume source must start from a fresh initial launch", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[0].Request.Operation = "resume"
+				return false
+			}},
+			{"resumed-lineage", "Go resume source must not descend from a resume", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[3].ResumeEvidenceSHA256 = strings.Repeat("4", 64)
+				return false
+			}},
+			{"stop-card-differs", "Go resume card differs from the checkpoint cold load or the final stop", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[11].CardAfter = strings.Repeat("5", 64)
+				return false
+			}},
+			{"step-after-restore", "Go resume source must end with its accepting restore and the final stop", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps = slices.Insert(run.Steps, 11, run.Steps[9])
+				return false
+			}},
+			{"calibrated-schedule", "resume seeded schedule differs from full source draw prefix", func(run *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[10].ScheduledIntervals, receipt.ScheduledIntervals = calibrated, calibrated
+				return false
+			}},
+			{"run-incomplete", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Status = "INCOMPLETE"
+				return false
+			}},
+			{"iso-differs", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.SourceSHA256 = map[string]string{"iso": strings.Repeat("6", 64)}
+				return false
+			}},
+			// Every save event is bound to its capture log, so a saved state whose
+			// current player is not the actor is refused against that save.
+			{"saved-player-not-actor", "Go resume slot, owner or state differs from the last save of checkpoint N", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				other := (*receipt.Actor + 1) % 4
+				receipt.Expected.Current = &other
+				return false
+			}},
+		} {
+			t.Run(row.name, func(t *testing.T) {
+				if _, err := reportProbeEvidence(assemble(row.change).qualifier); err == nil || err.Error() != row.refusal {
+					t.Fatalf("want %q, got %v", row.refusal, err)
+				}
+			})
+		}
+	})
 	t.Run("launch-verify", func(t *testing.T) {
 		for _, row := range []struct {
 			name      string

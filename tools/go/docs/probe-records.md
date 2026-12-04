@@ -176,7 +176,7 @@ The private backend also admits the existing `pause` and `unpause` operations.
 
 | Operation | Required current evidence and behavior |
 | --- | --- |
-| `load-saved` | Follows durable `resume`, `warm` or `cold` for the same current owner. Drives Continue, preview of the declared file,40 successful250ms dwell reads, acknowledged selection and the exact numbered Load confirmation. Then it waits without input for supported Move and checks the complete saved fingerprint, human actor and other controls. Boot Load establishes current saved context; only actual warm/cold transitions can establish their respective reload facts. |
+| `load-saved` | Follows durable `resume`, `recover`, `warm` or `cold` for the same current owner. After `resume` or `recover` it is a boot Load; a recover clears earlier warm, cold and restore facts. Drives Continue, preview of the declared file,40 successful250ms dwell reads, acknowledged selection and the exact numbered Load confirmation. Then it waits without input for supported Move and checks the complete saved fingerprint, human actor and other controls. Boot Load establishes current saved context; only actual warm/cold transitions can establish their respective reload facts. |
 | `select-saved-file` | Requires that current restored context. Rechecks the full payload before navigation, reaches Data/Save FILE and the declared selection, then stops without confirming Save. Every dialog is refused. |
 | `restore-saved` | Requires both real warm and cold Load verification in this lineage. Reuses Data MAIN validation, the single original-control write with ACK/readback, and bounded changed advancement. |
 
