@@ -134,6 +134,14 @@ func TestProbeLifecycleChild(t *testing.T) {
 	watchAdvance := slices.Contains(os.Args, "watch-advance")
 	watchStall := slices.Contains(os.Args, "watch-stall")
 	watchCrash := slices.Contains(os.Args, "watch-crash")
+	// watch-campaign-target and watch-campaign-finale script one poll per mode read.
+	watchCampaign := ""
+	for _, argument := range os.Args {
+		if strings.HasPrefix(argument, "watch-campaign-") {
+			watchCampaign = strings.TrimPrefix(argument, "watch-campaign-")
+		}
+	}
+	campaignControls := [4]byte{1, 1, 1, 1}
 	exitMarker := ""
 	for _, argument := range os.Args {
 		if strings.HasPrefix(argument, "watch-exit=") {
@@ -531,7 +539,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				break
 			}
 			length := int(binary.LittleEndian.Uint32(header))
-			if length != 5 && length != 9 && !(scenario && length == 10) {
+			if length != 5 && length != 9 && !((scenario || watchCampaign != "") && length == 10) {
 				t.Errorf("bad frame size%d", length)
 				break
 			}
@@ -2002,7 +2010,52 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 			}
 			if reply == nil {
+				campaignPlayer := -1
+				if len(payload) >= 5 && payload[0] != 15 {
+					offset := int64(binary.LittleEndian.Uint32(payload[1:5])) - 0x56bfc1
+					if offset >= 0 && offset%508 == 0 && offset/508 < 4 {
+						campaignPlayer = int(offset / 508)
+					}
+				}
 				switch {
+				case watchCampaign != "" && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}):
+					modeReads++
+					if modeReads > 1 {
+						watchSample++
+					}
+					// The first read answers launch verification with the boot width.
+					mode = 608
+					if watchSample > 0 {
+						mode = 0x250
+					}
+					switch {
+					case watchCampaign == "target" && watchSample == 3:
+						campaignControls[1] = 0
+					case watchCampaign == "finale" && watchSample == 2:
+						campaignControls[2] = 0
+					case watchCampaign == "finale" && watchSample >= 3:
+						campaignControls = [4]byte{}
+					}
+					if watchCampaign == "finale" && watchSample >= 2 {
+						mode = 0x280
+					}
+					reply = []byte{7, 0, 0, 0, 0, 0, 0}
+					binary.LittleEndian.PutUint16(reply[5:], mode)
+				case watchCampaign != "" && bytes.Equal(payload, []byte{1, 0x98, 0xb5, 0x56, 0}):
+					story := uint16(49)
+					if watchCampaign == "target" {
+						story = uint16(min(3, max(1, watchSample-1)))
+					}
+					reply = []byte{7, 0, 0, 0, 0, 0, 0}
+					binary.LittleEndian.PutUint16(reply[5:], story)
+				case watchCampaign != "" && campaignPlayer >= 0 && len(payload) == 5 && payload[0] == 0:
+					reply = []byte{6, 0, 0, 0, 0, campaignControls[campaignPlayer]}
+				case watchCampaign != "" && campaignPlayer >= 0 && len(payload) == 6 && payload[0] == 4:
+					if campaignControls[campaignPlayer] != 0 || payload[5] != 1 {
+						t.Fatal("campaign re-flip of a non-human player or to a non-COM value", fmt.Sprintf("%x", payload))
+					}
+					campaignControls[campaignPlayer] = 1
+					reply = []byte{5, 0, 0, 0, 0}
 				case bytes.Equal(payload, []byte{15}):
 					verifyStatusReads++
 					if verifyStatusDelay && verifyStatusReads >= 3 {
@@ -2191,6 +2244,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 							}
 							if address == name+0x34 {
 								value = uint32(1000 + player)
+								known = true
+							}
+							if address == name-0xb {
+								value = 1
 								known = true
 							}
 						}
@@ -5405,6 +5462,10 @@ func TestProbeLifecycle(t *testing.T) {
 				Replay               bool `json:"last_stop_replay"`
 				Recoveries           int  `json:"recovery_attempts"`
 				MaxRecoveries        int  `json:"max_recoveries"`
+				UntilStory           int  `json:"until_story"`
+				MaxPolls             int  `json:"max_polls"`
+				FinaleHoldMS         int  `json:"finale_hold_ms"`
+				Reflips              int  `json:"reflips"`
 			}
 		}
 		policyRaw, err := os.ReadFile("testdata/probe-lifecycle-policy.json")
@@ -5432,6 +5493,15 @@ func TestProbeLifecycle(t *testing.T) {
 			if sample.MaxRecoveries > 0 {
 				policy.MaxRecoveries = sample.MaxRecoveries
 			}
+			policy.UntilStory = sample.UntilStory
+			if sample.MaxPolls > 0 {
+				policy.MaxPolls = sample.MaxPolls
+			}
+			originalActions := probeLifecycleActions
+			if sample.FinaleHoldMS > 0 {
+				// A controlled 50ms hold stands in for the 60s post-clear hold.
+				probeLifecycleActions = bytes.Replace(originalActions, []byte(`"hold_ms": 60000`), []byte(fmt.Sprintf(`"hold_ms": %d`, sample.FinaleHoldMS)), 1)
+			}
 			candidate.Policy = &policy
 			childArg := sample.Child
 			if childArg == "watch-exit" {
@@ -5453,6 +5523,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			input, _ := json.Marshal(candidate)
 			outcome, err := runProbeLifecycle(input, time.Now())
+			probeLifecycleActions = originalActions
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
@@ -5483,6 +5554,20 @@ func TestProbeLifecycle(t *testing.T) {
 							t.Errorf("%s typed watch %+v", sample.ID, step)
 						}
 					}
+				}
+			}
+			if sample.UntilStory > 0 {
+				watch := outcome.Steps[1]
+				journal, readErr := os.ReadFile(filepath.Join(candidate.Root, "events.jsonl"))
+				var progress []map[string]any
+				for _, line := range bytes.Split(bytes.TrimSpace(journal), []byte("\n")) {
+					var event map[string]any
+					if json.Unmarshal(line, &event) == nil && event["event"] == "go-watch-progress" {
+						progress = append(progress, event)
+					}
+				}
+				if readErr != nil || watch.WatchOutcome != sample.Outcome || watch.Reflips != sample.Reflips || len(progress) != watch.Samples || len(progress) == 0 || progress[len(progress)-1]["outcome"] != sample.Outcome {
+					t.Errorf("%s campaign watch %+v progress events %d %v", sample.ID, watch, len(progress), readErr)
 				}
 			}
 			if sample.ID == "advance" {

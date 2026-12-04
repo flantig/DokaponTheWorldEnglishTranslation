@@ -153,6 +153,32 @@
       "l3_taps": 0
     },
     {
+      "id": "campaign-target",
+      "child": "watch-campaign-target",
+      "until_story": 3,
+      "operations": ["initial", "watch", "stop"],
+      "statuses": ["COMPLETED", "COMPLETED", "COMPLETED"],
+      "watch_samples": 4,
+      "watch_repeated": 0,
+      "watch_warning": false,
+      "watch_outcome": "TARGET",
+      "skips": ["event or combat instead of board menu"],
+      "reflips": 1,
+      "l3_taps": 0
+    },
+    {
+      "id": "campaign-finale",
+      "child": "watch-campaign-finale",
+      "until_story": 50,
+      "max_polls": 4000,
+      "finale_hold_ms": 50,
+      "operations": ["initial", "watch", "stop"],
+      "statuses": ["COMPLETED", "COMPLETED", "COMPLETED"],
+      "watch_outcome": "FINALE",
+      "reflips": 1,
+      "l3_taps": 0
+    },
+    {
       "id": "peer-socket-substitution",
       "child": "replace-peer",
       "operations": ["initial", "stop"],

@@ -124,6 +124,8 @@ type ProbeLifecycleResume struct {
 
 // ProbeLifecyclePolicy is explicit bounded Go policy, not an owner agreement
 // or an attributed historical automatic-restart/default retention policy.
+// UntilStory, when set, ends a watch TARGET once the story counter reaches it
+// and turns on the in-watch COM re-flip; zero keeps the poll-limited watch.
 type ProbeLifecyclePolicy struct {
 	PollMS           int `json:"poll_ms"`
 	WarnRepeats      int `json:"warn_repeats"`
@@ -131,6 +133,46 @@ type ProbeLifecyclePolicy struct {
 	MaxPolls         int `json:"max_polls"`
 	MaxRecoveries    int `json:"max_recoveries"`
 	MaxDistinctSkips int `json:"max_distinct_skips"`
+	UntilStory       int `json:"until_story,omitempty"`
+}
+
+// ProbeWatchSample is one watch poll. Progress follows progress_order (week
+// is 1-based); Controls are the four control bytes as read, before any re-flip.
+type ProbeWatchSample struct {
+	At       time.Time
+	Story    uint64
+	Mode     uint64
+	Controls []uint64
+	Progress []uint64
+}
+
+// ProbeWatchState carries the stall counter and the finale hold between polls.
+type ProbeWatchState struct {
+	Previous     []uint64
+	Repeated     int
+	ClearedSince time.Time
+}
+
+// ProbeWatchFinale is the campaign post-clear rule from lifecycle-actions.json.
+// On the post-clear prompt the game resets every controller to human. When the
+// run targets UntilStory, that state (Story, Mode, all controls 0) held for
+// HoldMS completes the run instead of being re-flipped.
+type ProbeWatchFinale struct {
+	UntilStory int    `json:"until_story"`
+	Story      uint64 `json:"story"`
+	Mode       uint64 `json:"mode"`
+	HoldMS     int    `json:"hold_ms"`
+}
+
+// ProbeWatchVerdict is the decision for one poll. Outcome is empty to keep
+// watching, else TARGET, FINALE or STALLED. Holding marks a finale-hold poll,
+// which neither counts toward a stall nor re-flips anyone.
+type ProbeWatchVerdict struct {
+	State   ProbeWatchState
+	Outcome string
+	Warning bool
+	Holding bool
+	Reflip  []int
 }
 
 type ProbeLifecycleRequest struct {
@@ -184,6 +226,7 @@ type ProbeLifecycleStep struct {
 	Warning                 bool                  `json:"warning,omitempty"`
 	Skips                   []string              `json:"reported_skips,omitempty"`
 	WatchOutcome            string                `json:"watch_outcome,omitempty"`
+	Reflips                 int                   `json:"reflips,omitempty"`
 	RecoveryAttempts        int                   `json:"recovery_attempts,omitempty"`
 	ExitedBeforeStop        bool                  `json:"exited_before_stop,omitempty"`
 	ScheduledIntervals      []int                 `json:"scheduled_intervals,omitempty"`

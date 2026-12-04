@@ -444,6 +444,26 @@
       "id": "p3-money",
       "opcode": 1,
       "address": 5686772
+    },
+    {
+      "id": "p0-control",
+      "opcode": 0,
+      "address": 5685185
+    },
+    {
+      "id": "p1-control",
+      "opcode": 0,
+      "address": 5685693
+    },
+    {
+      "id": "p2-control",
+      "opcode": 0,
+      "address": 5686201
+    },
+    {
+      "id": "p3-control",
+      "opcode": 0,
+      "address": 5686709
     }
   ],
   "progress_order": [
@@ -458,6 +478,12 @@
     "p3-square",
     "p3-money"
   ],
+  "campaign_finale": {
+    "until_story": 50,
+    "story": 49,
+    "mode": 640,
+    "hold_ms": 60000
+  },
   "saved_effect_vectors": {
     "pre-held-acquisition-v1": {
       "newgame": [

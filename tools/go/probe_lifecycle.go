@@ -260,8 +260,16 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if len(profile.Inputs) != 4 {
 		return report, fmt.Errorf("lifecycle requires iso/settings/bios/card input roles")
 	}
-	if policy := profile.Policy; policy != nil && (policy.PollMS < 1 || policy.PollMS > 1000 || policy.WarnRepeats < 1 || policy.TerminalRepeats < policy.WarnRepeats || policy.TerminalRepeats > 4096 || policy.MaxPolls < 1 || policy.MaxPolls > 4096 || policy.MaxRecoveries < 0 || policy.MaxRecoveries > 16 || policy.MaxDistinctSkips < 1 || policy.MaxDistinctSkips > 32) {
-		return report, fmt.Errorf("invalid explicit bounded Go lifecycle policy")
+	if policy := profile.Policy; policy != nil {
+		// A long watch is bounded by the frame-sampling run time; 4096 polls
+		// stays the floor so earlier short profiles keep their limits.
+		maxPolls := 4096
+		if profile.Frames != nil && policy.PollMS > 0 {
+			maxPolls = max(maxPolls, int(profile.Frames.MaxRunSeconds*1000/uint64(policy.PollMS)))
+		}
+		if policy.PollMS < 1 || policy.PollMS > 60000 || policy.WarnRepeats < 1 || policy.TerminalRepeats < policy.WarnRepeats || policy.TerminalRepeats > 4096 || policy.MaxPolls < 1 || policy.MaxPolls > maxPolls || policy.MaxRecoveries < 0 || policy.MaxRecoveries > 16 || policy.MaxDistinctSkips < 1 || policy.MaxDistinctSkips > 32 || policy.UntilStory < 0 || policy.UntilStory > 0xffff {
+			return report, fmt.Errorf("invalid explicit bounded Go lifecycle policy")
+		}
 	}
 	for _, role := range []string{"iso", "settings", "bios", "card"} {
 		if profile.Inputs[role].Path == "" {
@@ -351,6 +359,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		WatchSourceSHA256   string               `json:"watch_source_sha256"`
 		WatchReads          []ProbeMemoryRequest `json:"watch_reads"`
 		ProgressOrder       []string             `json:"progress_order"`
+		CampaignFinale      ProbeWatchFinale     `json:"campaign_finale"`
 	}
 	if err := json.Unmarshal(probeLifecycleActions, &table); err != nil {
 		return report, err
@@ -1958,9 +1967,6 @@ requests:
 						ordinaryAttempts = frameRun.Summary.Attempts
 					}
 				}
-				packet := []byte{10, 0, 0, 0, 4, 0, 0, 0, 0, 0}
-				binary.LittleEndian.PutUint32(packet[5:], address)
-				packet[9] = writeControl
 				if workTiming.expired(time.Now()) {
 					_ = connection.Close()
 					step.Reason = probeControllerCutoff
@@ -1969,18 +1975,13 @@ requests:
 				if effect == "restore-control" {
 					step.ControlWrites++
 				}
-				_, err = exchangeProbeFrame(connection, packet, 5)
-				if err != nil {
-					_ = connection.Close()
-					step.Reason = "named takeover acknowledgement unknown: " + err.Error()
-					break actions
-				}
-				readback := []byte{9, 0, 0, 0, 0, 0, 0, 0, 0}
-				binary.LittleEndian.PutUint32(readback[5:], address)
-				value, err := exchangeProbeFrame(connection, readback, 6)
+				err = writeProbeControl(connection, address, writeControl)
 				_ = connection.Close()
-				if err != nil || value[5] != writeControl {
-					step.Reason = "named takeover readback differs"
+				if err != nil {
+					step.Reason = "named takeover acknowledgement unknown: " + err.Error()
+					if errors.Is(err, errProbeControlReadback) {
+						step.Reason = "named takeover readback differs"
+					}
 					break actions
 				}
 				if effect == "restore-control" {
@@ -4093,7 +4094,7 @@ requests:
 					pollLimit = profile.Policy.MaxPolls
 					deadline = time.Now().Add(time.Duration(profile.Policy.PollMS*pollLimit+profile.ReadyTimeoutMS) * time.Millisecond)
 				}
-				var previousProgress []uint64
+				var watchState ProbeWatchState
 				verified := false
 				verifyStarted := time.Now()
 				launchStatusReady := false
@@ -4367,22 +4368,44 @@ requests:
 							}
 						}
 						step.ScheduledIntervals = slices.Clone(scheduledIntervals)
-						progress := []uint64{}
+						sample := ProbeWatchSample{At: readEnded, Story: values["story"], Mode: values["mode"]}
 						for _, id := range table.ProgressOrder {
 							value := values[id]
 							if id == "week" {
 								value++
 							}
-							progress = append(progress, value)
+							sample.Progress = append(sample.Progress, value)
 						}
-						if previousProgress != nil && reflect.DeepEqual(previousProgress, progress) {
-							step.Repeated++
-						} else {
-							step.Repeated = 0
+						for player := range 4 {
+							sample.Controls = append(sample.Controls, values[fmt.Sprintf("p%d-control", player)])
 						}
-						previousProgress = progress
-						if step.Repeated >= profile.Policy.WarnRepeats {
-							step.Warning = true
+						verdict := decideProbeWatch(watchState, sample, *profile.Policy, table.CampaignFinale)
+						watchState = verdict.State
+						step.Repeated = watchState.Repeated
+						step.Warning = step.Warning || verdict.Warning
+						if len(verdict.Reflip) > 0 {
+							connection, err := connectProbePINE(ProbeMemoryRuntime{Root: profile.Root, Provenance: "owned_go"}, *processes.Native, profile.Program.SHA256, time.Second)
+							if err != nil {
+								step.Reason = "re-flip PINE peer unavailable: " + err.Error()
+								break actions
+							}
+							_ = connection.SetDeadline(time.Now().Add(time.Second))
+							for _, player := range verdict.Reflip {
+								if err = writeProbeControl(connection, scenarioData.ControlBase+uint32(player)*scenarioData.Stride, 1); err != nil {
+									break
+								}
+							}
+							_ = connection.Close()
+							if err != nil {
+								step.Reason = "re-flip control write failed: " + err.Error()
+								break actions
+							}
+							step.Reflips += len(verdict.Reflip)
+						}
+						progressEvent, _ := json.Marshal(map[string]any{"event": "go-watch-progress", "event_id": len(journal.Events) + 1, "time": readEnded.UTC().Format(time.RFC3339Nano), "epoch": epoch, "story": sample.Story, "week": values["week"] + 1, "mode": fmt.Sprintf("0x%x", sample.Mode), "controls": sample.Controls, "progress": sample.Progress, "repeat": watchState.Repeated, "stall": verdict.Warning, "holding": verdict.Holding, "reflipped": verdict.Reflip, "outcome": verdict.Outcome})
+						if _, err := publishProbeEvent(profile.Root, &journal, progressEvent); err != nil {
+							step.Reason = err.Error()
+							break actions
 						}
 						skip := ""
 						switch {
@@ -4403,10 +4426,17 @@ requests:
 							skipReasons[skip] = true
 							step.Skips = append(step.Skips, skip)
 						}
-						if step.Repeated >= profile.Policy.TerminalRepeats {
+						switch verdict.Outcome {
+						case "STALLED":
 							step.WatchOutcome = "STALLED"
 							step.Reason = "progress stalled"
 							break actions
+						case "TARGET", "FINALE":
+							step.WatchOutcome = verdict.Outcome
+							verified = true
+						}
+						if verified {
+							break
 						}
 						if polls+1 == pollLimit {
 							step.WatchOutcome = "OBSERVED"
@@ -5275,6 +5305,78 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 	journal.Bytes, journal.Info = next, current
 	journal.Events = append(journal.Events, published)
 	return published, nil
+}
+
+// decideProbeWatch is the whole per-poll watch decision, kept free of I/O so a
+// recorded campaign trace can replay through it. It ports the campaign
+// driver's order: the finale hold first, then re-flip, stall count, target and
+// stall end. A target poll wins over a stall end on the same poll.
+//
+// Re-flip applies only with policy.UntilStory set: scenario watches hand a
+// player to the human on purpose and must never have that undone here.
+func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy ProbeLifecyclePolicy, finale ProbeWatchFinale) ProbeWatchVerdict {
+	allHuman := len(sample.Controls) > 0
+	for _, control := range sample.Controls {
+		allHuman = allHuman && control == 0
+	}
+	cleared := policy.UntilStory != 0 && policy.UntilStory == finale.UntilStory && sample.Story == finale.Story && sample.Mode == finale.Mode && allHuman
+	if cleared {
+		if state.ClearedSince.IsZero() {
+			state.ClearedSince = sample.At
+		}
+		verdict := ProbeWatchVerdict{State: state, Holding: true}
+		if sample.At.Sub(state.ClearedSince) >= time.Duration(finale.HoldMS)*time.Millisecond {
+			verdict.Outcome = "FINALE"
+		}
+		return verdict
+	}
+	state.ClearedSince = time.Time{}
+	var verdict ProbeWatchVerdict
+	if policy.UntilStory != 0 {
+		for player, control := range sample.Controls {
+			if control == 0 {
+				verdict.Reflip = append(verdict.Reflip, player)
+			}
+		}
+	}
+	if state.Previous != nil && slices.Equal(state.Previous, sample.Progress) {
+		state.Repeated++
+	} else {
+		state.Repeated = 0
+	}
+	state.Previous = slices.Clone(sample.Progress)
+	verdict.State = state
+	verdict.Warning = state.Repeated >= policy.WarnRepeats
+	switch {
+	case policy.UntilStory != 0 && sample.Story >= uint64(policy.UntilStory):
+		verdict.Outcome = "TARGET"
+	case state.Repeated >= policy.TerminalRepeats:
+		verdict.Outcome = "STALLED"
+	}
+	return verdict
+}
+
+// errProbeControlReadback marks a control write whose readback differs; any
+// other writeProbeControl error leaves the write acknowledgement unknown.
+var errProbeControlReadback = errors.New("control readback differs")
+
+// writeProbeControl writes one player's control byte over an admitted PINE
+// connection and reads the byte back. The caller owns the connection, the
+// status precondition and every refusal reason.
+func writeProbeControl(connection net.Conn, address uint32, value byte) error {
+	packet := []byte{10, 0, 0, 0, 4, 0, 0, 0, 0, 0}
+	binary.LittleEndian.PutUint32(packet[5:], address)
+	packet[9] = value
+	if _, err := exchangeProbeFrame(connection, packet, 5); err != nil {
+		return err
+	}
+	readback := []byte{9, 0, 0, 0, 0, 0, 0, 0, 0}
+	binary.LittleEndian.PutUint32(readback[5:], address)
+	reply, err := exchangeProbeFrame(connection, readback, 6)
+	if err != nil || reply[5] != value {
+		return errProbeControlReadback
+	}
+	return nil
 }
 
 // defaultProbeLifecycleDeadlines fills the controller's default deadlines and
