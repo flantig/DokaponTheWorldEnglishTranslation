@@ -3120,7 +3120,7 @@ func TestProbeLifecycle(t *testing.T) {
 		// genuinely hashed tiny fixture, without a product override or private ISO dependency.
 		originalFacts := bytes.Clone(probeObservationData)
 		originalFactsSHA := sha256.Sum256(originalFacts)
-		const currentISO = "83cb765a441a78db8678105bee21b3a435462b11999f061091420d1b9f710b22"
+		const currentISO = "dfb9ffa2105cd3ce1a87debb4e440e525dbfc777300099deadd5754005fc9e56"
 		if bytes.Count(originalFacts, []byte(currentISO)) != 5 {
 			t.Fatal("real source ISO authority differs")
 		}
@@ -3338,12 +3338,14 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Fatal("capacity test projection")
 		}
 		definition := projected.Rows["0x47e980"]
-		if definition.Capacity == nil || definition.Capacity.Stream.ZeroEnd != "0x204d9800" || definition.Capacity.ArtifactSHA256 != "d7f4eed144178eadc22988fec354f4793c2fd0541131c91360c131cd6cc70364" {
+		if definition.Capacity == nil || definition.Capacity.Stream.ZeroEnd != "0x204d9800" || definition.Capacity.ArtifactSHA256 != "715ee03a28e450f1e622f42754284918b282087b4eba93688985b620335ebe94" {
 			t.Fatal("real capacity authority differs")
 		}
 		definition.SourceISOSHA256 = capacityOracle.Synthetic.SHA
 		definition.Capacity.Stream.ZeroEnd = capacityOracle.Synthetic.ZeroEnd
 		definition.Capacity.ArtifactSHA256 = capacityOracle.Synthetic.SHA256
+		definition.Capacity.ArtifactUsed = int64(capacityOracle.Synthetic.Used)
+		definition.Capacity.ArtifactCursor = int64(capacityOracle.Synthetic.Cursor)
 		projected.Rows["0x47e980"] = definition
 		probeObservationData, _ = json.Marshal(projected)
 		for _, expected := range capacityOracle.Cases {
