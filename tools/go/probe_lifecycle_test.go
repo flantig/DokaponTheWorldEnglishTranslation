@@ -515,10 +515,14 @@ func TestProbeLifecycleChild(t *testing.T) {
 			}
 			t.Fatal(err)
 		}
-		_ = connection.SetDeadline(time.Now().Add(time.Second))
+		// The deadline is reset for each frame's read and reply. A single
+		// 1 s deadline for the whole connection expired on a busy machine
+		// while the controller kept the connection open, failing the reply.
+		const frameDeadline = 5 * time.Second
 		frameIndex := 0
 		var firstFrame []byte
 		for {
+			_ = connection.SetDeadline(time.Now().Add(frameDeadline))
 			header := make([]byte, 4)
 			if _, err := io.ReadFull(connection, header); err != nil {
 				if err != io.EOF {
@@ -2205,6 +2209,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					t.Errorf("unexpected read-only request%x", payload)
 				}
 			}
+			_ = connection.SetDeadline(time.Now().Add(frameDeadline))
 			if _, err := connection.Write(reply); err != nil {
 				t.Error(err)
 				break
