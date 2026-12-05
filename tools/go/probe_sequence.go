@@ -79,17 +79,28 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		if err != nil {
 			return report, err
 		}
-		// A campaign mixes pad backends per segment; a story sequence keeps one.
-		if !campaign && index > 0 && effectiveBackend != padBackend {
-			return report, fmt.Errorf("sequence pad backend differs")
+		distinct := profile.Session != "" && !sessions[profile.Session] && !roots[profile.Root]
+		if campaign {
+			// A campaign mixes pad backends per segment; checkProbeCampaignSpec
+			// has already bounded each segment's profile.
+			if !distinct {
+				return report, fmt.Errorf("campaign segment sessions and run roots must be distinct")
+			}
+		} else {
+			// A story sequence keeps one pad backend and runs the built-in
+			// recipes in order, each from initial to stop with its own seed.
+			if index > 0 && effectiveBackend != padBackend {
+				return report, fmt.Errorf("sequence pad backend differs")
+			}
+			recipe := profile.Scenario != nil && profile.Scenario.Recipe == recipes[index]
+			source := profile.SourceFormat == "go-owned-lifecycle-v1" && profile.Version == 1 && profile.Resume == nil && len(profile.Inputs) == 4
+			seeded := profile.Seed != nil && *profile.Seed == spec.Seed+uint64(index)
+			bounded := len(profile.Requests) >= 1 && len(profile.Requests) <= 32 && profile.Requests[0].Operation == "initial" && profile.Requests[len(profile.Requests)-1].Operation == "stop"
+			if !recipe || !source || !seeded || !distinct || !bounded {
+				return report, fmt.Errorf("sequence recipe/profile/session/request boundary differs")
+			}
 		}
 		padBackend = effectiveBackend
-		if campaign && (profile.Session == "" || sessions[profile.Session] || roots[profile.Root]) {
-			return report, fmt.Errorf("campaign segment sessions and run roots must be distinct")
-		}
-		if !campaign && (profile.Scenario == nil || profile.Scenario.Recipe != recipes[index] || profile.SourceFormat != "go-owned-lifecycle-v1" || profile.Version != 1 || profile.Resume != nil || profile.Seed == nil || *profile.Seed != spec.Seed+uint64(index) || profile.Session == "" || sessions[profile.Session] || roots[profile.Root] || len(profile.Inputs) != 4 || len(profile.Requests) < 1 || len(profile.Requests) > 32 || profile.Requests[0].Operation != "initial" || profile.Requests[len(profile.Requests)-1].Operation != "stop") {
-			return report, fmt.Errorf("sequence recipe/profile/session/request boundary differs")
-		}
 		// A campaign completes the saved resume and the private display at run
 		// time; the lifecycle validates those profiles when it starts them.
 		deferred := campaign && (profile.PadBackend == "private-x11" || len(profile.Requests) > 0 && profile.Requests[0].Operation == "resume")
@@ -98,11 +109,18 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 				return report, err
 			}
 		}
-		if !campaign && (!reflect.DeepEqual(profile.Flatpak, spec.Profiles[0].Flatpak) || !reflect.DeepEqual(profile.Windows, spec.Profiles[0].Windows) || profile.Program != spec.Profiles[0].Program || profile.Inputs["iso"] != spec.Profiles[0].Inputs["iso"] || profile.Inputs["settings"] != spec.Profiles[0].Inputs["settings"] || profile.Inputs["bios"] != spec.Profiles[0].Inputs["bios"]) {
-			return report, fmt.Errorf("sequence source/build/input lineage differs")
-		}
-		if !campaign && index > 0 && profile.Inputs["card"] != (RegistryInput{}) {
-			return report, fmt.Errorf("later sequence card must be an unclaimed carry placeholder")
+		if !campaign {
+			// Every story shares the first one's launch, build and inputs;
+			// only the first names a card, the others take the carry.
+			first := spec.Profiles[0]
+			sameLaunch := reflect.DeepEqual(profile.Flatpak, first.Flatpak) && reflect.DeepEqual(profile.Windows, first.Windows) && profile.Program == first.Program
+			sameInputs := profile.Inputs["iso"] == first.Inputs["iso"] && profile.Inputs["settings"] == first.Inputs["settings"] && profile.Inputs["bios"] == first.Inputs["bios"]
+			if !sameLaunch || !sameInputs {
+				return report, fmt.Errorf("sequence source/build/input lineage differs")
+			}
+			if index > 0 && profile.Inputs["card"] != (RegistryInput{}) {
+				return report, fmt.Errorf("later sequence card must be an unclaimed carry placeholder")
+			}
 		}
 		info, err := os.Lstat(profile.Root)
 		canonical, canonicalErr := filepath.EvalSymlinks(profile.Root)
