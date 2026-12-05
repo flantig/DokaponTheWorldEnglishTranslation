@@ -472,3 +472,19 @@ A campaign run declares its segment in the lifecycle profile: `"segment": {"id",
 A tagged run stamps every `events.jsonl` line, effect receipt and step (complete receipt and stdout report) with `segment` and `criteria`. The journal builds its per-event-kind tag bytes once, with `json.Marshal` of the tag values, and splices `,"segment":…,"criteria":…` before each event's closing brace; callers never supply the tags. An event kind missing from the map carries the segment kind's ids only; the criteria verdict fails closed on it. Untagged runs write the same bytes as before.
 
 `--probe-evidence` admits tags all or nothing: every event names the same segment, its kind is in the map for the recorded platform, and its sorted `criteria` equal the map's union for that segment and event kind. Record admission (`admitProbeRecords`) does not read the tags.
+
+### Segment checks and the criteria verdict
+
+`probe_segment_checks.go` holds the one set of segment checks the campaign scheduler and the verdict both call (`checkProbeSegment`, a switch on the segment kind). Each step is compared with the spec's `expect` entry for it (status and reason prefix; no `expect` means every step COMPLETED). An unexpected UNKNOWN, or a step that never ran, makes the segment UNKNOWN; any other mismatch makes it FAIL; FAIL beats UNKNOWN. A required UNKNOWN (B's stalled watches, C's exit watch) is expected and passes. Lifecycle B is the one exception the .05 packet sets: a watch that ends OBSERVED or a failed `load-saved` leaves B UNKNOWN, never FAIL.
+
+| Kind | Check |
+| --- | --- |
+| every lifecycle kind | `checkLifecycleCommon`: no controller error; Flatpak startup receipts on `-datapath <root>/profile` with the pinned program hash; every input role, the program and the pad layout equal their pins; sources unchanged; no residual process or socket; no work cutoff or overall deadline, and for `lifecycle-a/b/c/d` a limit of at most 400 s |
+| `lifecycle-a`, `-d`, `-b`, `-c` | the .05 packet Part 5 rows, with the Part 4 request order pinned |
+| `bundle-s0` | the Part 2 S0 recipe, no frame sampling, no recovery budget |
+| `bundle-s0b` | the bundle qualifier reports `QUALIFIED_SAVED_FACTS` and the next interval |
+| `story` | the story check moved unchanged from the sequence runner (`checkProbeStory`) |
+| `smoke`, `cohort`, `soak` | the .06 packet 5.1 and 5.2 rules and the port packet gate 4 rule 1 |
+| `rig` | at least 40 GiB free and no residual process |
+
+`--probe-criteria-verdict <root> [<root>]` reads one campaign root per platform: its `sequence.pending.json` (a `go-probe-sequence-v2` spec) and `campaign-index.jsonl`. It refuses when the spec pins another criteria map, an index output no longer matches its hash, the index names a segment the spec lacks, or a journal holds an event kind missing from the map. Otherwise it re-checks every segment from its pinned outputs, requires every journal line and step to carry the segment's tags (mis-tagged event ids are listed and fail the segment), and gives each criterion FAIL if a segment it takes evidence from failed, UNKNOWN if one did not run or ended UNKNOWN (or no segment on these roots serves it), and PASS otherwise. It lists each segment's completed recover steps.

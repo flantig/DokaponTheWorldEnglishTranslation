@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -133,4 +136,174 @@ func (journal *ProbeEventJournal) stamp(segment ProbeSegmentTag) error {
 	}
 	journal.Segment, journal.Criteria = &segment, ids
 	return nil
+}
+
+// verdictProbeCriteria is -probe-criteria-verdict over one campaign root per
+// platform. It refuses (fails closed) when a spec pins another criteria map,
+// an index output no longer matches its hash, an index line names a segment
+// the spec lacks, or a journal holds an event kind missing from the map.
+// Otherwise every segment is re-checked from its pinned outputs with the
+// same checkProbeSegment the scheduler used, every journal line and step
+// must carry its segment's tags, and each criterion is FAIL if a segment it
+// takes evidence from failed, UNKNOWN if one did not run or ended UNKNOWN (or
+// none exists on the given roots), and PASS otherwise.
+func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
+	verdict := ProbeCriteriaVerdict{Version: 1, CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), Roots: roots, Segments: []ProbeSegmentOutcome{}, Criteria: []ProbeCriterionOutcome{}, Limits: "Recorded campaign evidence only: the verdict re-checks pinned outputs and tags; it does not rerun any segment or observe live processes beyond the story check's exit confirmation."}
+	criteria, err := loadProbeCriteria()
+	if err != nil {
+		return verdict, err
+	}
+	if len(roots) < 1 || len(roots) > 2 {
+		return verdict, fmt.Errorf("criteria verdict takes one or two campaign roots")
+	}
+	pinned := func(input *RegistryInput) ([]byte, error) {
+		raw, err := readInput(input.Path, 64<<20)
+		if err != nil || int64(len(raw)) != input.Size || fmt.Sprintf("%x", sha256.Sum256(raw)) != input.SHA256 {
+			return nil, fmt.Errorf("campaign index output differs from its hash: %s", input.Path)
+		}
+		return raw, nil
+	}
+	segmentsOf := map[string][]ProbeSegmentOutcome{}
+	platforms := map[string]bool{}
+	for _, root := range roots {
+		raw, err := readInput(filepath.Join(root, "sequence.pending.json"), 4<<20)
+		if err != nil {
+			return verdict, err
+		}
+		var spec ProbeSequenceSpec
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&spec); err != nil {
+			return verdict, err
+		}
+		if err := checkProbeCampaignSpec(spec); err != nil {
+			return verdict, err
+		}
+		if spec.Root != root || platforms[spec.Platform] {
+			return verdict, fmt.Errorf("criteria verdict takes one campaign root per platform, named by its own spec")
+		}
+		platforms[spec.Platform] = true
+		indexRaw, err := readInput(filepath.Join(root, "campaign-index.jsonl"), 16<<20)
+		if err != nil && !os.IsNotExist(err) {
+			return verdict, err
+		}
+		entries := map[string]ProbeCampaignIndexEntry{}
+		for line := range bytes.SplitSeq(bytes.TrimSuffix(indexRaw, []byte{'\n'}), []byte{'\n'}) {
+			if len(line) == 0 {
+				continue
+			}
+			var entry ProbeCampaignIndexEntry
+			decoder := json.NewDecoder(bytes.NewReader(line))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&entry); err != nil {
+				return verdict, fmt.Errorf("campaign index line: %w", err)
+			}
+			if _, repeated := entries[entry.Segment.ID]; repeated || entry.Version != 1 || entry.Segment.Platform != spec.Platform {
+				return verdict, fmt.Errorf("campaign index repeats segment %s or names another platform", entry.Segment.ID)
+			}
+			entries[entry.Segment.ID] = entry
+		}
+		known := map[string]bool{}
+		for _, segment := range spec.Segments {
+			known[segment.ID] = true
+			tag := ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}
+			outcome := ProbeSegmentOutcome{Root: root, Segment: tag, Status: "UNKNOWN", Reasons: []string{"segment did not run"}}
+			entry, ran := entries[segment.ID]
+			if ran {
+				if entry.Segment != tag {
+					return verdict, fmt.Errorf("campaign index segment %s differs from the spec", segment.ID)
+				}
+				run := entry.Run
+				for _, output := range []struct {
+					input  *RegistryInput
+					target any
+				}{{entry.Profile, &run.Profile}, {entry.Report, &run.Report}, {entry.Fault, &run.Fault}, {entry.Qualifier, &run.Qualifier}} {
+					if output.input == nil {
+						continue
+					}
+					raw, err := pinned(output.input)
+					if err != nil {
+						return verdict, err
+					}
+					if err := json.Unmarshal(raw, output.target); err != nil {
+						return verdict, fmt.Errorf("campaign index output %s: %w", output.input.Path, err)
+					}
+				}
+				for index := range entry.Receipts {
+					if _, err := pinned(&entry.Receipts[index]); err != nil {
+						return verdict, err
+					}
+				}
+				checked := checkProbeSegment(segment, run)
+				outcome.Status, outcome.Reasons = checked.Status, checked.Reasons
+				want, _, _ := criteria.union(tag, "")
+				if run.Report != nil {
+					for _, step := range run.Report.Steps {
+						if step.Segment == nil || *step.Segment != tag || !slices.Equal(step.Criteria, want) {
+							outcome.Status = "FAIL"
+							outcome.Reasons = append(outcome.Reasons, "step "+step.Request.Nonce+" is not tagged with its segment")
+						}
+						if step.Request.Operation == "recover" && step.Status == "COMPLETED" {
+							outcome.Recoveries = append(outcome.Recoveries, step.Request.Nonce)
+						}
+					}
+				}
+				if entry.Journal != nil {
+					journal, err := pinned(entry.Journal)
+					if err != nil {
+						return verdict, err
+					}
+					for line := range bytes.SplitSeq(bytes.TrimSuffix(journal, []byte{'\n'}), []byte{'\n'}) {
+						var event struct {
+							Event    string           `json:"event"`
+							EventID  int              `json:"event_id"`
+							Segment  *ProbeSegmentTag `json:"segment"`
+							Criteria []string         `json:"criteria"`
+						}
+						if err := json.Unmarshal(line, &event); err != nil {
+							return verdict, fmt.Errorf("segment %s journal line: %w", segment.ID, err)
+						}
+						ids, mapped, _ := criteria.union(tag, event.Event)
+						if !mapped {
+							return verdict, fmt.Errorf("segment %s journal event kind %q is missing from the criteria map", segment.ID, event.Event)
+						}
+						if event.Segment == nil || *event.Segment != tag || !slices.Equal(ids, event.Criteria) {
+							outcome.FailingEvents = append(outcome.FailingEvents, event.EventID)
+						}
+					}
+					if len(outcome.FailingEvents) != 0 {
+						outcome.Status = "FAIL"
+						outcome.Reasons = append(outcome.Reasons, "journal events are not tagged with the segment's criteria")
+					}
+				}
+			}
+			verdict.Segments = append(verdict.Segments, outcome)
+			ids, _, _ := criteria.union(tag, "")
+			for _, id := range ids {
+				segmentsOf[id] = append(segmentsOf[id], outcome)
+			}
+		}
+		for id := range entries {
+			if !known[id] {
+				return verdict, fmt.Errorf("campaign index names segment %s, which the spec lacks", id)
+			}
+		}
+	}
+	for _, criterion := range criteria.Criteria {
+		outcome := ProbeCriterionOutcome{ID: criterion.ID, Status: "PASS", Segments: []string{}}
+		for _, segment := range segmentsOf[criterion.ID] {
+			outcome.Segments = append(outcome.Segments, segment.Segment.ID)
+			switch {
+			case segment.Status == "FAIL":
+				outcome.Status = "FAIL"
+			case segment.Status != "PASS" && outcome.Status == "PASS":
+				outcome.Status = "UNKNOWN"
+			}
+		}
+		if len(outcome.Segments) == 0 {
+			outcome.Status, outcome.Reason = "UNKNOWN", "no campaign segment on these roots gives evidence for it"
+		}
+		verdict.Criteria = append(verdict.Criteria, outcome)
+	}
+	return verdict, nil
 }

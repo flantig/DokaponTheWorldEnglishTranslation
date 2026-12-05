@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -158,61 +159,12 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		result, runErr := runProbeLifecycle(profileRaw, started)
 		row := ProbeSequenceRun{Recipe: recipes[index], Profile: profileOutput, InitialCardSHA256: carry.SHA256, Lifecycle: result}
 		report.Runs = append(report.Runs, row)
-		if runErr != nil || result.Status != "COMPLETED" || len(result.Steps) != len(profile.Requests) {
-			report.Reason = "source lifecycle failed or incomplete"
+		story, card, reason := checkProbeStory(profile, recipes[index], result, runErr)
+		if reason != "" {
+			report.Reason = reason
 			return report, nil
-		}
-		var story *ProbeLifecycleStep
-		for position := range result.Steps {
-			step := &result.Steps[position]
-			if step.Status != "COMPLETED" {
-				report.Reason = "sequence has a refused/unknown effect"
-				return report, nil
-			}
-			if step.Request.Operation == "finish" {
-				story = step
-			}
 		}
 		stop := result.Steps[len(result.Steps)-1]
-		if story == nil || story.Evidence == nil || story.Checkpoint == nil || story.Checkpoint.Status != "PASS" || stop.Request.Operation != "stop" || stop.CardAfter == "" || stop.Owned == nil {
-			report.Reason = "sequence lacks actual terminal/checkpoint/stopped-card evidence"
-			return report, nil
-		}
-		if _, err := observeProbeProcess(ProbeMemoryRuntime{}, stop.Owned.PID, stop.Owned, profile.Program.SHA256); !errors.Is(err, os.ErrProcessDone) {
-			report.Reason = "owned process exit is unconfirmed after stop"
-			return report, nil
-		}
-		evidenceRaw, err := readInput(story.Evidence.Path, 4<<20)
-		if err != nil || int64(len(evidenceRaw)) != story.Evidence.Size || fmt.Sprintf("%x", sha256.Sum256(evidenceRaw)) != story.Evidence.SHA256 {
-			report.Reason = "final story evidence hash differs"
-			return report, nil
-		}
-		var storyBundle ProbeEvidenceBundle
-		if json.Unmarshal(evidenceRaw, &storyBundle) != nil || storyBundle.Story == nil || storyBundle.Story.Phase != "complete" || storyBundle.Story.TerminalEventID < 1 || storyBundle.Story.Recipe != recipes[index] {
-			report.Reason = "sequence lacks final source story scope"
-			return report, nil
-		}
-		qualified, err := reportProbeEvidence(evidenceRaw)
-		if err != nil || qualified.Status != "PASS" || !reflect.DeepEqual(qualified, *story.Checkpoint) {
-			report.Reason = "final source report does not independently qualify"
-			return report, nil
-		}
-		cardPath := filepath.Join(profile.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2")
-		info, err := os.Lstat(cardPath)
-		if err != nil || !info.Mode().IsRegular() {
-			report.Reason = "postflush card unavailable"
-			return report, nil
-		}
-		_, links, _, authorityErr := probeFileAuthority(cardPath, info, probeLinkCount)
-		if authorityErr != nil || links != 1 {
-			report.Reason = "postflush card is aliased"
-			return report, nil
-		}
-		card, err := readInput(cardPath, 64<<20)
-		if err != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != stop.CardAfter {
-			report.Reason = "actual postflush card hash differs"
-			return report, nil
-		}
 		carryPath := filepath.Join(spec.Root, fmt.Sprintf("carry-%d.ps2", index+1))
 		carryPin, err = writeNewFile(carryPath, directory, bytes.NewReader(card), int64(len(card)), stop.CardAfter, 0400)
 		if err != nil {
@@ -248,4 +200,57 @@ func bindProbeSequenceOutput(root, written os.FileInfo, output RegistryInput) (R
 		return RegistryInput{}, fmt.Errorf("sequence output no longer names its published file")
 	}
 	return output, nil
+}
+
+// checkProbeCampaignSpec validates a go-probe-sequence-v2 spec before any
+// effect; the scheduler and the criteria verdict load specs only through it.
+// Segment ids are unique plain names, each kind is in the pinned criteria map
+// for the spec's platform, dependencies name earlier segments (so the graph
+// is acyclic by order), lifecycle kinds carry a profile under the campaign
+// root without a segment tag of their own (the scheduler stamps it), and an
+// expect list has one known status per request.
+func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
+	criteria, err := loadProbeCriteria()
+	if err != nil {
+		return err
+	}
+	if spec.Version != 2 || spec.SourceFormat != "go-probe-sequence-v2" || spec.Platform != "linux" && spec.Platform != "windows" || len(spec.Profiles) != 0 || len(spec.Segments) < 1 || len(spec.Segments) > 64 || !filepath.IsAbs(spec.Root) {
+		return fmt.Errorf("campaign spec requires version 2, a platform, an absolute root and 1 to 64 segments")
+	}
+	if spec.CriteriaSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)) {
+		return fmt.Errorf("campaign spec pins another criteria map")
+	}
+	seen := map[string]bool{}
+	for _, segment := range spec.Segments {
+		if _, _, err := criteria.union(ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}, ""); err != nil {
+			return err
+		}
+		if seen[segment.ID] {
+			return fmt.Errorf("campaign segment %s is repeated", segment.ID)
+		}
+		for _, dependency := range segment.DependsOn {
+			if !seen[dependency] {
+				return fmt.Errorf("campaign segment %s depends on %s, which is not an earlier segment", segment.ID, dependency)
+			}
+		}
+		seen[segment.ID] = true
+		offline := segment.Kind == "rig" || segment.Kind == "bundle-s0b"
+		profile := segment.Profile
+		switch {
+		case offline && (profile != nil || len(segment.Expect) != 0):
+			return fmt.Errorf("campaign segment %s runs no lifecycle and takes no profile or expect", segment.ID)
+		case offline:
+			continue
+		case profile == nil || profile.Segment != nil || !strings.HasPrefix(profile.Root, spec.Root+string(os.PathSeparator)):
+			return fmt.Errorf("campaign segment %s needs an untagged profile under the campaign root", segment.ID)
+		case len(segment.Expect) != 0 && len(segment.Expect) != len(profile.Requests):
+			return fmt.Errorf("campaign segment %s expects %d steps for %d requests", segment.ID, len(segment.Expect), len(profile.Requests))
+		}
+		for _, expect := range segment.Expect {
+			if !slices.Contains([]string{"COMPLETED", "REFUSED", "UNKNOWN"}, expect.Status) {
+				return fmt.Errorf("campaign segment %s expects unknown status %q", segment.ID, expect.Status)
+			}
+		}
+	}
+	return nil
 }

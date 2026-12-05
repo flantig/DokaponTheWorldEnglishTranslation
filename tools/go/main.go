@@ -43,6 +43,7 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeFaultPath := flags.String("probe-fault", "", "one pinned SIGKILL through a pidfd to the exact owned emulator of a running lifecycle session")
 	probeCardBefore := flags.String("probe-card-before", "", "read-only PS2 memory card image before a save; requires --probe-card-after")
 	probeCardAfter := flags.String("probe-card-after", "", "read-only PS2 memory card image after a save; reports both directory trees and their difference")
+	probeVerdictRoot := flags.String("probe-criteria-verdict", "", "read-only criteria verdict over a campaign root; a second root (the other platform) may follow as an argument")
 	snapshot := flags.String("snapshot", "", "artifact snapshot operation: create, list or restore")
 	snapshotDir := flags.String("snapshot-dir", "", "directory of immutable tagged snapshots")
 	tag := flags.String("tag", "", "unique snapshot tag")
@@ -72,6 +73,16 @@ func run(args []string, stdout io.Writer) (err error) {
 			}
 		}
 	}()
+	if *probeVerdictRoot != "" {
+		if flags.NFlag() != 1 || flags.NArg() > 1 {
+			return fmt.Errorf("probe criteria verdict takes one or two campaign roots; nothing is written")
+		}
+		report, err := verdictProbeCriteria(append([]string{*probeVerdictRoot}, flags.Args()...))
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(report)
+	}
 	if *probeCardBefore != "" || *probeCardAfter != "" {
 		if *probeCardBefore == "" || *probeCardAfter == "" || flags.NFlag() != 2 || flags.NArg() != 0 {
 			return fmt.Errorf("probe card directory takes exactly its before and after images; nothing is written")
