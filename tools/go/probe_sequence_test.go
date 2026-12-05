@@ -359,7 +359,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 		})
 	}
 	// The Windows rig (W-0) also needs its pinned preflight, the bundle's
-	// native test binary, and passing native and scale test runs.
+	// native test binary, and the scheduler's passing runs of it, as the
+	// testing package frames them for test2json (^V before each result).
 	binary := strings.Repeat("b", 64)
 	windowsRig := func() ProbeSegmentRun {
 		preflight := ProbePreflightReport{Platform: "windows", Status: "PASS"}
@@ -370,11 +371,27 @@ func TestProbeCampaignChecks(t *testing.T) {
 				preflight.Checks = append(preflight.Checks, ProbePreflightCheck{Name: name, Status: "PASS"})
 			}
 		}
-		tests := []byte{}
-		for _, name := range probeW0NativeTests {
-			tests = fmt.Appendf(tests, "{\"Action\":\"run\",\"Test\":%q}\n{\"Action\":\"pass\",\"Test\":%q}\n", name, name)
+		tests := ""
+		for _, name := range slices.Sorted(maps.Keys(probeW0NativeTests)) {
+			tests += "\x16=== RUN   " + name + "\n"
+			if name == "TestProbePreflight" {
+				tests += "    probe_preflight_test.go:24: " + probeW0BinaryLine + binary + "\n"
+			}
+			for subtest := range probeW0NativeTests[name] {
+				tests += fmt.Sprintf("\x16    --- PASS: %s/case_%d (0.00s)\n", name, subtest)
+			}
+			tests += "\x16--- PASS: " + name + " (0.01s)\n"
 		}
-		return ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Preflight: &preflight, NativeTests: tests, ScaleTest: []byte("{\"Action\":\"pass\",\"Test\":\"TestProbeCampaignScale\"}\n"), TestBinarySHA256: binary}
+		tests += "\x16PASS\n"
+		scale := "\x16=== RUN   TestProbeCampaignScale\n    probe_watch_test.go:824: frames=60000 end=story_target_reached\n\x16--- PASS: TestProbeCampaignScale (900.00s)\n\x16PASS\n"
+		return ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Preflight: &preflight, NativeTests: []byte(tests), ScaleTest: []byte(scale), TestBinarySHA256: binary}
+	}
+	// replace edits one stream in place.
+	replace := func(stream *[]byte, old, new string) {
+		if !strings.Contains(string(*stream), old) {
+			t.Fatalf("test stream lacks %q", old)
+		}
+		*stream = []byte(strings.Replace(string(*stream), old, new, 1))
 	}
 	for _, row := range []struct {
 		name, platform string
@@ -390,17 +407,36 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a failed preflight check is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			run.Preflight.Status, run.Preflight.Checks[8] = "FAIL", ProbePreflightCheck{Name: "on AC power", Status: "FAIL", Detail: "on battery"}
 		}, status: "FAIL", reason: `preflight check "on AC power" is FAIL: on battery`},
+		{name: "an owner item not left to the owner is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.Preflight.OwnerConfirm[0].Status = "PASS" }, status: "FAIL", reason: `owner_confirm item "PCSX2 reads the pad in the background" is PASS`},
 		{name: "a preflight without the ViGEm checks is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			run.Preflight.Checks = run.Preflight.Checks[:len(run.Preflight.Checks)-2]
 		}, status: "FAIL", reason: "the preflight lacks no real controller and no known consumer"},
 		{name: "another test binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.TestBinarySHA256 = strings.Repeat("c", 64) }, status: "FAIL", reason: "native test binary differs"},
-		{name: "a failed native test is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
-			run.NativeTests = append(run.NativeTests, "{\"Action\":\"fail\",\"Test\":\"TestWindowsPINEPeer\"}\n"...)
+		{name: "a run that does not name the pinned binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.NativeTests, binary, strings.Repeat("c", 64)) }, status: "FAIL", reason: "native tests: the run does not name the pinned test binary"},
+		{name: "a failed native test stays failed after a later pass", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			run.NativeTests = append([]byte("\x16--- FAIL: TestWindowsPINEPeer (0.00s)\n"), run.NativeTests...)
 		}, status: "FAIL", reason: `native tests: TestWindowsPINEPeer did not pass ("fail")`},
+		{name: "a required native test skipped at the top level is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "--- PASS: TestProbeVirtualPad ", "--- SKIP: TestProbeVirtualPad ")
+		}, status: "FAIL", reason: `native tests: TestProbeVirtualPad did not pass ("skip")`},
+		{name: "a skipped subtest is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "--- PASS: TestWindowsProcessObservation/case_1 ", "--- SKIP: TestWindowsProcessObservation/case_1 ")
+		}, status: "FAIL", reason: "native tests: TestWindowsProcessObservation skipped a subtest"},
+		{name: "too few passing subtests is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "\x16    --- PASS: TestProbeArtifactIncremental/case_6 (0.00s)\n", "")
+		}, status: "FAIL", reason: "native tests: TestProbeArtifactIncremental passed 6 subtests, 7 required"},
+		{name: "a test beyond the required ones is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "\x16PASS\n", "\x16--- PASS: TestProbeExtra (0.00s)\n\x16PASS\n")
+		}, status: "FAIL", reason: "native tests: TestProbeExtra ran, but only the required tests may"},
+		{name: "result lines without the framing mark do not count", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "\x16--- PASS: TestPlatformFiles ", "--- PASS: TestPlatformFiles ")
+		}, status: "FAIL", reason: `native tests: TestPlatformFiles did not pass ("")`},
+		{name: "a run that does not end in PASS is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.NativeTests, "\x16PASS\n", "\x16FAIL\n") }, status: "FAIL", reason: "native tests: the run did not end in PASS"},
 		{name: "a skipped scale test is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
-			run.ScaleTest = []byte("{\"Action\":\"skip\",\"Test\":\"TestProbeCampaignScale\"}\n")
+			replace(&run.ScaleTest, "--- PASS: TestProbeCampaignScale", "--- SKIP: TestProbeCampaignScale")
 		}, status: "FAIL", reason: `scale test: TestProbeCampaignScale did not pass ("skip")`},
-		{name: "a Windows rig without its test runs is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.NativeTests, run.ScaleTest = nil, nil }, status: "UNKNOWN", reason: "no native tests run pinned (w0-tests.json)"},
+		{name: "a shorter scale run is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.ScaleTest, "frames=60000 ", "frames=600 ") }, status: "FAIL", reason: "scale test: the run did not log frames=60000"},
+		{name: "a Windows rig without its test runs is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.NativeTests, run.ScaleTest = nil, nil }, status: "UNKNOWN", reason: "the rig pinned no native tests run"},
 	} {
 		if row.change != nil {
 			row.change(&row.run)

@@ -302,26 +302,37 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 	return verdict
 }
 
-// probeW0NativeTests are the native Windows tests the W-0 test binary run
-// must pass (plan 3.2): no-replace rename (TestProbeRecords), change time
-// (TestProbeArtifactIncremental), the DACL checks and the capture
-// restriction (TestPlatformFiles), the pad transport and its refusals,
-// process observation and the PINE peer, and the preflight item list.
-var probeW0NativeTests = []string{"TestProbeRecords", "TestProbeArtifactIncremental", "TestPlatformFiles", "TestProbeLocalPadTransport", "TestProbeVirtualPad", "TestWindowsProcessObservation", "TestWindowsPINEPeer", "TestProbePreflight"}
+// probeW0NativeTests maps each native Windows test the W-0 run must pass to
+// the fewest subtests that must pass within it (plan 3.2): no-replace rename
+// (TestProbeRecords), change time (TestProbeArtifactIncremental), the DACL
+// checks and the capture restriction (TestPlatformFiles), the pad transport
+// and its refusals, process observation and the PINE peer, and the
+// preflight item list. The counts are the t.Run calls each test makes on
+// Windows, so a test that quietly stops running its subtests fails.
+var probeW0NativeTests = map[string]int{"TestProbeRecords": 1, "TestProbeArtifactIncremental": 7, "TestPlatformFiles": 0, "TestProbeLocalPadTransport": 0, "TestProbeVirtualPad": 0, "TestWindowsProcessObservation": 3, "TestWindowsPINEPeer": 0, "TestProbePreflight": 0}
+
+// probeW0BinaryLine starts the line TestProbePreflight logs with the sha256
+// of the test binary it runs in, so the native run names its own binary.
+const probeW0BinaryLine = "test binary sha256="
+
+// probeScaleFramesLine is the frame count TestProbeCampaignScale logs.
+var probeScaleFramesLine = regexp.MustCompile(`frames=([0-9]+) `)
 
 // checkProbeWindowsRig is the Windows rig (W-0) rule beyond disk and
 // residue: the pinned preflight PASSed on Windows with every item of
 // probePreflightWindowsChecks and probePreflightViGEmChecks (the Windows
 // campaign drives the ViGEm pad), each check PASS and each owner_confirm item
 // listed in the reasons for the W-0 record; the native test binary is the
-// one the segment pins; every probeW0NativeTests test passed and none
-// failed; and the gate 2 scale test passed, which it does only within its
-// bounds. Missing evidence is UNKNOWN, contrary evidence FAIL.
+// one the segment pins. The scheduler ran that binary itself (-test.v=
+// test2json, observeProbeWindowsRig), and each run must end in PASS, run
+// only its required tests, pass each one with its subtests and skip none.
+// The native run must name the pinned binary (probeW0BinaryLine), and the
+// gate 2 scale test must have run the full probeSoakFrameCap frames. Missing
+// evidence is UNKNOWN, contrary evidence FAIL.
 func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
-	switch preflight := run.Preflight; {
-	case preflight == nil:
+	if preflight := run.Preflight; preflight == nil {
 		verdict.add("UNKNOWN", "the Windows rig left no preflight report")
-	default:
+	} else {
 		if preflight.Platform != "windows" || preflight.Status != "PASS" {
 			verdict.add("FAIL", fmt.Sprintf("the preflight is %s on %s, not PASS on windows", preflight.Status, preflight.Platform))
 		}
@@ -350,43 +361,91 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 		verdict.add("FAIL", "the native test binary differs from the bundle pin")
 	}
 	for _, stream := range []struct {
-		name, file string
-		raw        []byte
-		required   []string
-	}{{"native tests", "w0-tests.json", run.NativeTests, probeW0NativeTests}, {"scale test", "w0-scale.json", run.ScaleTest, []string{"TestProbeCampaignScale"}}} {
+		name     string
+		raw      []byte
+		required map[string]int
+	}{{"native tests", run.NativeTests, probeW0NativeTests}, {"scale test", run.ScaleTest, map[string]int{"TestProbeCampaignScale": 0}}} {
 		if len(stream.raw) == 0 {
-			verdict.add("UNKNOWN", "no "+stream.name+" run pinned ("+stream.file+")")
+			verdict.add("UNKNOWN", "the rig pinned no "+stream.name+" run")
 			continue
 		}
-		outcomes := probeTestOutcomes(stream.raw)
-		for _, name := range stream.required {
-			if outcomes[name] != "pass" {
-				verdict.add("FAIL", fmt.Sprintf("%s: %s did not pass (%q)", stream.name, name, outcomes[name]))
+		outcomes, passed := probeTestOutcomes(stream.raw)
+		if !passed {
+			verdict.add("FAIL", stream.name+": the run did not end in PASS")
+		}
+		for _, name := range slices.Sorted(maps.Keys(stream.required)) {
+			switch outcome := outcomes[name]; {
+			case outcome.Result != "pass":
+				verdict.add("FAIL", fmt.Sprintf("%s: %s did not pass (%q)", stream.name, name, outcome.Result))
+			case outcome.Skipped:
+				verdict.add("FAIL", fmt.Sprintf("%s: %s skipped a subtest", stream.name, name))
+			case outcome.Passed < stream.required[name]:
+				verdict.add("FAIL", fmt.Sprintf("%s: %s passed %d subtests, %d required", stream.name, name, outcome.Passed, stream.required[name]))
 			}
 		}
 		for _, name := range slices.Sorted(maps.Keys(outcomes)) {
-			if outcomes[name] == "fail" && !slices.Contains(stream.required, name) {
-				verdict.add("FAIL", fmt.Sprintf("%s: %s failed", stream.name, name))
+			if _, required := stream.required[name]; !required {
+				verdict.add("FAIL", fmt.Sprintf("%s: %s ran, but only the required tests may", stream.name, name))
 			}
+		}
+	}
+	if len(run.NativeTests) != 0 && (spec.TestBinary == nil || !bytes.Contains(run.NativeTests, []byte(probeW0BinaryLine+spec.TestBinary.SHA256))) {
+		verdict.add("FAIL", "native tests: the run does not name the pinned test binary")
+	}
+	if len(run.ScaleTest) != 0 {
+		frames := probeScaleFramesLine.FindSubmatch(run.ScaleTest)
+		if frames == nil || string(frames[1]) != strconv.Itoa(probeSoakFrameCap) {
+			verdict.add("FAIL", fmt.Sprintf("scale test: the run did not log frames=%d", probeSoakFrameCap))
 		}
 	}
 }
 
-// probeTestOutcomes reads a go test -json stream and returns the last
-// action (pass, fail or skip) of each top-level test. Subtests and output
-// lines are ignored; a top-level test passes only when its subtests did.
-func probeTestOutcomes(stream []byte) map[string]string {
-	outcomes := map[string]string{}
-	for _, line := range bytes.Split(stream, []byte("\n")) {
-		var event struct{ Action, Test string }
-		if json.Unmarshal(line, &event) != nil || event.Test == "" || strings.Contains(event.Test, "/") {
+// probeTestOutcome is one top-level test in a test binary run: its result
+// (pass, fail or skip; a fail is never overwritten), how many of its
+// subtests passed, and whether it or any subtest skipped.
+type probeTestOutcome struct {
+	Result  string
+	Passed  int
+	Skipped bool
+}
+
+// probeTestResultLine is a framed test result line, after its indentation.
+var probeTestResultLine = regexp.MustCompile(`^--- (PASS|FAIL|SKIP): (\S+) \(`)
+
+// probeTestOutcomes reads the output of a test binary run with
+// -test.v=test2json. Only framed lines count: the testing package starts
+// them with ^V (0x16), so test output cannot pose as a result. It returns
+// each top-level test's outcome and whether the run ended in PASS.
+func probeTestOutcomes(stream []byte) (map[string]probeTestOutcome, bool) {
+	outcomes := map[string]probeTestOutcome{}
+	passed := false
+	for _, line := range strings.Split(string(stream), "\n") {
+		framed, ok := strings.CutPrefix(strings.TrimSuffix(line, "\r"), "\x16")
+		if !ok {
 			continue
 		}
-		if event.Action == "pass" || event.Action == "fail" || event.Action == "skip" {
-			outcomes[event.Test] = event.Action
+		text := strings.TrimLeft(framed, " ")
+		if text == "PASS" || text == "FAIL" {
+			passed = text == "PASS"
+			continue
 		}
+		match := probeTestResultLine.FindStringSubmatch(text)
+		if match == nil {
+			continue
+		}
+		name, _, subtest := strings.Cut(match[2], "/")
+		result := strings.ToLower(match[1])
+		outcome := outcomes[name]
+		outcome.Skipped = outcome.Skipped || result == "skip"
+		switch {
+		case subtest && result == "pass":
+			outcome.Passed++
+		case !subtest && outcome.Result != "fail":
+			outcome.Result = result
+		}
+		outcomes[name] = outcome
 	}
-	return outcomes
+	return outcomes, passed
 }
 
 // checkLifecycleCommon is the .05 Part 5 "All" row, applied to every

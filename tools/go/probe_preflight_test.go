@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"os"
 	"runtime"
 	"slices"
 	"testing"
@@ -11,6 +13,17 @@ import (
 // shared run root checks and the overall status rule. The residue check
 // reads the real machine, so its outcome is not asserted.
 func TestProbePreflight(t *testing.T) {
+	// The Windows rig (W-0) requires this line in its native test run: it
+	// names the binary that actually ran, read by that binary itself.
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%s%x", probeW0BinaryLine, sha256.Sum256(program))
 	for _, raw := range []string{`not json`, `{"root":"relative"}`} {
 		if _, err := preflightProbeRig([]byte(raw)); err == nil {
 			t.Fatal("preflight admitted", raw)

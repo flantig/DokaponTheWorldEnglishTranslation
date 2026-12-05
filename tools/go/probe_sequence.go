@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"debug/pe"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -904,11 +905,15 @@ func assembleProbeBundle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, direc
 
 // observeProbeWindowsRig gathers the Windows rig's (W-0) evidence into the
 // index entry and its run: the preflight of the first later segment's
-// profile (published as <id>.preflight.json), the owner's go test -json runs
-// in the campaign root (w0-tests.json, w0-scale.json), pinned as they are,
-// and the hash of the native test binary the segment pins. It judges
-// nothing; checkProbeSegment does. A missing item is an error, so the rig
-// fails and the machine halts.
+// profile (published as <id>.preflight.json), then the runs of the native
+// test binary the segment pins. The binary must match its pin and be a PE
+// file; the scheduler runs it itself, from its own folder (the bundle ships
+// the fixtures the tests read in testdata/ beside it), with -test.v=test2json
+// and a fixed environment: the native tests (probeW0NativeTests) and then
+// the gate 2 scale test at probeSoakFrameCap frames. Each output is
+// published as it is (<id>.native-tests.txt, <id>.scale-test.txt). It
+// judges nothing; checkProbeSegment does. A missing item is an error, so the
+// rig fails and the machine halts.
 func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.File, root os.FileInfo, entry *ProbeCampaignIndexEntry) error {
 	segment, run := spec.Segments[position], &entry.Run
 	var profile *ProbeLifecycleProfile
@@ -932,25 +937,57 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 		return err
 	}
 	entry.Preflight, run.Preflight = &pin, &preflight
+	binary := *segment.TestBinary
+	info, err := os.Stat(binary.Path)
+	if err == nil {
+		run.TestBinarySHA256, _, err = hashProbeFile(binary.Path, 0, info)
+	}
+	if err != nil {
+		return fmt.Errorf("native test binary: %w", err)
+	}
+	if run.TestBinarySHA256 != binary.SHA256 || info.Size() != binary.Size {
+		return fmt.Errorf("native test binary %s differs from its pin", binary.Path)
+	}
+	executable, err := pe.Open(binary.Path)
+	if err != nil {
+		return fmt.Errorf("native test binary is not a PE file: %w", err)
+	}
+	executable.Close()
+	// The tests see only the variables Windows needs to run a program and
+	// find its temporary folder, never the controller's own settings.
+	environment := []string{}
+	for _, name := range []string{"SystemRoot", "SystemDrive", "windir", "PATH", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA"} {
+		if value, set := os.LookupEnv(name); set {
+			environment = append(environment, name+"="+value)
+		}
+	}
+	native := slices.Sorted(maps.Keys(probeW0NativeTests))
 	for _, output := range []struct {
 		name   string
 		input  **RegistryInput
 		stream *[]byte
-	}{{"w0-tests.json", &entry.NativeTests, &run.NativeTests}, {"w0-scale.json", &entry.ScaleTest, &run.ScaleTest}} {
-		path := filepath.Join(spec.Root, output.name)
-		stream, err := readInput(path, 64<<20)
-		if err != nil {
-			return fmt.Errorf("the owner's %s is missing: %w", output.name, err)
+		args   []string
+		env    []string
+	}{
+		{segment.ID + ".native-tests.txt", &entry.NativeTests, &run.NativeTests, []string{"-test.run", "^(" + strings.Join(native, "|") + ")$", "-test.timeout", "30m"}, nil},
+		// The scale test's full gate: the soak cap, not the injection mode.
+		{segment.ID + ".scale-test.txt", &entry.ScaleTest, &run.ScaleTest, []string{"-test.run", "^TestProbeCampaignScale$", "-test.timeout", "0"}, []string{"DOKAPON_CAMPAIGN_SCALE_FRAMES=" + strconv.Itoa(probeSoakFrameCap)}},
+	} {
+		command := exec.Command(binary.Path, append([]string{"-test.v=test2json", "-test.count", "1"}, output.args...)...)
+		command.Dir, command.Env = filepath.Dir(binary.Path), slices.Concat(environment, output.env)
+		var stream bytes.Buffer
+		command.Stdout, command.Stderr = &stream, &stream
+		// A failing test exits nonzero; the stream says which. Only a run
+		// that could not start or finish is an error here.
+		var exit *exec.ExitError
+		if err := command.Run(); err != nil && !errors.As(err, &exit) {
+			return fmt.Errorf("native test binary run: %w", err)
 		}
-		*output.input = &RegistryInput{Path: path, Size: int64(len(stream)), SHA256: fmt.Sprintf("%x", sha256.Sum256(stream))}
-		*output.stream = stream
-	}
-	info, err := os.Stat(segment.TestBinary.Path)
-	if err != nil {
-		return fmt.Errorf("native test binary: %w", err)
-	}
-	if run.TestBinarySHA256, _, err = hashProbeFile(segment.TestBinary.Path, 0, info); err != nil {
-		return fmt.Errorf("native test binary: %w", err)
+		pin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, output.name), stream.Bytes())
+		if err != nil {
+			return err
+		}
+		*output.input, *output.stream = &pin, stream.Bytes()
 	}
 	return nil
 }

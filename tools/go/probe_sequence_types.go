@@ -80,8 +80,8 @@ type ProbeSegmentRun struct {
 	Fault         *ProbeFaultReport      `json:"-"`
 	Qualifier     *ProbeEvidenceReport   `json:"-"`
 	Preflight     *ProbePreflightReport  `json:"-"`
-	NativeTests   []byte                 `json:"-"` // go test -json stream
-	ScaleTest     []byte                 `json:"-"` // go test -json stream
+	NativeTests   []byte                 `json:"-"` // -test.v=test2json output
+	ScaleTest     []byte                 `json:"-"` // -test.v=test2json output
 	SourcesBefore map[string]string      `json:"sources_before,omitempty"`
 	SourcesAfter  map[string]string      `json:"sources_after,omitempty"`
 	Residual      []string               `json:"residual"`
@@ -127,8 +127,9 @@ type ProbeCampaignIndexEntry struct {
 	Fault      *RegistryInput      `json:"fault,omitempty"`
 	Qualifier  *RegistryInput      `json:"qualifier,omitempty"`
 	// Preflight, NativeTests and ScaleTest are the Windows rig's (W-0)
-	// preflight report and the owner's go test -json runs of the native
-	// tests and the gate 2 scale test (w0-tests.json, w0-scale.json).
+	// preflight report and the outputs of the scheduler's own runs of the
+	// pinned native test binary: the native tests and the gate 2 scale test
+	// (<id>.native-tests.txt, <id>.scale-test.txt).
 	Preflight   *RegistryInput `json:"preflight,omitempty"`
 	NativeTests *RegistryInput `json:"native_tests,omitempty"`
 	ScaleTest   *RegistryInput `json:"scale_test,omitempty"`
