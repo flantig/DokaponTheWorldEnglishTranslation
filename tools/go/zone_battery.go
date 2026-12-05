@@ -146,7 +146,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32) (ZoneBatteryZone, er
 		}
 	}
 	// (c) lui chains completing inside the zone.
-	var chains probeLUIChains
+	var chains luiChains
 	for i, word := range image.words {
 		if target, _, ok := chains.step(uint64(image.vma(i)), word, word>>26, word>>21&31, word>>16&31); ok && target >= z0 && target < z1 {
 			zone.ChainRefs = append(zone.ChainRefs, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(i)), Target: fmt.Sprintf("0x%x", target)})
@@ -232,10 +232,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32) []ZoneBatteryStride {
 			if op := pair >> 26; op != 0x09 && op != 0x0d || pair>>21&31 != rt || pair>>16&31 != rt {
 				continue
 			}
-			base := (word&0xffff)<<16 + uint32(int32(int16(pair)))
-			if pair>>26 == 0x0d {
-				base = (word&0xffff)<<16 | pair&0xffff
-			}
+			base := luiAddress(word&0xffff, pair>>26, pair)
 			if base < reachLo || base >= reachHi {
 				continue
 			}

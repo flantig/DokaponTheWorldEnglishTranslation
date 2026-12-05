@@ -188,7 +188,7 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 					// inputs make it undefined. Roles alone prove neither values nor128-bit ABI.
 					switch {
 					case (fn == 0 || fn == 2 || fn == 3) && rs == 0:
-						// SRL and SRA have word-value restrictions and never proves an origin copy, even at sa0.
+						// SRL and SRA have word-value restrictions and never prove an origin copy, even at sa0; only SLL by 0 copies.
 						if fn == 0 && sa == 0 {
 							row.transfer = &instructionTransfer{kind: "copy", source: rt, destination: rd}
 						}

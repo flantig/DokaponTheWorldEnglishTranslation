@@ -990,7 +990,7 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 			}
 		}
 		// shortcut: preserve the historical candidate heuristic; replace with proven dataflow before using matches as patch authority.
-		var highs probeLUIChains
+		var highs luiChains
 		for at := start; at+4 <= end; at += 4 {
 			var word, op, rs, rt uint32
 			if flowSpec != nil {
@@ -1496,21 +1496,30 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 	return report, nil
 }
 
-// probeLUIChains follows lui-built upper halves into a later addiu or ori
-// that reads the same register: the historical candidate heuristic shared
-// by the reference report and the zone battery. A pending half lives 64
-// words and dies when another word writes its register. J-type and REGIMM
-// words have no destination in bits 20..16, so they never kill one, and a
-// half set by the current word is not aged in the same step.
-type probeLUIChains [32]struct {
+// luiChains, a shared MIPS helper, follows lui-built upper halves into a
+// later addiu or ori that reads the same register: the historical candidate
+// heuristic shared by the reference report and the zone battery. A pending
+// half lives 64 words and dies when another word writes its register.
+// J-type and REGIMM words have no destination in bits 20..16, so they never
+// kill one, and a half set by the current word is not aged in the same step.
+type luiChains [32]struct {
 	high      uint32
 	vma       uint64
 	remaining int
 }
 
+// luiAddress is the address an addiu (sign-extended) or ori (zero-extended)
+// with immediate imm builds on the upper half high set by a lui.
+func luiAddress(high, op, imm uint32) uint32 {
+	if op == 0x0d {
+		return high<<16 | imm&0xffff
+	}
+	return high<<16 + uint32(int32(int16(imm)))
+}
+
 // step feeds the word at vma and returns the address an addiu or ori
 // completed, with the VMA of its lui.
-func (chains *probeLUIChains) step(vma uint64, word, op, rs, rt uint32) (target uint32, luiVMA uint64, built bool) {
+func (chains *luiChains) step(vma uint64, word, op, rs, rt uint32) (target uint32, luiVMA uint64, built bool) {
 	imm := word & 0xffff
 	fresh := uint32(32)
 	switch op {
@@ -1521,10 +1530,7 @@ func (chains *probeLUIChains) step(vma uint64, word, op, rs, rt uint32) (target 
 		base := chains[rs]
 		chains[rs].remaining = 0
 		if base.remaining > 0 {
-			target, luiVMA, built = base.high<<16+uint32(int32(int16(imm))), base.vma, true
-			if op == 0x0d {
-				target = base.high<<16 | imm
-			}
+			target, luiVMA, built = luiAddress(base.high, op, imm), base.vma, true
 			chains[rt].high, chains[rt].vma, chains[rt].remaining = base.high, base.vma, 64
 			fresh = rt
 		}

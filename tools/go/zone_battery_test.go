@@ -167,7 +167,7 @@ func TestZoneBattery(t *testing.T) {
 		// stream blob, so the targets are now sentinel addresses past the
 		// segment; the sites and the instruction shapes are unchanged.
 		built := map[uint32]uint32{}
-		var chains probeLUIChains
+		var chains luiChains
 		for i, word := range image.words {
 			if target, _, ok := chains.step(uint64(image.vma(i)), word, word>>26, word>>21&31, word>>16&31); ok {
 				built[image.vma(i)] = target
