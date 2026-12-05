@@ -566,6 +566,18 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			spec.Segments = append(spec.Segments, ProbeSegmentSpec{ID: segment.id, Kind: "soak", Profile: &profile, DependsOn: segment.dependsOn})
 		}
 		raw, _ := json.Marshal(spec)
+		// A fresh campaign refuses a segment root that is not empty (a reused
+		// rehearsal root), before anything is written.
+		stray := filepath.Join(root, "L-SOAK4", "1-initial.complete.json")
+		if err := os.WriteFile(stray, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := runProbeSequence(raw); err == nil || !strings.Contains(err.Error(), "must exist and be empty on a fresh campaign") {
+			t.Fatal("a fresh campaign took a used segment root:", err)
+		}
+		if err := os.Remove(stray); err != nil {
+			t.Fatal(err)
+		}
 		report, err := runProbeSequence(raw)
 		statuses := map[string]string{}
 		reasons := map[string][]string{}

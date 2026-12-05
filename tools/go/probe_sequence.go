@@ -71,6 +71,11 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	sessions := map[string]bool{}
 	roots := map[string]bool{}
 	padBackend := ""
+	// A fresh campaign (no index yet) starts every lifecycle segment on an
+	// empty root the owner made, so a reused rehearsal root cannot replay
+	// its receipts as a continuation.
+	_, indexErr := os.Lstat(filepath.Join(spec.Root, "campaign-index.jsonl"))
+	fresh := campaign && os.IsNotExist(indexErr)
 	for index, profile := range profiles {
 		effectiveBackend, err := probePadBackend(profile.PadBackend)
 		if err != nil {
@@ -82,6 +87,9 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 			// has already bounded each segment's profile.
 			if !distinct {
 				return report, fmt.Errorf("campaign segment sessions and run roots must be distinct")
+			}
+			if files, err := os.ReadDir(profile.Root); fresh && (err != nil || len(files) != 0) {
+				return report, fmt.Errorf("campaign run root %s must exist and be empty on a fresh campaign", profile.Root)
 			}
 		} else {
 			// A story sequence keeps one pad backend and runs the built-in

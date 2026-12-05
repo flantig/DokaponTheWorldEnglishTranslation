@@ -565,6 +565,7 @@ Spec load refuses, before any effect:
 - a story that depends on a story but names its own card (its card is the carry, so it must leave the card empty);
 - stories out of the built-in order: `first-create` from a named card, then `new-game-overwrite` carrying from it, then `alternate-slots` carrying from that;
 - a private-x11 pad without a `display` entry (or with a server of its own), a lease below the kind's minimum (S0 4 h, A/B/C/D 1 h), a display reused after its teardown, or segments sharing a display that declare it differently.
+- on a fresh campaign (no `campaign-index.jsonl` yet), a lifecycle segment root that does not exist or is not empty. The owner makes each root by hand, private and empty, so a reused rehearsal root cannot replay its receipts as a continuation.
 
 Segments run in order on the locked root. A segment whose dependency did not PASS is skipped and recorded UNKNOWN (`blocked`); independent segments continue. Each lifecycle segment runs from its completed run-time profile (`<id>.profile.json`: the segment tag, a story card carried from the story it depends on, the S0b resume and seed, the private display), and writes `<id>.stdout.json`.
 
