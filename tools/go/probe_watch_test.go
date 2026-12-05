@@ -480,13 +480,22 @@ func TestProbeEndReason(t *testing.T) {
 	}
 }
 
+// probeCampaignPeakRSSKB is gate 2's controller peak RSS bound (VmHWM, kB)
+// for a 60,000-frame, 30 h run. It is an acceptance limit, not a controller
+// input, so it is not in examples/probe-campaign/profile.json (which the
+// controller decodes strictly). Owner decision 2026-12-05: 300 MB, up from
+// 200 MB. B3 tracks every retained file (about 1 KB of live heap each) and
+// Go's collector keeps headroom on top; measured 77 MB at 6,000 frames and
+// 256 MB at 60,000, with no heap left in use after the run (not a leak).
+const probeCampaignPeakRSSKB = 300 << 10
+
 // TestProbeCampaignScale is gate 2 for long frame runs and is env gated.
 //
 // DOKAPON_CAMPAIGN_SCALE_FRAMES=N runs one sampled offline campaign until the
 // retained-frame cap N ends sampling (capture waits only 1 ms, so the frame
 // gaps are controller overhead). It checks that the median gap of the last
 // 1,000 frames is within 10 % of the first 1,000 and both are under 150 ms,
-// that the process RSS high-water stays under 200 MB, that no artifact audit
+// that the process RSS high-water stays under probeCampaignPeakRSSKB, that no artifact audit
 // took 2 s, that forced audits stay within frames/200 + 4, and that the
 // journal projected per frame to the campaign profile's retained-frame cap
 // (plus 30 h of health events) stays under its journal limit.
@@ -622,7 +631,7 @@ func TestProbeCampaignScale(t *testing.T) {
 		// Forced audits come from new part folders (one per 200 frames) and epoch
 		// changes, not from each capture's own snapshot and part-folder churn.
 		forcedBound := len(times)/200 + 4
-		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= 200<<10 || health.Longest >= 2000 || health.Forced > forcedBound || projected > journalLimit {
+		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= probeCampaignPeakRSSKB || health.Longest >= 2000 || health.Forced > forcedBound || projected > journalLimit {
 			t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s, longest audit %d ms, forced audits %d (bound %d), journal %.0f B projected", early, late, highWater, health.Longest, health.Forced, forcedBound, projected)
 		}
 		return
