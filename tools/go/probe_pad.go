@@ -47,6 +47,9 @@ func (effect *ProbeX11Effect) admit(ack []byte, captureID string, spec ProbeX11S
 	return nil
 }
 
+// probePadLinuxOnly is the refusal of the Linux pad services elsewhere.
+const probePadLinuxOnly = "the owned event-sink, uinput and private X11 pad services require Linux"
+
 // probePadConn is one framed owned pad request on any transport: Write the
 // command, CloseWrite to submit it, then Read the one-line reply to EOF.
 // *net.UnixConn is the Linux form.

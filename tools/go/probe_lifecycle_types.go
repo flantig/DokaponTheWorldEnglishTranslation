@@ -93,10 +93,12 @@ type ProbeFlatpakLaunch struct {
 // ProbeWindowsLaunch declares a native Windows PCSX2 run, exclusive with
 // Flatpak. The program is started directly; WindowClass is the pinned Qt class
 // of its main window, which STOP asks to close. One emulator runs per machine,
-// so there is no PINE slot: the stock port is used.
+// so there is no PINE slot: the stock port is used. ViGEmClient pins the
+// client DLL the vigem-x360 pad loads.
 type ProbeWindowsLaunch struct {
 	WindowClass    string                   `json:"window_class"`
 	BIOSCompanions map[string]RegistryInput `json:"bios_companions,omitempty"`
+	ViGEmClient    *RegistryInput           `json:"vigem_client,omitempty"`
 }
 
 // nativePCSX2 reports whether the profile runs a real PCSX2 (the Linux
@@ -351,6 +353,8 @@ type ProbeLifecycleEffect struct {
 }
 
 type ProbePadSpec struct {
+	// ViGEmClient is the pinned client DLL of the vigem-x360 backend.
+	ViGEmClient         RegistryInput
 	DeviceParent        *os.File
 	Published           *ProbeArtifactClaim
 	MaxEventBytes       int64

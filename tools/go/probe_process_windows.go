@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -196,12 +197,21 @@ func startProbeProcess(state *ProbeLifecycleProcesses, flatpak bool) error {
 	return state.Command.Start()
 }
 
-// stopProbeProcess passively awaits the originally launched process after
-// validating its identity. The operator owns the orderly application close, so
-// Windows accepts only the STOP request (SIGTERM) and never sends a signal.
-func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time, _ func() error) (exitedBefore, signaled bool, observations []string, result error) {
+// stopProbeProcess ends the originally launched process after validating its
+// identity. STOP (SIGTERM is the only accepted request) asks first: WM_CLOSE
+// goes to the one visible, unowned top-level window of the owned PID whose
+// class is runtime.WindowClass, with the PID checked again just before the
+// post; signaled reports that the post succeeded. No such window, or several,
+// is recorded in observations and skips the request. Up to the terminate
+// slice before deadline the process may exit on its own; otherwise preForce
+// (when set) runs and its error refuses with nothing ended, then the held
+// handle is terminated (os.Process.Kill) and waited on until deadline. The
+// caller learns of the forced end only through preForce, so signaled keeps
+// its Linux meaning. Access denied from a Kill racing the exit still counts
+// as the forced end once the wait proves the exit.
+func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, build string, signal syscall.Signal, deadline time.Time, preForce func() error) (exitedBefore, signaled bool, observations []string, result error) {
 	if signal != syscall.SIGTERM {
-		return false, false, nil, fmt.Errorf("Windows never signals the owned emulator")
+		return false, false, nil, fmt.Errorf("Windows ends the owned emulator only for STOP")
 	}
 	if runtime.Process == nil || runtime.Process.Pid != identity.PID {
 		return false, false, nil, fmt.Errorf("Windows exit observation requires the actual launched process handle")
@@ -212,23 +222,115 @@ func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, b
 		}
 		return false, false, nil, err
 	}
-	err := runtime.Process.WithHandle(func(raw uintptr) {
+	mains, why := findProbeMainWindows(identity.PID, runtime.WindowClass)
+	if len(mains) == 1 {
+		signaled, why = postProbeClose(mains[0], identity.PID)
+	}
+	if why != "" {
+		observations = append(observations, why)
+	}
+	slice := min(time.Second, time.Until(deadline)/4)
+	exited, err := waitProbeHandle(runtime.Process, deadline.Add(-slice))
+	if err != nil || exited {
+		return false, signaled, observations, err
+	}
+	if preForce != nil {
+		if err := preForce(); err != nil {
+			return false, signaled, observations, fmt.Errorf("Windows forced end refused: %w", err)
+		}
+	}
+	killErr := runtime.Process.Kill()
+	exited, err = waitProbeHandle(runtime.Process, deadline)
+	switch {
+	case err != nil:
+		return false, signaled, observations, err
+	case !exited:
+		return false, signaled, observations, errors.Join(fmt.Errorf("%w after the forced end", errProbeExitUnconfirmed), killErr)
+	}
+	return false, signaled, observations, nil
+}
+
+// waitProbeHandle waits on the held process handle until deadline and
+// reports whether the process exited.
+func waitProbeHandle(process *os.Process, deadline time.Time) (exited bool, result error) {
+	err := process.WithHandle(func(raw uintptr) {
 		remainingMS := max(0, min(time.Until(deadline).Milliseconds(), int64(0xfffffffe)))
 		status, waitErr := windows.WaitForSingleObject(windows.Handle(raw), uint32(remainingMS))
 		switch {
 		case waitErr != nil:
 			result = fmt.Errorf("Windows owned handle wait failed: %w", waitErr)
-		case status == uint32(windows.WAIT_TIMEOUT):
-			result = errors.New("operator must close the owned Windows emulator normally before STOP can complete")
-		case status != windows.WAIT_OBJECT_0:
+		case status == windows.WAIT_OBJECT_0:
+			exited = true
+		case status != uint32(windows.WAIT_TIMEOUT):
 			result = fmt.Errorf("Windows owned handle returned unexpected wait state %d", status)
 		}
 	})
-	return false, false, nil, errors.Join(result, err)
+	return exited, errors.Join(result, err)
 }
 
-// reapProbeLauncher waits/disposes only a terminated direct child. No numeric
-// signal or forced exit is used when native graceful shutdown is unresolved.
+var (
+	probeUser32      = windows.NewLazySystemDLL("user32.dll")
+	probeGetWindow   = probeUser32.NewProc("GetWindow")
+	probePostMessage = probeUser32.NewProc("PostMessageW")
+	// One callback serves every enumeration; Windows limits their number.
+	probeWindowSearch struct {
+		sync.Mutex
+		pid   uint32
+		class string
+		found []windows.HWND
+	}
+	probeWindowCallback = windows.NewCallback(func(hwnd windows.HWND, _ uintptr) uintptr {
+		var pid uint32
+		if _, err := windows.GetWindowThreadProcessId(hwnd, &pid); err != nil || pid != probeWindowSearch.pid || !windows.IsWindowVisible(hwnd) {
+			return 1
+		}
+		const gwOwner = 4
+		if owner, _, _ := probeGetWindow.Call(uintptr(hwnd), gwOwner); owner != 0 {
+			return 1
+		}
+		class := make([]uint16, 256)
+		if count, err := windows.GetClassName(hwnd, &class[0], int32(len(class))); err == nil && windows.UTF16ToString(class[:count]) == probeWindowSearch.class {
+			probeWindowSearch.found = append(probeWindowSearch.found, hwnd)
+		}
+		return 1
+	})
+)
+
+// findProbeMainWindows lists the visible, unowned top-level windows of pid
+// with exactly the pinned class, and says why none or several do not count.
+func findProbeMainWindows(pid int, class string) ([]windows.HWND, string) {
+	if class == "" {
+		return nil, "no pinned main-window class; WM_CLOSE skipped"
+	}
+	probeWindowSearch.Lock()
+	defer probeWindowSearch.Unlock()
+	probeWindowSearch.pid, probeWindowSearch.class, probeWindowSearch.found = uint32(pid), class, nil
+	if err := windows.EnumWindows(probeWindowCallback, nil); err != nil {
+		return nil, fmt.Sprintf("window enumeration failed (%v); WM_CLOSE skipped", err)
+	}
+	found := slices.Clone(probeWindowSearch.found)
+	if len(found) != 1 {
+		return nil, fmt.Sprintf("%d main windows of class %s; WM_CLOSE skipped", len(found), class)
+	}
+	return found, ""
+}
+
+// postProbeClose posts WM_CLOSE after checking the window still belongs to
+// pid; it reports whether the post succeeded and why not.
+func postProbeClose(hwnd windows.HWND, pid int) (bool, string) {
+	var owner uint32
+	if _, err := windows.GetWindowThreadProcessId(hwnd, &owner); err != nil || owner != uint32(pid) {
+		return false, "main window changed owner; WM_CLOSE skipped"
+	}
+	const wmClose = 0x0010
+	if posted, _, err := probePostMessage.Call(uintptr(hwnd), wmClose, 0, 0); posted == 0 {
+		return false, fmt.Sprintf("WM_CLOSE post failed: %v", err)
+	}
+	return true, ""
+}
+
+// reapProbeLauncher waits/disposes only a terminated direct child; it never
+// ends one itself (stopProbeProcess owns the close and any forced end).
 func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error {
 	if state.Command == nil || state.LauncherReaped {
 		return nil
@@ -258,7 +360,7 @@ func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error
 	return nil
 }
 
-// faultProbeNative needs a Linux pidfd; Windows never signals the emulator.
+// faultProbeNative needs a Linux pidfd; Windows ends the emulator only for STOP.
 func faultProbeNative(raw []byte) (ProbeFaultReport, error) {
 	return ProbeFaultReport{}, fmt.Errorf("the abnormal-exit fault requires Linux pidfd signaling")
 }

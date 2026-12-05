@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package main
 
@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const probePadUnavailable = "the owned event-sink, uinput and private X11 pad services require Linux"
+const probePadUnavailable = probePadLinuxOnly
 
 // Report both startup and completion so lifecycle cleanup can finish normally.
 func serveProbePad(_ context.Context, spec ProbePadSpec, ready chan<- error, done chan<- error, removed *ProbeArtifactClaim) {

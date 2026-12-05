@@ -44,6 +44,8 @@ type ProbeMemoryRuntime struct {
 
 	// The launcher supplies this handle directly for the first owned observation.
 	Process *os.Process `json:"-"`
+	// WindowClass is the pinned main-window class Windows STOP asks to close.
+	WindowClass string `json:"-"`
 }
 
 type ProbeMemoryObservation struct {

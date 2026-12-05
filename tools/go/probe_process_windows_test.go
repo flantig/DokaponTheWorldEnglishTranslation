@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -94,8 +95,12 @@ func TestWindowsProcessObservation(t *testing.T) {
 		if err != nil || !reflect.DeepEqual(fresh, owned) {
 			t.Fatalf("creation/image/argv recheck: %+v, %v", fresh, err)
 		}
-		if exited, _, _, err := stopProbeProcess(runtime, owned, build, syscall.SIGTERM, time.Now().Add(25*time.Millisecond), nil); exited || err == nil || err.Error() != "operator must close the owned Windows emulator normally before STOP can complete" {
-			t.Fatal("live child retirement requires operator close", exited, err)
+		// The console child has no main window: STOP skips WM_CLOSE, and a
+		// refused forced end leaves it running for the next subtest.
+		refused := errors.New("test keeps the child")
+		exited, signaled, observations, err := stopProbeProcess(ProbeMemoryRuntime{Process: runtime.Process, WindowClass: "Qt6110QWindowIcon"}, owned, build, syscall.SIGTERM, time.Now().Add(25*time.Millisecond), func() error { return refused })
+		if exited || signaled || !errors.Is(err, refused) || len(observations) != 1 || !strings.Contains(observations[0], "0 main windows") {
+			t.Fatal("windowless child STOP", exited, signaled, observations, err)
 		}
 	})
 	t.Run("qualified exit and child disposal", func(t *testing.T) {

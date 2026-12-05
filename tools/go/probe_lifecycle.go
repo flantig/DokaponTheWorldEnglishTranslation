@@ -75,6 +75,9 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 	if len(profile.ProgramArgs) > 16 {
 		return launchProgram, args, nativeArgs, fmt.Errorf("program argument prefix exceeds bounded contract")
 	}
+	if profile.PadBackend == "vigem-x360" && (profile.Windows == nil || profile.Windows.ViGEmClient == nil || !filepath.IsAbs(profile.Windows.ViGEmClient.Path) || profile.Windows.ViGEmClient.Size < 1 || profile.Windows.ViGEmClient.Size > 16<<20 || len(profile.Windows.ViGEmClient.SHA256) != 64) {
+		return launchProgram, args, nativeArgs, fmt.Errorf("the vigem-x360 pad requires the windows launch block and its pinned client DLL")
+	}
 	// The Windows block runs the program directly, like the fixture path, and
 	// is verified only by the Windows binary.
 	switch native := profile.Windows; {
@@ -215,10 +218,15 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		if !probeX11Available {
 			return report, fmt.Errorf("private X11 input requires Linux and -tags nativex11 with the XCB SDK")
 		}
+	case "vigem-x360":
 	default:
 		return report, fmt.Errorf("unsupported owned pad backend")
 	}
-	if probePadUnavailable != "" {
+	// The owned pad services are Linux only; ViGEm is the Windows pad.
+	switch {
+	case padBackend == "vigem-x360" && runtime.GOOS != "windows":
+		return report, fmt.Errorf("the vigem-x360 pad backend requires Windows")
+	case padBackend != "vigem-x360" && probePadUnavailable != "":
 		return report, errors.New(probePadUnavailable)
 	}
 	// A campaign segment tags the journal before anything is launched or written.
@@ -325,6 +333,11 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	// nativePCSX2 gates everything a real PCSX2 needs on either platform; the
 	// Flatpak-only launcher, portal and process-query steps keep profile.Flatpak.
 	biosCompanions, pineSlot, nativePCSX2 := profile.nativePCSX2()
+	// STOP on Windows asks the pinned main window to close before any forced end.
+	stopRuntime := ProbeMemoryRuntime{Root: profile.Root}
+	if profile.Windows != nil {
+		stopRuntime.WindowClass = profile.Windows.WindowClass
+	}
 	if native := profile.Flatpak; native != nil {
 		project, err := filepath.EvalSymlinks(native.ProjectRoot)
 		if err != nil || project != native.ProjectRoot {
@@ -3613,7 +3626,7 @@ requests:
 					break actions
 				}
 				required := map[string]string{"Folders.Bios": "bios", "Folders.Snapshots": "snaps", "Folders.Savestates": "sstates", "Folders.MemoryCards": "memcards", "Folders.Logs": "logs", "Folders.Cheats": "cheats", "Folders.Patches": "patches", "Folders.UserResources": "resources", "Folders.Cache": "cache", "Folders.Textures": "textures", "Folders.InputProfiles": "inputprofiles", "Folders.Videos": "videos", "Folders.DebuggerLayouts": "debuggerlayouts", "Folders.DebuggerSettings": "debuggersettings", "Filenames.BIOS": filepath.Base(profile.Inputs["bios"].Path), "MemoryCards.Slot1_Enable": "true", "MemoryCards.Slot1_Filename": "probe-slot1.ps2", "MemoryCards.Slot2_Enable": "false", "Hotkeys.ResetVM": "SDL-0/RightStick", "Hotkeys.TogglePause": "SDL-0/LeftStick"}
-				if padBackend == "uinput" {
+				if padBackend == "uinput" || padBackend == "vigem-x360" {
 					var layout ProbePadLayout
 					if err := json.Unmarshal(probePadLayout, &layout); err != nil {
 						step.Reason = err.Error()
@@ -3703,7 +3716,7 @@ requests:
 					}
 				}
 				for key, value := range values {
-					if padBackend == "uinput" || padBackend == "private-x11" {
+					if padBackend == "uinput" || padBackend == "private-x11" || padBackend == "vigem-x360" {
 						folded := strings.ToLower(key)
 						_, canonical := required[key]
 						if !canonical && value != "" && (strings.HasPrefix(folded, "pad") || strings.HasPrefix(folded, "hotkeys.") || strings.HasPrefix(folded, "inputsources.") && value != "false" || strings.Contains(strings.ToLower(value), "sdl-") || padBackend == "private-x11" && strings.Contains(strings.ToLower(value), "keyboard/")) {
@@ -3804,7 +3817,13 @@ requests:
 				}
 			case "pad":
 				if artifactBudget != nil {
-					for _, name := range []string{"pad-events.bin", "pad.sock"} {
+					// The ViGEm pad has no socket and no event file; it publishes only
+					// pad-device.json.
+					padFiles := []string{"pad-events.bin", "pad.sock"}
+					if padBackend == "vigem-x360" {
+						padFiles = nil
+					}
+					for _, name := range padFiles {
 						path := filepath.Join(profile.Root, name)
 						artifactBudget.NativeFiles[path] = nil
 						extent := uint64(0)
@@ -3820,6 +3839,9 @@ requests:
 				padSpec := ProbePadSpec{Root: profile.Root, Backend: padBackend, PrivateX11: profile.PrivateX11, Native: &privateNative, BuildSHA256: profile.Program.SHA256, CleanupMS: min(profile.StopTimeoutMS, 1000)}
 				if allowWarmReset {
 					padSpec.WarmKeyboardBinding = table.WarmKeyboardBinding
+				}
+				if padBackend == "vigem-x360" {
+					padSpec.ViGEmClient = *profile.Windows.ViGEmClient
 				}
 				if artifactBudget != nil {
 					claim := ProbeArtifactClaim{ID: "artifact:" + filepath.Join(profile.Root, "pad-device.json"), Path: filepath.Join(profile.Root, "pad-device.json"), Class: probeArtifactNormal, MaxFinalBytes: 4 << 20}
@@ -4827,7 +4849,7 @@ requests:
 				if !padStarted {
 					retirement = &retiredPad
 				}
-				step.ExitedBeforeStop, err = terminateProbeProcesses(&processes, ProbeMemoryRuntime{Root: profile.Root}, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
+				step.ExitedBeforeStop, err = terminateProbeProcesses(&processes, stopRuntime, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
 				if err != nil {
 					if frameRun == nil || request.Operation != "stop" || !processes.NativeExited || !processes.LauncherReaped || len(processes.Unqualified) != 0 {
 						step.Reason = err.Error()
@@ -4868,6 +4890,20 @@ requests:
 					break actions
 				}
 				step.CardAfter = post
+				// A forced end may cut a card write short, so its flush is
+				// known only when the card still holds the last stable bytes:
+				// the previous postflush, or in the first epoch the verified
+				// private copy of the source card.
+				if processes.ForcedEnd {
+					baseline := lastSafeCardSHA
+					if baseline == "" {
+						baseline = profile.Inputs["card"].SHA256
+					}
+					if post != baseline {
+						step.Status, step.Reason = "UNKNOWN", "forced end leaves the postflush card unknown"
+						break actions
+					}
+				}
 				if createdCardBefore != "" {
 					pin := profile.Inputs["card"]
 					source, err := readInput(pin.Path, 64<<20)
@@ -5187,7 +5223,7 @@ requests:
 	}
 	if !processes.Launched && retirement != nil && retirement.ExpectedInfo != nil || processes.BootstrapPending || frameRun != nil && (frameRun.Summary.Failure != "" || timing.WorkExpired) && (processes.Command != nil || processes.Native != nil || len(processes.Candidates) != 0) {
 		processes.ArtifactClass = probeArtifactFinalizer
-		_, cleanupErr := terminateProbeProcesses(&processes, ProbeMemoryRuntime{Root: profile.Root}, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
+		_, cleanupErr := terminateProbeProcesses(&processes, stopRuntime, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
 		runErr = errors.Join(runErr, cleanupErr)
 		report.Status = "INCOMPLETE"
 	}
@@ -5200,7 +5236,7 @@ requests:
 		// rather than turn an already reported artifact refusal into a lost report.
 		if retiredPad.ExpectedInfo != nil && (!processes.Launched || processes.NativeExited && processes.LauncherReaped && len(processes.Unqualified) == 0) {
 			processes.ArtifactClass = probeArtifactFinalizer
-			_, cleanupErr := terminateProbeProcesses(&processes, ProbeMemoryRuntime{Root: profile.Root}, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, &retiredPad)
+			_, cleanupErr := terminateProbeProcesses(&processes, stopRuntime, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, &retiredPad)
 			if processes.Launched && cleanupErr != nil {
 				// Exit/reap are already proven. A missing artifact release blocks only the new timing receipt.
 				report.TimingReceiptError = "final pad artifact retirement: " + cleanupErr.Error()

@@ -56,7 +56,7 @@ func parseProbeSettings(settings []byte, padBackend string, flatpak bool) (value
 		if flatpak && folded == "ui.settingsversion" && (name != "UI.SettingsVersion" || nativeKeys[folded]) {
 			return nil, -1, "", fmt.Errorf("private settings version is ambiguous")
 		}
-		if !found || duplicate || (padBackend == "uinput" || padBackend == "private-x11") && nativeKeys[folded] {
+		if !found || duplicate || (padBackend == "uinput" || padBackend == "private-x11" || padBackend == "vigem-x360") && nativeKeys[folded] {
 			return nil, -1, "", fmt.Errorf("settings template is not normalized")
 		}
 		nativeKeys[folded] = true

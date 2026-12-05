@@ -40,6 +40,9 @@ type ProbeLifecycleProcesses struct {
 	BootstrapPending bool
 	PeerSocket       os.FileInfo
 	Exits            []ProbeExitStatus
+	// ForcedEnd records that Windows STOP terminated the owned emulator in
+	// this epoch, which leaves its last card write unproven.
+	ForcedEnd bool
 }
 
 // probeExitedError is the stale-identity error for an owned process seen as a
@@ -111,7 +114,15 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 			continue
 		}
 		seen[key] = true
-		exited, _, observations, err := stopProbeProcess(runtime, identity, build, syscall.SIGTERM, deadline, nil)
+		// Only a Windows STOP can end the emulator by force; it says so first.
+		var preForce func() error
+		if identity.Windows != nil {
+			preForce = func() error {
+				state.ForcedEnd = true
+				return nil
+			}
+		}
+		exited, _, observations, err := stopProbeProcess(runtime, identity, build, syscall.SIGTERM, deadline, preForce)
 		exitedBeforeStop = exitedBeforeStop || exited
 		observationErrors = append(observationErrors, observations...)
 		if err != nil {
@@ -145,7 +156,11 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 			state.PeerSocket = nil
 		}
 	}
-	detail, _ := json.Marshal(map[string]any{"native_exited": state.NativeExited, "launcher_reaped": state.LauncherReaped, "remaining_owned": state.Candidates, "unqualified": state.Unqualified, "post_signal_observation_errors": observationErrors, "error": fmt.Sprint(result)})
+	facts := map[string]any{"native_exited": state.NativeExited, "launcher_reaped": state.LauncherReaped, "remaining_owned": state.Candidates, "unqualified": state.Unqualified, "post_signal_observation_errors": observationErrors, "error": fmt.Sprint(result)}
+	if state.ForcedEnd {
+		facts["forced_end"] = true
+	}
+	detail, _ := json.Marshal(facts)
 	if state.Budget != nil && state.NativeExited && state.LauncherReaped {
 		peer := filepath.Join(runtime.Root, "peer.sock")
 		if _, granted := state.Budget.NativeFiles[peer]; granted {
