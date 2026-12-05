@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // admit validates one logical-capture ACK against already admitted immutable
@@ -40,4 +45,72 @@ func (effect *ProbeX11Effect) admit(ack []byte, captureID string, spec ProbeX11S
 	}
 	*effect = decoded
 	return nil
+}
+
+// probePadConn is one framed owned pad request on any transport: Write the
+// command, CloseWrite to submit it, then Read the one-line reply to EOF.
+// *net.UnixConn is the Linux form.
+type probePadConn interface {
+	io.ReadWriteCloser
+	CloseWrite() error
+	SetDeadline(time.Time) error
+}
+
+// probePadCommand is one parsed owned pad request.
+type probePadCommand struct {
+	op        string // tap, releaseall or quit
+	names     []string
+	duration  time.Duration
+	captureID string
+}
+
+// parseProbePadCommand applies the owned pad grammar shared by every pad
+// service: "tap NAMES SECONDS" (NAMES joined by +, 0.01 to 1 s; private-x11
+// adds a GUIDE capture ID), "releaseall" (every held name, sorted) and
+// "quit". A read error, a payload over 256 bytes, unknown or repeated names
+// refuse; quit is honoured even after a read error, as the services always
+// have.
+func parseProbePadCommand(command []byte, readErr error, layout ProbePadLayout, backend string, held map[string]bool) (probePadCommand, bool) {
+	fields := strings.Fields(string(command))
+	parsed := probePadCommand{names: []string{}}
+	valid := readErr == nil && len(command) <= 256
+	switch {
+	case (len(fields) == 3 || backend == "private-x11" && len(fields) == 4) && fields[0] == "tap":
+		parsed.op = "tap"
+		if len(fields) == 4 {
+			parsed.captureID = fields[3]
+			valid = valid && fields[1] == "GUIDE" && regexp.MustCompile(probeCaptureIDPattern).MatchString(parsed.captureID)
+		}
+		parsed.names = strings.Split(strings.ToUpper(fields[1]), "+")
+		seconds, err := strconv.ParseFloat(fields[2], 64)
+		if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0.01 || seconds > 1 {
+			valid = false
+		} else {
+			parsed.duration = time.Duration(seconds * float64(time.Second))
+		}
+	case len(fields) == 1 && fields[0] == "releaseall":
+		parsed.op = "releaseall"
+		for name := range held {
+			parsed.names = append(parsed.names, name)
+		}
+		slices.Sort(parsed.names)
+	case len(fields) == 1 && fields[0] == "quit":
+		return probePadCommand{op: "quit", names: []string{}}, true
+	default:
+		valid = false
+	}
+	seen := map[string]bool{}
+	for _, name := range parsed.names {
+		if _, ok := layout.Buttons[name]; !ok || seen[name] {
+			valid = false
+		}
+		if backend == "private-x11" && layout.Buttons[name].KeyboardBinding == "" {
+			valid = false
+		}
+		seen[name] = true
+	}
+	if backend == "private-x11" && len(fields) >= 3 {
+		valid = valid && len(parsed.names) == 1 && (parsed.names[0] != "GUIDE" || parsed.captureID != "")
+	}
+	return parsed, valid
 }

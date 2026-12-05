@@ -10,14 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -276,48 +273,13 @@ service:
 		}
 		_ = client.SetDeadline(time.Now().Add(time.Second))
 		command, readErr := io.ReadAll(io.LimitReader(client, 257))
-		fields := strings.Fields(string(command))
 		reply := "ok\n"
-		names := []string{}
-		duration := time.Duration(0)
-		valid := readErr == nil && len(command) <= 256
-		captureID := ""
-		if (len(fields) == 3 || spec.Backend == "private-x11" && len(fields) == 4) && fields[0] == "tap" {
-			if len(fields) == 4 {
-				captureID = fields[3]
-				valid = valid && fields[1] == "GUIDE" && regexp.MustCompile(probeCaptureIDPattern).MatchString(captureID)
-			}
-			names = strings.Split(strings.ToUpper(fields[1]), "+")
-			seconds, err := strconv.ParseFloat(fields[2], 64)
-			if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0.01 || seconds > 1 {
-				valid = false
-			} else {
-				duration = time.Duration(seconds * float64(time.Second))
-			}
-		} else if len(fields) == 1 && fields[0] == "releaseall" {
-			for name := range held {
-				names = append(names, name)
-			}
-			slices.Sort(names)
-		} else if len(fields) == 1 && fields[0] == "quit" {
+		parsed, valid := parseProbePadCommand(command, readErr, layout, spec.Backend, held)
+		names, duration, captureID := parsed.names, parsed.duration, parsed.captureID
+		if parsed.op == "quit" {
 			_, _ = io.WriteString(client, reply)
 			_ = client.Close()
 			break
-		} else {
-			valid = false
-		}
-		seen := map[string]bool{}
-		for _, name := range names {
-			if _, ok := layout.Buttons[name]; !ok || seen[name] {
-				valid = false
-			}
-			if spec.Backend == "private-x11" && layout.Buttons[name].KeyboardBinding == "" {
-				valid = false
-			}
-			seen[name] = true
-		}
-		if spec.Backend == "private-x11" && len(fields) >= 3 {
-			valid = valid && len(names) == 1 && (names[0] != "GUIDE" || captureID != "")
 		}
 		if !valid {
 			_, _ = io.WriteString(client, "err invalid owned pad command\n")
@@ -490,4 +452,14 @@ service:
 		}
 	}
 	done <- result
+}
+
+// dialProbePad connects to the owned pad service of root through its
+// pad.sock; the service checks this process as its peer.
+func dialProbePad(root string, timeout time.Duration) (probePadConn, error) {
+	connection, err := net.DialTimeout("unix", filepath.Join(root, "pad.sock"), timeout)
+	if err != nil {
+		return nil, err
+	}
+	return connection.(*net.UnixConn), nil
 }

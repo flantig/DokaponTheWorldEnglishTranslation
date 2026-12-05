@@ -1728,6 +1728,36 @@ func TestProbeRecords(t *testing.T) {
 	if fmt.Sprintf("%x", sha256.Sum256(probePadLayout)) != "b083cf1e0e99f3e8e7c7a7c7ddce84c373c04995be64448183fdb924c4afbf5f" {
 		t.Fatal("historical seven-key capture source changed")
 	}
+	// The shared pad grammar: framing, ranges, names, releaseall order and quit
+	// after a read error.
+	var grammarLayout ProbePadLayout
+	if err := json.Unmarshal(probePadLayout, &grammarLayout); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		command, backend, op string
+		readErr              error
+		valid                bool
+	}{
+		{"tap cross+l2 0.5", "event-sink", "tap", nil, true},
+		{"tap CROSS 0.009", "event-sink", "tap", nil, false},
+		{"tap CROSS 1.5", "event-sink", "tap", nil, false},
+		{"tap CROSS NaN", "event-sink", "tap", nil, false},
+		{"tap NOPE 0.1", "event-sink", "tap", nil, false},
+		{"tap CROSS 0.1", "event-sink", "tap", io.ErrUnexpectedEOF, false},
+		{"tap GUIDE 0.1 capture-1", "event-sink", "", nil, false},
+		{"releaseall", "event-sink", "releaseall", nil, true},
+		{"quit", "event-sink", "quit", io.ErrUnexpectedEOF, true},
+		{"quit " + strings.Repeat("x", 300), "event-sink", "", nil, false},
+	} {
+		parsed, valid := parseProbePadCommand([]byte(row.command), row.readErr, grammarLayout, row.backend, map[string]bool{"START": true, "CROSS": true})
+		if parsed.op != row.op || valid != row.valid {
+			t.Fatalf("%q parsed as %+v valid %t", row.command, parsed, valid)
+		}
+		if row.op == "releaseall" && !slices.Equal(parsed.names, []string{"CROSS", "START"}) {
+			t.Fatal("releaseall names are not every held name in order", parsed.names)
+		}
+	}
 	// Invalid supplements fail in the real service owner before any SDK/client call.
 	for _, binding := range []string{"Keyboard/F9", "Keyboard/F8", "Keyboard/Shift & Keyboard/F7"} {
 		ready, done := make(chan error, 1), make(chan error, 1)
@@ -1750,6 +1780,26 @@ func TestProbeRecords(t *testing.T) {
 		var published ProbeArtifactClaim
 		go serveProbePad(ctx, ProbePadSpec{Root: padRoot, Backend: "event-sink", DeviceParent: parent, Published: &published}, ready, done, nil)
 		readyErr := <-ready
+		// The service answers framed commands reached through dialProbePad.
+		for _, row := range [][2]string{{"tap CROSS 0.01", "ok\n"}, {"tap CROSS+CROSS 0.01", "err invalid owned pad command\n"}, {"releaseall", "ok\n"}} {
+			if readyErr != nil {
+				break
+			}
+			connection, err := dialProbePad(padRoot, time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
+			_, err = io.WriteString(connection, row[0])
+			if err == nil {
+				err = connection.CloseWrite()
+			}
+			reply, readErr := io.ReadAll(connection)
+			_ = connection.Close()
+			if err != nil || readErr != nil || string(reply) != row[1] {
+				t.Fatalf("%q replied %q: %v %v", row[0], reply, err, readErr)
+			}
+		}
 		closeErr := parent.Close()
 		data, readErr := os.ReadFile(filepath.Join(padRoot, "pad-device.json"))
 		info, statErr := os.Lstat(filepath.Join(padRoot, "pad-device.json"))

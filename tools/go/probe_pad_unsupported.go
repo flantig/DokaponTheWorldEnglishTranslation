@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 const probePadUnavailable = "the owned event-sink, uinput and private X11 pad services require Linux"
@@ -20,4 +21,9 @@ func serveProbePad(_ context.Context, spec ProbePadSpec, ready chan<- error, don
 	err := errors.New(probePadUnavailable)
 	ready <- err
 	done <- err
+}
+
+// dialProbePad has no owned pad service to reach on this platform.
+func dialProbePad(string, time.Duration) (probePadConn, error) {
+	return nil, errors.New("owned pad unavailable")
 }

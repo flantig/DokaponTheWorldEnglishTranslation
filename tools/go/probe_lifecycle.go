@@ -3144,7 +3144,7 @@ requests:
 							step.Reason = err.Error()
 							break actions
 						}
-						connection, err := net.DialTimeout("unix", filepath.Join(profile.Root, "pad.sock"), time.Second)
+						connection, err := dialProbePad(profile.Root, time.Second)
 						if err != nil {
 							step.Reason = err.Error()
 							break actions
@@ -3163,7 +3163,7 @@ requests:
 						seconds := strconv.FormatFloat(float64(tapMS)/1000, 'f', -1, 64)
 						_, err = io.Copy(connection, strings.NewReader("tap "+button+" "+seconds))
 						if err == nil {
-							err = connection.(*net.UnixConn).CloseWrite()
+							err = connection.CloseWrite()
 						}
 						submitEnded := time.Now()
 						ack, ackErr := io.ReadAll(io.LimitReader(connection, 257))
@@ -4703,7 +4703,7 @@ requests:
 					}
 					step.Evidence = &RegistryInput{Path: publishedPad.Path, Size: int64(publishedPad.MaxFinalBytes), SHA256: publishedPad.ExpectedSHA256}
 				}
-				connection, err := net.DialTimeout("unix", filepath.Join(profile.Root, "pad.sock"), time.Second)
+				connection, err := dialProbePad(profile.Root, time.Second)
 				if err != nil {
 					step.Reason = "owned pad unavailable"
 					break actions
@@ -4724,7 +4724,7 @@ requests:
 					break actions
 				}
 				_, sendErr := io.Copy(connection, strings.NewReader(command))
-				_ = connection.(*net.UnixConn).CloseWrite()
+				_ = connection.CloseWrite()
 				submitEnded := time.Now()
 				ackStarted := submitEnded
 				ack, ackErr := io.ReadAll(io.LimitReader(connection, 257))
@@ -4779,14 +4779,14 @@ requests:
 						if bound == nil || processes.Native == nil || !reflect.DeepEqual(*bound, *processes.Native) {
 							transitionReleaseErr = fmt.Errorf("private epoch transition lacks its bound old target")
 						} else {
-							connection, err := net.DialTimeout("unix", filepath.Join(profile.Root, "pad.sock"), time.Second)
+							connection, err := dialProbePad(profile.Root, time.Second)
 							if err != nil {
 								transitionReleaseErr = fmt.Errorf("private epoch release service is unavailable: %w", err)
 							} else {
 								_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
 								_, sendErr := io.Copy(connection, strings.NewReader("releaseall"))
 								if sendErr == nil {
-									sendErr = connection.(*net.UnixConn).CloseWrite()
+									sendErr = connection.CloseWrite()
 								}
 								ack, ackErr := io.ReadAll(io.LimitReader(connection, 257))
 								_ = connection.Close()
