@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -265,6 +266,11 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			}
 			if receipt.ManagedFailure != probeCaptureObservation {
 				failure = fmt.Errorf("frame sampler capture %s: %s: %v", receipt.ManagedFailure, receipt.Reason, captureErr)
+				// The run ends here, so the journal keeps what the cause needs.
+				event, _ := json.Marshal(probeCaptureFailureFacts(state, receipt, captureID, completed, len(journal.Events)+1))
+				if _, err := publishProbeEvent(profile.Root, journal, event); err != nil {
+					failure = fmt.Errorf("%w (failure event: %v)", failure, err)
+				}
 				break
 			}
 			// Only a fully verified observation may adopt its preserved native PNG.
@@ -346,4 +352,45 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		}
 	}
 	return failure
+}
+
+// probeCaptureFailureFacts is the go-frame-capture-failure journal event for a
+// capture failure that ends the sampler (for example a missed snapshot
+// deadline). It records the cause and the state around it: frame index, ages
+// of the last sample and PINE answer, sampler flags, the emulator's liveness
+// by signal 0 and the snapshot folder's entry count. Read errors are recorded
+// as text, never raised: the run is already ending for the capture failure.
+func probeCaptureFailureFacts(state *ProbeFrameRun, receipt ProbeCaptureReceipt, captureID string, now time.Time, eventID int) map[string]any {
+	age := func(at time.Time) any {
+		if at.IsZero() {
+			return nil
+		}
+		return now.Sub(at).Seconds()
+	}
+	alive := "unknown"
+	if receipt.PID > 0 {
+		alive = "alive"
+		process, err := os.FindProcess(receipt.PID)
+		if err == nil {
+			err = process.Signal(syscall.Signal(0))
+		}
+		if err != nil {
+			alive = err.Error()
+		}
+	}
+	entries, err := os.ReadDir(state.Runtime.Snapshots)
+	snapshots := any(len(entries))
+	if err != nil {
+		snapshots = err.Error()
+	}
+	return map[string]any{
+		"event": "go-frame-capture-failure", "event_id": eventID, "time": now.UTC().Format("2006-01-02T15:04:05-0700"),
+		"capture_id": captureID, "reason": receipt.Reason, "failure_kind": string(receipt.ManagedFailure),
+		"frame_index": state.Summary.SelectedCommits + 1, "attempt": state.Summary.Attempts, "elapsed_s": now.Sub(state.Started).Seconds(),
+		"last_sample_age_s": age(state.LastSample), "last_selected_age_s": age(state.LastSelected), "last_pine_age_s": age(state.LastPine),
+		"pine_attempted": receipt.ManagedPineAttempted, "pine_answered": !receipt.ManagedPineAt.IsZero(),
+		"emulator_pid": receipt.PID, "emulator": alive, "snapshot_entries": snapshots, "snapshot": receipt.Snapshot,
+		"finalizing": state.Finalizing, "ordinary_capture_inhibited": state.OrdinaryCaptureInhibited,
+		"capture_errors": state.Summary.CaptureErrors, "pine_errors": state.Summary.PineErrors,
+	}
 }

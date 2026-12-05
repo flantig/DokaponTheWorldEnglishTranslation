@@ -287,6 +287,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		endReason       string
 		interruptAfter  time.Duration // SIGTERM to this process once the run is under way
 		newgame         bool          // initial, newgame, watch, stop through the source front end
+		captureFailure  bool          // the first screenshot never lands in time
 		pineWindow      time.Duration
 		extra           string
 		captureErrors   uint64
@@ -296,6 +297,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
 		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1, endReason: "story_target_reached"},
 		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, samples: 2, pineWindow: 3 * time.Second, endReason: "pine_unreachable"},
+		{name: "a missed snapshot deadline ends the run with its causes journaled", child: "watch-campaign-target", extra: "frame-late-on-stop", until: 3, frames: true, captureFailure: true, endReason: "runner_error"},
 		{name: "SIGTERM stops work and still disposes", child: "watch-campaign-target", until: 99, frames: true, interruptAfter: 3 * time.Second, endReason: "runner_error"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -354,6 +356,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 			}
 			input, _ := json.Marshal(profile)
+			if row.captureFailure {
+				profile.StopTimeoutMS = 10000 // The controlled writer may finish its late screenshot during stop.
+			}
 			if row.interruptAfter > 0 {
 				// The controller installs its handler first, so this never kills the test.
 				time.AfterFunc(row.interruptAfter, func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) })
@@ -368,11 +373,25 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			}
 			switch row.endReason {
 			case "pine_unreachable":
-				if watch.Status != "UNKNOWN" || !strings.HasPrefix(watch.Reason, probePINEUnreachable) || watch.Samples != row.samples {
+				if watch.Status != "UNKNOWN" || !strings.HasPrefix(watch.Reason, probePINEUnreachable) || watch.Samples < 1 || watch.Samples > row.samples {
+					// Under -race a slow first poll can still be reading when the child goes silent.
 					t.Fatalf("PINE window: %+v", watch)
 				}
 				return
 			case "runner_error":
+				if row.captureFailure {
+					journal, _ := os.ReadFile(filepath.Join(profile.Root, "events.jsonl"))
+					var facts map[string]any
+					for line := range strings.SplitSeq(strings.TrimSpace(string(journal)), "\n") {
+						if strings.Contains(line, `"event":"go-frame-capture-failure"`) {
+							_ = json.Unmarshal([]byte(line), &facts)
+						}
+					}
+					if facts == nil || facts["reason"] != "capture deadline expired without a complete stable PNG" || facts["failure_kind"] != "authority" || facts["frame_index"] != 1.0 || facts["emulator"] != "alive" || facts["pine_answered"] != true || facts["snapshot_entries"] != 0.0 || !strings.Contains(result.Frames.Failure, "capture deadline expired") {
+						t.Fatalf("capture failure facts: %v frames=%+v", facts, result.Frames)
+					}
+					return
+				}
 				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() || watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" {
 					t.Fatalf("interruption: %+v %+v", result.Interruption, watch)
 				}

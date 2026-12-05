@@ -2224,3 +2224,24 @@ Two differences from the older campaign runner:
   the launched emulator is verified, not from the start of the autoplay
   child as before. Compare gaps between rows, not absolute `t` values, across
   the two runners.
+
+Behavior details:
+
+- `go_policy.until_story` alone turns a watch into a campaign. Without it a
+  watch never sets players back to COM and keeps its scenario behavior.
+- `max_polls` may be up to the larger of 4096 and
+  `max_run_seconds * 1000 / poll_ms`.
+- SIGTERM and SIGINT are handled only for a timed session (with
+  `frame_sampling` or `wall_deadline`); an untimed session keeps the default
+  signal behavior.
+- `crash_signal_observed` needs the emulator's exit status, which `/proc`
+  shows only while it is a zombie; when its parent reaps it first, the run
+  reports `emulator_exited_cause_unknown`.
+- A capture that ends the sampler (for example no screenshot before the
+  capture deadline) writes a `go-frame-capture-failure` event with the frame
+  index, the ages of the last sample and PINE answer, PINE and emulator
+  liveness and the snapshot folder count. A refused PINE pre-read, a lock
+  timeout, missing frame tags and a failed backend connection are counted
+  instead and the run continues.
+- The finale rule (story, mode and hold) is data in
+  `profiles/probe/lifecycle-actions.json` (`campaign_finale`).
