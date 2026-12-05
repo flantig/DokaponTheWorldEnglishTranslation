@@ -345,11 +345,7 @@ func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error
 			return fmt.Errorf("Windows native exit is pending proof on the original launcher handle")
 		}
 	}
-	var status uint32
-	var waitErr error
-	if err := state.Command.Process.WithHandle(func(raw uintptr) {
-		status, waitErr = windows.WaitForSingleObject(windows.Handle(raw), 0)
-	}); err != nil || waitErr != nil || status != windows.WAIT_OBJECT_0 {
+	if exited, err := waitProbeHandle(state.Command.Process, time.Now()); err != nil || !exited {
 		return fmt.Errorf("Windows launcher exit is unconfirmed; ownership retained")
 	}
 	var exitError *exec.ExitError
