@@ -128,6 +128,13 @@ schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /T
 - `/RL LIMITED` keeps the task non-elevated.
 - The 23:59 time only satisfies the required schedule; step 7 starts the task by hand.
 
+A task created this way is stopped after 72 hours, which would cut the campaign short. Remove that limit in Windows PowerShell, then read it back. The second line must print `PT0S` (no limit):
+
+```powershell
+Set-ScheduledTask -TaskName 'Dokapon campaign' -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0)
+(Get-ScheduledTask -TaskName 'Dokapon campaign').Settings.ExecutionTimeLimit
+```
+
 Check the registration:
 
 ```bat

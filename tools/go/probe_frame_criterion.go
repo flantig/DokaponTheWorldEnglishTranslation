@@ -66,7 +66,11 @@ func checkProbeCriterionFrame(raw []byte) (image.Image, float64, error) {
 // probeStillPairDifference compares the same paused screen captured on Linux
 // and on Windows, both already admitted by checkProbeCriterionFrame. It
 // returns the largest of the three per-channel mean absolute RGB differences
-// and refuses when that exceeds probeStillPairMaxDifference.
+// and refuses when that exceeds probeStillPairMaxDifference. It measures the
+// full 640x480 frames, not the 64x48 sample compareProbeFrames uses, and
+// limits the worst channel, not one mean over all channels: both choices are
+// stricter, since downscaling and averaging across channels hide a local or
+// one-channel difference.
 func probeStillPairDifference(linux, windows image.Image) (float64, error) {
 	if linux.Bounds().Size() != windows.Bounds().Size() {
 		return 0, fmt.Errorf("still pair frames differ in size")
