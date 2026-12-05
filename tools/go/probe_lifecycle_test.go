@@ -7295,6 +7295,9 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 	// the completed steps replay, the unfinished failed step is UNKNOWN, and
 	// recover is admitted only from the read-only failure rebuilt from the
 	// durable receipts, with the last safe card from the replayed stop.
+	// An operation written as a nonce ("6-stop") keeps that nonce, so a row can
+	// leave a durable nonce out. A continuation that leaves one out or
+	// reorders them is refused as a whole (refusal).
 	for _, row := range []struct {
 		name          string
 		first         []string
@@ -7302,19 +7305,35 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		statuses      []string   // of the last continuation
 		reason        string     // of its recover step
 		ambiguous     string     // a pending effect receipt a crash left behind
+		refusal       string     // the error refusing the last continuation
 	}{
 		{name: "continuation recovers after a read-only failure", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED"}},
 		{name: "continuation without a failure is refused", first: []string{"initial", "stop"}, continuations: [][]string{{"initial", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "COMPLETED", "REFUSED", "REFUSED"}, reason: "recovery requires proved disposal after a read-only failure"},
 		{name: "continuation after an unfinished write is refused", first: []string{"initial", "watch", "stop"}, ambiguous: "2-cold-00-terminate.pending.json", continuations: [][]string{{"initial", "cold", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "recovery requires proved disposal after a read-only failure"},
 		{name: "a second failure is refused", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "recover", "watch", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "explicit Go recovery budget exhausted"},
+		// The reviewer's two cases: a continuation that leaves out a spent recover
+		// would see an unspent budget, and one that leaves out an unfinished
+		// write would see only the read-only failure.
+		{name: "a second recovery past the budget is refused", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "7-recover", "8-stop"}}, refusal: "lifecycle continuation leaves out durable nonce 4-recover"},
+		{name: "an ambiguous pending receipt is never ignored", first: []string{"initial", "watch", "stop"}, ambiguous: "4-cold-00-terminate.pending.json", continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, refusal: "lifecycle continuation leaves out durable nonce 4-cold"},
+		{name: "a reordered continuation is refused", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "3-stop", "2-watch", "recover", "stop"}}, refusal: "lifecycle continuation reorders durable nonce 2-watch"},
+		// A crash inside recover leaves its launch unknown: the phase is
+		// unknown and this invocation owns no process, so the stop and the second
+		// recover both refuse and nothing launches.
+		{name: "a crash during recover launches nothing", first: []string{"initial", "watch", "stop"}, ambiguous: "4-recover-01-launch.pending.json", continuations: [][]string{{"initial", "watch", "stop", "recover", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "UNKNOWN", "REFUSED", "REFUSED", "REFUSED"}, reason: "lifecycle operation not valid in current state"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
-			run := func(operations []string) ProbeLifecycleReport {
+			run := func(operations []string) (ProbeLifecycleReport, error) {
 				candidate.Requests = nil
 				for index, operation := range operations {
-					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+					nonce := fmt.Sprintf("%d-%s", index+1, operation)
+					if probeLifecycleNonce.MatchString(operation) {
+						nonce = operation
+						_, operation, _ = strings.Cut(operation, "-")
+					}
+					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: nonce})
 				}
 				input, _ := json.Marshal(candidate)
 				outcome, err := runProbeLifecycle(input, time.Now())
@@ -7325,20 +7344,37 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 						}
 					}
 				}
-				if err != nil {
-					t.Fatalf("%v: %v", operations, err)
-				}
-				return outcome
+				return outcome, err
 			}
-			first := run(row.first)
+			first, err := run(row.first)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if row.ambiguous != "" {
+				// The crash replaces whatever the first run left at that ordinal.
+				ordinal, _, _ := strings.Cut(row.ambiguous, "-")
+				stale, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", ordinal+"-*"))
+				for _, path := range stale {
+					if err := os.Remove(path); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if err := os.WriteFile(filepath.Join(candidate.Root, "receipts", row.ambiguous), []byte("{}"), 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			var outcome ProbeLifecycleReport
-			for _, operations := range row.continuations {
-				outcome = run(operations)
+			for index, operations := range row.continuations {
+				outcome, err = run(operations)
+				if index == len(row.continuations)-1 && row.refusal != "" {
+					if err == nil || err.Error() != row.refusal || len(outcome.Steps) != 0 {
+						t.Fatalf("continuation %v: %v %+v, want %q", operations, err, outcome.Steps, row.refusal)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("%v: %v", operations, err)
+				}
 			}
 			statuses := []string{}
 			for _, step := range outcome.Steps {
@@ -7350,7 +7386,14 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 				}
 				t.Fatalf("continuation statuses %v, want %v", statuses, row.statuses)
 			}
-			recover, stopped := outcome.Steps[len(outcome.Steps)-2], outcome.Steps[len(outcome.Steps)-3]
+			// The step under test is the next to last; the card it must keep is the
+			// one the last completed stop before it flushed.
+			recover, stopped := outcome.Steps[len(outcome.Steps)-2], ProbeLifecycleStep{}
+			for _, step := range outcome.Steps[:len(outcome.Steps)-2] {
+				if step.Request.Operation == "stop" && step.Status == "COMPLETED" {
+					stopped = step
+				}
+			}
 			card, cardErr := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
 			if row.reason != "" {
 				// Refused with zero effects and the stopped card preserved.

@@ -953,6 +953,15 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	}()
 	var artifactBudget *ProbeArtifactBudget
 	artifactClass := probeArtifactNormal
+	// A continuation rebuilds its recovery state from everything durable on
+	// the root before any request runs (plan 1.3, R2).
+	rebuilt, err := rebuildProbeLifecycleRoot(profile.Root, receiptDir, factsSHA, profile.Windows != nil, profile.Requests)
+	if err != nil {
+		return report, err
+	}
+	phase, epoch, lastNonce, lastSafeCardSHA = rebuilt.phase, rebuilt.epoch, rebuilt.lastNonce, rebuilt.lastSafeCardSHA
+	recoveryAttempts, readFailure, ambiguousFailure = rebuilt.recoveryAttempts, rebuilt.readFailure, rebuilt.ambiguousFailure
+	priorForcedEnd := rebuilt.forcedEnd
 	// A full replay republishes nothing: its timing comes from the recorded
 	// controller-timing.json, with or without frame sampling.
 	completed := 0
@@ -1034,25 +1043,6 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	}
 	var checkpointDue, postClearSince time.Time
 	var createdCardBefore string
-	noncePattern := regexp.MustCompile(`^([1-9][0-9]*)-(initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame|refuse-capture)$`)
-	// A forced end in any earlier invocation on this root (its cleanup record
-	// says forced_end) leaves PCSX2.ini possibly cut short, so this root never
-	// launches again: recover and every launch refuse with this reason.
-	priorForcedEnd := ""
-	if records, err := filepath.Glob(filepath.Join(profile.Root, "cleanup-epoch-*.json")); err != nil {
-		priorForcedEnd = "earlier cleanup records unreadable: " + err.Error()
-	} else {
-		for _, path := range records {
-			var cleanup struct {
-				ForcedEnd bool `json:"forced_end"`
-			}
-			if data, err := readInput(path, 1<<20); err != nil || json.Unmarshal(data, &cleanup) != nil {
-				priorForcedEnd = "earlier cleanup record unreadable: " + filepath.Base(path)
-			} else if cleanup.ForcedEnd && priorForcedEnd == "" {
-				priorForcedEnd = "an earlier forced end (" + filepath.Base(path) + ") left PCSX2.ini unknown; this root never relaunches"
-			}
-		}
-	}
 requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts, Segment: profile.Segment, Criteria: journal.Criteria}
@@ -1074,7 +1064,7 @@ requests:
 		// A step that already completed is replayed, not run, so a passed cutoff
 		// (for example a wall deadline reached by an earlier invocation) admits it.
 		_, completedErr := os.Lstat(filepath.Join(receiptDir, request.Nonce+".complete.json"))
-		alreadyCompleted := noncePattern.MatchString(request.Nonce) && completedErr == nil
+		alreadyCompleted := probeLifecycleNonce.MatchString(request.Nonce) && completedErr == nil
 		if alreadyCompleted {
 			workTiming = nil
 		}
@@ -1183,7 +1173,9 @@ requests:
 				runErr = fmt.Errorf("saved resume qualification failed: %w", err)
 				break requests
 			}
-			epoch = qualified.Epoch + 1
+			if !rebuilt.continued {
+				epoch = qualified.Epoch + 1
+			}
 			step.Epoch = epoch
 			resumeVerified = true
 			scheduledIntervals = slices.Clone(resumeFacts.ScheduledIntervals)
@@ -1202,7 +1194,7 @@ requests:
 			report.Steps = append(report.Steps, step)
 			continue
 		}
-		parts := noncePattern.FindStringSubmatch(request.Nonce)
+		parts := probeLifecycleNonce.FindStringSubmatch(request.Nonce)
 		if len(parts) != 3 || parts[2] != request.Operation {
 			step.Reason = "invalid lifecycle operation/nonce"
 			report.Status = "INCOMPLETE"
@@ -1227,22 +1219,6 @@ requests:
 				step.Replayed = true
 				if sampledReplay && saved.Frames != nil {
 					frameRun.Summary = *saved.Frames
-				}
-				// A continuation rebuilds the recovery state from durable receipts
-				// (plan 1.3, R2). A completed stop proved disposal and flushed the
-				// last safe card; a completed recover spent budget and cleared the
-				// failure. Any other replayed step after a stop names a process
-				// this invocation does not own, so only a stop is admitted then.
-				switch saved.Request.Operation {
-				case "stop":
-					phase, epoch, lastNonce, lastSafeCardSHA = "stopped", saved.Epoch, ordinal, saved.CardAfter
-				case "recover":
-					readFailure, recoveryAttempts, lastSafeCardSHA = false, saved.RecoveryAttempts, saved.CardAfter
-					phase = "unknown"
-				default:
-					if phase != "new" {
-						phase = "unknown"
-					}
 				}
 			}
 			report.Steps = append(report.Steps, step)
@@ -1269,21 +1245,8 @@ requests:
 			}
 		}
 		if pending {
-			// An earlier invocation began this step and never completed it: the
-			// failure a continuation recovers from. Only a watch or frame read
-			// is read-only; any other unfinished effect leaves the card state
-			// ambiguous, so no recovery is admitted after it.
-			switch request.Operation {
-			case "watch", "observe-frame":
-				readFailure = true
-			case "stop":
-				// An unfinished Windows stop may have ended the emulator by force.
-				if profile.Windows != nil {
-					ambiguousFailure = true
-				}
-			default:
-				ambiguousFailure = true
-			}
+			// An earlier invocation began this step and never completed it;
+			// rebuildProbeLifecycleRoot has already counted the failure.
 			step.Status, step.Reason = "UNKNOWN", "durable pending effect prevents replay"
 			report.Status = "INCOMPLETE"
 			report.Steps = append(report.Steps, step)
@@ -4797,7 +4760,7 @@ requests:
 					preservePad := request.Operation == "cold"
 					if request.Operation == "stop" && requestIndex+1 < len(profile.Requests) && readFailure && !ambiguousFailure && profile.Policy != nil && recoveryAttempts < profile.Policy.MaxRecoveries && (frameRun == nil || frameRun.Summary.Failure == "") {
 						next := profile.Requests[requestIndex+1]
-						parts := noncePattern.FindStringSubmatch(next.Nonce)
+						parts := probeLifecycleNonce.FindStringSubmatch(next.Nonce)
 						if next.Operation == "recover" && next.Phase == "requested" && next.Session == profile.Session && len(parts) == 3 && parts[2] == "recover" {
 							nextOrdinal, parseErr := strconv.ParseUint(parts[1], 10, 64)
 							preservePad = parseErr == nil && nextOrdinal > ordinal
@@ -5664,6 +5627,133 @@ func probeLifecycleFactsSHA(profile ProbeLifecycleProfile) string {
 	profile.Requests, profile.WallDeadline = nil, nil
 	raw, _ := json.Marshal(profile)
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
+// probeLifecycleOperations lists every request operation; a nonce is its
+// decimal ordinal, a hyphen and its operation.
+const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame|refuse-capture`
+
+var (
+	probeLifecycleNonce        = regexp.MustCompile(`^([1-9][0-9]*)-(` + probeLifecycleOperations + `)$`)
+	probeLifecycleEffectRecord = regexp.MustCompile(`^(([1-9][0-9]*)-(` + probeLifecycleOperations + `))-[0-9]{2}-[a-z0-9-]+\.pending\.json$`)
+)
+
+// probeLifecycleRoot is the recovery state a lifecycle invocation inherits
+// from every earlier invocation on the same root.
+type probeLifecycleRoot struct {
+	continued                     bool // something durable is on the root
+	phase                         string
+	epoch                         int
+	lastNonce                     uint64
+	lastSafeCardSHA               string
+	recoveryAttempts              int
+	readFailure, ambiguousFailure bool
+	forcedEnd                     string // the launch refusal reason, or ""
+}
+
+// rebuildProbeLifecycleRoot rebuilds the continuation state from the root
+// alone (plan 1.3, R2), never from the requests a continuation chooses to
+// send. A nonce is durable once it has a step completion receipt or a
+// pending effect receipt. In nonce order: a completed stop proves disposal
+// and flushes the last safe card; a completed recover clears the read
+// failure, and the attempt count is the largest any recover recorded; any
+// other durable step, or an unfinished stop or recover, names a process this
+// invocation does not own, so the phase is unknown and only a stop is
+// admitted. An unfinished watch or frame read is the read-only failure a
+// recover may follow; any other unfinished effect (and an unfinished Windows
+// stop, which may have ended the emulator by force) leaves the card
+// ambiguous. Every cleanup-epoch record is read too: a forced end, or one
+// that cannot be read, refuses every launch on this root for good.
+//
+// The requests must carry every durable nonce in nonce order. A continuation
+// that leaves one out or reorders them is refused as a whole, because the
+// receipts it skipped would otherwise stop counting.
+func rebuildProbeLifecycleRoot(root, receiptDir, factsSHA string, windows bool, requests []ProbeLifecycleRequest) (probeLifecycleRoot, error) {
+	state := probeLifecycleRoot{phase: "new"}
+	entries, err := os.ReadDir(receiptDir)
+	if err != nil && !os.IsNotExist(err) {
+		return state, fmt.Errorf("lifecycle receipts unreadable: %w", err)
+	}
+	completed := map[string]bool{}
+	ordinals := map[uint64]string{}
+	for _, entry := range entries {
+		nonce, ordinal := "", ""
+		if parts := probeLifecycleNonce.FindStringSubmatch(strings.TrimSuffix(entry.Name(), ".complete.json")); parts != nil && strings.HasSuffix(entry.Name(), ".complete.json") {
+			nonce, ordinal = parts[0], parts[1]
+			completed[nonce] = true
+		} else if parts := probeLifecycleEffectRecord.FindStringSubmatch(entry.Name()); parts != nil {
+			nonce, ordinal = parts[1], parts[2]
+		} else {
+			continue
+		}
+		number, _ := strconv.ParseUint(ordinal, 10, 64)
+		if other, ok := ordinals[number]; ok && other != nonce {
+			return state, fmt.Errorf("durable lifecycle nonces %s and %s share an ordinal", other, nonce)
+		}
+		ordinals[number] = nonce
+	}
+	durable := slices.Sorted(maps.Keys(ordinals))
+	sent := []uint64{}
+	for _, request := range requests {
+		if parts := probeLifecycleNonce.FindStringSubmatch(request.Nonce); parts != nil {
+			number, _ := strconv.ParseUint(parts[1], 10, 64)
+			if ordinals[number] == request.Nonce {
+				sent = append(sent, number)
+			}
+		}
+	}
+	for index, number := range durable {
+		switch {
+		case !slices.Contains(sent, number):
+			return state, fmt.Errorf("lifecycle continuation leaves out durable nonce %s", ordinals[number])
+		case index >= len(sent) || sent[index] != number:
+			return state, fmt.Errorf("lifecycle continuation reorders durable nonce %s", ordinals[number])
+		}
+	}
+	for _, number := range durable {
+		nonce := ordinals[number]
+		operation := strings.TrimPrefix(nonce, strconv.FormatUint(number, 10)+"-")
+		state.continued, state.lastNonce, state.phase = true, number, "unknown"
+		if !completed[nonce] {
+			switch operation {
+			case "watch", "observe-frame":
+				state.readFailure = true
+			case "stop":
+				state.ambiguousFailure = state.ambiguousFailure || windows
+			default:
+				state.ambiguousFailure = true
+			}
+			continue
+		}
+		var saved ProbeLifecycleStep
+		data, err := readInput(filepath.Join(receiptDir, nonce+".complete.json"), 1<<20)
+		if err != nil || json.Unmarshal(data, &saved) != nil || saved.Status != "COMPLETED" || saved.ProfileSHA256 != factsSHA || saved.Request.Nonce != nonce {
+			return state, fmt.Errorf("completed lifecycle receipt %s is unreadable or belongs to another profile", nonce)
+		}
+		state.epoch = max(state.epoch, saved.Epoch)
+		switch operation {
+		case "stop":
+			state.phase, state.lastSafeCardSHA = "stopped", saved.CardAfter
+		case "recover":
+			state.readFailure, state.lastSafeCardSHA = false, saved.CardAfter
+			state.recoveryAttempts = max(state.recoveryAttempts, saved.RecoveryAttempts)
+		}
+	}
+	records, err := filepath.Glob(filepath.Join(root, "cleanup-epoch-*.json"))
+	if err != nil {
+		state.forcedEnd = "earlier cleanup records unreadable: " + err.Error()
+	}
+	for _, path := range records {
+		var cleanup struct {
+			ForcedEnd bool `json:"forced_end"`
+		}
+		if data, err := readInput(path, 1<<20); err != nil || json.Unmarshal(data, &cleanup) != nil {
+			state.forcedEnd = "earlier cleanup record unreadable: " + filepath.Base(path)
+		} else if cleanup.ForcedEnd && state.forcedEnd == "" {
+			state.forcedEnd = "an earlier forced end (" + filepath.Base(path) + ") left PCSX2.ini unknown; this root never relaunches"
+		}
+	}
+	return state, nil
 }
 
 // reportProbeArtifactRefusals journals each refusal the accounting recorded
