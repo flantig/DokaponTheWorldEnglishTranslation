@@ -1123,7 +1123,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 				}
 				if paired && len(loadedRecords) == 2032 {
-					if savedResume && slices.Contains(os.Args, "saved-fingerprint") {
+					// The changed record appears with the loaded board, after the passive
+					// load transition (which only waits on an exact fingerprint).
+					if savedResume && slices.Contains(os.Args, "saved-fingerprint") && scenarioStage == 12 && introSamples > 2 {
 						loadedRecords[304] = 101
 					}
 					if savedResume && slices.Contains(os.Args, "saved-navigation-stale") && !ackInjected {
@@ -1268,8 +1270,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					if savedResume && scenarioStage == 12 && introSamples <= 2 && !populatedLoadTransition {
 						texts[0], sources[0] = "", 0x4794a0
+						// A card prompt keeps this widget non-passive: since 046c4ca a plain
+						// text widget is a passive load transition that is waited through.
 						if slices.Contains(os.Args, "saved-load-transition-widget") {
-							texts[0] = "X"
+							texts[0] = "Checkingthememorycard"
 						}
 						if slices.Contains(os.Args, "saved-transition-choice") {
 							selections[0] = 0
@@ -4415,7 +4419,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" {
 				failure := outcome.Steps[len(outcome.Steps)-2]
 				written, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "scenario-write-count.txt"))
-				expectedReason := map[string]string{"boot-post-checking-title-near": "unrecognized startup card prompt", "boot-skeleton-checking-source": "unrecognized startup card prompt", "boot-empty-checking-story": "unrecognized startup card prompt", "boot-partial-checking-source": "unrecognized startup card prompt", "boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-preview-dialog": "source file menu unavailable", "boot-preview-foreign": "source file menu unavailable", "boot-load-transition-widget": "source card UI unavailable or timed out", "boot-transition-choice": "source file menu unavailable", "boot-transition-ready": "source file menu unavailable", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "source file menu unavailable", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
+				expectedReason := map[string]string{"boot-post-checking-title-near": "unrecognized startup card prompt", "boot-skeleton-checking-source": "unrecognized startup card prompt", "boot-empty-checking-story": "unrecognized startup card prompt", "boot-partial-checking-source": "unrecognized startup card prompt", "boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-preview-dialog": "source file menu unavailable", "boot-preview-foreign": "source file menu unavailable", "boot-load-transition-widget": "source file menu unavailable", "boot-transition-choice": "source file menu unavailable", "boot-transition-ready": "source file menu unavailable", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "source file menu unavailable", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
 				if variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" {
 					expectedReason = "unrecognized startup card prompt"
 				}
