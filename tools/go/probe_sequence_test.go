@@ -451,6 +451,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "too few passing subtests is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			replace(&run.NativeTests, "\x16    --- PASS: TestProbeArtifactIncremental/case_6 (0.00s)\n", "")
 		}, status: "FAIL", reason: "native tests: TestProbeArtifactIncremental passed 6 subtests, 7 required"},
+		{name: "a nested subtest does not count toward the minimum", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "TestProbeArtifactIncremental/case_6 ", "TestProbeArtifactIncremental/case_5/inner ")
+		}, status: "FAIL", reason: "native tests: TestProbeArtifactIncremental passed 6 subtests, 7 required"},
 		{name: "a test beyond the required ones is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			replace(&run.NativeTests, "\x16PASS\n", "\x16--- PASS: TestProbeExtra (0.00s)\n\x16PASS\n")
 		}, status: "FAIL", reason: "native tests: TestProbeExtra ran, but only the required tests may"},

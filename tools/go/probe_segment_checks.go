@@ -418,7 +418,8 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 
 // probeTestOutcome is one top-level test in a test binary run: its result
 // (pass, fail or skip; a fail is never overwritten), how many of its
-// subtests passed, and whether it or any subtest skipped.
+// first-level subtests passed (deeper ones do not count toward the
+// minimums), and whether it or any subtest at any depth skipped.
 type probeTestOutcome struct {
 	Result  string
 	Passed  int
@@ -449,14 +450,14 @@ func probeTestOutcomes(stream []byte) (map[string]probeTestOutcome, bool) {
 		if match == nil {
 			continue
 		}
-		name, _, subtest := strings.Cut(match[2], "/")
+		name, subtest, nested := strings.Cut(match[2], "/")
 		result := strings.ToLower(match[1])
 		outcome := outcomes[name]
 		outcome.Skipped = outcome.Skipped || result == "skip"
 		switch {
-		case subtest && result == "pass":
+		case nested && result == "pass" && !strings.Contains(subtest, "/"):
 			outcome.Passed++
-		case !subtest && outcome.Result != "fail":
+		case !nested && outcome.Result != "fail":
 			outcome.Result = result
 		}
 		outcomes[name] = outcome
