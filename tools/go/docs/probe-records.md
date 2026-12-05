@@ -509,7 +509,7 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 | `rig` | at least 40 GiB free and no residual process. On Windows (W-0) also: the pinned preflight (`<id>.preflight.json`, run on the first later segment's profile) is PASS on Windows with every plan 5.2 item and the ViGEm pair, each check PASS and each owner_confirm item listed in the reasons for the W-0 record; the native test binary hash equals the segment's `test_binary` pin; the owner's `w0-tests.json` (go test -json) passes every W-0 native test with no failure; `w0-scale.json` passes TestProbeCampaignScale (gate 2). Missing evidence is UNKNOWN |
 | `diagnostic-03` | not encoded: UNKNOWN |
 
-`--probe-criteria-verdict <root> [<root>]` reads one campaign root per platform: its `sequence.pending.json` and `campaign-index.jsonl`. It judges the roots where they are now: every recorded path is read relative to its root, so a Windows root copied back can be judged on Linux, and nothing is read from the live host. It refuses when:
+`--probe-criteria-verdict <root> [<root>]` reads one campaign root per platform: its `sequence.pending.json` and `campaign-index.jsonl`. It judges the roots where they are now: recorded paths are absolute, as they were on the machine that ran the campaign, and each one under the recorded root is moved under the root's current location (`localPath`), so a Windows root copied back can be judged on Linux, and nothing is read from the live host. It refuses when:
 
 - a spec does not load or pins another criteria map;
 - an index output no longer matches its hash;

@@ -188,10 +188,13 @@ On Linux, the same Go commit judges both roots together, read-only:
 dokapon-go-tools -probe-criteria-verdict ~/campaign/linux-final ~/campaign/windows-final
 ```
 
-The verdict reads each root where it is now. Every recorded path is relative to its root, so a Windows root copied back is judged exactly as written. It refuses the pair when any of these holds:
+The verdict reads each root where it is now. The index records absolute paths as they were on the PC. The verdict moves each path under the recorded root to the same place under the root's current folder, so a Windows root copied back is judged as written. It refuses the pair when any of these holds:
 
 - the two roots were built from different or modified revisions;
 - a final root's controller has no clean revision;
+- a final root's program is not in the criteria map's `emulators` list (that list stays empty until the campaign freeze, so every final verdict refuses until then);
+- an index entry was written for another spec;
+- the two roots pin different game images;
 - a spec pins another criteria map;
 - any pinned output no longer matches its hash.
 
