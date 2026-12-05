@@ -514,7 +514,9 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 - a spec does not load or pins another criteria map;
 - an index output no longer matches its hash;
 - the index names a segment the spec lacks;
-- the entries were written by different controllers (executable hash and VCS revision);
+- an entry was written for another spec (its `spec_sha256` is not the root's `sequence.pending.json`), so a rehearsal index cannot be relabelled final;
+- one root's entries were written by different controllers (executable hash and VCS revision), or the two roots were built from different or modified revisions (their executable hashes differ by platform);
+- a `final` root's controller has no clean VCS revision, or its `program_sha256` is not in the criteria map's `emulators` list (empty until the campaign freeze, so every final verdict refuses until then);
 - a journal holds an event kind, or an empty kind, missing from the map.
 
 Otherwise each segment is re-checked from its pinned outputs. Its status is the worse of the recomputed and the recorded status, with the reasons sorted. The segment also fails when:
@@ -570,6 +572,7 @@ Segments run in order on the locked root. A segment whose dependency did not PAS
 | Field | Meaning |
 | --- | --- |
 | `version`, `segment` | 1 and the segment tag |
+| `spec_sha256` | the sha256 of the `sequence.pending.json` the segment ran under |
 | `verdict` | the segment status (`PASS`, `FAIL` or `UNKNOWN`) and its reasons |
 | `profile`, `report`, `journal`, `receipts`, `fault`, `qualifier` | the pinned outputs |
 | `evidence` | the startup receipts, storage evidence and step evidence the checks read |

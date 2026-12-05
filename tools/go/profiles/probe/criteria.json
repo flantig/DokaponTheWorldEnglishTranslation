@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "emulators": [],
   "criteria": [
     {"id": "probe_orchestration_evidence.03", "platform": "linux", "required": [
       {"kind": "cohort", "cohorts": ["0x457e10", "0x4755f0", "0x47ea90", "0x47e980", "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},

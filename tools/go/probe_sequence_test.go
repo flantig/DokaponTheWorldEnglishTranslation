@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -337,6 +338,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 	// The verdict re-checks a written campaign root: a passing smoke, a
 	// failing story, and the S0 bundle that never ran.
 	root := t.TempDir()
+	// A final verdict credits only a program the map pins; the shipped map
+	// pins none until the campaign freeze.
+	shippedCriteria := probeCriteriaData
+	probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": []`), []byte(`"emulators": ["`+program+`"]`), 1)
+	t.Cleanup(func() { probeCriteriaData = shippedCriteria })
 	criteriaSHA := fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData))
 	smokeSpec, smokeRun := segment(t, "smoke")
 	smokeSpec.ID = "L-06s"
@@ -381,10 +387,19 @@ func TestProbeCampaignChecks(t *testing.T) {
 		smokeSpec,
 		{ID: "L-05S0", Kind: "bundle-s0", Profile: &bundleProfile, DependsOn: []string{"rig"}},
 	}}
+	// write stamps each entry with the spec it ran and, unless the row sets
+	// one, a clean controller.
+	clean := ProbeCampaignController{SHA256: strings.Repeat("c", 64), Revision: "0123abcd"}
 	write := func(spec ProbeSequenceSpec, entries ...ProbeCampaignIndexEntry) {
 		raw, _ := json.Marshal(spec)
 		index := []byte{}
 		for _, entry := range entries {
+			if entry.SpecSHA256 == "" {
+				entry.SpecSHA256 = fmt.Sprintf("%x", sha256.Sum256(raw))
+			}
+			if entry.Controller == (ProbeCampaignController{}) {
+				entry.Controller = clean
+			}
 			line, _ := json.Marshal(entry)
 			index = append(append(index, line...), '\n')
 		}
@@ -454,6 +469,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 	recordedFail.Verdict = ProbeSegmentVerdict{Status: "FAIL", Reasons: []string{"recorded failure"}}
 	otherController := smokeEntry
 	otherController.Controller.SHA256 = "other"
+	otherSpec := smokeEntry
+	otherSpec.SpecSHA256 = strings.Repeat("0", 64)
+	modified := smokeEntry
+	modified.Controller = clean
+	modified.Controller.Modified = true
 	for _, row := range []struct {
 		entry          ProbeCampaignIndexEntry
 		status, reason string
@@ -461,6 +481,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{changed, "FAIL", "the run-time profile differs from the spec segment"},
 		{recordedFail, "FAIL", "recorded failure"},
 		{otherController, "", "run by another controller"},
+		{otherSpec, "", "was written for another spec"},
 	} {
 		write(spec, rigEntry, row.entry)
 		report, err := verdictProbeCriteria([]string{root})
@@ -469,6 +490,43 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("verdict admitted %q: %v", row.reason, err)
 		case row.status != "" && (err != nil || report.Segments[1].Status != row.status || !slices.Contains(report.Segments[1].Reasons, row.reason)):
 			t.Fatalf("verdict row %q: %+v %v", row.reason, report.Segments, err)
+		}
+	}
+	// A final root needs a clean controller and a pinned emulator.
+	modifiedRig := rigEntry
+	modifiedRig.Controller = modified.Controller
+	write(spec, modifiedRig, modified)
+	if _, err := verdictProbeCriteria([]string{root}); err == nil || !strings.Contains(err.Error(), "needs a clean source revision") {
+		t.Fatalf("modified final controller admitted: %v", err)
+	}
+	probeCriteriaData = shippedCriteria
+	unpinned := spec
+	unpinned.CriteriaSHA256 = fmt.Sprintf("%x", sha256.Sum256(shippedCriteria))
+	write(unpinned, rigEntry, smokeEntry)
+	if _, err := verdictProbeCriteria([]string{root}); err == nil || !strings.Contains(err.Error(), "is not a pinned emulator") {
+		t.Fatalf("unpinned final program admitted: %v", err)
+	}
+	probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": []`), []byte(`"emulators": ["`+program+`"]`), 1)
+	// Two roots: Linux and Windows controllers differ in hash but must
+	// share one clean revision.
+	windowsRoot := t.TempDir()
+	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig"}}}
+	windowsRaw, _ := json.Marshal(windowsSpec)
+	for _, row := range []struct {
+		revision, reason string
+	}{{clean.Revision, ""}, {"fedcba98", "different or modified source revisions"}} {
+		windowsEntry := ProbeCampaignIndexEntry{Version: 1, Segment: ProbeSegmentTag{ID: "W-rig", Kind: "rig", Platform: "windows"}, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(windowsRaw)), Verdict: ProbeSegmentVerdict{Status: "UNKNOWN"}, Controller: ProbeCampaignController{SHA256: strings.Repeat("d", 64), Revision: row.revision}, Run: ProbeSegmentRun{FreeBytes: 50 << 30, Residual: []string{}}}
+		line, _ := json.Marshal(windowsEntry)
+		if os.WriteFile(filepath.Join(windowsRoot, "sequence.pending.json"), windowsRaw, 0600) != nil || os.WriteFile(filepath.Join(windowsRoot, "campaign-index.jsonl"), append(line, '\n'), 0600) != nil {
+			t.Fatal("windows campaign fixture")
+		}
+		write(spec, rigEntry, smokeEntry)
+		report, err := verdictProbeCriteria([]string{root, windowsRoot})
+		switch {
+		case row.reason == "" && (err != nil || len(report.Inputs) != 2):
+			t.Fatalf("two roots from one revision refused: %v", err)
+		case row.reason != "" && (err == nil || !strings.Contains(err.Error(), row.reason)):
+			t.Fatalf("two roots from different revisions admitted: %v", err)
 		}
 	}
 	stray := rigEntry

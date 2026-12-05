@@ -26,8 +26,12 @@ var probeCriteriaData []byte
 // Linux and Windows. Events lists every journal event kind the controller
 // writes, with the extra ids it adds; an event kind missing here is unmapped.
 type ProbeCriteriaMap struct {
-	Version  int `json:"version"`
-	Criteria []struct {
+	Version int `json:"version"`
+	// Emulators lists the program hashes a final campaign may credit; the
+	// owner fills it at the campaign freeze. Empty, every final verdict
+	// refuses.
+	Emulators []string `json:"emulators"`
+	Criteria  []struct {
 		ID       string                      `json:"id"`
 		Platform string                      `json:"platform"`
 		Required []ProbeCriterionRequirement `json:"required"`
@@ -73,6 +77,11 @@ func loadProbeCriteria() (ProbeCriteriaMap, error) {
 	}
 	if criteria.Version != 1 || len(criteria.Criteria) == 0 || len(criteria.Kinds) == 0 || len(criteria.Events) == 0 {
 		return criteria, fmt.Errorf("unsupported criteria map version or empty table")
+	}
+	for _, program := range criteria.Emulators {
+		if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(program) {
+			return criteria, fmt.Errorf("criteria map emulator %q is not a sha256", program)
+		}
 	}
 	platformOf := map[string]string{}
 	for _, criterion := range criteria.Criteria {
@@ -168,8 +177,11 @@ func (journal *ProbeEventJournal) stamp(segment ProbeSegmentTag) error {
 // relative to its root, and nothing depends on the live host. It fails
 // closed (error) when a spec does not load, pins another criteria map, an
 // index output no longer matches its hash, the index names a segment the
-// spec lacks, the entries were written by different controllers, or a
-// journal holds an event kind missing from the map. Otherwise each segment
+// spec lacks or was written for another spec, a root's entries were written
+// by different controllers, the roots were built from different or modified
+// source revisions, a final root's program is not a pinned emulator or its
+// controller has no clean revision, or a journal holds an event kind missing
+// from the map. Otherwise each segment
 // is re-checked from its pinned outputs with the same checkProbeSegment the
 // scheduler used; its status is the worse of that and the recorded one.
 // The run-time profile must be the spec's with only the scheduler's fields
@@ -191,7 +203,9 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 	servedBy := map[string][]ProbeSegmentOutcome{}  // final segments per criterion
 	credited := map[string][]probeCreditedSegment{} // passing final segments per platform
 	platforms := map[string]bool{}
-	var controller *ProbeCampaignController
+	// One controller per root; across roots (Linux and Windows builds differ)
+	// one clean source revision.
+	controllers := []ProbeCampaignController{}
 	for _, root := range roots {
 		raw, err := readInput(filepath.Join(root, "sequence.pending.json"), 4<<20)
 		if err != nil {
@@ -214,7 +228,12 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		if err != nil && !os.IsNotExist(err) {
 			return verdict, err
 		}
-		verdict.Inputs = append(verdict.Inputs, ProbeVerdictInput{Root: root, Platform: spec.Platform, Purpose: spec.Purpose, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), IndexSHA256: fmt.Sprintf("%x", sha256.Sum256(indexRaw))})
+		specSHA := fmt.Sprintf("%x", sha256.Sum256(raw))
+		verdict.Inputs = append(verdict.Inputs, ProbeVerdictInput{Root: root, Platform: spec.Platform, Purpose: spec.Purpose, SpecSHA256: specSHA, IndexSHA256: fmt.Sprintf("%x", sha256.Sum256(indexRaw))})
+		if spec.Purpose == "final" && !slices.Contains(criteria.Emulators, spec.ProgramSHA256) {
+			return verdict, fmt.Errorf("final campaign program %s is not a pinned emulator in the criteria map", spec.ProgramSHA256)
+		}
+		var controller *ProbeCampaignController
 		entries := map[string]ProbeCampaignIndexEntry{}
 		for line := range bytes.SplitSeq(bytes.TrimSuffix(indexRaw, []byte{'\n'}), []byte{'\n'}) {
 			if len(line) == 0 {
@@ -229,8 +248,12 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			if _, repeated := entries[entry.Segment.ID]; repeated || entry.Version != 1 || entry.Segment.Platform != spec.Platform {
 				return verdict, fmt.Errorf("campaign index repeats segment %s or names another platform", entry.Segment.ID)
 			}
+			if entry.SpecSHA256 != specSHA {
+				return verdict, fmt.Errorf("campaign index segment %s was written for another spec", entry.Segment.ID)
+			}
 			if controller == nil {
 				controller = &entry.Controller
+				controllers = append(controllers, entry.Controller)
 			} else if entry.Controller != *controller {
 				return verdict, fmt.Errorf("campaign index segment %s was run by another controller", entry.Segment.ID)
 			}
@@ -289,6 +312,12 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				return verdict, fmt.Errorf("campaign index names segment %s, which the spec lacks", id)
 			}
 		}
+		if controller != nil && spec.Purpose == "final" && (controller.Revision == "" || controller.Modified) {
+			return verdict, fmt.Errorf("final campaign controller needs a clean source revision")
+		}
+	}
+	if len(controllers) == 2 && (controllers[0].Revision == "" || controllers[0].Modified || controllers[1].Modified || controllers[0].Revision != controllers[1].Revision) {
+		return verdict, fmt.Errorf("the campaign roots were run from different or modified source revisions")
 	}
 	verdict.Status = "PASS"
 	for _, criterion := range criteria.Criteria {

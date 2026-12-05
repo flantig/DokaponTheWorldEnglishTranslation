@@ -160,7 +160,7 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		return report, fmt.Errorf("pending sequence prevents replay: %w", err)
 	}
 	if campaign {
-		return runProbeCampaign(spec, report, directory, root)
+		return runProbeCampaign(spec, fmt.Sprintf("%x", sha256.Sum256(raw)), report, directory, root)
 	}
 	carry := spec.Profiles[0].Inputs["card"]
 	var carryPin os.FileInfo
@@ -397,7 +397,7 @@ type probeCampaignBundle struct {
 // halting failure (rig, residual emulator, changed source or guarded file,
 // release image refused at run time, lost root, display teardown) stops the
 // machine: later segments get no entry and stay UNKNOWN in the verdict.
-func runProbeCampaign(spec ProbeSequenceSpec, report ProbeSequenceReport, directory *os.File, root os.FileInfo) (ProbeSequenceReport, error) {
+func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequenceReport, directory *os.File, root os.FileInfo) (ProbeSequenceReport, error) {
 	var index probeAppendFile
 	defer index.close()
 	indexPath := filepath.Join(spec.Root, "campaign-index.jsonl")
@@ -424,7 +424,7 @@ func runProbeCampaign(spec ProbeSequenceSpec, report ProbeSequenceReport, direct
 			return report, fmt.Errorf("campaign root was lost: halting")
 		}
 		tag := ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}
-		entry := ProbeCampaignIndexEntry{Version: 1, Segment: tag, Run: ProbeSegmentRun{Residual: []string{}}, Controller: controller}
+		entry := ProbeCampaignIndexEntry{Version: 1, Segment: tag, SpecSHA256: specSHA, Run: ProbeSegmentRun{Residual: []string{}}, Controller: controller}
 		run := &entry.Run
 		halt := ""
 		for _, dependency := range segment.DependsOn {

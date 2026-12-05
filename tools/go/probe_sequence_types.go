@@ -106,21 +106,24 @@ type ProbeSegmentVerdict struct {
 // each output pinned by hash so the verdict reloads and re-checks exactly
 // what the scheduler saw.
 type ProbeCampaignIndexEntry struct {
-	Version   int                 `json:"version"`
-	Segment   ProbeSegmentTag     `json:"segment"`
-	Verdict   ProbeSegmentVerdict `json:"verdict"`
-	Profile   *RegistryInput      `json:"profile,omitempty"`
-	Report    *RegistryInput      `json:"report,omitempty"`
-	Journal   *RegistryInput      `json:"journal,omitempty"`
-	Receipts  []RegistryInput     `json:"receipts,omitempty"`
-	Fault     *RegistryInput      `json:"fault,omitempty"`
-	Qualifier *RegistryInput      `json:"qualifier,omitempty"`
+	Version int             `json:"version"`
+	Segment ProbeSegmentTag `json:"segment"`
+	// SpecSHA256 binds the entry to the sequence.pending.json it ran, so a
+	// rehearsal index cannot be relabelled final.
+	SpecSHA256 string              `json:"spec_sha256"`
+	Verdict    ProbeSegmentVerdict `json:"verdict"`
+	Profile    *RegistryInput      `json:"profile,omitempty"`
+	Report     *RegistryInput      `json:"report,omitempty"`
+	Journal    *RegistryInput      `json:"journal,omitempty"`
+	Receipts   []RegistryInput     `json:"receipts,omitempty"`
+	Fault      *RegistryInput      `json:"fault,omitempty"`
+	Qualifier  *RegistryInput      `json:"qualifier,omitempty"`
 	// Evidence pins the startup receipts and evidence bundles the checks read.
 	Evidence []RegistryInput `json:"evidence,omitempty"`
 	// Carry pins the card a passing story hands to the story after it.
 	Carry *RegistryInput `json:"carry,omitempty"`
-	// Controller names the binary that ran the segment; the verdict requires
-	// one controller across every entry of both roots.
+	// Controller names the binary that ran the segment. The verdict requires
+	// one controller per root and, across roots, one clean source revision.
 	Controller ProbeCampaignController `json:"controller"`
 	Run        ProbeSegmentRun         `json:"run"`
 }
