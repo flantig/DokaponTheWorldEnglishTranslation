@@ -2379,5 +2379,6 @@
     "warm": "Same PID/start/epoch, actual completed warm owner",
     "cold": "Changed PID AND starttime, epoch1, actual completed cold owner",
     "unsafe": "Unlinked/missing capture, absent changed progress, partial or altered reload state cannot establish PASS"
-  }
+  },
+  "bootstrap_controls_note": "The bootstrap state is the reload boot screen (story 0), not the A27 board, so its controls [2,1,3,3] follow the fixture child RAM table for that screen rather than the A27 handoff controls [0,1,3,3]; its records, players-bootstrap hash and headers-bootstrap are derived from those values."
 }

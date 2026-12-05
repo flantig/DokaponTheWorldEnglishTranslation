@@ -1151,7 +1151,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 				for offset := range playerData {
 					playerData[offset] = memory[0x56bed0+uint32(offset)]
 				}
-				if scenarioControl == 0 && slices.Contains(os.Args, "owner-race") {
+				// The race rows target the takeover (write 2), after the human handoff.
+				if scenarioControl == 0 && humanHandoffWrites > 0 && slices.Contains(os.Args, "owner-race") {
 					memory[0x56bed0+100] = 7
 				}
 				innerWidth := uint32(0x1b0)
@@ -1284,6 +1285,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 						// text widget is a passive load transition that is waited through.
 						if slices.Contains(os.Args, "saved-load-transition-widget") {
 							texts[0] = "Checkingthememorycard"
+						}
+						// A plain text widget is passive (waited through); this one never clears.
+						if slices.Contains(os.Args, "saved-load-transition-persist") {
+							texts[0] = "X"
 						}
 						if slices.Contains(os.Args, "saved-transition-choice") {
 							selections[0] = 0
@@ -1977,13 +1982,17 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if !slices.Contains(os.Args, "frame-no-trace") {
 						_ = os.WriteFile(probeFixtureSidePath(root, "scenario-write-count.txt"), []byte(strconv.Itoa(scenarioWrites)), 0600)
 					}
-					if slices.Contains(os.Args, "lost-ack") {
+					if slices.Contains(os.Args, "lost-ack") && !humanHandoff && humanHandoffWrites > 0 {
 						_ = connection.Close()
 						break
 					}
 					reply = []byte{5, 0, 0, 0, 0}
 				} else if len(payload) == 5 && payload[0] <= 3 {
-					if savedResume && scenarioStage == 12 && binary.LittleEndian.Uint32(payload[1:]) == 0x56581c {
+					// The persist row holds the load transition (introSamples stays 1: board
+					// RAM without its handle, mode 0x260), so its
+					// passive widget outlasts the card attempt bound (3 for this row; the
+					// profile's 360 would outlast the scenario deadline first).
+					if savedResume && scenarioStage == 12 && binary.LittleEndian.Uint32(payload[1:]) == 0x56581c && !(introSamples == 1 && slices.Contains(os.Args, "saved-load-transition-persist")) {
 						introSamples++
 					}
 					if binary.LittleEndian.Uint32(payload[1:]) == 0x56581c {
@@ -1995,7 +2004,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					width := 1 << payload[0]
 					address := binary.LittleEndian.Uint32(payload[1:])
-					if slices.Contains(os.Args, "restore-header-race") && scenarioWrites == 1 && address == 0x56581c {
+					if slices.Contains(os.Args, "restore-header-race") && humanHandoffWrites > 0 && scenarioWrites == 2 && address == 0x56581c {
 						memory[address]++
 					}
 					if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 0 && acquisitionPauses == 0 && len(firstFrame) == 1 && firstFrame[0] == 15 && address == 0x56a800 {
@@ -2050,7 +2059,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					for b := 0; b < width; b++ {
 						reply[5+b] = memory[address+uint32(b)]
 					}
-					if slices.Contains(os.Args, "restore-read-error") && scenarioWrites == 1 && address == 0x56581c {
+					if slices.Contains(os.Args, "restore-read-error") && humanHandoffWrites > 0 && scenarioWrites == 2 && address == 0x56581c {
 						reply[0]--
 					}
 				}
@@ -3790,7 +3799,7 @@ func TestProbeLifecycle(t *testing.T) {
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-file-phase-late-text", "direct-human-save-dialog-card-checking-file-phase-late-dialog")
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-message-rows", "direct-human-save-dialog-card-checking-message-rows-static", "direct-human-save-dialog-card-checking-message-rows-changed")
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
-	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-recover", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-recover", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-load-transition-persist", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -4057,7 +4066,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if variant == "boot-populated-load-transition" {
 				candidate.Requests = append(candidate.Requests[:4:4], candidate.Requests[len(candidate.Requests)-1])
 			}
-			if variant == "boot-quiet-file-message-stale" || strings.HasSuffix(variant, "-message-rows-static") {
+			if variant == "boot-quiet-file-message-stale" || variant == "boot-load-transition-persist" || strings.HasSuffix(variant, "-message-rows-static") {
 				original := probeScenarioData
 				probeScenarioData = bytes.Replace(original, []byte(`"card_attempts": 360`), []byte(`"card_attempts": 3`), 1)
 				if bytes.Equal(original, probeScenarioData) {
@@ -4429,7 +4438,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" {
 				failure := outcome.Steps[len(outcome.Steps)-2]
 				written, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "scenario-write-count.txt"))
-				expectedReason := map[string]string{"boot-post-checking-title-near": "unrecognized startup card prompt", "boot-skeleton-checking-source": "unrecognized startup card prompt", "boot-empty-checking-story": "unrecognized startup card prompt", "boot-partial-checking-source": "unrecognized startup card prompt", "boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-preview-dialog": "source file menu unavailable", "boot-preview-foreign": "source file menu unavailable", "boot-load-transition-widget": "source file menu unavailable", "boot-transition-choice": "source file menu unavailable", "boot-transition-ready": "source file menu unavailable", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "source file menu unavailable", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
+				expectedReason := map[string]string{"boot-post-checking-title-near": "unrecognized startup card prompt", "boot-skeleton-checking-source": "unrecognized startup card prompt", "boot-empty-checking-story": "unrecognized startup card prompt", "boot-partial-checking-source": "unrecognized startup card prompt", "boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-preview-dialog": "source file menu unavailable", "boot-preview-foreign": "source file menu unavailable", "boot-load-transition-widget": "source file menu unavailable", "boot-load-transition-persist": "source card UI unavailable or timed out", "boot-transition-choice": "source file menu unavailable", "boot-transition-ready": "source file menu unavailable", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "source file menu unavailable", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
 				if variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" {
 					expectedReason = "unrecognized startup card prompt"
 				}
@@ -4464,7 +4473,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if variant == "boot-empty-checking-story" && starts != 0 {
 					t.Fatal("invalid empty-transition header emitted START", starts)
 				}
-				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != expectedOperation || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != map[string]int{"boot-post-checking-title-near": 1, "boot-empty-checking-story": 1, "boot-partial-checking-source": 1, "boot-handoff-text": 1, "boot-handoff-choice": 1, "boot-handoff-file-warning": 1, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-transition-choice": 4, "boot-transition-ready": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 4, "boot-save-prompt": 4, "boot-creating": 4, "boot-premature": 2, "boot-early-board": 4, "boot-fingerprint": 4, "boot-navigation-stale": 0, "boot-select-dialog": 3}[variant] || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != map[string]int{"boot-post-checking-title-near": 2, "boot-empty-checking-story": 2, "boot-partial-checking-source": 1, "boot-handoff-text": 2, "boot-handoff-choice": 2, "boot-handoff-file-warning": 2, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-transition-choice": 4, "boot-transition-ready": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 3, "boot-save-prompt": 3, "boot-creating": 3, "boot-premature": 2, "boot-early-board": 2, "boot-fingerprint": 4, "boot-navigation-stale": 4, "boot-select-dialog": 6}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
+				if runErr != nil || outcome.Status == "COMPLETED" || failure.Request.Operation != expectedOperation || failure.Status == "COMPLETED" || failure.Reason != expectedReason || len(failure.Effects) != map[string]int{"boot-post-checking-title-near": 1, "boot-empty-checking-story": 1, "boot-partial-checking-source": 1, "boot-handoff-text": 1, "boot-handoff-choice": 1, "boot-handoff-file-warning": 1, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-load-transition-persist": 4, "boot-transition-choice": 4, "boot-transition-ready": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 4, "boot-save-prompt": 4, "boot-creating": 4, "boot-premature": 2, "boot-early-board": 4, "boot-fingerprint": 4, "boot-navigation-stale": 0, "boot-select-dialog": 3}[variant] || !os.IsNotExist(forbidden) || eventErr != nil || confirmations != map[string]int{"boot-post-checking-title-near": 2, "boot-empty-checking-story": 2, "boot-partial-checking-source": 1, "boot-handoff-text": 2, "boot-handoff-choice": 2, "boot-handoff-file-warning": 2, "boot-preview-dialog": 2, "boot-preview-foreign": 2, "boot-load-transition-widget": 4, "boot-load-transition-persist": 4, "boot-transition-choice": 4, "boot-transition-ready": 4, "boot-checking-text": 1, "boot-checking-extra": 1, "boot-wrong-file": 3, "boot-save-prompt": 3, "boot-creating": 3, "boot-premature": 2, "boot-early-board": 2, "boot-fingerprint": 4, "boot-navigation-stale": 4, "boot-select-dialog": 6}[variant] || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(written) != "" && string(written) != "0" {
 					full, _ := json.Marshal(outcome)
 					t.Fatalf("%s did not refuse before control writes with owned stop: %s %v", variant, full, runErr)
 				}
@@ -6130,6 +6139,8 @@ func TestProbeLifecycle(t *testing.T) {
 				if imageErr != nil || decodeErr != nil || decoded.Width != 640 || decoded.Height != 480 || fmt.Sprintf("%x", sha256.Sum256(jpegBytes)) != frames.LastJPEGSHA256 {
 					t.Fatal(row.Name, "selected JPEG geometry/hash", imageErr, decodeErr)
 				}
+				// A capped row (FrameCap) ends sampling at its only selected frame, so no
+				// later below-threshold sample refreshes health; only uncapped rows check it.
 				if row.Reset {
 					before, after := result.Steps[1].Frames, result.Steps[3].Frames
 					if before == nil || after == nil || before.LastMean == nil || after.LastMean == nil || *before.LastMean != 999 || *after.LastMean != 999 || before.SelectedCommits != 1 || after.SelectedCommits != 2 || before.Epoch != 0 || after.Epoch != 1 || after.EpochCaptures != 1 || before.PreviousComparisonHash != after.PreviousComparisonHash {
@@ -6140,19 +6151,16 @@ func TestProbeLifecycle(t *testing.T) {
 						t.Fatal(row.Name, "epoch reset lacked the healthy stop/flush/backup/fresh-launch transition", cold)
 					}
 				} else if row.FrameCap == 0 && (frames.LastMean == nil || *frames.LastMean != 0 || *frames.LastSampleSeconds <= *frames.LastSelectedSeconds) {
-					// A capped row ends sampling at its only selected frame, so no later
-					// below-threshold sample refreshes health.
-
 					t.Fatal(row.Name, "stable below-threshold sample did not refresh capture health only", frames)
 				}
 			}
 			if row.InnerWait {
 				waiting := result.Steps[1]
 				// The independent probe-sequence cadence oracle binds seed17 to
-				// 7876s. Compact gameplay starts that once-only watch schedule;
-				// the unchanged70s sampler bound must expire before acquisition.
-				// Since d02a054 the controller reserves min(30s, limit/20) = 3.5s of the
-				// 70s limit for STOP, so its work cutoff (66.5s) ends the wait first.
+				// 7876s. Compact gameplay starts that once-only watch schedule, so the
+				// wait never reaches acquisition. Since d02a054 the controller reserves
+				// min(30s, limit/20) = 3.5s of the 70s limit for STOP, so its work cutoff
+				// (66.5s) ends the wait, before the 70s sampler bound would.
 				if waiting.Status != "UNKNOWN" || waiting.Frames == nil || waiting.Frames.SampleSuccesses < 2 || len(waiting.Effects) != 0 || waiting.Reason != probeControllerCutoff || !slices.Equal(waiting.ScheduledIntervals, []int{7876}) || waiting.UI == nil || waiting.UI.Projection != "headers-only" || len(waiting.UI.PlayerRecords) != 0 || len(waiting.UI.Widgets) != 0 || len(waiting.UI.Saved.Players) != 0 {
 					t.Fatal(row.Name, "did not fail within actual long acquire-board wait", waiting)
 				}
@@ -6363,7 +6371,9 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal("expired pre-acquisition budget consumed the fresh transaction budget")
 			}
 			if refusal.Continues {
-				before, _ := os.Stat(filepath.Join(candidate.Root, "receipts", "2-scenario-00-wait-board.pending.json"))
+				// The handoff resets the budget inside its step, so the witness starts at
+				// its pending receipt (written before the reset).
+				before, _ := os.Stat(filepath.Join(candidate.Root, "receipts", "2-scenario-04-handoff-human.pending.json"))
 				after, _ := os.Stat(filepath.Join(candidate.Root, "receipts", "2-scenario-11-acquire-board.complete.json"))
 				if before == nil || after == nil || after.ModTime().Sub(before.ModTime()) <= time.Duration(candidate.Scenario.TimeoutMS)*time.Millisecond {
 					t.Fatal("witness did not expire pre-acquisition budget")

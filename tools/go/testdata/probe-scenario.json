@@ -414,7 +414,7 @@
     "hardware_card_slot": 1
   },
   "test_limits": "Literal source-independent projected full semantic report. Runtime bundle/receipt hashes, process IDs, wall-clock and owned absolute paths are checked through existing linkage and normalized separately. 129 glyph tooltip proves bounded chunking; originalPNG reused exact frozen probe-capture oracle. No paired reload/advance, native or full .06 claim.",
-  "refusal_writes_note": "writes counts every Write8. The human handoff (one write) precedes acquisition, so a refusal at acquisition or after the takeover counts it too (unsupported-ui 1, move-after-resume 2, pre-acquisition-delay 2). read-budget refuses before the handoff (0). owner-race, restore-header-race, restore-read-error and lost-ack are injected on the first named transaction, which is now the handoff, so their single write is the handoff write.",
+  "refusal_writes_note": "writes counts every Write8. The human handoff (one write) precedes acquisition, so a refusal at acquisition or after the takeover counts it too (unsupported-ui 1, move-after-resume 2, pre-acquisition-delay 2). read-budget (MaxUIReads 1) now exhausts its budget in the wait before the handoff, before acquire-board, so it writes 0. owner-race, restore-header-race, restore-read-error and lost-ack are injected only after the handoff write, on the takeover transaction (the same named transaction code), so they count the handoff write and the takeover write (2).",
   "refusal_cases": [
     {
       "id": "unsupported-ui",
@@ -429,22 +429,22 @@
     {
       "id": "owner-race",
       "reason_prefix": "source owner changed during takeover",
-      "writes": 1
+      "writes": 2
     },
     {
       "id": "restore-header-race",
       "reason_prefix": "source context changed during takeover",
-      "writes": 1
+      "writes": 2
     },
     {
       "id": "restore-read-error",
       "reason_prefix": "unexpected probe packet length",
-      "writes": 1
+      "writes": 2
     },
     {
       "id": "lost-ack",
       "reason_prefix": "named takeover acknowledgement unknown:",
-      "writes": 1
+      "writes": 2
     },
     {
       "id": "move-after-resume",
