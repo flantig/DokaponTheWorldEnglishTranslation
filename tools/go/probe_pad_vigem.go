@@ -228,7 +228,9 @@ service:
 		_ = exchange.reply.SetDeadline(deadline)
 		command, readErr := io.ReadAll(io.LimitReader(exchange.command, 257))
 		_ = exchange.command.Close()
+		// A tap may hold for up to 1 s, so the reply gets its own deadline.
 		answer := func(reply string) {
+			_ = exchange.reply.SetDeadline(time.Now().Add(time.Second))
 			_, _ = io.WriteString(exchange.reply, reply)
 			_ = exchange.reply.Close()
 		}
@@ -252,6 +254,10 @@ service:
 				case <-ctx.Done():
 				}
 				timer.Stop()
+				// A tap cut short by cancellation did not hold for its duration.
+				if ctx.Err() != nil {
+					result = fmt.Errorf("owned pad tap interrupted: %w", ctx.Err())
+				}
 			}
 		}
 		if result == nil {
@@ -268,7 +274,13 @@ service:
 	}
 	unregister()
 	result = errors.Join(result, system.update(probeXUSBReport{}), system.remove())
-	if xinput, _, err := system.controllers(); err != nil || slices.Contains(xinput, userIndex) {
+	// The driver may report the slot for a moment after removal; poll up to 1 s.
+	xinput, _, err := system.controllers()
+	for deadline := time.Now().Add(time.Second); err == nil && slices.Contains(xinput, userIndex) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		xinput, _, err = system.controllers()
+	}
+	if err != nil || slices.Contains(xinput, userIndex) {
 		result = errors.Join(result, fmt.Errorf("virtual pad removal is unproven (XInput %v): %v", xinput, err))
 	}
 	done <- errors.Join(result, system.disconnect())

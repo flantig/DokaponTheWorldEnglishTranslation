@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // fakeProbeVirtualPad is a ViGEm system whose machine state the test sets.
@@ -23,6 +25,7 @@ type fakeProbeVirtualPad struct {
 	failUpdate      int // the update number (1-based) that fails, 0 for none
 	connected, gone bool
 	calls           []string
+	mu              sync.Mutex // guards updates, read by the test while serving
 }
 
 func (f *fakeProbeVirtualPad) busVersion() (string, error) { return f.version, nil }
@@ -40,11 +43,18 @@ func (f *fakeProbeVirtualPad) addX360() (int, error) {
 	return f.added[0], nil
 }
 func (f *fakeProbeVirtualPad) update(report probeXUSBReport) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.updates = append(f.updates, report)
 	if len(f.updates) == f.failUpdate {
 		return errors.New("update failed")
 	}
 	return nil
+}
+func (f *fakeProbeVirtualPad) updatesSeen() []probeXUSBReport {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.updates)
 }
 func (f *fakeProbeVirtualPad) remove() error {
 	f.calls, f.xinput = append(f.calls, "remove"), slices.DeleteFunc(f.xinput, func(index int) bool { return slices.Contains(f.added, index) })
@@ -167,22 +177,54 @@ func TestProbeVirtualPad(t *testing.T) {
 		t.Fatalf("failed report cleanup: %v, %+v", err, failing)
 	}
 
+	// A layout button without an X360 mapping refuses before any driver call.
+	originalLayout := probePadLayout
+	probePadLayout = bytes.Replace(originalLayout, []byte(`"SDL-0/Guide"`), []byte(`"SDL-0/Misc1"`), 1)
+	unmapped := &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}}
+	serveProbeVirtualPad(context.Background(), ProbePadSpec{Root: privateProbeTestRoot(t), Backend: probeViGEmBackend}, unmapped, listener.listen, ready, done, nil)
+	probePadLayout = originalLayout
+	if err, _ := <-ready, <-done; err == nil || !strings.Contains(err.Error(), "has no X360 mapping") || len(unmapped.calls) != 0 {
+		t.Fatal("unmapped layout button", err, unmapped.calls)
+	}
+
+	// A tap cut short by cancellation is not acknowledged as done, and the
+	// service still ends neutral with the target removed.
+	interrupted := &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{2}}
+	interruptRoot := privateProbeTestRoot(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	go serveProbeVirtualPad(ctx, ProbePadSpec{Root: interruptRoot, Backend: probeViGEmBackend}, interrupted, listener.listen, ready, done, nil)
+	if err := <-ready; err != nil {
+		t.Fatal("startup", err)
+	}
+	replies := make(chan string, 1)
+	go func() { replies <- listener.send(t, interruptRoot, "tap START 1") }()
+	for len(interrupted.updatesSeen()) < 2 {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	if reply := <-replies; reply != "err input effect uncertain\n" {
+		t.Fatalf("interrupted tap replied %q", reply)
+	}
+	if err := <-done; err == nil || !interrupted.gone || interrupted.updatesSeen()[len(interrupted.updatesSeen())-1] != (probeXUSBReport{}) {
+		t.Fatalf("interrupted tap cleanup: %v", err)
+	}
+
 	for _, row := range []struct {
 		name    string
 		backend string
-		system  fakeProbeVirtualPad
+		system  *fakeProbeVirtualPad
 		refusal string
 	}{
-		{"other backend", "uinput", fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}}, "unsupported owned pad backend"},
-		{"known consumer", probeViGEmBackend, fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}, running: []string{"Steam.exe"}}, "known controller consumer is running: Steam.exe"},
-		{"real XInput pad", probeViGEmBackend, fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{1}, xinput: []int{0}}, "another controller device is present"},
-		{"real joystick", probeViGEmBackend, fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}, joysticks: 1}, "another controller device is present"},
-		{"bus version", probeViGEmBackend, fakeProbeVirtualPad{version: "1.21.442", added: []int{0}}, "ViGEmBus 1.22.0 is required"},
-		{"second pad after add", probeViGEmBackend, fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0, 1}}, "controller devices differ"},
+		{"other backend", "uinput", &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}}, "unsupported owned pad backend"},
+		{"known consumer", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}, running: []string{"Steam.exe"}}, "known controller consumer is running: Steam.exe"},
+		{"real XInput pad", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{1}, xinput: []int{0}}, "another controller device is present"},
+		{"real joystick", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}, joysticks: 1}, "another controller device is present"},
+		{"bus version", probeViGEmBackend, &fakeProbeVirtualPad{version: "1.21.442", added: []int{0}}, "ViGEmBus 1.22.0 is required"},
+		{"second pad after add", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0, 1}}, "controller devices differ"},
 	} {
 		system := row.system
 		refusedRoot := privateProbeTestRoot(t)
-		go serveProbeVirtualPad(context.Background(), ProbePadSpec{Root: refusedRoot, Backend: row.backend}, &system, listener.listen, ready, done, nil)
+		go serveProbeVirtualPad(context.Background(), ProbePadSpec{Root: refusedRoot, Backend: row.backend}, system, listener.listen, ready, done, nil)
 		startErr, stopErr := <-ready, <-done
 		if startErr == nil || !strings.Contains(startErr.Error(), row.refusal) || !errors.Is(stopErr, startErr) && stopErr.Error() != startErr.Error() {
 			t.Fatalf("%s: startup %v, completion %v", row.name, startErr, stopErr)
