@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -70,6 +71,28 @@ func TestWindowsPINEPeer(t *testing.T) {
 	server, err := os.FindProcess(child.Process.Pid)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A stale identity (another creation time) refuses before any dial, and
+	// a current one dials the PINE port, where this child does not listen:
+	// that refuses as a missing or foreign association.
+	if program, err := os.ReadFile(executable); err == nil {
+		build := fmt.Sprintf("%x", sha256.Sum256(program))
+		runtime := ProbeMemoryRuntime{Provenance: "owned_go", Process: child.Process}
+		if owned, err := observeProbeProcess(runtime, child.Process.Pid, nil, build); err == nil {
+			if conn, err := connectProbePINE(runtime, owned, build, time.Second); conn != nil || err == nil {
+				t.Fatal("associated a server that does not listen on the PINE port", err)
+			}
+			stale := owned
+			stale.Windows = new(ProbeWindowsProcess)
+			*stale.Windows = *owned.Windows
+			stale.Starttime++
+			stale.Windows.CreationFILETIME++
+			if conn, err := connectProbePINE(runtime, stale, build, time.Second); conn != nil || !errors.Is(err, errProbePINEPeer) {
+				t.Fatal("associated a stale identity", err)
+			}
+		} else {
+			t.Logf("live identity unavailable on this host: %v", err)
+		}
 	}
 	peer := &probeWindowsPINEConnection{Conn: conn, process: server}
 	defer peer.Close()

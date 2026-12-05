@@ -1,21 +1,15 @@
 package main
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"sync"
-	"syscall"
 	"time"
-	"unsafe"
-
-	"golang.org/x/sys/windows"
 )
-
-var probeWindowsTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
 // probeWindowsPINEConnection retains the identity-checked process handle for the
 // entire TCP transaction. Closing a connection releases only that local handle.
@@ -90,35 +84,12 @@ func (connection *probeWindowsPINEConnection) verifyPeer(port uint16) error {
 	if !localOK || !remoteOK || !local.IP.IsLoopback() || !remote.IP.IsLoopback() || local.IP.To4() == nil || remote.IP.To4() == nil || remote.Port != int(port) {
 		return fmt.Errorf("%w: Windows PINE is not the owned IPv4 loopback connection", errProbePINEPeer)
 	}
-	if err := probeWindowsTCPTable.Find(); err != nil {
-		return fmt.Errorf("%w: TCP association API unavailable: %v", errProbePINEPeer, err)
+	rows, err := readProbeTCPTable(probeTCPAll)
+	if err != nil {
+		return fmt.Errorf("%w: TCP association snapshot unavailable: %v", errProbePINEPeer, err)
 	}
-	var size uint32
-	// AF_INET2 and TCP_TABLE_OWNER_PID_ALL5 select the documented DWORD table.
-	status, _, _ := probeWindowsTCPTable.Call(0, uintptr(unsafe.Pointer(&size)), 0, 2, 5, 0)
-	if syscall.Errno(status) != windows.ERROR_INSUFFICIENT_BUFFER || size < 4 || size > 1<<20 {
-		return fmt.Errorf("%w: TCP association table size unavailable", errProbePINEPeer)
+	unmapped := func(endpoint netip.AddrPort) netip.AddrPort {
+		return netip.AddrPortFrom(endpoint.Addr().Unmap(), endpoint.Port())
 	}
-	buffer := make([]byte, size)
-	status, _, _ = probeWindowsTCPTable.Call(uintptr(unsafe.Pointer(&buffer[0])), uintptr(unsafe.Pointer(&size)), 0, 2, 5, 0)
-	if status != 0 || size > uint32(len(buffer)) || size < 4 {
-		return fmt.Errorf("%w: TCP association snapshot unavailable", errProbePINEPeer)
-	}
-	rows := binary.LittleEndian.Uint32(buffer[:4])
-	if rows > (size-4)/24 {
-		return fmt.Errorf("%w: TCP association snapshot is malformed", errProbePINEPeer)
-	}
-	matches, foreign := 0, false
-	for index := uint32(0); index < rows; index++ {
-		row := buffer[4+24*index : 4+24*(index+1)]
-		if binary.LittleEndian.Uint32(row[:4]) != 5 || !net.IP(row[4:8]).Equal(remote.IP) || int(binary.BigEndian.Uint16(row[8:10])) != remote.Port || !net.IP(row[12:16]).Equal(local.IP) || int(binary.BigEndian.Uint16(row[16:18])) != local.Port {
-			continue
-		}
-		matches++
-		foreign = foreign || binary.LittleEndian.Uint32(row[20:24]) != uint32(connection.process.Pid)
-	}
-	if matches != 1 || foreign {
-		return fmt.Errorf("%w: established loopback tuple is ambiguous or belongs to another process", errProbePINEPeer)
-	}
-	return nil
+	return matchProbePINETuple(rows, unmapped(local.AddrPort()), unmapped(remote.AddrPort()), connection.process.Pid)
 }

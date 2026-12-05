@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"golang.org/x/sys/windows"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -405,33 +406,59 @@ func observeProbeNativeResidue() ([]string, error) {
 			residue = append(residue, fmt.Sprintf("%s pid %d", image, entry.ProcessID))
 		}
 	}
-	// TCP_TABLE_OWNER_PID_LISTENER rows are MIB_TCPROW_OWNER_PID: state,
-	// local address, local port (network order), remote address and port,
-	// owning PID; the table starts with its row count.
-	const afInet, ownerPIDListener = 2, 3
+	rows, err := readProbeTCPTable(probeTCPListeners)
+	for _, row := range rows {
+		if row.Local.Port() == probePINEPort {
+			residue = append(residue, fmt.Sprintf("PINE listener port %d pid %d", row.Local.Port(), row.PID))
+		}
+	}
+	return residue, err
+}
+
+// GetExtendedTcpTable classes: TCP_TABLE_OWNER_PID_LISTENER and
+// TCP_TABLE_OWNER_PID_ALL.
+const probeTCPListeners, probeTCPAll = 3, 5
+
+// readProbeTCPTable reads one IPv4 snapshot of the TCP table of a class. The
+// table is its row count followed by MIB_TCPROW_OWNER_PID rows of six DWORDs:
+// state, local address, local port, remote address, remote port (addresses
+// and ports in network byte order) and owning PID. A table that keeps
+// growing across three reads, or exceeds 1 MiB, is refused.
+func readProbeTCPTable(class uintptr) ([]probeTCPRow, error) {
+	const afInet = 2
+	if err := probeGetExtendedTcpTable.Find(); err != nil {
+		return nil, fmt.Errorf("TCP table API unavailable: %w", err)
+	}
+	endpoint := func(address, port uint32) netip.AddrPort {
+		var ip [4]byte
+		binary.LittleEndian.PutUint32(ip[:], address)
+		return netip.AddrPortFrom(netip.AddrFrom4(ip), uint16(port&0xff)<<8|uint16(port>>8&0xff))
+	}
 	size := uint32(0)
-	probeGetExtendedTcpTable.Call(0, uintptr(unsafe.Pointer(&size)), 0, afInet, ownerPIDListener, 0)
-	for attempt := 0; attempt < 3; attempt++ {
+	probeGetExtendedTcpTable.Call(0, uintptr(unsafe.Pointer(&size)), 0, afInet, class, 0)
+	for range 3 {
+		if size > 1<<20 {
+			return nil, fmt.Errorf("TCP table exceeds 1 MiB")
+		}
 		table := make([]uint32, size/4+1)
 		size = uint32(len(table) * 4)
-		code, _, _ := probeGetExtendedTcpTable.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, afInet, ownerPIDListener, 0)
+		code, _, _ := probeGetExtendedTcpTable.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, afInet, class, 0)
 		if code == uintptr(windows.ERROR_INSUFFICIENT_BUFFER) {
 			continue
 		}
 		if code != 0 {
-			return residue, fmt.Errorf("TCP listener table unavailable: %d", code)
+			return nil, fmt.Errorf("TCP table unavailable: %d", code)
 		}
 		count := int(table[0])
 		if count < 0 || 1+count*6 > len(table) {
-			return residue, fmt.Errorf("TCP listener table is malformed")
+			return nil, fmt.Errorf("TCP table is malformed")
 		}
-		for row := range count {
-			fields := table[1+row*6 : 1+row*6+6]
-			if port := uint16(fields[2]>>8&0xff | fields[2]&0xff<<8); port == probePINEPort {
-				residue = append(residue, fmt.Sprintf("PINE listener port %d pid %d", port, fields[5]))
-			}
+		rows := make([]probeTCPRow, 0, count)
+		for index := range count {
+			fields := table[1+index*6 : 1+index*6+6]
+			rows = append(rows, probeTCPRow{State: fields[0], Local: endpoint(fields[1], fields[2]), Remote: endpoint(fields[3], fields[4]), PID: fields[5]})
 		}
-		return residue, nil
+		return rows, nil
 	}
-	return residue, fmt.Errorf("TCP listener table kept growing")
+	return nil, fmt.Errorf("TCP table kept growing")
 }
