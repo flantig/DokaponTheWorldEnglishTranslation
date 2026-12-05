@@ -799,6 +799,19 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("required %+v: %q, want %q", row.required, missing, row.missing)
 		}
 	}
+	// localPath moves only the recorded root and paths below it.
+	for _, row := range []struct{ recorded, path, local string }{
+		{`C:\campaign`, `C:\campaign\L-06s\events.jsonl`, filepath.Join("/copy", "L-06s", "events.jsonl")},
+		{`C:\campaign`, `C:\campaign`, "/copy"},
+		{`C:\campaign`, `C:\campaign-other\events.jsonl`, `C:\campaign-other\events.jsonl`},
+		{"/r", "/r/L-06s/card.ps2", filepath.Join("/copy", "L-06s", "card.ps2")},
+		{"/r", "/r2/card.ps2", "/r2/card.ps2"},
+	} {
+		if local := (ProbeSegmentRun{recordedRoot: row.recorded, localRoot: "/copy"}).localPath(row.path); local != row.local {
+			t.Fatalf("localPath(%q) under %q: %q, want %q", row.path, row.recorded, local, row.local)
+		}
+	}
+
 	// A Flatpak story: the report's exits hold only the reaped launcher, never
 	// the native emulator, so the stop's cleanup receipt is the exit proof.
 	// The last attempt of the stop's epoch decides; past it the check goes on

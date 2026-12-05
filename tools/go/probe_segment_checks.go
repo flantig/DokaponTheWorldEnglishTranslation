@@ -419,13 +419,19 @@ func checkBundleS0(profile ProbeLifecycleProfile, verdict *ProbeSegmentVerdict) 
 
 // localPath maps a path recorded under the campaign root to where the root
 // is now, so a root copied back from another machine (a Windows root judged
-// on Linux) is read in place. Paths outside the recorded root stay as they
-// are; the scheduler sets no roots, so it reads every path unchanged.
+// on Linux) is read in place. Only the root itself and paths below it (the
+// root, then a slash or backslash) move; a sibling sharing the root's prefix
+// and paths outside stay as they are. The scheduler sets no roots, so it
+// reads every path unchanged.
 func (run ProbeSegmentRun) localPath(path string) string {
-	if run.recordedRoot == "" || !strings.HasPrefix(path, run.recordedRoot) {
+	rest, below := strings.CutPrefix(path, run.recordedRoot)
+	switch {
+	case run.recordedRoot == "" || !below:
 		return path
+	case rest != "" && rest[0] != '/' && rest[0] != '\\':
+		return path // a sibling such as <root>-other
 	}
-	rest := strings.TrimLeft(strings.ReplaceAll(path[len(run.recordedRoot):], `\`, "/"), "/")
+	rest = strings.TrimLeft(strings.ReplaceAll(rest, `\`, "/"), "/")
 	return filepath.Join(run.localRoot, filepath.FromSlash(rest))
 }
 
