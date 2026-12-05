@@ -51,6 +51,7 @@ func TestProbeCriterionFrame(t *testing.T) {
 		{"black", encode(scene(640, 480, func(int, int) uint8 { return 0 }), 82), "frame is uniform"},
 		{"faint noise", encode(scene(640, 480, func(x, y int) uint8 { return uint8(120 + (x+y)%3) }), 82), "frame is uniform"},
 		{"black with a small notification", encode(scene(640, 480, func(x, y int) uint8 { return map[bool]uint8{true: 255}[x < 160 && y < 24] }), 82), "frame is uniform: 98.8 percent"},
+		{"black with a 5 percent banner", encode(scene(640, 480, func(x, y int) uint8 { return map[bool]uint8{true: 255}[y >= 456] }), 82), "frame is uniform: 95.0 percent"},
 		{"dark scene", encode(scene(640, 480, func(x, y int) uint8 { return uint8((x/40+y/40)%2*30 + 10) }), 82), ""},
 		{"small", encode(scene(320, 240, func(x, y int) uint8 { return uint8(x ^ y) }), 82), "frame is 320x240, not 640x480"},
 		{"png", pngFrame.Bytes(), "frame is not a decodable JPEG"},

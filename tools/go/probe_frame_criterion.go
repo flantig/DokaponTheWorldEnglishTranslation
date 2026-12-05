@@ -23,16 +23,19 @@ const (
 	// and on Windows.
 	probeStillPairMaxDifference = 8.0
 	// probeFrameBlankShare and probeFrameBlankBand catch a blank screen
-	// that a small overlay lifts above the deviation floor: a frame is also
+	// that an overlay lifts above the deviation floor: a frame is also
 	// uniform when at least probeFrameBlankShare of its pixels lie within
 	// probeFrameBlankBand luma levels of the median. A black screen with an
-	// emulator notification (a few hundred pixels of text, well under 2
-	// percent of 640x480) has a deviation near 16 but stays blank here. Eight
-	// levels is about twice the luma noise a JPEG adds to a flat field at the
-	// capture qualities, so noise alone never lifts a blank frame out of the
-	// band, while a game screen (board, menu or dialogue) spreads far more
-	// than 2 percent of its pixels beyond eight levels of its median.
-	probeFrameBlankShare = 0.98
+	// emulator notification, an OSD line or a banner (up to 10 percent of
+	// 640x480) has a deviation well above the floor but stays blank here.
+	// Eight levels is about twice the luma noise a JPEG adds to a flat field
+	// at the capture qualities, so noise alone never lifts a blank frame out
+	// of the band, while a game screen (board, menu or dialogue) spreads far
+	// more than 10 percent of its pixels beyond eight levels of its median.
+	// Both values are provisional (coordinator, 2026-12-05): the rehearsal
+	// re-measures them on real Windows frames, and they are fixed before the
+	// freeze.
+	probeFrameBlankShare = 0.90
 	probeFrameBlankBand  = 8
 	// probeCaptureGapSeconds is the longest capture time without a usable
 	// frame: the sampler's successful-capture gap, and the longest run of
