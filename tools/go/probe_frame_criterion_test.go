@@ -14,8 +14,9 @@ import (
 )
 
 // TestProbeCriterionFrame checks the windows.06 frame criterion: a 640x480
-// JPEG with visible content passes, a uniform, wrongly sized or non-JPEG
-// frame fails, a still pair passes only within the per-channel limit, and a
+// JPEG with visible content passes (a dark two-shade scene too), a uniform,
+// wrongly sized or non-JPEG frame fails, a black frame with a small
+// notification is still blank, a still pair passes only within the per-channel limit, and a
 // Windows soak fails only on a uniform run longer than the capture gap.
 func TestProbeCriterionFrame(t *testing.T) {
 	scene := func(width, height int, shade func(x, y int) uint8) *image.NRGBA {
@@ -48,6 +49,8 @@ func TestProbeCriterionFrame(t *testing.T) {
 		{"board", encode(board, 82), ""},
 		{"black", encode(scene(640, 480, func(int, int) uint8 { return 0 }), 82), "frame is uniform"},
 		{"faint noise", encode(scene(640, 480, func(x, y int) uint8 { return uint8(120 + (x+y)%3) }), 82), "frame is uniform"},
+		{"black with a small notification", encode(scene(640, 480, func(x, y int) uint8 { return map[bool]uint8{true: 255}[x < 160 && y < 24] }), 82), "frame is uniform: 98.8 percent"},
+		{"dark scene", encode(scene(640, 480, func(x, y int) uint8 { return uint8((x/40+y/40)%2*30 + 10) }), 82), ""},
 		{"small", encode(scene(320, 240, func(x, y int) uint8 { return uint8(x ^ y) }), 82), "frame is 320x240, not 640x480"},
 		{"png", pngFrame.Bytes(), "frame is not a decodable JPEG"},
 		{"cut", encode(board, 82)[:600], "frame is not a decodable JPEG"},

@@ -22,6 +22,18 @@ const (
 	// RGB channel (0..255) between the same paused screen captured on Linux
 	// and on Windows.
 	probeStillPairMaxDifference = 8.0
+	// probeFrameBlankShare and probeFrameBlankBand catch a blank screen
+	// that a small overlay lifts above the deviation floor: a frame is also
+	// uniform when at least probeFrameBlankShare of its pixels lie within
+	// probeFrameBlankBand luma levels of the median. A black screen with an
+	// emulator notification (a few hundred pixels of text, well under 2
+	// percent of 640x480) has a deviation near 16 but stays blank here. Eight
+	// levels is about twice the luma noise a JPEG adds to a flat field at the
+	// capture qualities, so noise alone never lifts a blank frame out of the
+	// band, while a game screen (board, menu or dialogue) spreads far more
+	// than 2 percent of its pixels beyond eight levels of its median.
+	probeFrameBlankShare = 0.98
+	probeFrameBlankBand  = 8
 	// probeCaptureGapSeconds is the longest capture time without a usable
 	// frame: the sampler's successful-capture gap, and the longest run of
 	// uniform frames a Windows soak may hold.
@@ -29,13 +41,15 @@ const (
 )
 
 // errProbeUniformFrame marks a frame that decodes but shows nothing: its luma
-// standard deviation is at most probeFrameMinLumaDeviation.
+// standard deviation is at most probeFrameMinLumaDeviation, or nearly all
+// of it lies in a narrow band around the median luma.
 var errProbeUniformFrame = errors.New("frame is uniform")
 
 // checkProbeCriterionFrame decodes one retained frame for the windows.06
 // criterion. It must be a 640x480 JPEG whose luma standard deviation is
-// above probeFrameMinLumaDeviation. It returns the decoded frame, for a still
-// pair, and the measured deviation. Luma is read from the decoded Y plane
+// above probeFrameMinLumaDeviation, with more than 1-probeFrameBlankShare of
+// its pixels further than probeFrameBlankBand from the median luma. It
+// returns the decoded frame, for a still pair, and the measured deviation. Luma is read from the decoded Y plane
 // (or the gray plane of a one-channel JPEG); any other colour model refuses.
 func checkProbeCriterionFrame(raw []byte) (image.Image, float64, error) {
 	frame, err := jpeg.Decode(bytes.NewReader(raw))
@@ -57,8 +71,10 @@ func checkProbeCriterionFrame(raw []byte) (image.Image, float64, error) {
 		return nil, 0, fmt.Errorf("frame JPEG has an unsupported colour model %T", frame)
 	}
 	var sum, squares float64
+	var histogram [256]int
 	for y := range bounds.Dy() {
 		for _, value := range plane[y*stride : y*stride+bounds.Dx()] {
+			histogram[value]++
 			sum += float64(value)
 			squares += float64(value) * float64(value)
 		}
@@ -68,6 +84,19 @@ func checkProbeCriterionFrame(raw []byte) (image.Image, float64, error) {
 	deviation := math.Sqrt(max(0, squares/pixels-mean*mean))
 	if deviation <= probeFrameMinLumaDeviation {
 		return nil, deviation, fmt.Errorf("%w: luma standard deviation %.2f, above %.0f required", errProbeUniformFrame, deviation, probeFrameMinLumaDeviation)
+	}
+	median, counted := 0, 0
+	for counted*2 < int(pixels) {
+		counted += histogram[median]
+		median++
+	}
+	median--
+	near := 0
+	for value := max(0, median-probeFrameBlankBand); value <= min(255, median+probeFrameBlankBand); value++ {
+		near += histogram[value]
+	}
+	if share := float64(near) / pixels; share >= probeFrameBlankShare {
+		return nil, deviation, fmt.Errorf("%w: %.1f percent of the pixels lie within %d luma levels of the median %d", errProbeUniformFrame, share*100, probeFrameBlankBand, median)
 	}
 	return frame, deviation, nil
 }
