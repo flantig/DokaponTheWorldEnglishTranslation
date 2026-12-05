@@ -60,6 +60,19 @@ type ProbeArtifactClaim struct {
 	Class          ProbeArtifactClass
 	ExpectedSHA256 string
 	ExpectedInfo   os.FileInfo
+	// An append commit names the range it wrote: AppendPrior is the file as the
+	// writer verified it before appending, ExpectedSHA256 hashes only the
+	// bytes from AppendedFrom, and FullSHA256 is the writer's running hash of
+	// the whole file, which the audit checks.
+	AppendedFrom int64
+	AppendPrior  os.FileInfo
+	FullSHA256   string
+}
+
+// probeAppendRecord is the last committed state of an append file.
+type probeAppendRecord struct {
+	info       os.FileInfo
+	fullSHA256 string
 }
 
 // ProbeArtifactBudget is owned by the serialized lifecycle, never by a writer.
@@ -83,6 +96,7 @@ type ProbeArtifactBudget struct {
 	held                                               map[string]uint64
 	snapshotBaseline                                   map[string]map[string]os.FileInfo
 	snapshotBirth                                      map[string]string
+	appended                                           map[string]probeAppendRecord
 	ordinaryExceeded                                   bool
 	finalizing                                         bool
 }
@@ -423,6 +437,10 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	if held == nil {
 		held = map[string]uint64{}
 	}
+	appended := maps.Clone(budget.appended)
+	if appended == nil {
+		appended = map[string]probeAppendRecord{}
+	}
 	for path, info := range current {
 		observed[path] = info
 		size := uint64(info.Size())
@@ -553,13 +571,35 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				file.Close()
 				return fmt.Errorf("artifact commit opened identity differs")
 			}
+			// An append commit hashes only its range, and only when the writer's
+			// pre-append facts are exactly the last committed state; any other
+			// append commit rehashes the whole file against the running hash.
+			from, expected := int64(0), claim.ExpectedSHA256
+			if claim.AppendPrior != nil {
+				last, recorded := budget.appended[claim.Path]
+				prior := claim.AppendPrior
+				ranged := recorded && os.SameFile(last.info, prior) && os.SameFile(prior, info) && last.info.Size() == prior.Size() && prior.Size() == claim.AppendedFrom && last.info.ModTime() == prior.ModTime() && probeChangeStamp(last.info) == probeChangeStamp(prior)
+				if ranged {
+					from = claim.AppendedFrom
+				} else {
+					expected = claim.FullSHA256
+				}
+			}
+			if _, err := file.Seek(from, io.SeekStart); err != nil {
+				file.Close()
+				return fmt.Errorf("artifact commit range is unavailable")
+			}
 			hash := sha256.New()
-			count, readErr := io.Copy(hash, io.LimitReader(file, info.Size()+1))
+			count, readErr := io.Copy(hash, io.LimitReader(file, info.Size()-from+1))
+			count += from
 			after, afterErr := file.Stat()
 			closeErr := file.Close()
 			pathAfter, pathErr := os.Lstat(claim.Path)
-			if readErr != nil || afterErr != nil || closeErr != nil || pathErr != nil || !os.SameFile(info, opened) || !os.SameFile(info, after) || !os.SameFile(info, pathAfter) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || after.Size() != pathAfter.Size() || after.ModTime() != pathAfter.ModTime() || count != info.Size() || fmt.Sprintf("%x", hash.Sum(nil)) != claim.ExpectedSHA256 {
+			if readErr != nil || afterErr != nil || closeErr != nil || pathErr != nil || !os.SameFile(info, opened) || !os.SameFile(info, after) || !os.SameFile(info, pathAfter) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || after.Size() != pathAfter.Size() || after.ModTime() != pathAfter.ModTime() || count != info.Size() || fmt.Sprintf("%x", hash.Sum(nil)) != expected {
 				return fmt.Errorf("artifact commit stable readback differs")
+			}
+			if claim.FullSHA256 != "" {
+				appended[claim.Path] = probeAppendRecord{info: info, fullSHA256: claim.FullSHA256}
 			}
 			claim.MaxFinalBytes = uint64(info.Size())
 			staged[claim.ID], active[claim.ID] = claim, false
@@ -737,6 +777,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		}
 	}
 	budget.claims, budget.active = staged, active
+	budget.appended = appended
 	budget.snapshotBaseline, budget.snapshotBirth = baselines, births
 	budget.observed, budget.held = observed, held
 	budget.NativeFiles = nativeFiles

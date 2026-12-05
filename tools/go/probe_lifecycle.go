@@ -864,8 +864,14 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	var scenarioRuntime ProbeMemoryRuntime
 	var scenarioSaved *ProbeSavedState
 	var scenarioEvent json.RawMessage
-	journal := ProbeEventJournal{timing: timing, Events: []ProbeEvidenceEvent{}}
+	journal := ProbeEventJournal{timing: timing, Events: []probeJournalEntry{}}
+	defer journal.log.close()
 	var frameRun *ProbeFrameRun
+	defer func() {
+		if frameRun != nil {
+			frameRun.csv.close()
+		}
+	}()
 	var artifactBudget *ProbeArtifactBudget
 	artifactClass := probeArtifactNormal
 	// A full replay republishes nothing: its timing comes from the recorded
@@ -3333,7 +3339,7 @@ requests:
 				}
 				log, logOffset := published.Data, published.Offset
 				if !ordinary {
-					scenarioEvents = append(scenarioEvents, journal.Events[len(journal.Events)-1])
+					scenarioEvents = append(scenarioEvents, published)
 				}
 				if effect == "emit-card-witness" {
 					seenPromptWitness[fmt.Sprintf("%d:%s", checkpointNumber, pendingPromptKind)] = true
@@ -5006,11 +5012,11 @@ requests:
 						path := filepath.Join(profile.Root, fmt.Sprintf("go-records-frame-epoch%d.json", epoch))
 						digest := fmt.Sprintf("%x", sha256.Sum256(admission))
 						initErr := writeProbeArtifact(artifactBudget, probeArtifactNormal, path, bytes.NewReader(admission), int64(len(admission)), digest, 0600)
-						if initErr == nil && frameRun.CSV == nil {
+						if initErr == nil && frameRun.csv.info == nil {
 							header := []byte("frame,t,mode,story,week\n")
 							initErr = writeProbeArtifact(artifactBudget, probeArtifactNormal, filepath.Join(profile.Root, "frames.csv"), bytes.NewReader(header), int64(len(header)), fmt.Sprintf("%x", sha256.Sum256(header)), 0600)
 							if initErr == nil {
-								frameRun.CSV, frameRun.CSVInfo = header, artifactBudget.observed[filepath.Join(profile.Root, "frames.csv")]
+								initErr = frameRun.csv.adopt(nil, filepath.Join(profile.Root, "frames.csv"), header, artifactBudget.observed[filepath.Join(profile.Root, "frames.csv")])
 							}
 						}
 						if initErr != nil {
@@ -5248,6 +5254,7 @@ func buildProbeGoAdmission(profile ProbeLifecycleProfile, step ProbeLifecycleSte
 // publishProbeEvent appends to the serialized owner's admitted private journal.
 // A partial write or failed durability/readback is fatal to that owner: callers
 // must not retry or advance the all-event ordinal from an unacknowledged append.
+// The journal keeps only offsets in memory; the returned event carries its data.
 func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMessage) (ProbeEvidenceEvent, error) {
 	var published ProbeEvidenceEvent
 	var header struct {
@@ -5261,7 +5268,8 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 	if limit == 0 {
 		limit = 4 << 20
 	}
-	if uint64(len(log)) > limit || uint64(len(journal.Bytes)) > limit-uint64(len(log)) {
+	size := uint64(journal.log.size)
+	if uint64(len(log)) > limit || size > limit-uint64(len(log)) {
 		return published, fmt.Errorf("owned event journal exceeds exclusive bounded contract")
 	}
 	logPath := filepath.Join(root, "events.jsonl")
@@ -5269,7 +5277,7 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 	if journal.Finalizing {
 		class = probeArtifactFinalizer
 	}
-	claim := ProbeArtifactClaim{ID: "artifact:" + logPath, Path: logPath, Class: class, MaxFinalBytes: uint64(len(journal.Bytes) + len(log))}
+	claim := ProbeArtifactClaim{ID: "artifact:" + logPath, Path: logPath, Class: class, MaxFinalBytes: size + uint64(len(log))}
 	var directory *os.File
 	if journal.Budget != nil {
 		if err := accountProbeArtifacts(journal.Budget, probeArtifactReserve, []ProbeArtifactClaim{claim}); err != nil {
@@ -5294,88 +5302,67 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 			return published, fmt.Errorf("event journal parent owner differs")
 		}
 	}
-	info := journal.Info
-	if len(journal.Bytes) == 0 {
-		var err error
+	if journal.log.file == nil {
+		if journal.log.info != nil || len(journal.Events) != 0 {
+			return published, fmt.Errorf("owned event journal descriptor was released")
+		}
 		// This owner performs the single accounting commit for both create and
 		// append. The generic writer returns facts, not another budget commit.
-		info, err = writeNewFile(logPath, directory, bytes.NewReader(log), int64(len(log)), fmt.Sprintf("%x", sha256.Sum256(log)), 0600)
+		info, err := writeNewFile(logPath, directory, bytes.NewReader(log), int64(len(log)), fmt.Sprintf("%x", sha256.Sum256(log)), 0600)
 		if err != nil {
 			return published, err
 		}
+		// A newly created directory entry must also be durable before acknowledging.
+		syncDirectory := directory
+		if syncDirectory == nil {
+			if syncDirectory, err = os.Open(root); err != nil {
+				return published, err
+			}
+			defer syncDirectory.Close()
+		}
+		if err := syncDirectory.Sync(); err != nil {
+			return published, fmt.Errorf("event journal directory durability unknown")
+		}
+		if err := journal.log.adopt(directory, logPath, log, info); err != nil {
+			return published, err
+		}
+		claim.ExpectedInfo, claim.ExpectedSHA256, claim.FullSHA256 = info, fmt.Sprintf("%x", sha256.Sum256(log)), journal.log.fullSHA256()
 	} else {
-		prior, err := readInput(logPath, int64(limit))
-		current, statErr := os.Lstat(logPath)
-		if err != nil || statErr != nil || info == nil || !os.SameFile(current, info) || !bytes.Equal(prior, journal.Bytes) || runtime.GOOS != "windows" && current.Mode().Perm() != 0600 {
-			return published, fmt.Errorf("owned event prefix or identity changed")
-		}
-		access := probeLinkCount
-		if runtime.GOOS == "windows" {
-			access = probePrivateFile
-		}
-		_, links, _, ownerErr := probeFileAuthority(logPath, current, access)
-		if ownerErr != nil || links != 1 {
-			return published, fmt.Errorf("owned event journal exceeds exclusive bounded contract")
-		}
-		var file *os.File
-		if directory == nil {
-			file, err = os.OpenFile(logPath, os.O_WRONLY|os.O_APPEND, 0600)
-		} else {
-			file, err = openProbeFileAt(directory, filepath.Base(logPath), os.O_WRONLY|os.O_APPEND, 0600)
-		}
+		from, prior, err := journal.log.append(log)
 		if err != nil {
-			return published, err
+			return published, fmt.Errorf("owned event prefix or identity changed: %w", err)
 		}
-		opened, statErr := file.Stat()
-		if statErr != nil || !os.SameFile(current, opened) || opened.Size() != int64(len(prior)) {
-			_ = file.Close()
-			return published, fmt.Errorf("event journal changed before append")
-		}
-		_, err = io.Copy(file, bytes.NewReader(log))
-		if err == nil {
-			err = file.Sync()
-		}
-		closeErr := file.Close()
-		if err != nil || closeErr != nil {
-			return published, fmt.Errorf("event append is partial or durability unknown")
-		}
-	}
-	// A newly created directory entry must also be durable before acknowledging.
-	var err error
-	if directory == nil {
-		directory, err = os.Open(root)
-		if err != nil {
-			return published, err
-		}
-	}
-	err = directory.Sync()
-	closeErr := directory.Close()
-	if err != nil || closeErr != nil {
-		return published, fmt.Errorf("event journal directory durability unknown")
-	}
-	next := append(bytes.Clone(journal.Bytes), log...)
-	readback, err := readInput(logPath, int64(limit))
-	current, statErr := os.Lstat(logPath)
-	if err != nil || statErr != nil || !os.SameFile(info, current) || !bytes.Equal(readback, next) {
-		return published, fmt.Errorf("event append readback differs")
+		claim = journal.log.appendClaim(claim, from, prior, log)
 	}
 	if runtime.GOOS == "windows" {
-		_, links, pinned, err := probeFileAuthority(logPath, current, probePrivateFile)
+		_, links, pinned, err := probeFileAuthority(logPath, journal.log.info, probePrivateFile)
 		if err != nil || links != 1 {
 			return published, fmt.Errorf("event journal readback authority differs")
 		}
-		current = pinned
+		journal.log.info = pinned
+		claim.ExpectedInfo = pinned
 	}
 	if journal.Budget != nil {
-		claim.ExpectedInfo, claim.ExpectedSHA256 = current, fmt.Sprintf("%x", sha256.Sum256(next))
 		if err := accountProbeArtifacts(journal.Budget, probeArtifactCommit, []ProbeArtifactClaim{claim}); err != nil {
 			return published, err
 		}
 	}
-	published = ProbeEvidenceEvent{Offset: int64(len(journal.Bytes)), Data: log}
-	journal.Bytes, journal.Info = next, current
-	journal.Events = append(journal.Events, published)
+	published = ProbeEvidenceEvent{Offset: int64(size), Data: log}
+	journal.Events = append(journal.Events, probeJournalEntry{Offset: int64(size), Length: int64(len(log))})
 	return published, nil
+}
+
+// event reads one acknowledged journal event back from the held descriptor.
+func (journal *ProbeEventJournal) event(index int) (ProbeEvidenceEvent, error) {
+	if index < 0 || index >= len(journal.Events) || journal.log.file == nil {
+		return ProbeEvidenceEvent{}, fmt.Errorf("event is not in the acknowledged journal")
+	}
+	entry := journal.Events[index]
+	data := make([]byte, entry.Length)
+	if _, err := journal.log.file.ReadAt(data, entry.Offset); err != nil {
+		return ProbeEvidenceEvent{}, fmt.Errorf("acknowledged journal event is unreadable: %w", err)
+	}
+	return ProbeEvidenceEvent{Offset: entry.Offset, Data: data}, nil
 }
 
 // decideProbeWatch is the whole per-poll watch decision, kept free of I/O so a

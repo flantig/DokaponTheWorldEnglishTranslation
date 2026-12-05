@@ -1,0 +1,125 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"hash"
+	"os"
+	"path/filepath"
+)
+
+// probeAppendTailBytes is how much of an append file's end stays in memory to
+// detect a rewrite near the end before the next append.
+const probeAppendTailBytes = 4096
+
+// probeAppendFile is one owned append-only run file (events.jsonl or
+// frames.csv), held open for the run. It keeps the identity facts after the
+// last append, the size, the last 4 KiB and a running SHA-256 of the whole
+// file, so an append reads back only the range it wrote. The accounting
+// commit checks the range; the periodic audit rehashes the whole file against
+// the running hash.
+type probeAppendFile struct {
+	path string
+	file *os.File
+	info os.FileInfo
+	size int64
+	tail []byte
+	hash hash.Hash
+}
+
+// adopt takes ownership of a file the caller has just created with exactly
+// data, opening it for reading and appending through the given parent.
+func (f *probeAppendFile) adopt(parent *os.File, path string, data []byte, created os.FileInfo) error {
+	var file *os.File
+	var err error
+	if parent == nil {
+		file, err = os.OpenFile(path, os.O_RDWR|os.O_APPEND, 0)
+	} else {
+		file, err = openProbeFileAt(parent, filepath.Base(path), os.O_RDWR|os.O_APPEND, 0)
+	}
+	if err != nil {
+		return err
+	}
+	opened, err := file.Stat()
+	if err != nil || created == nil || !os.SameFile(opened, created) || opened.Size() != int64(len(data)) {
+		_ = file.Close()
+		return fmt.Errorf("owned append file changed after creation: %s", path)
+	}
+	f.path, f.file, f.info, f.size = path, file, created, int64(len(data))
+	f.hash = sha256.New()
+	f.hash.Write(data)
+	f.tail = bytes.Clone(data[max(0, len(data)-probeAppendTailBytes):])
+	return nil
+}
+
+// close releases the held descriptor; the facts stay for reporting.
+func (f *probeAppendFile) close() {
+	if f.file != nil {
+		_ = f.file.Close()
+		f.file = nil
+	}
+}
+
+// fullSHA256 is the running hash of everything appended so far.
+func (f *probeAppendFile) fullSHA256() string {
+	return hex.EncodeToString(f.hash.Sum(nil))
+}
+
+// append writes data after proving the file is still exactly what this owner
+// last wrote: the held descriptor and the path name the same inode, with the
+// recorded size, modification time, change time and mode, one link, private
+// ownership, and an unchanged last 4 KiB. It fsyncs and reads back only the
+// appended range. It returns the offset the data starts at and the facts seen
+// before the append, which the accounting commit ties to its last commit.
+// A failure after the write leaves the facts unadvanced, so every later
+// append refuses: a partial append is never retried.
+func (f *probeAppendFile) append(data []byte) (from int64, prior os.FileInfo, err error) {
+	if f.file == nil || f.info == nil {
+		return 0, nil, fmt.Errorf("owned append file is not open: %s", f.path)
+	}
+	held, heldErr := f.file.Stat()
+	named, namedErr := os.Lstat(f.path)
+	if heldErr != nil || namedErr != nil || !os.SameFile(held, named) || !os.SameFile(held, f.info) {
+		return 0, nil, fmt.Errorf("owned append file identity changed: %s", f.path)
+	}
+	if named.Size() != f.size || named.ModTime() != f.info.ModTime() || named.Mode() != f.info.Mode() || probeChangeStamp(named) != probeChangeStamp(f.info) {
+		return 0, nil, fmt.Errorf("owned append file changed since its last append: %s", f.path)
+	}
+	_, links, _, authorityErr := probeFileAuthority(f.path, named, probePrivateFile)
+	if authorityErr != nil || links != 1 {
+		return 0, nil, fmt.Errorf("owned append file is not its exclusive private file: %s", f.path)
+	}
+	tail := make([]byte, len(f.tail))
+	if _, err := f.file.ReadAt(tail, f.size-int64(len(tail))); err != nil || !bytes.Equal(tail, f.tail) {
+		return 0, nil, fmt.Errorf("owned append file tail changed: %s", f.path)
+	}
+	from = f.size
+	if _, err := f.file.Write(data); err != nil {
+		return 0, nil, fmt.Errorf("owned append is partial: %s", f.path)
+	}
+	if err := f.file.Sync(); err != nil {
+		return 0, nil, fmt.Errorf("owned append durability unknown: %s", f.path)
+	}
+	readback := make([]byte, len(data))
+	after, statErr := os.Lstat(f.path)
+	if _, err := f.file.ReadAt(readback, from); err != nil || !bytes.Equal(readback, data) || statErr != nil || !os.SameFile(after, named) || after.Size() != from+int64(len(data)) {
+		return 0, nil, fmt.Errorf("owned append readback differs: %s", f.path)
+	}
+	prior = f.info
+	f.info, f.size = after, after.Size()
+	f.hash.Write(data)
+	f.tail = append(f.tail, data...)
+	f.tail = bytes.Clone(f.tail[max(0, len(f.tail)-probeAppendTailBytes):])
+	return from, prior, nil
+}
+
+// appendClaim is the accounting commit claim for the range the last append
+// wrote: its hash is the range hash, and FullSHA256 is the running whole-file
+// hash the audit checks.
+func (f *probeAppendFile) appendClaim(claim ProbeArtifactClaim, from int64, prior os.FileInfo, data []byte) ProbeArtifactClaim {
+	claim.ExpectedInfo, claim.ExpectedSHA256 = f.info, fmt.Sprintf("%x", sha256.Sum256(data))
+	claim.AppendedFrom, claim.AppendPrior, claim.FullSHA256 = from, prior, f.fullSHA256()
+	return claim
+}

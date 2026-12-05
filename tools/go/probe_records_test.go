@@ -931,7 +931,8 @@ func TestProbeRecords(t *testing.T) {
 	for _, fault := range []string{"valid", "budget-valid", "prefix", "mode", "hardlink", "identity", "ordinal", "capacity", "preexisting"} {
 		root := t.TempDir()
 		path := filepath.Join(root, "events.jsonl")
-		journal := ProbeEventJournal{Events: []ProbeEvidenceEvent{}}
+		journal := ProbeEventJournal{Events: []probeJournalEntry{}}
+		t.Cleanup(journal.log.close)
 		if fault == "budget-valid" {
 			if err := os.Chmod(root, 0700); err != nil {
 				t.Fatal(err)
@@ -947,16 +948,20 @@ func TestProbeRecords(t *testing.T) {
 			if err := os.WriteFile(path, []byte("foreign\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := publishProbeEvent(root, &journal, first); err == nil || len(journal.Bytes) != 0 || journal.Info != nil || len(journal.Events) != 0 {
+			if _, err := publishProbeEvent(root, &journal, first); err == nil || journal.log.size != 0 || journal.log.info != nil || len(journal.Events) != 0 {
 				t.Fatalf("preexisting journal was acknowledged: %+v %v", journal, err)
 			}
 			continue
 		}
 		published, err := publishProbeEvent(root, &journal, first)
-		if err != nil || published.Offset != 0 || !bytes.Equal(published.Data, append(bytes.Clone(first), '\n')) || len(journal.Events) != 1 || journal.Info == nil {
+		if err != nil || published.Offset != 0 || !bytes.Equal(published.Data, append(bytes.Clone(first), '\n')) || len(journal.Events) != 1 || journal.log.info == nil {
 			t.Fatalf("initial journal acknowledgement: %+v %v", published, err)
 		}
-		before, beforeInfo := bytes.Clone(journal.Bytes), journal.Info
+		before, beforeErr := os.ReadFile(path)
+		beforeInfo := journal.log.info
+		if beforeErr != nil {
+			t.Fatal(beforeErr)
+		}
 		second := json.RawMessage(`{"event":"sample","event_id":2}`)
 		switch fault {
 		case "prefix":
@@ -985,12 +990,13 @@ func TestProbeRecords(t *testing.T) {
 		published, err = publishProbeEvent(root, &journal, second)
 		if fault == "valid" || fault == "budget-valid" {
 			expected := append(bytes.Clone(before), append(bytes.Clone(second), '\n')...)
-			if err != nil || published.Offset != int64(len(before)) || !bytes.Equal(journal.Bytes, expected) || len(journal.Events) != 2 || !os.SameFile(beforeInfo, journal.Info) {
+			disk, _ := os.ReadFile(path)
+			if err != nil || published.Offset != int64(len(before)) || !bytes.Equal(disk, expected) || len(journal.Events) != 2 || !os.SameFile(beforeInfo, journal.log.info) {
 				t.Fatalf("append journal acknowledgement: %+v %v", published, err)
 			}
 		} else {
 			diskAfter, readErr := os.ReadFile(path)
-			if err == nil || readErr != nil || !bytes.Equal(before, journal.Bytes) || !bytes.Equal(diskBefore, diskAfter) || len(journal.Events) != 1 || !os.SameFile(beforeInfo, journal.Info) {
+			if err == nil || readErr != nil || journal.log.size != int64(len(before)) || !bytes.Equal(diskBefore, diskAfter) || len(journal.Events) != 1 || !os.SameFile(beforeInfo, journal.log.info) {
 				t.Fatalf("journal %s advanced without acknowledgement: %v %v", fault, err, readErr)
 			}
 		}
@@ -1826,7 +1832,12 @@ func TestProbeRecords(t *testing.T) {
 				t.Fatal(err)
 			}
 			started := time.Now()
-			state := ProbeFrameRun{Policy: policy, Budget: &budget, Started: started, CSV: csv, CSVInfo: csvInfo, Runtime: ProbeCaptureRuntime{Snapshots: snapshots}, CardPath: filepath.Join(candidate.Root, "card.ps2")}
+			state := ProbeFrameRun{Policy: policy, Budget: &budget, Started: started, Runtime: ProbeCaptureRuntime{Snapshots: snapshots}, CardPath: filepath.Join(candidate.Root, "card.ps2")}
+			if err := state.csv.adopt(nil, csvPath, csv, csvInfo); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(state.csv.close)
+			t.Cleanup(journal.log.close)
 			parent := json.RawMessage(`{"event":"go-frame-capture","event_id":1,"checkpoint":0,"capture_id":"publisher-fixture","time":"2026-11-16T00:00:00+0000"}`)
 			published, err := publishProbeEvent(candidate.Root, &journal, parent)
 			if err != nil {
@@ -1847,7 +1858,7 @@ func TestProbeRecords(t *testing.T) {
 			err = publishProbeFrame(candidate, &journal, &state, sample, receipt, started.Add(time.Second))
 			if row.BadEncoder {
 				_, statErr := os.Lstat(filepath.Join(candidate.Root, "f0001.jpg"))
-				if err == nil || !os.IsNotExist(statErr) || state.Summary.SelectedCommits != 0 || state.Summary.PendingJPEG != "" || !bytes.Equal(state.CSV, csv) || len(journal.Events) != 1 {
+				if err == nil || !os.IsNotExist(statErr) || state.Summary.SelectedCommits != 0 || state.Summary.PendingJPEG != "" || state.csv.size != int64(len(csv)) || len(journal.Events) != 1 {
 					t.Fatal("bad codec advanced frame publication", err, statErr)
 				}
 				continue
@@ -1876,7 +1887,7 @@ func TestProbeRecords(t *testing.T) {
 				}
 				persistedCSV, readErr := os.ReadFile(csvPath)
 				jpegBytes, imageErr := os.ReadFile(filepath.Join(candidate.Root, state.Summary.PendingJPEG))
-				if readErr != nil || imageErr != nil || !bytes.Equal(persistedCSV, state.CSV) || len(bytes.Split(bytes.TrimSpace(persistedCSV), []byte{'\n'})) != 2 || fmt.Sprintf("%x", sha256.Sum256(jpegBytes)) != state.Summary.PendingJPEGSHA256 {
+				if readErr != nil || imageErr != nil || int64(len(persistedCSV)) != state.csv.size || len(bytes.Split(bytes.TrimSpace(persistedCSV), []byte{'\n'})) != 2 || fmt.Sprintf("%x", sha256.Sum256(jpegBytes)) != state.Summary.PendingJPEGSHA256 {
 					t.Fatal("late refusal lost JPEG/CSV acknowledged bytes", readErr, imageErr)
 				}
 				if err := publishProbeFrame(candidate, &journal, &state, sample, receipt, started.Add(2*time.Second)); err == nil || !strings.Contains(err.Error(), "no partial transaction") {
@@ -1887,7 +1898,7 @@ func TestProbeRecords(t *testing.T) {
 			if err != nil || state.Summary.SelectedCommits != 1 || !bytes.Equal(state.Previous, sample.Sample) || state.Summary.PendingJPEG != "" || state.Summary.PendingCSV {
 				t.Fatal("publisher acknowledged ordinary baseline", state.Summary, err)
 			}
-			selectedCSV, selectedAt := bytes.Clone(state.CSV), state.LastSelected
+			selectedCSV, selectedAt := state.csv.size, state.LastSelected
 			parent = json.RawMessage(`{"event":"save-complete","event_id":3,"checkpoint":1,"capture_id":{"legacy":"ignored"},"time":[0,false]}`)
 			published, err = publishProbeEvent(candidate.Root, &journal, parent)
 			if err != nil {
@@ -1895,7 +1906,7 @@ func TestProbeRecords(t *testing.T) {
 			}
 			receipt.Checkpoint, receipt.EventID, receipt.Status = 1, 3, "CAPTURED"
 			receipt.LogOffset, receipt.LogHex, receipt.LogSHA256 = published.Offset, hex.EncodeToString(published.Data), fmt.Sprintf("%x", sha256.Sum256(published.Data))
-			if err := publishProbeFrame(candidate, &journal, &state, sample, receipt, started.Add(2*time.Second)); err != nil || state.Summary.CheckpointCommits != 1 || state.Summary.SelectedCommits != 1 || !bytes.Equal(state.Previous, sample.Sample) || !state.LastSelected.Equal(selectedAt) || !bytes.Equal(state.CSV, selectedCSV) {
+			if err := publishProbeFrame(candidate, &journal, &state, sample, receipt, started.Add(2*time.Second)); err != nil || state.Summary.CheckpointCommits != 1 || state.Summary.SelectedCommits != 1 || !bytes.Equal(state.Previous, sample.Sample) || !state.LastSelected.Equal(selectedAt) || state.csv.size != selectedCSV {
 				t.Fatal("identical checkpoint did not bypass filtering without changing ordinary baseline", state.Summary, err)
 			}
 			if row.LinuxJPEG {
@@ -1913,7 +1924,8 @@ func TestProbeRecords(t *testing.T) {
 						SHA     string `json:"jpeg_sha256"`
 					}
 					jpg, err := os.ReadFile(filepath.Join(candidate.Root, output.path))
-					if err != nil || json.Unmarshal(journal.Events[output.event].Data, &ack) != nil || ack.Codec != probeLinuxJPEG.Preset || ack.Quality != output.quality || ack.SHA != output.sha || fmt.Sprintf("%x", sha256.Sum256(jpg)) != output.sha {
+					event, eventErr := journal.event(output.event)
+					if err != nil || eventErr != nil || json.Unmarshal(event.Data, &ack) != nil || ack.Codec != probeLinuxJPEG.Preset || ack.Quality != output.quality || ack.SHA != output.sha || fmt.Sprintf("%x", sha256.Sum256(jpg)) != output.sha {
 						t.Fatal("published JPEG differs from Pillow fixture", output.path, ack, err)
 					}
 				}

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,9 +31,9 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 	if receipt.EventID > len(journal.Events) {
 		return fmt.Errorf("frame publication source parent is not in the acknowledged journal")
 	}
-	parent := journal.Events[receipt.EventID-1]
+	parent, parentErr := journal.event(receipt.EventID - 1)
 	logBytes, logErr := hex.DecodeString(receipt.LogHex)
-	if parent.Offset < 0 || len(parent.Data) > len(journal.Bytes) || parent.Offset > int64(len(journal.Bytes)-len(parent.Data)) || receipt.LogOffset != parent.Offset || logErr != nil || hex.EncodeToString(logBytes) != receipt.LogHex || !bytes.Equal(logBytes, parent.Data) || fmt.Sprintf("%x", sha256.Sum256(parent.Data)) != receipt.LogSHA256 || !bytes.Equal(journal.Bytes[parent.Offset:parent.Offset+int64(len(parent.Data))], parent.Data) {
+	if parentErr != nil || parent.Offset < 0 || parent.Offset+int64(len(parent.Data)) > journal.log.size || receipt.LogOffset != parent.Offset || logErr != nil || hex.EncodeToString(logBytes) != receipt.LogHex || !bytes.Equal(logBytes, parent.Data) || fmt.Sprintf("%x", sha256.Sum256(parent.Data)) != receipt.LogSHA256 {
 		return fmt.Errorf("frame publication source parent slice/hash differs")
 	}
 	var source struct {
@@ -223,50 +222,19 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 		}
 		csvPath := filepath.Join(profile.Root, "frames.csv")
 		row := []byte(relative + "," + strconv.FormatFloat(elapsed, 'f', 2, 64) + fmt.Sprintf(",0x%x,%d,%d\n", mode, story, week))
-		if state.Policy.MaxJournalBytes == 0 || state.Policy.MaxJournalBytes >= 1<<63 || !bytes.HasPrefix(state.CSV, []byte("frame,t,mode,story,week\n")) || uint64(len(state.CSV)) > state.Policy.MaxJournalBytes || uint64(len(row)) > state.Policy.MaxJournalBytes-uint64(len(state.CSV)) {
+		if state.Policy.MaxJournalBytes == 0 || state.Policy.MaxJournalBytes >= 1<<63 || state.csv.file == nil || uint64(state.csv.size) > state.Policy.MaxJournalBytes || uint64(len(row)) > state.Policy.MaxJournalBytes-uint64(state.csv.size) {
 			return fmt.Errorf("frame CSV prefix or byte bound differs")
 		}
-		next := append(bytes.Clone(state.CSV), row...)
-		csvClaim := ProbeArtifactClaim{ID: "frames-csv", Path: csvPath, MaxFinalBytes: uint64(len(next)), Class: probeArtifactNormal, ExpectedInfo: state.CSVInfo}
+		csvClaim := ProbeArtifactClaim{ID: "frames-csv", Path: csvPath, MaxFinalBytes: uint64(state.csv.size) + uint64(len(row)), Class: probeArtifactNormal, ExpectedInfo: state.csv.info}
 		if err := accountProbeArtifacts(state.Budget, probeArtifactReserve, []ProbeArtifactClaim{csvClaim}); err != nil {
 			return fmt.Errorf("frame CSV reservation: %w", err)
 		}
-		prior, readErr := readInput(csvPath, int64(state.Policy.MaxJournalBytes))
-		info, statErr := os.Lstat(csvPath)
-		if readErr != nil || statErr != nil || state.CSVInfo == nil || !os.SameFile(state.CSVInfo, info) || !bytes.Equal(prior, state.CSV) || !info.Mode().IsRegular() {
-			return fmt.Errorf("frame CSV owned prefix or identity changed")
-		}
-		_, links, _, authorityErr := probeFileAuthority(csvPath, info, probePrivateFile)
-		if authorityErr != nil || links != 1 {
-			return fmt.Errorf("frame CSV is not its exclusive owned file")
-		}
-		file, err := openProbeFileAt(rootDirectory, filepath.Base(csvPath), os.O_WRONLY|os.O_APPEND, 0)
+		from, prior, err := state.csv.append(row)
 		if err != nil {
-			return err
+			return fmt.Errorf("frame CSV owned prefix or identity changed: %w", err)
 		}
-		opened, statErr := file.Stat()
-		if statErr != nil || !os.SameFile(info, opened) || opened.Size() != int64(len(prior)) {
-			file.Close()
-			return fmt.Errorf("frame CSV changed before append")
-		}
-		_, err = io.Copy(file, bytes.NewReader(row))
-		if err == nil {
-			err = file.Sync()
-		}
-		closeErr := file.Close()
-		if err != nil || closeErr != nil {
-			return fmt.Errorf("frame CSV append is partial or durability unknown")
-		}
-		readback, readErr := readInput(csvPath, int64(state.Policy.MaxJournalBytes))
-		current, statErr := os.Lstat(csvPath)
-		if readErr != nil || statErr != nil || !os.SameFile(info, current) || !bytes.Equal(readback, next) {
-			return fmt.Errorf("frame CSV append readback differs")
-		}
-		state.CSV, state.CSVInfo = next, current
 		state.Summary.PendingCSV = true
-		csvClaim.ExpectedInfo = current
-		csvClaim.ExpectedSHA256 = fmt.Sprintf("%x", sha256.Sum256(next))
-		if err := accountProbeArtifacts(state.Budget, probeArtifactCommit, []ProbeArtifactClaim{csvClaim}); err != nil {
+		if err := accountProbeArtifacts(state.Budget, probeArtifactCommit, []ProbeArtifactClaim{state.csv.appendClaim(csvClaim, from, prior, row)}); err != nil {
 			return fmt.Errorf("frame CSV commit: %w", err)
 		}
 	}

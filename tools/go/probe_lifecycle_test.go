@@ -5917,7 +5917,7 @@ func TestProbeLifecycle(t *testing.T) {
 			} else if err != nil {
 				t.Fatal("not-due tick at/before exact gap boundary", offset, err)
 			}
-			if state.Summary.Attempts != 0 || state.Summary.SampleSuccesses != 0 || state.Previous != nil || journal.Bytes != nil || len(journal.Events) != 0 {
+			if state.Summary.Attempts != 0 || state.Summary.SampleSuccesses != 0 || state.Previous != nil || journal.log.size != 0 || len(journal.Events) != 0 {
 				t.Fatal("clock-only tick caused acquisition/publication effects", offset)
 			}
 		}
@@ -5954,7 +5954,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if (err != nil) != (row.WantFailure != "") || state.Summary.Failure != row.WantFailure {
 				t.Fatal(row.Name, "final capture health", err, state.Summary)
 			}
-			if state.Summary.Attempts != 0 || state.Summary.SampleSuccesses != 2 || state.Summary.SelectedCommits != 1 || state.Previous != nil || journal.Bytes != nil || len(journal.Events) != 0 {
+			if state.Summary.Attempts != 0 || state.Summary.SampleSuccesses != 2 || state.Summary.SelectedCommits != 1 || state.Previous != nil || journal.log.size != 0 || len(journal.Events) != 0 {
 				t.Fatal(row.Name, "final health check caused acquisition/publication effects")
 			}
 		}

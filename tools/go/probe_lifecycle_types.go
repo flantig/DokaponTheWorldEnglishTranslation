@@ -11,13 +11,18 @@ import (
 // ProbeEventJournal is serialized lifecycle-owned publication state. Projection
 // into checkpoint or managed frame evidence belongs to its caller.
 type ProbeEventJournal struct {
-	timing     *ProbeLifecycleTiming
-	Bytes      []byte
-	Info       os.FileInfo
-	Events     []ProbeEvidenceEvent
+	timing *ProbeLifecycleTiming
+	log    probeAppendFile
+	// Events indexes the acknowledged events; their bytes stay on disk.
+	Events     []probeJournalEntry
 	MaxBytes   uint64
 	Budget     *ProbeArtifactBudget
 	Finalizing bool
+}
+
+// probeJournalEntry locates one acknowledged event in events.jsonl.
+type probeJournalEntry struct {
+	Offset, Length int64
 }
 
 //go:embed profiles/probe/lifecycle-actions.json

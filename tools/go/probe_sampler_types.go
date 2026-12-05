@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"os"
 	"runtime"
 	"time"
 )
@@ -91,8 +90,7 @@ type ProbeFrameRun struct {
 	LastVisual               time.Time
 	LastSelected             time.Time
 	Previous                 []byte
-	CSV                      []byte
-	CSVInfo                  os.FileInfo
+	csv                      probeAppendFile // frames.csv, held open for the run
 	Summary                  ProbeFrameSummary
 	NativeSlot               *ProbeArtifactClaim
 	FinalizerClaims          []ProbeArtifactClaim
