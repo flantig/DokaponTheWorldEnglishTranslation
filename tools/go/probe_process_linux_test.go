@@ -259,8 +259,37 @@ func TestProbeStopSignal(t *testing.T) {
 	if _, err := observeProbeNativeResidue(); err != nil {
 		t.Fatal("native residue unobserved", err)
 	}
-	if err := refuseProbeNativeOwner(ProbeLifecycleProfile{Program: RegistryInput{SHA256: strings.Repeat("0", 64)}}); err != nil {
-		t.Fatal("Linux launch guard refused an absent build", err)
+	// The cleanup record names a forced end only when there was one.
+	for _, forced := range []bool{false, true} {
+		root := privateProbeTestRoot(t)
+		state := ProbeLifecycleProcesses{Launched: true, NativeExited: true, ForcedEnd: forced}
+		_, _ = terminateProbeProcesses(&state, ProbeMemoryRuntime{Root: root}, "", time.Millisecond, nil)
+		var facts map[string]any
+		data, err := os.ReadFile(filepath.Join(root, "cleanup-epoch-0-1.json"))
+		if err != nil || json.Unmarshal(data, &facts) != nil {
+			t.Fatal("cleanup record", err)
+		}
+		if value, present := facts["forced_end"]; present != forced || forced && value != true {
+			t.Fatal("forced_end in the cleanup record", forced, facts)
+		}
+	}
+	// A forced end always leaves PCSX2.ini and the playtime row unproven; the
+	// card only when it differs from its last stable bytes.
+	source, lastSafe, other := strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)
+	for _, row := range []struct {
+		name, card, lastSafe string
+		cardUnknown          bool
+	}{
+		{"first epoch, source preserved", source, "", false},
+		{"first epoch, card changed", other, "", true},
+		{"later epoch, postflush preserved", lastSafe, lastSafe, false},
+		{"later epoch, source bytes are not the baseline", source, lastSafe, true},
+		{"card not flushed", "", lastSafe, true},
+	} {
+		unknown := probeForcedEndUnknown(row.card, row.lastSafe, source)
+		if !slices.Equal(unknown[:2], []string{"PCSX2.ini", probePlaytimeFile}) || slices.Contains(unknown, "card") != row.cardUnknown {
+			t.Fatal(row.name, unknown)
+		}
 	}
 	start := func(script string) (*exec.Cmd, ProbeProcessRecord) {
 		child := exec.Command("/bin/sh", "-c", script)

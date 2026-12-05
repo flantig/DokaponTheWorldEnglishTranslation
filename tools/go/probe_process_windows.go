@@ -230,8 +230,19 @@ func stopProbeProcess(runtime ProbeMemoryRuntime, identity ProbeProcessRecord, b
 		observations = append(observations, why)
 	}
 	slice := min(time.Second, time.Until(deadline)/4)
-	exited, err := waitProbeHandle(runtime.Process, deadline.Add(-slice))
+	graceful := deadline.Add(-slice)
+	if !signaled {
+		// Nothing was asked to close, so waiting cannot end it gracefully.
+		graceful = time.Now()
+	}
+	exited, err := waitProbeHandle(runtime.Process, graceful)
 	if err != nil || exited {
+		return false, signaled, observations, err
+	}
+	// Check once more just before deciding, so a late graceful exit is not
+	// recorded as forced. What race remains errs toward a forced end, which
+	// only makes the evidence UNKNOWN.
+	if exited, err := waitProbeHandle(runtime.Process, time.Now()); err != nil || exited {
 		return false, signaled, observations, err
 	}
 	if preForce != nil {

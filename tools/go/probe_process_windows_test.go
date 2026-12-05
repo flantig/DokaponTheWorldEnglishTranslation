@@ -27,13 +27,14 @@ func TestWindowsProcessObservation(t *testing.T) {
 		return
 	}
 	// The residue observer reads every process and the TCP listener table.
-	if _, err := observeProbeNativeResidue(); err != nil {
+	residue, err := observeProbeNativeResidue()
+	if err != nil {
 		t.Fatal("native residue unobserved", err)
 	}
 	// The launch guard of a Windows profile uses the residue observer, never
-	// the unsupported global discovery.
-	if err := refuseProbeNativeOwner(ProbeLifecycleProfile{Windows: &ProbeWindowsLaunch{}}); err != nil {
-		t.Fatal("Windows launch guard with no PCSX2 running", err)
+	// the unsupported global discovery: it refuses exactly when PCSX2 runs.
+	if err := refuseProbeNativeOwner(ProbeLifecycleProfile{Windows: &ProbeWindowsLaunch{}}); (err != nil) != (len(residue) != 0) {
+		t.Fatal("Windows launch guard", residue, err)
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -107,8 +108,11 @@ func TestWindowsProcessObservation(t *testing.T) {
 		// The console child has no main window: STOP skips WM_CLOSE, and a
 		// refused forced end leaves it running for the next subtest.
 		refused := errors.New("test keeps the child")
-		exited, signaled, observations, err := stopProbeProcess(ProbeMemoryRuntime{Process: runtime.Process, WindowClass: "Qt6110QWindowIcon"}, owned, build, syscall.SIGTERM, time.Now().Add(25*time.Millisecond), func() error { return refused })
-		if exited || signaled || !errors.Is(err, refused) || len(observations) != 1 || !strings.Contains(observations[0], "0 main windows") {
+		// With no close posted it goes straight to the forced end, well before
+		// the graceful part of a 2 s deadline.
+		started := time.Now()
+		exited, signaled, observations, err := stopProbeProcess(ProbeMemoryRuntime{Process: runtime.Process, WindowClass: "Qt6110QWindowIcon"}, owned, build, syscall.SIGTERM, started.Add(2*time.Second), func() error { return refused })
+		if time.Since(started) > 500*time.Millisecond || exited || signaled || !errors.Is(err, refused) || len(observations) != 1 || !strings.Contains(observations[0], "0 main windows") {
 			t.Fatal("windowless child STOP", exited, signaled, observations, err)
 		}
 	})

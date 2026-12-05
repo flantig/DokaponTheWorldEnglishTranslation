@@ -896,6 +896,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	readFailure, ambiguousFailure := false, false
 	lastSafeCardSHA := ""
 	cardFlushPending := false
+	forcedCardUnknown := false // a forced end left the card unknown; the run ends
 	resumeVerified, gameplayStarted := false, false
 	scheduledIntervals := []int{}
 	var lastOwnedStep ProbeLifecycleStep
@@ -4849,6 +4850,11 @@ requests:
 					retirement = &retiredPad
 				}
 				step.ExitedBeforeStop, err = terminateProbeProcesses(&processes, stopRuntime, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
+				if processes.ForcedEnd {
+					// The card is unknown until the flush hashes it.
+					step.ForcedEndUnknown = probeForcedEndUnknown("", lastSafeCardSHA, profile.Inputs["card"].SHA256)
+					report.ForcedEndUnknown = step.ForcedEndUnknown
+				}
 				if err != nil {
 					if frameRun == nil || request.Operation != "stop" || !processes.NativeExited || !processes.LauncherReaped || len(processes.Unqualified) != 0 {
 						step.Reason = err.Error()
@@ -4889,18 +4895,17 @@ requests:
 					break actions
 				}
 				step.CardAfter = post
-				// A forced end may cut a card write short, so its flush is
-				// known only when the card still holds the last stable bytes:
-				// the previous postflush, or in the first epoch the verified
-				// private copy of the source card.
 				if processes.ForcedEnd {
-					baseline := lastSafeCardSHA
-					if baseline == "" {
-						baseline = profile.Inputs["card"].SHA256
-					}
-					if post != baseline {
-						step.Status, step.Reason = "UNKNOWN", "forced end leaves the postflush card unknown"
-						break actions
+					step.ForcedEndUnknown = probeForcedEndUnknown(post, lastSafeCardSHA, profile.Inputs["card"].SHA256)
+					report.ForcedEndUnknown = step.ForcedEndUnknown
+					if slices.Contains(step.ForcedEndUnknown, "card") {
+						forcedCardUnknown = true
+						// A stop goes on to publish its remaining effects; the
+						// step still ends UNKNOWN after the actions.
+						if request.Operation != "stop" {
+							step.Reason = probeForcedEndCardUnknown
+							break actions
+						}
 					}
 				}
 				if createdCardBefore != "" {
@@ -4916,7 +4921,9 @@ requests:
 					}
 					createdCardBefore = ""
 				}
-				lastSafeCardSHA = post
+				if !forcedCardUnknown {
+					lastSafeCardSHA = post
+				}
 				cardFlushPending = false
 				if artifactBudget != nil {
 					if minimum, err := observeProbeStorage(artifactBudget, []string{profile.Root, filepath.Join(dataRoot, "snaps"), filepath.Dir(cardPath)}); err != nil || minimum < 2<<30 {
@@ -5060,6 +5067,9 @@ requests:
 				}
 			}
 		}
+		if forcedCardUnknown && step.Reason == "" {
+			step.Reason = probeForcedEndCardUnknown
+		}
 		if stopPublicationErr != nil && step.Reason == "" {
 			step.Reason = "stop evidence publication is unknown: " + stopPublicationErr.Error()
 		}
@@ -5200,6 +5210,11 @@ requests:
 			report.Frames = &frames
 		}
 		report.Steps = append(report.Steps, step)
+		if forcedCardUnknown {
+			// No later epoch may start from a card in an unknown state; the
+			// timing receipt is still published below.
+			break requests
+		}
 	}
 	if cleanupStarted.IsZero() {
 		cleanupStarted = time.Now()
@@ -5224,6 +5239,14 @@ requests:
 		processes.ArtifactClass = probeArtifactFinalizer
 		_, cleanupErr := terminateProbeProcesses(&processes, stopRuntime, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
 		runErr = errors.Join(runErr, cleanupErr)
+		if processes.ForcedEnd {
+			// Failure cleanup has no flush step, so the card is judged as read.
+			post := ""
+			if card, err := readInput(cardPath, 64<<20); err == nil {
+				post = fmt.Sprintf("%x", sha256.Sum256(card))
+			}
+			report.ForcedEndUnknown = probeForcedEndUnknown(post, lastSafeCardSHA, profile.Inputs["card"].SHA256)
+		}
 		report.Status = "INCOMPLETE"
 	}
 	cancel()
@@ -5685,4 +5708,23 @@ func refuseProbeNativeOwner(profile ProbeLifecycleProfile) error {
 		return errors.Join(fmt.Errorf("the pinned PCSX2 build is already running or uncertain"), err)
 	}
 	return nil
+}
+
+const probeForcedEndCardUnknown = "forced end leaves the postflush card unknown"
+
+// probeForcedEndUnknown lists what a Windows forced end leaves unproven.
+// PCSX2.ini and the playtime row may be cut mid-write. The card is proven
+// only while it still holds the last stable bytes: the previous postflush
+// (lastSafe) or, in the first epoch, the verified source card. An empty card
+// hash (not yet flushed or unreadable) leaves it unknown.
+func probeForcedEndUnknown(card, lastSafe, source string) []string {
+	unknown := []string{"PCSX2.ini", probePlaytimeFile}
+	baseline := lastSafe
+	if baseline == "" {
+		baseline = source
+	}
+	if card == "" || card != baseline {
+		unknown = append(unknown, "card")
+	}
+	return unknown
 }

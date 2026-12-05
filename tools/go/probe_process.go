@@ -104,6 +104,7 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 	seen := map[lifetime]bool{}
 	remaining := []ProbeProcessRecord{}
 	observationErrors := []string{}
+	closeSkipped := []string{}
 	for _, identity := range known {
 		key := lifetime{pid: identity.PID, birth: identity.Starttime}
 		if identity.Windows != nil {
@@ -124,7 +125,12 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 		}
 		exited, _, observations, err := stopProbeProcess(runtime, identity, build, syscall.SIGTERM, deadline, preForce)
 		exitedBeforeStop = exitedBeforeStop || exited
-		observationErrors = append(observationErrors, observations...)
+		// A Windows STOP reports only why it skipped WM_CLOSE.
+		if identity.Windows != nil {
+			closeSkipped = append(closeSkipped, observations...)
+		} else {
+			observationErrors = append(observationErrors, observations...)
+		}
 		if err != nil {
 			remaining = append(remaining, identity)
 			result = errors.Join(result, err)
@@ -159,6 +165,9 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 	facts := map[string]any{"native_exited": state.NativeExited, "launcher_reaped": state.LauncherReaped, "remaining_owned": state.Candidates, "unqualified": state.Unqualified, "post_signal_observation_errors": observationErrors, "error": fmt.Sprint(result)}
 	if state.ForcedEnd {
 		facts["forced_end"] = true
+	}
+	if len(closeSkipped) != 0 {
+		facts["close_skipped"] = closeSkipped
 	}
 	detail, _ := json.Marshal(facts)
 	if state.Budget != nil && state.NativeExited && state.LauncherReaped {

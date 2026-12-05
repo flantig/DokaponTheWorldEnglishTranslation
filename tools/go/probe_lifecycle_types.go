@@ -273,6 +273,7 @@ type ProbeLifecycleStep struct {
 	Reflips                 int                   `json:"reflips,omitempty"`
 	RecoveryAttempts        int                   `json:"recovery_attempts,omitempty"`
 	ExitedBeforeStop        bool                  `json:"exited_before_stop,omitempty"`
+	ForcedEndUnknown        []string              `json:"forced_end_unknown,omitempty"` // only after a Windows forced end
 	ScheduledIntervals      []int                 `json:"scheduled_intervals,omitempty"`
 	ResumeEvidenceSHA256    string                `json:"resume_evidence_sha256,omitempty"`
 	UI                      *ProbeUIState         `json:"ui,omitempty"`
@@ -323,6 +324,7 @@ type ProbeExitStatus struct {
 
 type ProbeLifecycleReport struct {
 	TimingReceiptError          string                `json:"controller_timing_publication_error,omitempty"`
+	ForcedEndUnknown            []string              `json:"forced_end_unknown,omitempty"` // latest forced end, cleanup included
 	OriginalReturnTimingUnknown bool                  `json:"original_return_timing_unknown,omitempty"`
 	DisposalTiming              *ProbeLifecycleTiming `json:"recorded_disposal_timing,omitempty"`
 	Timing                      *ProbeLifecycleTiming `json:"controller_timing,omitempty"`
