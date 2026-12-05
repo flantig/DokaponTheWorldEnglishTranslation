@@ -5635,6 +5635,9 @@ func TestProbeLifecycle(t *testing.T) {
 			Takeover struct {
 				SHA string `json:"actor0_after_sha256"`
 			} `json:"takeover"`
+			Handoff struct {
+				Write8 string `json:"write8_hex"`
+			} `json:"human_handoff"`
 			InputOrder []string `json:"expected_input_order"`
 			Report     struct {
 				Status      string                  `json:"status"`
@@ -5732,8 +5735,13 @@ func TestProbeLifecycle(t *testing.T) {
 				guides++
 			}
 		}
-		if string(written) != "1" || guides != 1 {
+		// One human handoff Write8 (actor0 0 to 1), then the one takeover.
+		if string(written) != "2" || guides != 1 {
 			t.Errorf("restore repeated its write or GUIDE: writes=%q inputs=%v", written, inputOrder)
+		}
+		handoffPacket, _ := os.ReadFile(probeFixtureSidePath(scenarioProfile.Root, "human-handoff-write.bin"))
+		if hex.EncodeToString(handoffPacket) != scenarioFixture.Handoff.Write8 {
+			t.Errorf("human handoff Write8 packet: %x", handoffPacket)
 		}
 		writePacket, _ := os.ReadFile(probeFixtureSidePath(scenarioProfile.Root, "scenario-write.bin"))
 		if hex.EncodeToString(writePacket) != "0a00000004c1bf560000" {

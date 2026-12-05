@@ -55,7 +55,7 @@
     {
       "index": 1,
       "tutorial_flags": 1,
-      "control": 2,
+      "control": 1,
       "square": 13,
       "money": 200,
       "name_words": [
@@ -65,7 +65,7 @@
         0,
         0
       ],
-      "sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+      "sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
     },
     {
       "index": 2,
@@ -85,7 +85,7 @@
     {
       "index": 3,
       "tutorial_flags": 1,
-      "control": 1,
+      "control": 3,
       "square": 15,
       "money": 400,
       "name_words": [
@@ -95,7 +95,7 @@
         0,
         0
       ],
-      "sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+      "sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
     }
   ],
   "unlisted_record_bytes": 0,
@@ -107,11 +107,19 @@
     "actor0_after_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544",
     "other_players": "Byte-identical to before. Each tutorial_initialized_sha256 equals its current record_sha256 because byte0 already has bit1."
   },
+  "human_handoff": {
+    "definition": "profiles/probe/scenarios.json handoff (A27 held board): mode 432, story 26, week 37, day 1, current 0, area 5, Move widget 5, controls [0,1,3,3]",
+    "actor": 0,
+    "before_control": 0,
+    "after_control": 1,
+    "write8_hex": "0a00000004c1bf560001",
+    "note": "The scenario action's handoff-human step writes actor0 control 0 to 1 before acquisition, so players_before (at acquisition) holds controls [1,1,3,3]; the takeover then writes 1 to 0. Hashes follow record_layout with every unlisted byte 0."
+  },
   "aggregate": {
     "encoding": "Concatenate complete records in native player index0,1,2,3 order, NOT digest strings",
     "bytes": 2032,
-    "before_sha256": "c4304694933e8931a9b52d5ff49bc1e6b82271c02d87ec4ce07167cfef292c28",
-    "after_sha256": "4d6518ae7d0fffdccc8ac4a4c95e1f2509d12b211ed9e59b2e62a24a886ac122",
+    "before_sha256": "7a8fc93540fde7738e299fd6ad9e18fb2d8dd9480dee235ddbbafc82b5496c6a",
+    "after_sha256": "2b2e36a7e3968a87b4dbc3094d350a0a5ea488e0e9ed079be687b2dc3b2bbade",
     "only_difference": "zero-based byte241,1→0"
   },
   "SAVE_FIELDS": [
@@ -349,13 +357,15 @@
   },
   "checkpoint_limit": "Save/PNG/full fingerprint alone never establishes full .02 checkpoint: paired warm+cold reload and changed advancement are still required. No .06/native/handover/owner-limit credit.",
   "expected_headers": {
-    "story": 1,
-    "week": 0,
-    "day": 0,
+    "story": 26,
+    "week": 37,
+    "day": 1,
     "current": 0,
-    "area": 0
+    "area": 5
   },
   "expected_input_order": [
+    "L3",
+    "L3",
     "L3",
     "L3",
     "DOWN",
@@ -387,7 +397,7 @@
       {
         "checkpoint": 1,
         "slot": 1,
-        "area": 0,
+        "area": 5,
         "warm": false,
         "cold": false,
         "advanced": false,
@@ -404,11 +414,12 @@
     "hardware_card_slot": 1
   },
   "test_limits": "Literal source-independent projected full semantic report. Runtime bundle/receipt hashes, process IDs, wall-clock and owned absolute paths are checked through existing linkage and normalized separately. 129 glyph tooltip proves bounded chunking; originalPNG reused exact frozen probe-capture oracle. No paired reload/advance, native or full .06 claim.",
+  "refusal_writes_note": "writes counts every Write8. The human handoff (one write) precedes acquisition, so a refusal at acquisition or after the takeover counts it too (unsupported-ui 1, move-after-resume 2, pre-acquisition-delay 2). read-budget refuses before the handoff (0). owner-race, restore-header-race, restore-read-error and lost-ack are injected on the first named transaction, which is now the handoff, so their single write is the handoff write.",
   "refusal_cases": [
     {
       "id": "unsupported-ui",
       "reason_prefix": "source board/Move/task context is not eligible",
-      "writes": 0
+      "writes": 1
     },
     {
       "id": "read-budget",
@@ -438,12 +449,12 @@
     {
       "id": "move-after-resume",
       "reason_prefix": "source Move owner changed after resume",
-      "writes": 1
+      "writes": 2
     },
     {
       "id": "pre-acquisition-delay",
       "reason_prefix": "source scenario deadline expired",
-      "writes": 1,
+      "writes": 2,
       "continues_after_acquisition": true
     }
   ]
