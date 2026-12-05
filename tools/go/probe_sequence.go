@@ -64,13 +64,10 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	if err != nil {
 		return report, fmt.Errorf("sequence root is not owned")
 	}
-	var recipeData struct {
-		SequenceOrder []string `json:"sequence_order"`
+	recipes, err := probeStoryOrder()
+	if err != nil {
+		return report, err
 	}
-	if json.Unmarshal(probeScenarioData, &recipeData) != nil || len(recipeData.SequenceOrder) != 3 {
-		return report, fmt.Errorf("invalid built-in sequence order")
-	}
-	recipes := recipeData.SequenceOrder
 	sessions := map[string]bool{}
 	roots := map[string]bool{}
 	padBackend := ""
@@ -276,6 +273,11 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			return fmt.Errorf("guarded campaign file %q is not absolute", path)
 		}
 	}
+	storyOrder, err := probeStoryOrder()
+	if err != nil {
+		return err
+	}
+	storyRecipes := map[string]string{} // story segment id to its recipe
 	kinds := map[string]string{}
 	var display *ProbeSegmentDisplay
 	closed := map[string]bool{}
@@ -329,6 +331,25 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			return fmt.Errorf("campaign story %s needs a recipe and either a card or a story to carry from", segment.ID)
 		case segment.Kind == "story" && slices.Contains(dependencyKinds, "story") && profile.Inputs["card"] != (RegistryInput{}):
 			return fmt.Errorf("campaign story %s carries its card from the story it depends on and names none", segment.ID)
+		}
+		if segment.Kind == "story" {
+			// The stories run in the built-in order, each carrying from the
+			// one before: first-create from its named card, then
+			// new-game-overwrite, then alternate-slots.
+			carriedFrom := []string{}
+			for _, dependency := range segment.DependsOn {
+				if recipe, story := storyRecipes[dependency]; story {
+					carriedFrom = append(carriedFrom, recipe)
+				}
+			}
+			position := slices.Index(storyOrder, profile.Scenario.Recipe)
+			switch {
+			case position < 0:
+				return fmt.Errorf("campaign story %s has recipe %q, which is not a built-in story", segment.ID, profile.Scenario.Recipe)
+			case position == 0 && len(carriedFrom) != 0, position > 0 && !slices.Equal(carriedFrom, storyOrder[position-1:position]):
+				return fmt.Errorf("campaign story %s (%s) is out of the story order %v", segment.ID, profile.Scenario.Recipe, storyOrder)
+			}
+			storyRecipes[segment.ID] = profile.Scenario.Recipe
 		}
 		switch iso := profile.Inputs["iso"].SHA256; {
 		case segment.Kind == "diagnostic-03" && (spec.HookImageSHA256 == "" || iso != spec.HookImageSHA256):
@@ -976,4 +997,17 @@ func probeSpecAbsolute(platform, path string) bool {
 		return regexp.MustCompile(`^[A-Za-z]:\\`).MatchString(path)
 	}
 	return strings.HasPrefix(path, "/")
+}
+
+// probeStoryOrder is the built-in story order from the scenario table: the
+// three recipes a story sequence runs, each carrying the card of the one
+// before. The v1 sequence and the campaign spec check both follow it.
+func probeStoryOrder() ([]string, error) {
+	var recipeData struct {
+		SequenceOrder []string `json:"sequence_order"`
+	}
+	if json.Unmarshal(probeScenarioData, &recipeData) != nil || len(recipeData.SequenceOrder) != 3 {
+		return nil, fmt.Errorf("invalid built-in sequence order")
+	}
+	return recipeData.SequenceOrder, nil
 }

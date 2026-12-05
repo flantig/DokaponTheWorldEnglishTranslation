@@ -672,14 +672,14 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("spec refusal %q: %v", change.reason, err)
 		}
 	}
-	story := func(id, card string, dependsOn ...string) ProbeSegmentSpec {
+	story := func(id, recipe, card string, dependsOn ...string) ProbeSegmentSpec {
 		profile := untaggedProfile
 		profile.Root = filepath.Join(root, id)
 		profile.Inputs = map[string]RegistryInput{"iso": {SHA256: release}}
 		if card != "" {
 			profile.Inputs["card"] = RegistryInput{SHA256: card}
 		}
-		profile.Scenario = &ProbeScenarioSpec{Recipe: "first-create"}
+		profile.Scenario = &ProbeScenarioSpec{Recipe: recipe}
 		return ProbeSegmentSpec{ID: id, Kind: "story", Profile: &profile, DependsOn: dependsOn}
 	}
 	for _, change := range []struct {
@@ -702,7 +702,23 @@ func TestProbeCampaignChecks(t *testing.T) {
 			})
 		}},
 		{"carries its card from the story it depends on and names none", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
-			spec.Segments = append(slices.Clone(spec.Segments), story("L-06a", "c", "rig"), story("L-06b", "c", "L-06a"))
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06b", "new-game-overwrite", "c", "L-06a"))
+			return spec
+		}},
+		{"is out of the story order", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06c", "alternate-slots", "", "L-06a"))
+			return spec
+		}},
+		{"is out of the story order", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06b", "new-game-overwrite", "c", "rig"))
+			return spec
+		}},
+		{"is out of the story order", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06b", "first-create", "", "L-06a"))
+			return spec
+		}},
+		{"is not a built-in story", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06x", "bonus", "c", "rig"))
 			return spec
 		}},
 	} {
@@ -711,7 +727,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}
 	}
 	carried := spec
-	carried.Segments = append(slices.Clone(spec.Segments), story("L-06a", "c", "rig"), story("L-06b", "", "L-06a"))
+	carried.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06b", "new-game-overwrite", "", "L-06a"), story("L-06c", "alternate-slots", "", "L-06b"))
 	if err := checkProbeCampaignSpec(carried); err != nil {
 		t.Fatalf("a carried story refused: %v", err)
 	}
