@@ -10,11 +10,11 @@
     "players"
   ],
   "header_u32_le": [
+    26,
+    37,
     1,
     0,
-    0,
-    0,
-    0
+    5
   ],
   "record_bytes": 508,
   "player_count": 4,
@@ -40,38 +40,38 @@
   },
   "binary_sha256": {
     "card-initial.bin": "1439bd6b9eae7b0ab1475dea18f076a79f572a3c5c5b77c0ff929eaea646a874",
-    "card-saved.bin": "aba5ec51860747665fceb0921ee240e516548be07f6b329ac3c1abebdbb85486",
+    "card-saved.bin": "835a680aca4127b9fdd021ab45b3e01afb01d60d021865479de6d5a5b828f6d6",
     "headers-bootstrap.bin": "de47c9b27eb8d300dbb5f2c353e632c393262cf06340c4fa7f1b40c4cbd36f90",
-    "headers-saved.bin": "21fc3f955c14305ed66b2f6064de082e8447f29048da3ab7c5c01090c1b722ab",
+    "headers-saved.bin": "e1db3b5d15f9ebe13b2e3abd3f3942f8c77849763a3bb33be656ec19598b6caf",
     "player-0-advanced.bin": "e65949b519d730b9c191a2f05f7a9391709b0d212042f9115af64c5e4a43579a",
     "player-0-bootstrap.bin": "3eee5fd9d99aab9013cefa461d0d6561ec4c4075cf06665e0fd4739cc1147329",
     "player-0-restored.bin": "63d5b4afbd964cee309e87c6d35a3894e1a113ef18591dac8ef753602093b9d0",
     "player-0-saved.bin": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544",
-    "player-1-advanced.bin": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
-    "player-1-bootstrap.bin": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
-    "player-1-restored.bin": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
-    "player-1-saved.bin": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+    "player-1-advanced.bin": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
+    "player-1-bootstrap.bin": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
+    "player-1-restored.bin": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
+    "player-1-saved.bin": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
     "player-2-advanced.bin": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4",
     "player-2-bootstrap.bin": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4",
     "player-2-restored.bin": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4",
     "player-2-saved.bin": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4",
-    "player-3-advanced.bin": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
-    "player-3-bootstrap.bin": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
-    "player-3-restored.bin": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
-    "player-3-saved.bin": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
-    "players-advanced.bin": "b212ef107db89fdc2136c92bcfcd292a70d5d484cf2ef682ef56c74705ea9ec9",
-    "players-bootstrap.bin": "cff5f8f8c24cf5f2e9ec686c39d9a867c99fd541a3eff6b4b5f279fea9f657e6",
-    "players-restored.bin": "c4304694933e8931a9b52d5ff49bc1e6b82271c02d87ec4ce07167cfef292c28",
-    "players-saved.bin": "4d6518ae7d0fffdccc8ac4a4c95e1f2509d12b211ed9e59b2e62a24a886ac122",
+    "player-3-advanced.bin": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
+    "player-3-bootstrap.bin": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
+    "player-3-restored.bin": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
+    "player-3-saved.bin": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
+    "players-advanced.bin": "f23b937ff27992a58c0ab230d34967a28bb15cbabd2f356e476a7761f8e34c3e",
+    "players-bootstrap.bin": "2cef4ae5e382ede04d35abc4457cf4dc15619a00fffdd57588792af700cdff97",
+    "players-restored.bin": "7a8fc93540fde7738e299fd6ad9e18fb2d8dd9480dee235ddbbafc82b5496c6a",
+    "players-saved.bin": "2b2e36a7e3968a87b4dbc3094d350a0a5ea488e0e9ed079be687b2dc3b2bbade",
     "restore-write8.bin": "fc70ff5c7e7c0d4ac871ec92543caff44544c9a4dd80486a237b213540be135b"
   },
   "states": {
     "saved": {
-      "story": 1,
-      "week": 0,
-      "day": 0,
+      "story": 26,
+      "week": 37,
+      "day": 1,
       "current": 0,
-      "area": 0,
+      "area": 5,
       "players": [
         {
           "control": 0,
@@ -89,7 +89,7 @@
           "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
         },
         {
-          "control": 2,
+          "control": 1,
           "square": 13,
           "money": 200,
           "name_words": [
@@ -99,9 +99,9 @@
             0,
             0
           ],
-          "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+          "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+          "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
         },
         {
           "control": 3,
@@ -119,7 +119,7 @@
           "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
         },
         {
-          "control": 1,
+          "control": 3,
           "square": 15,
           "money": 400,
           "name_words": [
@@ -129,18 +129,18 @@
             0,
             0
           ],
-          "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+          "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+          "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
         }
       ]
     },
     "restored": {
-      "story": 1,
-      "week": 0,
-      "day": 0,
+      "story": 26,
+      "week": 37,
+      "day": 1,
       "current": 0,
-      "area": 0,
+      "area": 5,
       "players": [
         {
           "control": 1,
@@ -158,7 +158,7 @@
           "tutorial_initialized_sha256": "63d5b4afbd964cee309e87c6d35a3894e1a113ef18591dac8ef753602093b9d0"
         },
         {
-          "control": 2,
+          "control": 1,
           "square": 13,
           "money": 200,
           "name_words": [
@@ -168,9 +168,9 @@
             0,
             0
           ],
-          "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+          "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+          "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
         },
         {
           "control": 3,
@@ -188,7 +188,7 @@
           "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
         },
         {
-          "control": 1,
+          "control": 3,
           "square": 15,
           "money": 400,
           "name_words": [
@@ -198,18 +198,18 @@
             0,
             0
           ],
-          "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+          "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+          "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
         }
       ]
     },
     "advanced": {
-      "story": 1,
-      "week": 0,
-      "day": 0,
+      "story": 26,
+      "week": 37,
+      "day": 1,
       "current": 0,
-      "area": 0,
+      "area": 5,
       "players": [
         {
           "control": 1,
@@ -227,7 +227,7 @@
           "tutorial_initialized_sha256": "e65949b519d730b9c191a2f05f7a9391709b0d212042f9115af64c5e4a43579a"
         },
         {
-          "control": 2,
+          "control": 1,
           "square": 13,
           "money": 200,
           "name_words": [
@@ -237,9 +237,9 @@
             0,
             0
           ],
-          "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+          "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+          "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
         },
         {
           "control": 3,
@@ -257,7 +257,7 @@
           "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
         },
         {
-          "control": 1,
+          "control": 3,
           "square": 15,
           "money": 400,
           "name_words": [
@@ -267,9 +267,9 @@
             0,
             0
           ],
-          "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+          "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+          "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
         }
       ]
     },
@@ -296,7 +296,7 @@
           "tutorial_initialized_sha256": "3eee5fd9d99aab9013cefa461d0d6561ec4c4075cf06665e0fd4739cc1147329"
         },
         {
-          "control": 2,
+          "control": 1,
           "square": 13,
           "money": 200,
           "name_words": [
@@ -306,9 +306,9 @@
             0,
             0
           ],
-          "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+          "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+          "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
         },
         {
           "control": 3,
@@ -326,7 +326,7 @@
           "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
         },
         {
-          "control": 1,
+          "control": 3,
           "square": 15,
           "money": 400,
           "name_words": [
@@ -336,9 +336,9 @@
             0,
             0
           ],
-          "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+          "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
           "tutorial_flags": 1,
-          "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+          "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
         }
       ]
     }
@@ -394,7 +394,7 @@
       {
         "checkpoint": 1,
         "slot": 1,
-        "area": 0,
+        "area": 5,
         "warm": true,
         "cold": true,
         "advanced": true,
@@ -402,7 +402,7 @@
       }
     ],
     "covered_areas": [
-      0
+      5
     ],
     "live_ownership": false,
     "capture_ids": [
@@ -421,11 +421,11 @@
           "event": "save-complete",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -443,7 +443,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -453,9 +453,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -473,7 +473,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -483,9 +483,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -505,11 +505,11 @@
           "event": "reload-start",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -527,7 +527,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -537,9 +537,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -557,7 +557,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -567,9 +567,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -613,7 +613,7 @@
                 "tutorial_initialized_sha256": "3eee5fd9d99aab9013cefa461d0d6561ec4c4075cf06665e0fd4739cc1147329"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -623,9 +623,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -643,7 +643,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -653,9 +653,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -677,11 +677,11 @@
           "event": "reload-verified",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -699,7 +699,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -709,9 +709,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -729,7 +729,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -739,9 +739,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -764,11 +764,11 @@
           "event": "reload-start",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -786,7 +786,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -796,9 +796,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -816,7 +816,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -826,9 +826,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -872,7 +872,7 @@
                 "tutorial_initialized_sha256": "3eee5fd9d99aab9013cefa461d0d6561ec4c4075cf06665e0fd4739cc1147329"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -882,9 +882,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -902,7 +902,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -912,9 +912,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -936,11 +936,11 @@
           "event": "reload-verified",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -958,7 +958,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -968,9 +968,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -988,7 +988,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -998,9 +998,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1023,11 +1023,11 @@
           "event": "com-handoff-data-main",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1045,7 +1045,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1055,9 +1055,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1075,7 +1075,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1085,9 +1085,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1107,11 +1107,11 @@
           "event": "story-advanced-after-reload",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 1,
@@ -1129,7 +1129,7 @@
                 "tutorial_initialized_sha256": "e65949b519d730b9c191a2f05f7a9391709b0d212042f9115af64c5e4a43579a"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1139,9 +1139,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1159,7 +1159,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1169,9 +1169,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1191,11 +1191,11 @@
           "event": "resumed",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 1,
@@ -1213,7 +1213,7 @@
                 "tutorial_initialized_sha256": "e65949b519d730b9c191a2f05f7a9391709b0d212042f9115af64c5e4a43579a"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1223,9 +1223,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1243,7 +1243,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1253,18 +1253,18 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
           "expected": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1282,7 +1282,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1292,9 +1292,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1312,7 +1312,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1322,9 +1322,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1355,7 +1355,7 @@
       {
         "checkpoint": 1,
         "slot": 1,
-        "area": 0,
+        "area": 5,
         "warm": true,
         "cold": true,
         "advanced": true,
@@ -1363,7 +1363,7 @@
       }
     ],
     "covered_areas": [
-      0
+      5
     ],
     "events": [
       {
@@ -1372,11 +1372,11 @@
           "event": "save-complete",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1394,7 +1394,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1404,9 +1404,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1424,7 +1424,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1434,9 +1434,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1456,11 +1456,11 @@
           "event": "reload-start",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1478,7 +1478,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1488,9 +1488,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1508,7 +1508,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1518,9 +1518,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1564,7 +1564,7 @@
                 "tutorial_initialized_sha256": "3eee5fd9d99aab9013cefa461d0d6561ec4c4075cf06665e0fd4739cc1147329"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1574,9 +1574,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1594,7 +1594,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1604,9 +1604,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1628,11 +1628,11 @@
           "event": "reload-verified",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1650,7 +1650,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1660,9 +1660,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1680,7 +1680,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1690,9 +1690,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1715,11 +1715,11 @@
           "event": "reload-start",
           "epoch": 0,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1737,7 +1737,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1747,9 +1747,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1767,7 +1767,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1777,9 +1777,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1823,7 +1823,7 @@
                 "tutorial_initialized_sha256": "3eee5fd9d99aab9013cefa461d0d6561ec4c4075cf06665e0fd4739cc1147329"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1833,9 +1833,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1853,7 +1853,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1863,9 +1863,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1887,11 +1887,11 @@
           "event": "reload-verified",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1909,7 +1909,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -1919,9 +1919,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -1939,7 +1939,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -1949,9 +1949,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -1974,11 +1974,11 @@
           "event": "com-handoff-data-main",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -1996,7 +1996,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -2006,9 +2006,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -2026,7 +2026,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -2036,9 +2036,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -2058,11 +2058,11 @@
           "event": "story-advanced-after-reload",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 1,
@@ -2080,7 +2080,7 @@
                 "tutorial_initialized_sha256": "e65949b519d730b9c191a2f05f7a9391709b0d212042f9115af64c5e4a43579a"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -2090,9 +2090,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -2110,7 +2110,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -2120,9 +2120,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
@@ -2142,11 +2142,11 @@
           "event": "resumed",
           "epoch": 1,
           "state": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 1,
@@ -2164,7 +2164,7 @@
                 "tutorial_initialized_sha256": "e65949b519d730b9c191a2f05f7a9391709b0d212042f9115af64c5e4a43579a"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -2174,9 +2174,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -2194,7 +2194,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -2204,18 +2204,18 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },
           "expected": {
-            "story": 1,
-            "week": 0,
-            "day": 0,
+            "story": 26,
+            "week": 37,
+            "day": 1,
             "current": 0,
-            "area": 0,
+            "area": 5,
             "players": [
               {
                 "control": 0,
@@ -2233,7 +2233,7 @@
                 "tutorial_initialized_sha256": "385c65d228d129707bdda3a40179d2184bebc22fc02e1500358ccae59caa2544"
               },
               {
-                "control": 2,
+                "control": 1,
                 "square": 13,
                 "money": 200,
                 "name_words": [
@@ -2243,9 +2243,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d",
+                "record_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "d4f67a98f3a75f49457cf1167f19ed3bfa201c8017a929c9bb2dcc725c36678d"
+                "tutorial_initialized_sha256": "017821781f92b09f1b3f01666e9740cc868a6a46260ec0ea9fbf11ef70bbab94"
               },
               {
                 "control": 3,
@@ -2263,7 +2263,7 @@
                 "tutorial_initialized_sha256": "3cdd3f01e789b97ad0de53ad35d491fca4bfc2a6cd300b3333b52339290500b4"
               },
               {
-                "control": 1,
+                "control": 3,
                 "square": 15,
                 "money": 400,
                 "name_words": [
@@ -2273,9 +2273,9 @@
                   0,
                   0
                 ],
-                "record_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d",
+                "record_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d",
                 "tutorial_flags": 1,
-                "tutorial_initialized_sha256": "04994283782816f03883c813271828ee6540b4b1bb49fdad56a48b4f6309172d"
+                "tutorial_initialized_sha256": "fbfcea7af4547fad79d460e3e1d8bbddcb596a1baf261ce74563ea563a44499d"
               }
             ]
           },

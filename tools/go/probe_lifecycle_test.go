@@ -242,6 +242,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 	directAfterLoad := savedResume && slices.Contains(os.Args, "direct-human-file-menu")
 	paired := slices.Contains(os.Args, "scenario-paired") || newGame || savedResume
 	scenario := slices.Contains(os.Args, "scenario-first-save") || paired
+	// a27Board children present the A27 held human board that the scenario
+	// action hands off (profiles/probe/scenarios.json handoff).
+	a27Board := slices.Contains(os.Args, "scenario-first-save") || slices.Contains(os.Args, "scenario-paired")
 	if scenario {
 		expires = time.Now().Add(120 * time.Second)
 	}
@@ -276,7 +279,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	fileLoadAttempts := 0
 	ackInjected := false
 	scenarioControl := byte(1)
-	if slices.Contains(os.Args, "scenario-first-save") {
+	if a27Board {
 		scenarioControl = 0
 	}
 	activeActor := 0
@@ -808,6 +811,12 @@ func TestProbeLifecycleChild(t *testing.T) {
 										offset = 8 + fileCursor*2052
 									}
 									binary.LittleEndian.PutUint32(card[offset:], 1)
+									if a27Board {
+										// The A27 progress header: story, week, day, (current), area.
+										for field, value := range map[int]uint32{0: 26, 4: 37, 8: 1, 16: 5} {
+											binary.LittleEndian.PutUint32(card[offset+field:], value)
+										}
+									}
 									binary.LittleEndian.PutUint32(card[offset+12:], uint32(activeActor))
 									copy(card[offset+20:], playerData)
 									file, err := os.OpenFile(cardPath, os.O_WRONLY|os.O_TRUNC, 0600)
@@ -1213,7 +1222,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 				}
-				if slices.Contains(os.Args, "scenario-first-save") {
+				// A loaded card and the reload boot screens (stages 8 to 10) keep their own headers.
+				if a27Board && len(loadedHeaders) != 20 && (scenarioStage < 8 || scenarioStage > 10) {
 					for address, value := range map[uint32]uint32{0x56b598: 26, 0x56b18c: 37, 0x56b18e: 1, 0x56b192: 5} {
 						memory[address], memory[address+1] = byte(value), byte(value>>8)
 					}
@@ -1250,7 +1260,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if scenarioStage == 0 || scenarioStage == 12 {
 					texts[0] = "Move"
 					sources[0] = 0x534bc0
-					if slices.Contains(os.Args, "scenario-first-save") || directAfterLoad && scenarioStage == 12 && introSamples > 2 {
+					if a27Board && len(loadedHeaders) != 20 || directAfterLoad && scenarioStage == 12 && introSamples > 2 {
 						delete(texts, 0)
 						delete(sources, 0)
 						texts[5], sources[5], selections[5] = "Move", 0x534bc0, 0
@@ -1288,7 +1298,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					if vmStatus == 0 && scenarioControl == 0 && slices.Contains(os.Args, "move-after-resume") {
 						moveWidget := 0
-						if slices.Contains(os.Args, "scenario-first-save") {
+						if a27Board && len(loadedHeaders) != 20 {
 							moveWidget = 5
 						}
 						sources[moveWidget] = 0x534bc4
