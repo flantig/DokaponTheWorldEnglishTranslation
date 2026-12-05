@@ -1,0 +1,91 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"math"
+)
+
+// The windows.06 frame criterion (plan 1.2, M6) judges retained frames by
+// what they show, not by their bytes, because the Windows and Linux encoders
+// need not agree byte for byte. Both thresholds are starting values: the
+// rehearsal measures them and they are fixed before the freeze.
+const (
+	// probeFrameMinLumaDeviation is the luma standard deviation (0..255) a
+	// frame must exceed, so a black, white or one-colour frame fails.
+	probeFrameMinLumaDeviation = 4.0
+	// probeStillPairMaxDifference is the largest mean absolute difference per
+	// RGB channel (0..255) between the same paused screen captured on Linux
+	// and on Windows.
+	probeStillPairMaxDifference = 8.0
+)
+
+// checkProbeCriterionFrame decodes one retained frame for the windows.06
+// criterion. It must be a 640x480 JPEG whose luma standard deviation is
+// above probeFrameMinLumaDeviation. It returns the decoded frame, for a still
+// pair, and the measured deviation. Luma is read from the decoded Y plane
+// (or the gray plane of a one-channel JPEG); any other colour model refuses.
+func checkProbeCriterionFrame(raw []byte) (image.Image, float64, error) {
+	frame, err := jpeg.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, 0, fmt.Errorf("frame is not a decodable JPEG: %w", err)
+	}
+	bounds := frame.Bounds()
+	if bounds.Dx() != 640 || bounds.Dy() != 480 {
+		return nil, 0, fmt.Errorf("frame is %dx%d, not 640x480", bounds.Dx(), bounds.Dy())
+	}
+	var plane []byte
+	var stride int
+	switch decoded := frame.(type) {
+	case *image.YCbCr:
+		plane, stride = decoded.Y, decoded.YStride
+	case *image.Gray:
+		plane, stride = decoded.Pix, decoded.Stride
+	default:
+		return nil, 0, fmt.Errorf("frame JPEG has an unsupported colour model %T", frame)
+	}
+	var sum, squares float64
+	for y := range bounds.Dy() {
+		for _, value := range plane[y*stride : y*stride+bounds.Dx()] {
+			sum += float64(value)
+			squares += float64(value) * float64(value)
+		}
+	}
+	pixels := float64(bounds.Dx() * bounds.Dy())
+	mean := sum / pixels
+	deviation := math.Sqrt(max(0, squares/pixels-mean*mean))
+	if deviation <= probeFrameMinLumaDeviation {
+		return nil, deviation, fmt.Errorf("frame is uniform: luma standard deviation %.2f, above %.0f required", deviation, probeFrameMinLumaDeviation)
+	}
+	return frame, deviation, nil
+}
+
+// probeStillPairDifference compares the same paused screen captured on Linux
+// and on Windows, both already admitted by checkProbeCriterionFrame. It
+// returns the largest of the three per-channel mean absolute RGB differences
+// and refuses when that exceeds probeStillPairMaxDifference.
+func probeStillPairDifference(linux, windows image.Image) (float64, error) {
+	if linux.Bounds().Size() != windows.Bounds().Size() {
+		return 0, fmt.Errorf("still pair frames differ in size")
+	}
+	var sums [3]float64
+	origin, other := linux.Bounds().Min, windows.Bounds().Min
+	size := linux.Bounds().Size()
+	for y := range size.Y {
+		for x := range size.X {
+			a := color.RGBAModel.Convert(linux.At(origin.X+x, origin.Y+y)).(color.RGBA)
+			b := color.RGBAModel.Convert(windows.At(other.X+x, other.Y+y)).(color.RGBA)
+			for channel, pair := range [3][2]uint8{{a.R, b.R}, {a.G, b.G}, {a.B, b.B}} {
+				sums[channel] += math.Abs(float64(pair[0]) - float64(pair[1]))
+			}
+		}
+	}
+	difference := max(sums[0], sums[1], sums[2]) / float64(size.X*size.Y)
+	if difference > probeStillPairMaxDifference {
+		return difference, fmt.Errorf("still pair differs by %.2f per channel, at most %.0f allowed", difference, probeStillPairMaxDifference)
+	}
+	return difference, nil
+}
