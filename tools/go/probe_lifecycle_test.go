@@ -3114,7 +3114,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if err != nil || result.Status != status || len(result.Steps) != len(operations) || result.Steps[1].Reason != row.Reason || result.Steps[len(result.Steps)-1].Status != "COMPLETED" {
 					t.Fatalf("save dialog lifecycle: %+v %v", result, err)
 				}
-				attempts, readErr := os.ReadFile(filepath.Join(candidate.Root, countFile))
+				attempts, readErr := os.ReadFile(probeFixtureSidePath(candidate.Root, countFile))
 				if row.Attempts == 0 {
 					if !os.IsNotExist(readErr) {
 						t.Fatal("unknown acknowledgement was retried", string(attempts), readErr)
@@ -6863,7 +6863,7 @@ func TestProbeLifecycle(t *testing.T) {
 						}
 					}
 				}
-				if prefixErr != nil || len(prefixResult.Steps) != 4 || prefixResult.Status != "INCOMPLETE" || prefixResult.Steps[2].Status != "UNKNOWN" || prefixResult.Steps[2].Reason != "owned event prefix or identity changed" || !reflect.DeepEqual(prefixResult.Steps[2].Effects, []string{"quiescent"}) || prefixResult.Steps[3].Status != "COMPLETED" {
+				if prefixErr != nil || len(prefixResult.Steps) != 4 || prefixResult.Status != "INCOMPLETE" || prefixResult.Steps[2].Status != "UNKNOWN" || !strings.HasPrefix(prefixResult.Steps[2].Reason, "owned event prefix or identity changed: ") || !reflect.DeepEqual(prefixResult.Steps[2].Effects, []string{"quiescent"}) || prefixResult.Steps[3].Status != "COMPLETED" {
 					t.Fatalf("tampered prefix refusal: %+v %v", prefixResult, prefixErr)
 				}
 				traceRaw, _ := os.ReadFile(probeFixtureSidePath(prefixProfile.Root, "scenario-inputs.json"))
