@@ -372,6 +372,17 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		}
 		current[settingsPath] = verified
 	}
+	// Paths an active claim may still change, indexed once: a long frame run
+	// holds tens of thousands of committed claims and observed files.
+	reservedPaths := map[string]bool{}
+	for id, claim := range budget.claims {
+		if budget.active[id] {
+			reservedPaths[claim.Path] = true
+			if birth := budget.snapshotBirth[id]; birth != "" {
+				reservedPaths[birth] = true
+			}
+		}
+	}
 	for path, prior := range budget.observed {
 		info := current[path]
 		if info == nil {
@@ -380,14 +391,9 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		if path != settingsPath && !os.SameFile(prior, info) {
 			return fmt.Errorf("observed artifact inode changed: %s", path)
 		}
-		mutable := path == settingsPath || path == settingsTemp
+		mutable := path == settingsPath || path == settingsTemp || reservedPaths[path]
 		if _, ok := budget.NativeFiles[path]; ok {
 			mutable = true
-		}
-		for id, claim := range budget.claims {
-			if budget.active[id] && (claim.Path == path || budget.snapshotBirth[id] == path) {
-				mutable = true
-			}
 		}
 		if !mutable && (prior.Size() != info.Size() || prior.ModTime() != info.ModTime() || prior.Mode() != info.Mode()) {
 			return fmt.Errorf("unreserved immutable artifact changed: %s", path)

@@ -146,6 +146,12 @@ func TestProbeLifecycleChild(t *testing.T) {
 	// A campaign after a new game leaves the scenario script at the first
 	// watch control read that follows the boot handoff.
 	bootHandedOff, campaignWatching := false, false
+	injectAt := -1 // Campaign poll after which an unexpected file appears in the root.
+	for _, argument := range os.Args {
+		if value, found := strings.CutPrefix(argument, "inject-unexpected-at="); found {
+			injectAt, _ = strconv.Atoi(value)
+		}
+	}
 	preReadRefusal := slices.Contains(os.Args, "capture-pre-read-refusal")
 	exitMarker := ""
 	for _, argument := range os.Args {
@@ -241,6 +247,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 	if paired || acquisitionRetry {
 		expires = time.Now().Add(600 * time.Second)
+	}
+	if slices.Contains(os.Args, "campaign-scale") {
+		expires = time.Now().Add(6 * time.Hour) // The env-gated frame scale gate.
 	}
 	scenarioStage, boardCursor, tabCursor, fileCursor, eventOffset := 0, 0, 0, 0, 0
 	if savedResume {
@@ -2061,6 +2070,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					reply = []byte{6, 0, 0, 0, 0, campaignControls[campaignPlayer]}
 					if campaignPlayer == 3 {
 						watchSample++
+						if watchSample == injectAt {
+							_ = os.WriteFile(filepath.Join(root, "unexpected.bin"), []byte("x"), 0600)
+						}
 						switch {
 						case watchCampaign == "target" && watchSample == 2:
 							campaignControls[1] = 0

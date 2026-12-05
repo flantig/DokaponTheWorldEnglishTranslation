@@ -25,7 +25,7 @@ const probePINEUnreachable = "owned PINE unreachable through the bounded watch r
 // missed snapshot deadline is not listed: the sampler still refuses it.
 var probeTransientCaptureFailures = []string{
 	"capture lock timeout",
-	"capture pre-read: ",
+	"capture pre-read: probe memory read failed", // A PINE REFUSED reply, not an identity refusal.
 	"capture lacks known source frame tags",
 	"capture backend connection failed",
 }

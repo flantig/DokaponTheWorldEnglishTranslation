@@ -406,8 +406,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				}
 			}
 			// The fixture repeats one image, so only a zero threshold keeps them
-			// all, and a 4s cadence could not fit this many into four 1s polls.
-			if len(rows) < 8 || uint64(len(rows)) != frames.SelectedCommits || frames.SelectedCommits != frames.SampleSuccesses || frames.CaptureErrors != row.captureErrors || frames.Failure != "" {
+			// all, and a 4s cadence could fit at most two into four 1s polls. The
+			// floor stays low because -race slows each capture several times.
+			if len(rows) < 4 || uint64(len(rows)) != frames.SelectedCommits || frames.SelectedCommits != frames.SampleSuccesses || frames.CaptureErrors != row.captureErrors || frames.Failure != "" {
 				t.Fatalf("cadence or zero change threshold not applied: rows=%d %+v", len(rows), frames)
 			}
 		})
@@ -433,6 +434,7 @@ func TestProbeEndReason(t *testing.T) {
 		{"sampler gap ended the watch", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("", gap, false)}}, nil, "runner_error"},
 		{"final health after the target", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("FINALE", "", false)}}, nil, "runner_error"},
 		{"final health after an exit", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("", "", true)}}, nil, "emulator_exited_cause_unknown"},
+		{"sampler failure caused by an exit", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: "frame sampler capture capture pre-read: probe runtime process identity is stale: os: process already finished"}, Steps: []ProbeLifecycleStep{step("", "frame sampler capture capture pre-read: probe runtime process identity is stale: os: process already finished", false), step("", "", true)}}, nil, "emulator_exited_cause_unknown"},
 		{"stall", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("STALLED", "progress stalled", false)}}, nil, "watchdog_stall"},
 		{"target", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TARGET", "", false)}}, nil, "story_target_reached"},
 		{"PINE", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probePINEUnreachable+": EOF", false)}}, nil, "pine_unreachable"},
@@ -441,5 +443,118 @@ func TestProbeEndReason(t *testing.T) {
 		if got := probeEndReason(row.report, row.timing); got != row.want {
 			t.Errorf("%s: %s, want %s", row.name, got, row.want)
 		}
+	}
+}
+
+// TestProbeCampaignScale is plan gate 2, env-gated because a 50,000 frame run
+// takes tens of minutes. DOKAPON_CAMPAIGN_SCALE_POLL_MS sets the poll interval;
+// the stalled watch then lasts about 62 polls, so the interval sets the frame
+// count. It logs the mean gap between retained frames (controller overhead
+// per frame, since capture waits only 1 ms) for the first and last thousand
+// rows and the test process high-water RSS, and checks the gate thresholds
+// once the run retains 50,000 frames. With DOKAPON_CAMPAIGN_SCALE_INJECT set
+// to a poll number, the child plants an unexpected file in the root then, and
+// the run must refuse it.
+func TestProbeCampaignScale(t *testing.T) {
+	pollMS, err := strconv.Atoi(os.Getenv("DOKAPON_CAMPAIGN_SCALE_POLL_MS"))
+	if err != nil {
+		t.Skip("set DOKAPON_CAMPAIGN_SCALE_POLL_MS to run the frame scale gate")
+	}
+	args := []string{"watch-campaign-target", "campaign-scale"}
+	inject := os.Getenv("DOKAPON_CAMPAIGN_SCALE_INJECT")
+	if inject != "" {
+		args = append(args, "inject-unexpected-at="+inject)
+	}
+	profile, _ := probeLifecycleTestProfile(t, "offline-campaign-scale", args...)
+	profile.Root = privateProbeTestRoot(t)
+	policy := *profile.Policy
+	policy.PollMS, policy.MaxPolls, policy.UntilStory = pollMS, 100, 99
+	policy.WarnRepeats, policy.TerminalRepeats = 10, 60
+	profile.Policy = &policy
+	zero := 0.0
+	profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 6 * 3600, MaxRetainedFrames: 1 << 20, MaxManagedFiles: 1 << 20, MaxManagedBytes: 64 << 30, MaxJournalBytes: 128 << 20, CaptureIntervalMS: 1, MinChange: &zero, FramesPerPart: 200}
+	for index, operation := range []string{"initial", "watch", "stop"} {
+		profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+	}
+	input, _ := json.Marshal(profile)
+	result, err := runProbeLifecycle(input, time.Now())
+	if err != nil || len(result.Steps) != 3 || result.Frames == nil {
+		t.Fatalf("scale run: %+v %v", result, err)
+	}
+	watch := result.Steps[1]
+	if inject != "" {
+		if !strings.Contains(watch.Reason+result.Frames.Failure, "unexpected") && !strings.Contains(watch.Reason+result.Frames.Failure, "unowned") {
+			t.Fatalf("injected file not refused: watch=%q frames=%q", watch.Reason, result.Frames.Failure)
+		}
+		t.Logf("injected file refused: watch=%q frames=%q", watch.Reason, result.Frames.Failure)
+		return
+	}
+	csv, err := os.ReadFile(filepath.Join(profile.Root, "frames.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := strings.Split(strings.TrimSuffix(string(csv), "\n"), "\n")[1:]
+	times := make([]float64, 0, len(rows))
+	for _, line := range rows {
+		fields := strings.Split(line, ",")
+		value, err := strconv.ParseFloat(fields[1], 64)
+		if err != nil {
+			t.Fatal("frame time", line)
+		}
+		times = append(times, value)
+	}
+	window := min(1000, len(times)/2)
+	meanGap := func(part []float64) float64 {
+		return (part[len(part)-1] - part[0]) / float64(len(part)-1) * 1000
+	}
+	if window < 2 {
+		t.Fatalf("too few frames: %d", len(times))
+	}
+	early, late := meanGap(times[:window]), meanGap(times[len(times)-window:])
+	status, _ := os.ReadFile("/proc/self/status")
+	highWater := ""
+	for line := range strings.SplitSeq(string(status), "\n") {
+		if strings.HasPrefix(line, "VmHWM:") {
+			highWater = strings.TrimSpace(strings.TrimPrefix(line, "VmHWM:"))
+		}
+	}
+	for _, step := range result.Steps {
+		t.Logf("step %s status=%s exited=%v reason=%q", step.Request.Operation, step.Status, step.ExitedBeforeStop, step.Reason)
+	}
+	t.Logf("frames=%d outcome=%s end=%s early_gap_ms=%.1f late_gap_ms=%.1f rss_hwm=%s failure=%q", len(times), watch.WatchOutcome, result.EndReason, early, late, highWater, result.Frames.Failure)
+	kilobytes, _ := strconv.Atoi(strings.TrimSuffix(highWater, " kB"))
+	if len(times) >= 50000 && (early >= 150 || late >= 150 || kilobytes >= 200<<10) {
+		t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s", early, late, highWater)
+	}
+}
+
+// TestProbeCampaignExample keeps the documented example profile and settings
+// decodable with the campaign values the README states.
+func TestProbeCampaignExample(t *testing.T) {
+	raw, err := os.ReadFile("examples/probe-campaign/profile.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var profile ProbeLifecycleProfile
+	if err := decoder.Decode(&profile); err != nil {
+		t.Fatal("example profile", err)
+	}
+	operations := []string{}
+	for _, request := range profile.Requests {
+		operations = append(operations, request.Operation)
+	}
+	frames, policy := profile.Frames, profile.Policy
+	if policy == nil || frames == nil || frames.MinChange == nil || policy.UntilStory != 50 || policy.MaxDistinctSkips < 1 || policy.MaxDistinctSkips > 32 || policy.PollMS != 20000 || policy.WarnRepeats != 10 || policy.TerminalRepeats != 60 || frames.MaxRunSeconds != 72*3600 || frames.CaptureIntervalMS != 50 || *frames.MinChange != 0 || frames.FramesPerPart != 200 || frames.MaxJournalBytes != 128<<20 || profile.PadBackend != "uinput" || !slices.Equal(operations, []string{"initial", "newgame", "watch", "stop"}) {
+		t.Fatalf("example profile drifted from the README: %+v %+v %v", policy, frames, operations)
+	}
+	settings, err := os.ReadFile("examples/probe-campaign/settings.ini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, _, _, err := parseProbeSettings(settings, "uinput", true)
+	if err != nil || values["EmuCore/GS.upscale_multiplier"] != "1" || values["EmuCore/GS.ScreenshotSize"] != "2" || values["EmuCore.PINESlot"] != strconv.Itoa(profile.Flatpak.PINESlot) || values["InputSources.SDL"] != "true" {
+		t.Fatalf("example settings: %v %v", values, err)
 	}
 }

@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "source_format": "go-owned-lifecycle-v1",
+  "root": "/ABSOLUTE/RUNS/campaign-SESSION",
+  "session": "campaign-SESSION",
+  "pad_backend": "uinput",
+  "program": {
+    "path": "/var/lib/flatpak/app/net.pcsx2.PCSX2/x86_64/stable/COMMIT/files/bin/pcsx2-qt",
+    "size": 0,
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "program_args": [],
+  "flatpak": {
+    "pine_slot": 28111,
+    "launcher": {
+      "path": "/usr/bin/flatpak",
+      "size": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "project_root": "/ABSOLUTE/PROJECT",
+    "runtime_argv0": "pcsx2-qt",
+    "bios_companions": {}
+  },
+  "inputs": {
+    "iso": {
+      "path": "/ABSOLUTE/PROJECT/generated/work/source.iso",
+      "size": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "settings": {
+      "path": "/ABSOLUTE/CONTROL/settings.ini",
+      "size": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "bios": {
+      "path": "/ABSOLUTE/PROJECT/inputs/bios/SCPH-77000_BIOS_V15_JAP_220.BIN",
+      "size": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "card": {
+      "path": "/ABSOLUTE/INPUTS/card-initial.ps2",
+      "size": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    }
+  },
+  "ready_timeout_ms": 60000,
+  "stop_timeout_ms": 10000,
+  "quiet_ms": 15000,
+  "checking_tap_ms": 500,
+  "go_policy": {
+    "poll_ms": 20000,
+    "max_polls": 12960,
+    "warn_repeats": 10,
+    "terminal_repeats": 60,
+    "max_recoveries": 0,
+    "until_story": 50,
+    "max_distinct_skips": 4
+  },
+  "frame_sampling": {
+    "max_run_seconds": 259200,
+    "max_retained_frames": 60000,
+    "max_managed_files": 65536,
+    "max_managed_bytes": 34359738368,
+    "max_journal_bytes": 134217728,
+    "capture_interval_ms": 50,
+    "min_change": 0,
+    "frames_per_part": 200
+  },
+  "scenario": {
+    "id": "first-save-nondefault",
+    "glyphmap": {
+      "path": "/ABSOLUTE/INPUTS/glyphmap.json",
+      "size": 0,
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "timeout_ms": 180000,
+    "max_ui_reads": 4096,
+    "no_tutorial": true,
+    "front_end_timeout_ms": 1200000
+  },
+  "requests": [
+    {
+      "session": "campaign-SESSION",
+      "operation": "initial",
+      "phase": "requested",
+      "nonce": "1-initial"
+    },
+    {
+      "session": "campaign-SESSION",
+      "operation": "newgame",
+      "phase": "requested",
+      "nonce": "2-newgame"
+    },
+    {
+      "session": "campaign-SESSION",
+      "operation": "watch",
+      "phase": "requested",
+      "nonce": "3-watch"
+    },
+    {
+      "session": "campaign-SESSION",
+      "operation": "stop",
+      "phase": "requested",
+      "nonce": "4-stop"
+    }
+  ]
+}

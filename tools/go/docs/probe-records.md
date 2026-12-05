@@ -73,6 +73,17 @@ The [lifecycle owner](../probe_lifecycle.go) validates these fields; the shared
 | `max_managed_bytes` | accounted observed/reserved artifact bytes | 128 MiB to 1 TiB |
 | `max_journal_bytes` | event-journal bytes | 1 KiB to 1 GiB, and at most half `max_managed_bytes` |
 
+Three optional fields tune the cadence. Omitted, each keeps the earlier behavior.
+
+| Field | Unit | Range | Omitted |
+|---|---|---|---|
+| `capture_interval_ms` | milliseconds between capture attempts | 0 to 60,000 | 0: four seconds |
+| `min_change` | mean channel change that selects a retained frame | 0 to 255 | 2 |
+| `frames_per_part` | selected frames per `part-NNN/` folder, numbered by the global frame count | 0 to 65,536 | 0: frames in the root |
+
+A watch with `go_policy.until_story` is a story campaign; see the
+[README](../README.md#story-campaign-runs).
+
 The request list also reserves stop/finalization capacity before ordinary work:
 two files plus `2 * stop_effect_count + 2` files for every explicit stop request,
 with 16 MiB reserved per file. The current stop table has two effects, so one stop

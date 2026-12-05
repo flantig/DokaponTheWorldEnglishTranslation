@@ -2173,3 +2173,54 @@ Recipe intake now checks ambiguous duplicate root keys before decoding can erase
 them, including hidden mixed-operation requests. Valid legacy scalar output and
 its selective nested policy remain unchanged. This adds a refusal for ambiguous root configuration, without a new
 parser, operation, graph, function or control-waiver flag.
+
+## Story campaign runs
+
+A campaign plays a new game with four COM players until a story target, using
+the existing lifecycle controller and one profile with the requests `initial`,
+`newgame`, `watch` and `stop`. Start from
+[the example profile](examples/probe-campaign/profile.json) and
+[its settings](examples/probe-campaign/settings.ini): replace every
+`/ABSOLUTE/...` path, `SESSION` and every zero size and hash with the real
+inputs, and give each run a fresh empty 0700 root and a new session id.
+
+| Policy | Value in the example | Meaning |
+| --- | --- | --- |
+| `go_policy.until_story` | 50 | The watch ends `TARGET` at story 50 or later, or `FINALE` after the cleared state (story 49, mode 0x280, all controls 0) holds 60 s. Any player whose control reads 0 outside that state is set back to COM |
+| `go_policy.poll_ms`, `warn_repeats`, `terminal_repeats` | 20000, 10, 60 | One poll per 20 s. Story, week and every square and money value unchanged for 10 polls marks a stall; 60 ends the run |
+| `frame_sampling.max_run_seconds` | 259200 | The 72 h cap, including a 30 s STOP reserve |
+| `capture_interval_ms`, `min_change`, `frames_per_part` | 50, 0, 200 | Capture as fast as the emulator allows, keep every frame, 200 frames per `part-NNN/` folder |
+| `[EmuCore/GS]` in the settings | `upscale_multiplier=1`, `ScreenshotSize=2` | The raw 1x render (about 640x448), normalized to 640x480 JPEG |
+
+Launch, keeping the report that the controller prints when it ends:
+
+```bash
+tools -probe-lifecycle profile.json > report.json
+```
+
+Progress, one line per poll:
+
+```bash
+jq -c 'select(.event=="go-watch-progress") | {story, week, mode, repeat, stall, reflipped}' <root>/events.jsonl | tail -n 20
+```
+
+Stop early with `kill -TERM <controller pid>` (or Ctrl+C). Work stops at the
+next admission point; the `stop` request and disposal still run, and the
+report records `interruption`. A second signal is not needed.
+
+The report's `end_reason` is one of `crash_signal_observed` (the emulator or
+its launcher ended on SEGV, ABRT, BUS, ILL, FPE or SYS), `runner_error`
+(an interruption, or a sampler failure that ended the run), `runner_time_limit`,
+`watchdog_stall`, `story_target_reached`, `emulator_exited_cause_unknown`,
+`pine_unreachable` (PINE silent for 40 s inside the watch) and
+`autoplay_failure`, in that precedence. `exits` lists the observed process
+exit statuses.
+
+Two differences from the older campaign runner:
+
+- The glyph map in `scenario.glyphmap` is pinned per build. Use the one the
+  image was built with; a map from another build can misread the front end.
+- `frames.csv` column `t` counts seconds from the frame sampler's start, once
+  the launched emulator is verified, not from the start of the autoplay
+  child as before. Compare gaps between rows, not absolute `t` values, across
+  the two runners.

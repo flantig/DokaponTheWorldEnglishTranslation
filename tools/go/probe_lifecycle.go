@@ -5452,7 +5452,8 @@ func probeEndReason(report ProbeLifecycleReport, timing *ProbeLifecycleTiming) s
 		pine = pine || strings.HasPrefix(step.Reason, probePINEUnreachable)
 		samplerEnded = samplerEnded || failure != "" && strings.Contains(step.Reason, failure)
 	}
-	runnerError := report.Interruption != nil || failure != "" && !timeLimit && (samplerEnded || reached)
+	// A sampler failure that follows an emulator exit is a consequence of it.
+	runnerError := report.Interruption != nil || failure != "" && !timeLimit && !exited && (samplerEnded || reached)
 	switch {
 	case crashed:
 		return "crash_signal_observed"
