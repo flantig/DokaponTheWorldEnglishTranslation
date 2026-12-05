@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
@@ -222,6 +223,160 @@ func exerciseProbeFileAccess(t *testing.T, root string) {
 	}
 	if _, _, _, err := probeFileAuthority(child, childInfo, probeNoForeignWrites); err == nil {
 		t.Fatal("replaced directory matched the observed pin")
+	}
+	// The capture restriction (plan 1.7a): restrict adds exactly one
+	// deny-write ACE for the owner and restore removes exactly it; the folder
+	// authority accepts that ACE only while the restriction for that folder
+	// is open, and any other access-list change still refuses.
+	authority := func(path string) ([2]uint64, error) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return [2]uint64{}, err
+		}
+		identity, _, _, err := probeFileAuthority(path, info, probePrivateDirectory)
+		return identity, err
+	}
+	// apply changes a test folder's access list by path, as another tool would.
+	apply := func(path string, entry windows.EXPLICIT_ACCESS) {
+		t.Helper()
+		security, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dacl, _, err := security.DACL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		edited, err := windows.ACLFromEntries([]windows.EXPLICIT_ACCESS{entry}, dacl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, edited, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open := func(identity [2]uint64) {
+		probeCaptureRestriction.Lock()
+		probeCaptureRestriction.open, probeCaptureRestriction.identity = true, identity
+		probeCaptureRestriction.Unlock()
+	}
+	t.Cleanup(func() {
+		probeCaptureRestriction.Lock()
+		probeCaptureRestriction.open = false
+		probeCaptureRestriction.Unlock()
+	})
+	everyone, err := windows.CreateWellKnownSid(windows.WinWorldSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snaps := filepath.Join(root, "snaps")
+	if err := os.Mkdir(snaps, 0700); err != nil {
+		t.Fatal(err)
+	}
+	identity, err := authority(snaps)
+	if err != nil {
+		t.Fatal("private snaps folder", err)
+	}
+	directory, err := openProbeDirectory(snaps, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer directory.Close()
+	if err := restoreProbeDirectory(directory); err == nil {
+		t.Fatal("restored a folder without the restriction")
+	}
+	if err := restrictProbeDirectory(directory); err != nil {
+		t.Fatal("restrict", err)
+	}
+	if err := restrictProbeDirectory(directory); err == nil {
+		t.Fatal("restricted twice")
+	}
+	if _, err := authority(snaps); err == nil || !strings.Contains(err.Error(), "outside one open capture restriction") {
+		t.Fatal("restriction accepted with none open", err)
+	}
+	open(identity)
+	if _, err := authority(snaps); err != nil {
+		t.Fatal("open restriction refused", err)
+	}
+	if err := os.WriteFile(filepath.Join(snaps, "capture.png"), []byte("x"), 0600); err == nil {
+		t.Fatal("restricted folder accepted a new file")
+	}
+	// A second, foreign entry still refuses while the restriction is open.
+	foreign := windows.EXPLICIT_ACCESS{AccessPermissions: windows.FILE_WRITE_DATA, AccessMode: windows.GRANT_ACCESS, Inheritance: windows.NO_INHERITANCE, Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_WELL_KNOWN_GROUP, TrusteeValue: windows.TrusteeValueFromSID(everyone)}}
+	apply(snaps, foreign)
+	if _, err := authority(snaps); err == nil || !strings.Contains(err.Error(), "grants foreign access") {
+		t.Fatal("second foreign entry accepted", err)
+	}
+	foreign.AccessMode = windows.REVOKE_ACCESS
+	apply(snaps, foreign)
+	if _, err := authority(snaps); err != nil {
+		t.Fatal("foreign entry removal", err)
+	}
+	if err := restoreProbeDirectory(directory); err != nil {
+		t.Fatal("restore", err)
+	}
+	probeCaptureRestriction.Lock()
+	probeCaptureRestriction.open = false
+	probeCaptureRestriction.Unlock()
+	if _, err := authority(snaps); err != nil {
+		t.Fatal("restored folder", err)
+	}
+	if err := os.WriteFile(filepath.Join(snaps, "capture.png"), []byte("x"), 0600); err != nil {
+		t.Fatal("restored folder refused a new file", err)
+	}
+	if err := restoreProbeDirectory(directory); err == nil {
+		t.Fatal("restored twice")
+	}
+
+	// Another owner deny entry merges into the restriction and changes it:
+	// the authority refuses even while open, and restore finds no exact
+	// entry to remove.
+	other := filepath.Join(root, "other")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	otherIdentity, err := authority(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held, err := openProbeDirectory(other, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := restrictProbeDirectory(held); err != nil {
+		t.Fatal("restrict other", err)
+	}
+	open(otherIdentity)
+	apply(other, windows.EXPLICIT_ACCESS{AccessPermissions: windows.FILE_READ_EA, AccessMode: windows.DENY_ACCESS, Inheritance: windows.NO_INHERITANCE, Trustee: windows.TRUSTEE{TrusteeForm: windows.TRUSTEE_IS_SID, TrusteeType: windows.TRUSTEE_IS_USER, TrusteeValue: windows.TrusteeValueFromSID(user.User.Sid)}})
+	if _, err := authority(other); err == nil {
+		t.Fatal("changed owner deny entry accepted")
+	}
+	if err := restoreProbeDirectory(held); err == nil {
+		t.Fatal("restored a changed restriction entry")
+	}
+	// The shared lifecycle path journals and opens the restriction itself.
+	journaled := filepath.Join(root, "journaled")
+	if err := os.Mkdir(journaled, 0700); err != nil {
+		t.Fatal(err)
+	}
+	journal := ProbeEventJournal{}
+	restore, err := restrictProbeSnapshots(root, &journal, journaled, "2-refuse-capture")
+	if err != nil {
+		t.Fatal("capture restriction", err)
+	}
+	if _, err := authority(journaled); err != nil {
+		t.Fatal("open journaled restriction refused", err)
+	}
+	if err := os.WriteFile(filepath.Join(journaled, "frame.png"), nil, 0600); err == nil {
+		t.Fatal("a restricted snaps folder admitted a write")
+	}
+	if err := restore(); err != nil || len(journal.Events) != 2 {
+		t.Fatal("capture restriction restore", err, len(journal.Events))
+	}
+	if _, err := authority(journaled); err != nil {
+		t.Fatal("restored journaled folder", err)
 	}
 }
 

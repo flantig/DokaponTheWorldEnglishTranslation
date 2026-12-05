@@ -233,6 +233,8 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 	if err != nil || dacl == nil {
 		return identity, 0, nil, fmt.Errorf("file requires an explicit restricting DACL: %s", path)
 	}
+	write := windows.ACCESS_MASK(windows.GENERIC_ALL | windows.GENERIC_WRITE | windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | probeWindowsDeleteChild | windows.FILE_WRITE_ATTRIBUTES | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER)
+	restriction := false
 	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, index, &ace); err != nil {
@@ -240,6 +242,17 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 		}
 		switch ace.Header.AceType {
 		case windows.ACCESS_DENIED_ACE_TYPE:
+			// Denying a foreign SID only narrows access. Denying the owner
+			// write access is the capture restriction (plan 1.7a): one exact
+			// entry, on the folder of the open restriction only, like mode
+			// 0500 on Linux. Anything else refuses as a lost root.
+			if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); !sid.Equals(user.User.Sid) || ace.Mask&write == 0 {
+				continue
+			}
+			if restriction || !probeIsRestrictionACE(ace, user.User.Sid) || access != probePrivateDirectory || !probeCaptureRestricted(identity) {
+				return identity, 0, nil, fmt.Errorf("file denies its owner write access outside one open capture restriction: %s", path)
+			}
+			restriction = true
 			continue
 		case windows.ACCESS_ALLOWED_ACE_TYPE:
 		default:
@@ -252,7 +265,6 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 		if sid.Equals(user.User.Sid) || sid.IsWellKnown(windows.WinLocalSystemSid) || sid.IsWellKnown(windows.WinBuiltinAdministratorsSid) {
 			continue
 		}
-		write := windows.ACCESS_MASK(windows.GENERIC_ALL | windows.GENERIC_WRITE | windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | probeWindowsDeleteChild | windows.FILE_WRITE_ATTRIBUTES | windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER)
 		if (access == probePrivateDirectory || access == probePrivateFile) && ace.Mask != 0 || ace.Mask&write != 0 {
 			return identity, 0, nil, fmt.Errorf("file grants foreign access: %s", path)
 		}
