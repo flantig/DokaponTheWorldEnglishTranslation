@@ -396,13 +396,20 @@ var probeGetExtendedTcpTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc(
 // observeProbeNativeResidue lists any process whose image name starts with
 // pcsx2 and any IPv4 TCP listener on the PINE port with its owning PID.
 func observeProbeNativeResidue() ([]string, error) {
+	return observeProbeWindowsResidue("")
+}
+
+// observeProbeWindowsResidue is observeProbeNativeResidue that also lists any
+// process whose image name is program (case-insensitive), from the same one
+// process snapshot.
+func observeProbeWindowsResidue(program string) ([]string, error) {
 	residue := []string{}
 	entries, err := listProbeProcessImages()
 	if err != nil {
 		return residue, err
 	}
 	for _, entry := range entries {
-		if image := windows.UTF16ToString(entry.ExeFile[:]); strings.HasPrefix(strings.ToLower(image), "pcsx2") {
+		if image := windows.UTF16ToString(entry.ExeFile[:]); strings.HasPrefix(strings.ToLower(image), "pcsx2") || program != "" && strings.EqualFold(image, program) {
 			residue = append(residue, fmt.Sprintf("%s pid %d", image, entry.ProcessID))
 		}
 	}
@@ -469,20 +476,13 @@ func readProbeTCPTable(class uintptr) ([]probeTCPRow, error) {
 // whose image name is the pinned program's (case-insensitive), whatever it
 // is called.
 func refuseProbeNativeOwner(profile ProbeLifecycleProfile) error {
-	residue, err := observeProbeNativeResidue()
-	if err != nil {
-		return fmt.Errorf("another PCSX2 may own this machine: %w", err)
-	}
 	program := filepath.Base(profile.Program.Path)
-	entries, err := listProbeProcessImages()
+	if profile.Program.Path == "" {
+		program = ""
+	}
+	residue, err := observeProbeWindowsResidue(program)
 	if err != nil {
 		return fmt.Errorf("another PCSX2 may own this machine: %w", err)
-	}
-	for _, entry := range entries {
-		image := windows.UTF16ToString(entry.ExeFile[:])
-		if strings.EqualFold(image, program) && !strings.HasPrefix(strings.ToLower(image), "pcsx2") {
-			residue = append(residue, fmt.Sprintf("%s pid %d", image, entry.ProcessID))
-		}
 	}
 	if len(residue) != 0 {
 		return fmt.Errorf("another PCSX2 may own this machine: %v", residue)

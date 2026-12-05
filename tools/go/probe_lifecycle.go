@@ -997,6 +997,24 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	var checkpointDue, postClearSince time.Time
 	var createdCardBefore string
 	noncePattern := regexp.MustCompile(`^([1-9][0-9]*)-(initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame|refuse-capture)$`)
+	// A forced end in any earlier invocation on this root (its cleanup record
+	// says forced_end) leaves PCSX2.ini possibly cut short, so this root never
+	// launches again: recover and every launch refuse with this reason.
+	priorForcedEnd := ""
+	if records, err := filepath.Glob(filepath.Join(profile.Root, "cleanup-epoch-*.json")); err != nil {
+		priorForcedEnd = "earlier cleanup records unreadable: " + err.Error()
+	} else {
+		for _, path := range records {
+			var cleanup struct {
+				ForcedEnd bool `json:"forced_end"`
+			}
+			if data, err := readInput(path, 1<<20); err != nil || json.Unmarshal(data, &cleanup) != nil {
+				priorForcedEnd = "earlier cleanup record unreadable: " + filepath.Base(path)
+			} else if cleanup.ForcedEnd && priorForcedEnd == "" {
+				priorForcedEnd = "an earlier forced end (" + filepath.Base(path) + ") left PCSX2.ini unknown; this root never relaunches"
+			}
+		}
+	}
 requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts, Segment: profile.Segment, Criteria: journal.Criteria}
@@ -1221,6 +1239,10 @@ requests:
 			case "watch", "observe-frame":
 				readFailure = true
 			case "stop":
+				// An unfinished Windows stop may have ended the emulator by force.
+				if profile.Windows != nil {
+					ambiguousFailure = true
+				}
 			default:
 				ambiguousFailure = true
 			}
@@ -1242,6 +1264,12 @@ requests:
 			actionName = "observe-frame" // The same frame effects, inside a capture restriction.
 		}
 		action, ok := table.Actions[actionName]
+		if ok && priorForcedEnd != "" && slices.Contains(action.Effects, "launch") {
+			step.Reason = priorForcedEnd
+			report.Status = "INCOMPLETE"
+			report.Steps = append(report.Steps, step)
+			continue
+		}
 		if !ok || !slices.Contains(action.From, phase) {
 			step.Reason = "lifecycle operation not valid in current state"
 			report.Status = "INCOMPLETE"
@@ -3933,6 +3961,10 @@ requests:
 					}
 				}
 			case "launch":
+				if priorForcedEnd != "" {
+					step.Reason = priorForcedEnd
+					break actions
+				}
 				if transitionReleaseErr != nil {
 					step.Reason = "private epoch key release is uncertain: " + transitionReleaseErr.Error()
 					break actions

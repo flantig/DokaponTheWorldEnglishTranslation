@@ -7158,6 +7158,19 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 					if len(last.Effects) < 2 || last.Effects[0] != "terminate" || last.Effects[1] != "flush" || len(effects) != len(last.Effects) {
 						t.Fatalf("forced stop effects and receipts: %v %v", last.Effects, effects)
 					}
+					// A later invocation on the same root reads the forced end from
+					// its cleanup record and never relaunches: recover refuses.
+					probeTestForcedEnd = nil
+					wall := time.Now().Add(time.Minute).Round(0)
+					candidate.WallDeadline = &wall
+					for index, operation := range []string{"recover", "stop"} {
+						candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+3, operation)})
+					}
+					again, _ := json.Marshal(candidate)
+					continued, continueErr := runProbeLifecycle(again, time.Now())
+					if len(continued.Steps) < 3 || continued.Steps[2].Status != "REFUSED" || !strings.HasPrefix(continued.Steps[2].Reason, "an earlier forced end (cleanup-epoch-") || len(continued.Steps[2].Effects) != 0 {
+						t.Fatalf("continuation after a forced stop: %v %+v", continueErr, continued.Steps)
+					}
 				case "forced-cold":
 					if !slices.Equal(last.Effects, []string{"terminate"}) {
 						t.Fatalf("forced cold went past its flush: %v", last.Effects)
