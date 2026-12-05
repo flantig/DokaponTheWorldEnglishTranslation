@@ -1,0 +1,22 @@
+{
+  "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",
+  "glyphs": {},
+  "source_sha256": "3f7909354f251b1c05df4e3bdde04af1fb39d3453f763372629405fd4da30903",
+  "entries": {
+    "0x1234ac": {
+      "old_hex": "0000000000000000000000000000000000000000",
+      "new_hex": "b000a28f4408888f010008254e9a0d08440888af",
+      "offset": 797996
+    },
+    "0x366930": {
+      "old_hex": "b000a28f2db80000",
+      "new_hex": "2b8d04082db80000",
+      "offset": 3170736
+    },
+    "0x537434": {
+      "old_hex": "00000000",
+      "new_hex": "00000000",
+      "offset": 5074100
+    }
+  }
+}

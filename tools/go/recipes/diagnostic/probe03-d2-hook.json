@@ -1,0 +1,38 @@
+{
+  "operation": "guarded_words",
+  "source_sha256": "3f7909354f251b1c05df4e3bdde04af1fb39d3453f763372629405fd4da30903",
+  "source_size": 4243259392,
+  "output_sha256": "eb69a2965f3fd85956c8f6afc3d364429c037c1a21ae2b30da5425bc6565231d",
+  "iso_elf_offset": "0x9f800",
+  "elf_vma_delta": "0xfff80",
+  "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",
+  "evidence": "Probe .03 D2 dispatcher counter hook (landing zone research 2026-12-04, candidate D2). Derived diagnostic image only: spec load accepts its hash for segment kind diagnostic-03 alone, never for release or story segments. Keys are VMAs in the SLPM_657.50 extent at LBA 319. The site jumps to a dead five-word tail after jr $ra at 0x1234a4 (zero, identical to the original, no u32, chain, stride, branch or direct reference under the zone battery), which replays the displaced load, increments the word at $gp+0x844 (0x537434, a freed string slot tail with no reference) and returns to 0x366938. $t0 is dead at the site: the first callee writes it at 0x366e2c before any read. The counter word is guarded zero and written zero, so readback proves the hook image starts the counter at 0 (M5). Rebind at the image freeze: the source pin changes and the zone checks are rerun on the frozen ELF.",
+  "entries": {
+    "0x366930": {
+      "expected_hex": "b000a28f2db80000",
+      "evidence": "Hook site: lw v0,0xb0(sp) moves into the stub; daddu s7 stays as the jump's delay slot.",
+      "words": [
+        {"hex": "0x08048d2b", "assembly": "j 0x1234ac"},
+        {"hex": "0x0000b82d", "assembly": "daddu $s7, $zero, $zero (original, now the delay slot)"}
+      ]
+    },
+    "0x1234ac": {
+      "expected_hex": "0000000000000000000000000000000000000000",
+      "evidence": "D2 stub in the dead colorselect secondary zone 0x1234ac..0x1234bf; 0x1234c0 is an exception handler entry and is not touched.",
+      "words": [
+        {"hex": "0x8fa200b0", "assembly": "lw $v0, 0xb0($sp) (displaced from 0x366930)"},
+        {"hex": "0x8f880844", "assembly": "lw $t0, 0x844($gp)"},
+        {"hex": "0x25080001", "assembly": "addiu $t0, $t0, 1"},
+        {"hex": "0x080d9a4e", "assembly": "j 0x366938"},
+        {"hex": "0xaf880844", "assembly": "sw $t0, 0x844($gp) (delay slot)"}
+      ]
+    },
+    "0x537434": {
+      "expected_hex": "00000000",
+      "evidence": "Dispatcher counter at $gp+0x844 ($gp 0x536bf0 from .reginfo): zero before the dispatcher runs.",
+      "words": [
+        {"hex": "0x00000000", "assembly": "counter word, zero"}
+      ]
+    }
+  }
+}
