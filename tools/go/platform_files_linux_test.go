@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"syscall"
 	"testing"
@@ -65,15 +64,6 @@ func signalProbeTestSelf(kill bool) error {
 		return syscall.Kill(os.Getpid(), syscall.SIGKILL)
 	}
 	return syscall.Kill(os.Getpid(), syscall.SIGTERM)
-}
-
-// probeTestFileIdentity names a file by device and inode (the path is unused).
-func probeTestFileIdentity(_ string, info os.FileInfo) (string, bool) {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return "", false
-	}
-	return fmt.Sprintf("%d:%d", stat.Dev, stat.Ino), true
 }
 
 // openProbeTestLog opens a fixture log without following a link or blocking

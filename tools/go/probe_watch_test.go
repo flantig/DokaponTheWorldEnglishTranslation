@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	goruntime "runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -303,6 +304,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		{name: "SIGTERM stops work and still disposes", child: "watch-campaign-target", until: 99, frames: true, interruptAfter: 3 * time.Second, endReason: "runner_error"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
+			if row.interruptAfter > 0 && goruntime.GOOS == "windows" {
+				t.Skip("Windows has no SIGTERM for a process to send itself")
+			}
 			args := []string{row.child}
 			if row.extra != "" {
 				args = append(args, row.extra)

@@ -260,25 +260,6 @@ func signalProbeTestSelf(kill bool) error {
 	return self.Kill()
 }
 
-// probeTestFileIdentity names a file by volume serial and file index, read
-// through a handle that does not follow a final reparse point.
-func probeTestFileIdentity(path string, _ os.FileInfo) (string, bool) {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return "", false
-	}
-	handle, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
-	if err != nil {
-		return "", false
-	}
-	defer windows.CloseHandle(handle)
-	var facts windows.ByHandleFileInformation
-	if windows.GetFileInformationByHandle(handle, &facts) != nil {
-		return "", false
-	}
-	return fmt.Sprintf("%d:%d", facts.VolumeSerialNumber, uint64(facts.FileIndexHigh)<<32|uint64(facts.FileIndexLow)), true
-}
-
 // openProbeTestLog opens a fixture log, refusing a link in its final name.
 func openProbeTestLog(path string) (*os.File, error) {
 	info, err := os.Lstat(path)

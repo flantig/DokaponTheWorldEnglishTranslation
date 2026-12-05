@@ -6249,11 +6249,11 @@ func TestProbeLifecycle(t *testing.T) {
 					if err != nil {
 						t.Fatal(row.Name, "completed replay root identity", err)
 					}
-					rootID, ok := probeTestFileIdentity(candidate.Root, rootInfo)
-					if !ok {
-						t.Fatal(row.Name, "completed replay root identity unavailable")
+					rootID, _, _, err := probeFileAuthority(candidate.Root, rootInfo, probeLinkCount)
+					if err != nil {
+						t.Fatal(row.Name, "completed replay root identity unavailable", err)
 					}
-					inventories[pass][candidate.Root] = fmt.Sprintf("%s:%o:%d", rootID, rootInfo.Mode(), rootInfo.ModTime().UnixNano())
+					inventories[pass][candidate.Root] = fmt.Sprintf("%d:%d:%o:%d", rootID[0], rootID[1], rootInfo.Mode(), rootInfo.ModTime().UnixNano())
 					pending := []string{candidate.Root}
 					for len(pending) > 0 {
 						directory := pending[0]
@@ -6268,11 +6268,11 @@ func TestProbeLifecycle(t *testing.T) {
 							if err != nil || len(inventories[pass]) >= 4096 {
 								t.Fatal(row.Name, "completed replay bounded artifact inventory", err)
 							}
-							fileID, ok := probeTestFileIdentity(path, info)
-							if !ok {
-								t.Fatal(row.Name, "completed replay artifact identity unavailable")
+							fileID, _, _, err := probeFileAuthority(path, info, probeLinkCount)
+							if err != nil {
+								t.Fatal(row.Name, "completed replay artifact identity unavailable", err)
 							}
-							pin := fmt.Sprintf("%s:%o:%d", fileID, info.Mode(), info.ModTime().UnixNano())
+							pin := fmt.Sprintf("%d:%d:%o:%d", fileID[0], fileID[1], info.Mode(), info.ModTime().UnixNano())
 							if info.IsDir() {
 								pending = append(pending, path)
 							} else {
