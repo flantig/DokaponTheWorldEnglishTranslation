@@ -184,7 +184,12 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 			if receiptErr != nil || !bytes.Equal(receipt, plan.Admission) {
 				return ProbeMemoryReport{}, fmt.Errorf("probe runtime admitted session evidence changed")
 			}
-			if runtime.Provenance == "owned_go" && (records.GoOwner.Profile.Flatpak != nil || records.GoOwner.Profile.Windows != nil) {
+			// Only an owned native PCSX2 (Flatpak or Windows) has a startup receipt.
+			nativeStartup := false
+			if runtime.Provenance == "owned_go" {
+				_, _, nativeStartup = records.GoOwner.Profile.nativePCSX2()
+			}
+			if nativeStartup {
 				input := records.GoOwner.Step.Startup
 				info, err := os.Lstat(input.Path)
 				data, readErr := readInput(input.Path, 4<<20)
