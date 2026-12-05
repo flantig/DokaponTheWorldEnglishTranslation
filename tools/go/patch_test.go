@@ -4894,7 +4894,9 @@ func TestCLIDryRunAndApply(t *testing.T) {
 				cliPath := filepath.Join(caseDir, "input-check-cli")
 				inputCLIPath = cliPath
 				buildContext, cancelBuild := context.WithTimeout(context.Background(), 90*time.Second)
-				build := exec.CommandContext(buildContext, "go", "build", "-p", "2", "-o", cliPath, ".")
+				// No VCS stamp: a git worktree has a .git file, not a folder, so the go
+				// tool can mistake an unrelated parent .git folder for the repository.
+				build := exec.CommandContext(buildContext, "go", "build", "-buildvcs=false", "-p", "2", "-o", cliPath, ".")
 				build.Env = append(os.Environ(), "GOMAXPROCS=2")
 				build.WaitDelay = time.Second
 				buildOutput, buildErr := build.CombinedOutput()
