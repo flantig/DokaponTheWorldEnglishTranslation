@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -345,27 +344,6 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			operations := []string{"initial", "watch", "stop"}
 			if row.newgame {
 				operations = []string{"initial", "newgame", "watch", "stop"}
-				glyphs := map[string]string{}
-				for character := 32; character < 127; character++ {
-					glyphs[strconv.Itoa(character)] = string(rune(character))
-				}
-				glyphRaw, _ := json.Marshal(glyphs)
-				glyphPath := filepath.Join(t.TempDir(), "glyphmap.json")
-				if err := os.WriteFile(glyphPath, glyphRaw, 0400); err != nil {
-					t.Fatal(err)
-				}
-				profile.ProgramArgs = append(profile.ProgramArgs, "startup-card-ready")
-				card, err := os.ReadFile("testdata/probe-paired-card-initial.bin")
-				if err != nil {
-					t.Fatal(err)
-				}
-				cardPath := filepath.Join(t.TempDir(), "card.bin")
-				if err := os.WriteFile(cardPath, card, 0400); err != nil {
-					t.Fatal(err)
-				}
-				profile.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
-				sourceCard = string(card)
-				profile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 120000, NoTutorial: true, MaxUIReads: 4096}
 			}
 			for index, operation := range operations {
 				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})

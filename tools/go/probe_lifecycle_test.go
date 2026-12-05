@@ -7012,7 +7012,26 @@ func probeLifecycleTestProfile(t *testing.T, session string, childArgs ...string
 		}
 		profile.Inputs[role] = RegistryInput{Path: path, Size: int64(len(content)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(content)))}
 	}
-	return profile, source.SourceCard
+	if !slices.Contains(childArgs, "scenario-newgame") {
+		return profile, source.SourceCard
+	}
+	// The new-game front end starts from the paired initial card and reads
+	// the screen through a printable-ASCII glyph map.
+	glyphs := map[string]string{}
+	for character := 32; character < 127; character++ {
+		glyphs[strconv.Itoa(character)] = string(rune(character))
+	}
+	glyphRaw, _ := json.Marshal(glyphs)
+	glyphPath := filepath.Join(sources, "glyphmap.json")
+	card, err := os.ReadFile("testdata/probe-paired-card-initial.bin")
+	cardPath := filepath.Join(sources, "card-initial.bin")
+	if err != nil || os.WriteFile(glyphPath, glyphRaw, 0400) != nil || os.WriteFile(cardPath, card, 0400) != nil {
+		t.Fatal("new-game fixture", err)
+	}
+	profile.ProgramArgs = append(profile.ProgramArgs, "startup-card-ready")
+	profile.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
+	profile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 120000, NoTutorial: true, MaxUIReads: 4096}
+	return profile, string(card)
 }
 
 func TestProbeLifecycleRecoveryBudget(t *testing.T) {
