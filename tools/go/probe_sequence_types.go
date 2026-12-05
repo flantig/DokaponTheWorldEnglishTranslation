@@ -196,7 +196,7 @@ type ProbeVerdictInput struct {
 	IndexSHA256 string `json:"index_sha256"`
 	// The game images the root's spec pins; two roots must pin the same
 	// (plan 5.3).
-	ReleaseImageSHA256 string `json:"release_image_sha256"`
+	ReleaseImageSHA256 string `json:"release_image_sha256,omitempty"`
 	HookImageSHA256    string `json:"hook_image_sha256,omitempty"`
 }
 
