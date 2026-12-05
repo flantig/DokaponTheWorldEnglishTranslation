@@ -218,6 +218,12 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if padBackend == "private-x11" && !probeX11Available {
 		return report, fmt.Errorf("private X11 input requires Linux and -tags nativex11 with the XCB SDK")
 	}
+	// A Windows block runs only on Windows and is refused before any side
+	// effect. planProbeLaunch stays platform-free, so its records are judged
+	// anywhere.
+	if profile.Windows != nil && runtime.GOOS != "windows" {
+		return report, errProbeWindowsLaunch
+	}
 	// A campaign segment tags the journal before anything is launched or written.
 	journal := ProbeEventJournal{Events: []probeJournalEntry{}}
 	if segment := profile.Segment; segment != nil {
@@ -891,7 +897,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	readFailure, ambiguousFailure := false, false
 	lastSafeCardSHA := ""
 	cardFlushPending := false
-	forcedCardUnknown := false // a forced end left the card unknown; the run ends
+	forcedEnd := false // a Windows forced end leaves files unknown; the run ends
 	resumeVerified, gameplayStarted := false, false
 	scheduledIntervals := []int{}
 	var lastOwnedStep ProbeLifecycleStep
@@ -3999,9 +4005,6 @@ requests:
 				if nativePCSX2 {
 					if err := refuseProbeNativeOwner(profile); err != nil {
 						step.Reason = "source native owner already exists or is uncertain"
-						if errors.Is(err, errProbeWindowsLaunch) {
-							step.Reason = err.Error()
-						}
 						break actions
 					}
 					if native := profile.Flatpak; native != nil {
@@ -4893,6 +4896,7 @@ requests:
 				}
 				step.ExitedBeforeStop, err = terminateProbeProcesses(&processes, stopRuntime, profile.Program.SHA256, time.Duration(profile.StopTimeoutMS)*time.Millisecond, retirement)
 				if processes.ForcedEnd {
+					forcedEnd = true
 					// The card is unknown until the flush hashes it.
 					step.ForcedEndUnknown = probeForcedEndUnknown("", lastSafeCardSHA, profile.Inputs["card"].SHA256)
 					report.ForcedEndUnknown = step.ForcedEndUnknown
@@ -4940,14 +4944,10 @@ requests:
 				if processes.ForcedEnd {
 					step.ForcedEndUnknown = probeForcedEndUnknown(post, lastSafeCardSHA, profile.Inputs["card"].SHA256)
 					report.ForcedEndUnknown = step.ForcedEndUnknown
-					if slices.Contains(step.ForcedEndUnknown, "card") {
-						forcedCardUnknown = true
-						// A stop goes on to publish its remaining effects; the
-						// step still ends UNKNOWN after the actions.
-						if request.Operation != "stop" {
-							step.Reason = probeForcedEndCardUnknown
-							break actions
-						}
+					// A stop goes on to publish its remaining effects; any other
+					// operation stops here. Either way the step ends UNKNOWN below.
+					if request.Operation != "stop" {
+						break actions
 					}
 				}
 				if createdCardBefore != "" {
@@ -4963,7 +4963,7 @@ requests:
 					}
 					createdCardBefore = ""
 				}
-				if !forcedCardUnknown {
+				if !slices.Contains(step.ForcedEndUnknown, "card") {
 					lastSafeCardSHA = post
 				}
 				cardFlushPending = false
@@ -5109,8 +5109,13 @@ requests:
 				}
 			}
 		}
-		if forcedCardUnknown && step.Reason == "" {
-			step.Reason = probeForcedEndCardUnknown
+		// Any forced end ends the run (owner rule: never wrong). Even a
+		// preserved card would relaunch on a PCSX2.ini that may be cut short.
+		if forcedEnd {
+			if step.Reason == "" {
+				step.Reason = "forced end leaves " + strings.Join(step.ForcedEndUnknown, ", ") + " unknown"
+			}
+			step.Status, phase = "UNKNOWN", "unknown"
 		}
 		if stopPublicationErr != nil && step.Reason == "" {
 			step.Reason = "stop evidence publication is unknown: " + stopPublicationErr.Error()
@@ -5252,9 +5257,9 @@ requests:
 			report.Frames = &frames
 		}
 		report.Steps = append(report.Steps, step)
-		if forcedCardUnknown {
-			// No later epoch may start from a card in an unknown state; the
-			// timing receipt is still published below.
+		if forcedEnd {
+			// No later epoch may start after a forced end; the timing receipt
+			// is still published below.
 			break requests
 		}
 	}

@@ -1179,6 +1179,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			for _, present := range required {
 				complete = complete && present
 			}
+			// One bundle is one platform, so the admitted owner decides how a reused PID is judged.
 			if warm != nil && cold != nil && (cold.Epoch != warm.Epoch+1 || cold.PID == warm.PID && (captureOwned.Windows == nil || cold.Starttime == warm.Starttime) || cold.BuildSHA256 != warm.BuildSHA256) {
 				return report, fmt.Errorf("checkpoint cold capture does not follow verified warm owner")
 			}
@@ -1412,6 +1413,9 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			if json.Unmarshal(resume.Run, &run) != nil || run.Status != "COMPLETED" || run.Session != report.Session || run.Session != report.RunID || run.SourceSHA256["iso"] != report.ISOSHA256 || len(run.Steps) < 3 {
 				return report, fmt.Errorf("Go resume source run is incomplete or names another session or ISO")
 			}
+			if len(run.ForcedEndUnknown) != 0 {
+				return report, fmt.Errorf("Go resume source run had a forced end (%v unknown)", run.ForcedEndUnknown)
+			}
 			if run.Steps[0].Request.Operation != "initial" {
 				return report, fmt.Errorf("Go resume source must start from a fresh initial launch")
 			}
@@ -1419,6 +1423,9 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			for index, step := range run.Steps {
 				if step.Status != "COMPLETED" || step.Replayed {
 					return report, fmt.Errorf("Go resume source steps must all complete without replay")
+				}
+				if len(step.ForcedEndUnknown) != 0 {
+					return report, fmt.Errorf("Go resume source step had a forced end (%v unknown)", step.ForcedEndUnknown)
 				}
 				if step.ResumeEvidenceSHA256 != "" {
 					return report, fmt.Errorf("Go resume source must not descend from a resume")

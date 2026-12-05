@@ -4913,6 +4913,14 @@ func TestProbeLifecycle(t *testing.T) {
 				run.Steps[2].Status = "UNKNOWN"
 				return false
 			}},
+			{"forced-end-step", "Go resume source step had a forced end ([PCSX2.ini playtime.dat] unknown)", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[2].ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
+				return false
+			}},
+			{"forced-end-run", "Go resume source run had a forced end ([PCSX2.ini playtime.dat] unknown)", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
+				return false
+			}},
 			{"session-differs", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
 				run.Session = "other-session"
 				return false

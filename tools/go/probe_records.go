@@ -48,6 +48,10 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 			return report, fmt.Errorf("unsupported owned pad backend")
 		}
 		step := owner.Step
+		// A forced end leaves the emulator's files unknown, so no evidence follows it.
+		if len(step.ForcedEndUnknown) != 0 {
+			return report, fmt.Errorf("Go lifecycle owner step follows a forced end (%v unknown)", step.ForcedEndUnknown)
+		}
 		parts := regexp.MustCompile(`^([1-9][0-9]*)-([a-z-]+)$`).FindStringSubmatch(step.Request.Nonce)
 		linked := false
 		for _, request := range profile.Requests {

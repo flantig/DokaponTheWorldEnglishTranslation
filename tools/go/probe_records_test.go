@@ -3616,6 +3616,13 @@ func TestProbeRecords(t *testing.T) {
 		if !bytes.Equal(raw, before) {
 			t.Fatal("historical record bytes changed")
 		}
+		// No evidence follows a forced end.
+		historical.GoOwner.Step.ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
+		forced, _ := json.Marshal(historical)
+		historical.GoOwner.Step.ForcedEndUnknown = nil
+		if _, err := admitProbeRecords(forced, probeRecordsSaved); err == nil || !strings.Contains(err.Error(), "follows a forced end") {
+			t.Fatal("forced-end owner step admitted", operation, err)
+		}
 		// The old newgame vector minus its final wait is the exact current
 		// vector, so use a shorter prefix that matches neither closed version.
 		for _, changed := range [][]string{effects[:len(effects)-2], append(slices.Clone(effects), "status-running")} {
