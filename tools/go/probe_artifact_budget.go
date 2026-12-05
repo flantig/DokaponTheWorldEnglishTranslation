@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -111,9 +112,7 @@ type ProbeArtifactBudget struct {
 	nextAudit            time.Time
 	audits, forcedAudits int
 	longestAudit         time.Duration
-	// sampling is set while the frame sampler runs a tick; its frequent calls
-	// then leave the folder stamp check to the tick's own call.
-	sampling bool
+	nextStampCheck       time.Time
 	// stamps are the listed folders as last listed; pathClaims indexes claim
 	// IDs by the path they are charged to; totals is the running exposure.
 	stamps          map[string]os.FileInfo
@@ -122,6 +121,11 @@ type ProbeArtifactBudget struct {
 	refused         map[string]*probeArtifactRefusal
 	pendingRefusals []*probeArtifactRefusal
 }
+
+// probeStampCheckPeriod spaces the folder stamp checks of scoped calls. It is
+// shorter than any input settle, so a lifecycle step still sees native growth
+// written while its input was held.
+const probeStampCheckPeriod = 50 * time.Millisecond
 
 var probeArtifactFinalSettingsAckHook func()
 
@@ -136,20 +140,19 @@ var probeArtifactFinalSettingsAckHook func()
 // caller's completed unlink/directory-sync (or owned-writer-exit) acknowledgment,
 // with the baseline restored. Failed/uncertain actions retain reservations.
 //
-// Scope. A full walk (the audit) lists every root recursively. It runs when
-// AuditPeriod is zero, on the first call, when the period has passed, for
-// finalizer-only actions, rotation and stop-path native releases, and when a
-// sampler tick (a reserve with no claims) or any call made outside the
-// sampler finds a directory stamp changed.
-// Every other call is scoped: it lists the snapshot roots and the armed
-// settings folder, inspects the exact native files and claimed paths, and
-// lists a claim's folder only when that folder's stamp changed. A new name in
-// any known folder therefore forces an audit at the next tick; an in-place
-// edit of an existing file is found at the next audit at the latest. The
-// audit also recounts the running totals and rehashes the append files.
+// Scope. decideProbeAudit chooses between a full walk (the audit), which lists
+// every root recursively, and a scoped call, which lists the snapshot roots
+// and the armed settings folder, inspects the exact native files and claimed
+// paths, and lists a claim's folder only when that folder's stamp changed. A
+// new name in any known folder therefore forces an audit within the stamp
+// check period; an in-place edit of an existing file is found at the next
+// audit at the latest. The audit also recounts the running totals and
+// rehashes the append files.
 //
-// Refusals. A shape refusal or an unclaimed name is charged, recorded as
-// refused (admitted from then on) and returned once as *probeArtifactRefusal.
+// Refusals. A shape refusal or an unclaimed name is charged and recorded as
+// refused: admitted from then on and queued once for the lifecycle's
+// go-artifact-refusal event. It fails only a call that acts on that path (a
+// claim of the call or a native file); any other call goes on.
 func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactAction, claims []ProbeArtifactClaim) error {
 	if budget == nil || budget.MaxFiles == 0 || budget.MaxBytes == 0 || budget.FinalizerFiles > budget.MaxFiles || budget.FinalizerBytes > budget.MaxBytes || len(budget.Roots) == 0 {
 		return fmt.Errorf("artifact budget requires owned roots and valid file/byte partitions")
@@ -170,7 +173,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	nativeRetirement := false
 	rotationSource, rotationArchive := "", ""
 	var rotationHighWater uint64
-	full := budget.AuditPeriod == 0 || budget.stamps == nil || finalizerOnly || action == probeArtifactRotate || !time.Now().Before(budget.nextAudit)
+	full := decideProbeAudit(budget, action, claims)
 	if action == probeArtifactRotate {
 		// The caller completed no-replace rename and parent sync after owned
 		// writer disposal. Commit independently hashes the immutable archive.
@@ -227,22 +230,6 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			settingsPath = settings.Prepared.Path
 		}
 	}
-	for _, claim := range claims {
-		if _, snapshot := budget.SnapshotRoots[claim.Path]; action == probeArtifactRelease && claim.Class == probeArtifactNative && !snapshot {
-			full = true // Stop-path socket retirement.
-		}
-	}
-	if !full && (action == probeArtifactReserve && len(claims) == 0 || !budget.sampling) {
-		// The sampler tick, and every call outside the sampler (lifecycle steps
-		// are rare): any folder changed by someone else forces the audit.
-		for directory, stamp := range budget.stamps {
-			if info, err := os.Lstat(directory); err != nil || !probeSameState(stamp, info) {
-				full = true
-				budget.forcedAudits++
-				break
-			}
-		}
-	}
 	started := time.Now()
 	var dirs, files []string
 	if full {
@@ -260,9 +247,19 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	}
 	inventory, err := inventoryProbeArtifacts(budget, dirs, files, full, settingsPath)
 	current, visited, settingsTemp := inventory.current, inventory.visited, inventory.settingsTemp
-	// Measured exposure only grows. The settings files' growth is kept even when
-	// this call is refused below; a refused native save still used real bytes.
-	grow := func(s *probeStaging, path string) {
+	// One staging serves the call. Discovery (measured growth, observation and
+	// snapshot births) is merged before the action; an earlier return still
+	// keeps the settings files' growth, as a refused native save used real bytes.
+	// Action changes are merged only when the whole call passes.
+	s := stageProbeBudget(budget)
+	discovered := false
+	defer func() {
+		if !discovered {
+			s.merge()
+		}
+	}()
+	refusals := inventory.refusals
+	grow := func(path string) {
 		info := current[path]
 		if info == nil {
 			return
@@ -275,11 +272,10 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			s.held.set(path, size)
 		}
 	}
-	settingsGrowth := stageProbeBudget(budget)
-	grow(settingsGrowth, settingsTemp)
-	grow(settingsGrowth, settingsPath)
-	settingsGrowth.merge()
+	grow(settingsTemp)
+	grow(settingsPath)
 	if err != nil {
+		budget.recordRefusals(refusals)
 		return err
 	}
 	if full {
@@ -294,9 +290,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		budget.stamps = inventory.listed
 		budget.audits++
 		budget.nextAudit = time.Now().Add(budget.AuditPeriod)
-		if err := auditProbeAppendFiles(budget, current); err != nil {
-			return err
-		}
+		refusals = append(refusals, auditProbeAppendFiles(budget, current)...)
 		budget.longestAudit = max(budget.longestAudit, time.Since(started))
 	} else {
 		maps.Copy(budget.stamps, inventory.listed)
@@ -348,10 +342,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		}
 		current[settingsPath] = verified
 	}
-	refusals := inventory.refusals
-	discovery := stageProbeBudget(budget)
 	for path, info := range current {
-		grow(discovery, path)
+		grow(path)
 		prior := budget.observed[path]
 		if prior != nil && budget.refused[path] == nil {
 			// A path an active claim may still change is mutable until committed.
@@ -373,12 +365,11 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		// A semantically accepted settings replacement stays provisional until
 		// the action and final directory guards succeed.
 		if path != settingsPath {
-			discovery.observed.set(path, info)
+			s.observed.set(path, info)
 		}
 	}
-	discovery.merge()
-	// Snapshot births are discovered before any action, and kept on refusal.
-	births := stageProbeBudget(budget)
+	budget.recordRefusals(refusals)
+	// Snapshot births are discovered before any action.
 	for id, baseline := range budget.snapshotBaseline {
 		claim := budget.claims[id]
 		fresh := ""
@@ -401,20 +392,19 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			fresh = path
 		}
 		if fresh != "" {
-			births.births.set(id, fresh)
+			s.births.set(id, fresh)
 		}
 	}
-	births.merge()
-	if len(refusals) != 0 {
-		for _, refusal := range refusals {
-			if budget.refused[refusal.Path] == nil {
-				budget.refused[refusal.Path] = refusal
-				budget.pendingRefusals = append(budget.pendingRefusals, refusal)
-			}
+	s.merge()
+	discovered = true
+	// A refusal fails only a call that acts on that path; for any other call
+	// the lifecycle's next drain turns the pending refusal into the failure.
+	for _, refusal := range refusals {
+		_, native := budget.NativeFiles[refusal.Path]
+		if native || slices.ContainsFunc(claims, func(claim ProbeArtifactClaim) bool { return claim.Path == refusal.Path }) {
+			return refusal
 		}
-		return refusals[0]
 	}
-	s := stageProbeBudget(budget)
 	seenIDs := map[string]bool{}
 	for _, claim := range claims {
 		if claim.ID == "" || seenIDs[claim.ID] || !filepath.IsAbs(claim.Path) || filepath.Clean(claim.Path) != claim.Path || claim.Class > probeArtifactNative || claim.MaxFinalBytes > budget.MaxBytes {
@@ -496,15 +486,6 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if info == nil || !info.Mode().IsRegular() || claim.ExpectedInfo == nil || !os.SameFile(info, claim.ExpectedInfo) || info.Size() != claim.ExpectedInfo.Size() || info.ModTime() != claim.ExpectedInfo.ModTime() || uint64(info.Size()) > prior.MaxFinalBytes || err != nil || len(digest) != sha256.Size || hex.EncodeToString(digest) != claim.ExpectedSHA256 {
 				return fmt.Errorf("artifact commit lacks its writer identity/hash or exceeds reservation")
 			}
-			file, err := openProbeFileAt(nil, claim.Path, os.O_RDONLY, 0)
-			if err != nil {
-				return err
-			}
-			opened, openErr := file.Stat()
-			if openErr != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-				file.Close()
-				return fmt.Errorf("artifact commit opened identity differs")
-			}
 			// An append commit hashes only its range, and only when the writer's
 			// pre-append facts are exactly the last committed state; any other
 			// append commit rehashes the whole file against the running hash.
@@ -517,17 +498,12 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 					expected = claim.FullSHA256
 				}
 			}
-			if _, err := file.Seek(from, io.SeekStart); err != nil {
-				file.Close()
-				return fmt.Errorf("artifact commit range is unavailable")
+			read, after, err := hashProbeFile(claim.Path, from, info)
+			if err != nil {
+				return fmt.Errorf("artifact commit: %w", err)
 			}
-			hash := sha256.New()
-			count, readErr := io.Copy(hash, io.LimitReader(file, info.Size()-from+1))
-			count += from
-			after, afterErr := file.Stat()
-			closeErr := file.Close()
 			pathAfter, pathErr := os.Lstat(claim.Path)
-			if readErr != nil || afterErr != nil || closeErr != nil || pathErr != nil || !os.SameFile(info, opened) || !os.SameFile(info, after) || !os.SameFile(info, pathAfter) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || after.Size() != pathAfter.Size() || after.ModTime() != pathAfter.ModTime() || count != info.Size() || fmt.Sprintf("%x", hash.Sum(nil)) != expected {
+			if pathErr != nil || !os.SameFile(info, after) || !os.SameFile(info, pathAfter) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || after.Size() != pathAfter.Size() || after.ModTime() != pathAfter.ModTime() || read != expected {
 				return fmt.Errorf("artifact commit stable readback differs")
 			}
 			if claim.FullSHA256 != "" {
@@ -788,23 +764,91 @@ func scopeProbeInventory(budget *ProbeArtifactBudget, claims []ProbeArtifactClai
 
 // auditProbeAppendFiles rehashes each append file whose state is still the
 // last committed one and compares it with the writer's running hash. A file
-// with an append in flight is checked by that append's own commit instead.
-func auditProbeAppendFiles(budget *ProbeArtifactBudget, current map[string]os.FileInfo) error {
+// with an append in flight is checked by that append's own commit instead; a
+// refused file is not rehashed again.
+func auditProbeAppendFiles(budget *ProbeArtifactBudget, current map[string]os.FileInfo) []*probeArtifactRefusal {
+	var refusals []*probeArtifactRefusal
 	for path, record := range budget.appended {
 		info := current[path]
-		if !probeSameState(record.info, info) {
+		if budget.refused[path] != nil || !probeSameState(record.info, info) {
 			continue
 		}
-		file, err := openProbeFileAt(nil, path, os.O_RDONLY, 0)
-		if err != nil {
-			return fmt.Errorf("artifact audit cannot read append file: %w", err)
-		}
-		hash := sha256.New()
-		count, readErr := io.Copy(hash, io.LimitReader(file, info.Size()))
-		_ = file.Close()
-		if readErr != nil || count != info.Size() || fmt.Sprintf("%x", hash.Sum(nil)) != record.fullSHA256 {
-			return newProbeArtifactRefusal("append-content-changed", "append file differs from its running hash", path, info)
+		if digest, _, err := hashProbeFile(path, 0, info); err != nil || digest != record.fullSHA256 {
+			refusals = append(refusals, newProbeArtifactRefusal("append-content-changed", "append file differs from its running hash", path, info))
 		}
 	}
-	return nil
+	return refusals
+}
+
+// hashProbeFile hashes path from offset from to the size of want, through a
+// no-follow open that must be want's regular inode. It returns the facts
+// after the read for the caller's stable-readback checks; a short or long
+// read is an error.
+func hashProbeFile(path string, from int64, want os.FileInfo) (string, os.FileInfo, error) {
+	file, err := openProbeFileAt(nil, path, os.O_RDONLY, 0)
+	if err != nil {
+		return "", nil, err
+	}
+	opened, err := file.Stat()
+	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(want, opened) {
+		file.Close()
+		return "", nil, fmt.Errorf("opened identity differs: %s", path)
+	}
+	if _, err := file.Seek(from, io.SeekStart); err != nil {
+		file.Close()
+		return "", nil, fmt.Errorf("range is unavailable: %s", path)
+	}
+	hash := sha256.New()
+	count, readErr := io.Copy(hash, io.LimitReader(file, want.Size()-from+1))
+	after, afterErr := file.Stat()
+	closeErr := file.Close()
+	if readErr != nil || afterErr != nil || closeErr != nil || count != want.Size()-from {
+		return "", nil, fmt.Errorf("stable readback differs: %s", path)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), after, nil
+}
+
+// recordRefusals marks each refused path, so it is admitted (and charged by
+// the walk) from now on, and queues it once for the lifecycle's
+// go-artifact-refusal event. A refused append file leaves the audit rehash.
+func (budget *ProbeArtifactBudget) recordRefusals(refusals []*probeArtifactRefusal) {
+	for _, refusal := range refusals {
+		if budget.refused == nil {
+			budget.refused = map[string]*probeArtifactRefusal{}
+		}
+		if budget.refused[refusal.Path] != nil {
+			continue
+		}
+		budget.refused[refusal.Path] = refusal
+		budget.pendingRefusals = append(budget.pendingRefusals, refusal)
+		delete(budget.appended, refusal.Path)
+	}
+}
+
+// decideProbeAudit is the one place that chooses a full walk (the audit) over
+// a scoped call: AuditPeriod zero, the first call, a passed deadline (the
+// lifecycle also zeroes it at an epoch change and at STOP start), rotation, a
+// stop-path native release, or a known folder whose stamp moved. The stamp
+// check runs at most every probeStampCheckPeriod, so per-frame calls share it.
+func decideProbeAudit(budget *ProbeArtifactBudget, action ProbeArtifactAction, claims []ProbeArtifactClaim) bool {
+	now := time.Now()
+	if budget.AuditPeriod == 0 || budget.stamps == nil || action == probeArtifactRotate || !now.Before(budget.nextAudit) {
+		return true
+	}
+	for _, claim := range claims {
+		if _, snapshot := budget.SnapshotRoots[claim.Path]; action == probeArtifactRelease && claim.Class == probeArtifactNative && !snapshot {
+			return true // Stop-path socket retirement.
+		}
+	}
+	if now.Before(budget.nextStampCheck) {
+		return false
+	}
+	budget.nextStampCheck = now.Add(probeStampCheckPeriod)
+	for directory, stamp := range budget.stamps {
+		if info, err := os.Lstat(directory); err != nil || !probeSameState(stamp, info) {
+			budget.forcedAudits++
+			return true
+		}
+	}
+	return false
 }

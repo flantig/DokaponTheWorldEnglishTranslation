@@ -1002,6 +1002,9 @@ requests:
 			}
 			artifactClass = probeArtifactFinalizer
 			journal.Finalizing = true
+			if artifactBudget != nil {
+				artifactBudget.nextAudit = time.Time{} // One audit at STOP start; scoped calls after.
+			}
 			if frameRun != nil {
 				frameRun.Ready = false
 			}
@@ -3409,11 +3412,6 @@ requests:
 				memoryRaw, _ := json.Marshal(memory)
 				captureProfile := ProbeCaptureProfile{Version: 1, SourceSHA256: memory.SourceSHA256, PadSourceSHA256: "1c1dab832d28026ad960eeb9d08e19c5ab40e00f9c30517aadc906921c555a36", Memory: memoryRaw, CaptureID: captureID, EventID: len(journal.Events), Checkpoint: captureCheckpoint, LogOffset: int64(logOffset), LogBytes: len(log), LogSHA256: fmt.Sprintf("%x", sha256.Sum256(log)), MaxSnapshotFiles: 16, MaxImageBytes: 16 << 20, MaxPixels: 1 << 20, MaxRetainedFiles: 32, MaxRetainedBytes: 256 << 20, LockTimeoutMS: 1000, CaptureTimeoutMS: 3000}
 				if artifactBudget != nil {
-					if frameRun.Summary.SelectedCommits+frameRun.Summary.CheckpointCommits >= frameRun.Policy.MaxRetainedFrames {
-						step.Reason = "frame sampler retained-frame budget exhausted"
-						frameRun.Summary.Status, frameRun.Summary.Failure = "UNKNOWN", step.Reason
-						break actions
-					}
 					captureProfile.MaxSnapshotFiles, captureProfile.MaxRetainedFiles, captureProfile.MaxRetainedBytes = 256, 1024, 512<<20
 				}
 				captureRuntime := ProbeCaptureRuntime{Memory: scenarioRuntime, Snapshots: filepath.Join(dataRoot, "snaps"), Output: captureRoot, BackendPID: os.Getpid()}
@@ -3452,7 +3450,9 @@ requests:
 					step.Reason = err.Error()
 					break actions
 				}
-				if frameRun != nil {
+				// After the retained-frame cap the checkpoint is still captured and
+				// journaled, but its frame is not retained (sampling ended cleanly).
+				if frameRun != nil && frameRun.Summary.SelectedCommits+frameRun.Summary.CheckpointCommits < frameRun.Policy.MaxRetainedFrames {
 					if len(image) < 26 || image[24] != 8 || !slices.Contains([]byte{0, 2, 6}, image[25]) {
 						step.Reason = "checkpoint JPEG supports only qualified8-bit Gray/RGB/RGBA input"
 						frameRun.Summary.Status, frameRun.Summary.Failure = "UNKNOWN", step.Reason
@@ -5019,7 +5019,7 @@ requests:
 							header := []byte("frame,t,mode,story,week\n")
 							initErr = writeProbeArtifact(artifactBudget, probeArtifactNormal, filepath.Join(profile.Root, "frames.csv"), bytes.NewReader(header), int64(len(header)), fmt.Sprintf("%x", sha256.Sum256(header)), 0600)
 							if initErr == nil {
-								initErr = frameRun.csv.adopt(nil, filepath.Join(profile.Root, "frames.csv"), header, artifactBudget.observed[filepath.Join(profile.Root, "frames.csv")])
+								initErr = frameRun.csv.adopt(artifactBudget, nil, filepath.Join(profile.Root, "frames.csv"), header, artifactBudget.observed[filepath.Join(profile.Root, "frames.csv")])
 							}
 						}
 						if initErr != nil {
@@ -5334,7 +5334,7 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 		if err := syncDirectory.Sync(); err != nil {
 			return published, fmt.Errorf("event journal directory durability unknown")
 		}
-		if err := journal.log.adopt(directory, logPath, log, info); err != nil {
+		if err := journal.log.adopt(journal.Budget, directory, logPath, log, info); err != nil {
 			return published, err
 		}
 		claim.ExpectedInfo, claim.ExpectedSHA256, claim.FullSHA256 = info, fmt.Sprintf("%x", sha256.Sum256(log)), journal.log.fullSHA256()
@@ -5538,7 +5538,9 @@ func probeLifecycleFactsSHA(profile ProbeLifecycleProfile) string {
 // since the last report as a go-artifact-refusal event, and ends frame
 // sampling with the first refusal's facts. The refused paths are already
 // admitted as charged, so this event and the stop records can still be
-// written. It returns how many refusals it reported.
+// written. A refusal whose event cannot be published yet goes back on the
+// queue, so a later drain (the STOP finalizer's) writes it. It returns how
+// many refusals it took up.
 func reportProbeArtifactRefusals(root string, journal *ProbeEventJournal, frameRun *ProbeFrameRun) (int, error) {
 	if journal == nil || journal.Budget == nil {
 		return 0, nil
@@ -5546,7 +5548,7 @@ func reportProbeArtifactRefusals(root string, journal *ProbeEventJournal, frameR
 	pending := journal.Budget.pendingRefusals
 	journal.Budget.pendingRefusals = nil
 	var failure error
-	for _, refusal := range pending {
+	for index, refusal := range pending {
 		facts, _ := json.Marshal(refusal)
 		if frameRun != nil && frameRun.Summary.Failure == "" {
 			frameRun.Summary.Status, frameRun.Summary.Failure = "UNKNOWN", "artifact refusal: "+string(facts)
@@ -5558,7 +5560,9 @@ func reportProbeArtifactRefusals(root string, journal *ProbeEventJournal, frameR
 			*probeArtifactRefusal
 		}{"go-artifact-refusal", len(journal.Events) + 1, time.Now().UTC().Format("2006-01-02T15:04:05-0700"), refusal})
 		if _, err := publishProbeEvent(root, journal, event); err != nil {
-			failure = errors.Join(failure, fmt.Errorf("artifact refusal event: %w", err))
+			journal.Budget.pendingRefusals = append(pending[index:], journal.Budget.pendingRefusals...)
+			failure = fmt.Errorf("artifact refusal event: %w", err)
+			break
 		}
 	}
 	return len(pending), failure

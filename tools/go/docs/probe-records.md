@@ -82,15 +82,16 @@ Three optional fields tune the cadence. Omitted, each keeps the earlier behavior
 | `frames_per_part` | selected frames per `part-NNN/` folder, numbered by the global frame count | 0 to 65,536 | 0: frames in the root |
 
 Reaching `max_retained_frames` ends sampling cleanly (`sampling_ended`); the
-lifecycle continues. On Windows, `frame_sampling` above 4 h or 6000 retained
+lifecycle continues, and a later checkpoint is still captured and journaled
+but its frame is not retained. On Windows, `frame_sampling` above 4 h or 6000 retained
 frames is refused: long runs are Linux only.
 
 Artifact accounting in a frame run is incremental. A full walk of the run root
-(the audit) runs every 10 s, at the start of an epoch, for finalizer-only and
-stop-path actions, and at the next sampler tick (or the next call made outside
-the sampler) after any known folder's modification or change time moves. The
-sampler's own calls in between check only the paths they name, the snapshot
-folders and the native files. A new `part-NNN/` folder
+(the audit) runs every 10 s, at the start of an epoch, once at the start of
+STOP, for rotation and stop-path native releases, and at the next call after
+any known folder's modification or change time moves (that folder check runs
+at most every 50 ms). Calls in between check only the paths they name, the
+snapshot folders and the native files. A new `part-NNN/` folder
 (every 200 frames with the example profile) therefore forces one audit. The
 audit recounts the running exposure totals (a mismatch is fatal) and rehashes
 `events.jsonl` and `frames.csv` against their writers' running hashes. An
@@ -103,8 +104,11 @@ Every name under the run root needs a claim, except under `profile/` (the
 emulator's tree, where an exclusive owned file is admitted and charged) and
 the snapshot folders. Files present before the budget, and `lifecycle.lock`,
 are the baseline. An unclaimed name, a hard link, a file another user can
-write, a non-regular file, a replaced inode or a changed immutable file is
-refused once: the run writes a `go-artifact-refusal` event (`rule`, `path`,
+write, a non-regular file, a replaced inode, a changed immutable file or a
+tampered `events.jsonl` or `frames.csv` (rules `append-*`) is refused once.
+The refusal fails only a call that acts on that path; otherwise it is queued
+and the next lifecycle drain turns it into the failure (an event that cannot
+be published yet stays queued for the STOP drain): the run writes a `go-artifact-refusal` event (`rule`, `path`,
 `size`, `mode`, `uid`, `mtime`, `ctime_ns`, `nlink` and `detected`, the type
 read from the first 16 bytes of a regular file), puts the same facts in
 `frame_sampling.failure`, charges the file and still finalizes. Each

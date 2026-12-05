@@ -40,6 +40,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 	if root == "" {
 		t.Fatal("missing controlled root")
 	}
+	// The child is the side-channel writer, so it creates their folder once.
+	if err := os.MkdirAll(probeFixtureSidePath(root, ""), 0700); err != nil {
+		t.Fatal(err)
+	}
 	role := os.Getenv("DOKAPON_PROBE_FIXTURE_ROLE")
 	if role != "" {
 		if role != "launcher" && role != "native" || os.Getenv("XDG_RUNTIME_DIR") != filepath.Join(root, "xdg") {
@@ -5958,6 +5962,7 @@ func TestProbeLifecycle(t *testing.T) {
 		for _, row := range []struct {
 			Name, Fault                                   string
 			InnerWait, Reset, Checkpoint, FinalEpochEmpty bool
+			FrameCap                                      uint64 // max_retained_frames, reached before the checkpoint
 		}{
 			{Name: "sampler stable capture health"},
 			{Name: "sampler cold epoch predecessor reset", Reset: true},
@@ -5966,6 +5971,7 @@ func TestProbeLifecycle(t *testing.T) {
 			{Name: "sampler CSV acknowledgement gates selected baseline", Fault: "frame-csv-conflict"},
 			{Name: "sampler refuses missing image and preserves late first birth", Fault: "frame-late-on-stop"},
 			{Name: "sampler checkpoint derivative preserves ordinary baseline", Checkpoint: true},
+			{Name: "checkpoint after the frame cap is captured, not retained", Checkpoint: true, FrameCap: 2},
 		} {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
@@ -6000,6 +6006,11 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if row.Checkpoint {
 				candidate.Policy.MaxPolls = 6
+				if row.FrameCap > 0 {
+					frames := *candidate.Frames
+					frames.MaxRetainedFrames = row.FrameCap
+					candidate.Frames = &frames
+				}
 				candidate.Scenario = scenarioProfile.Scenario
 				candidate.ProgramArgs = append(candidate.ProgramArgs, "frame-checkpoint-contrast")
 				operations = []string{"initial", "watch", "scenario", "watch", "stop"}
@@ -6134,6 +6145,16 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if row.Checkpoint {
 				checkpoint := result.Steps[2]
+				if row.FrameCap > 0 {
+					// Owner decision: the cap ends sampling cleanly, checkpoints included.
+					if frames.CheckpointCommits != 0 || frames.SelectedCommits != row.FrameCap || frames.SamplingEnded == "" || frames.Failure != "" || checkpoint.Status != "COMPLETED" || checkpoint.Capture == nil {
+						t.Fatal(row.Name, "checkpoint after the cap failed or was retained", frames, checkpoint.Reason)
+					}
+					if _, err := os.Lstat(filepath.Join(candidate.Root, "checkpoint-frames")); !os.IsNotExist(err) {
+						t.Fatal(row.Name, "checkpoint frame retained after the cap", err)
+					}
+					continue
+				}
 				if frames.CheckpointCommits != 1 || checkpoint.Capture == nil || checkpoint.Checkpoint == nil || checkpoint.Checkpoint.Status != "UNKNOWN" || result.Steps[1].Frames.PreviousComparisonHash != frames.PreviousComparisonHash {
 					t.Fatal(row.Name, "checkpoint derivative changed ordinary predecessor or coverage", frames, checkpoint)
 				}
@@ -7244,7 +7265,5 @@ func TestProbeRestoreContextTransition(t *testing.T) {
 // files: a sibling folder of the run root, because every name under the run
 // root needs a claim (the real emulator writes only in its profile tree).
 func probeFixtureSidePath(root, name string) string {
-	side := root + "-fixture"
-	_ = os.MkdirAll(side, 0700)
-	return filepath.Join(side, name)
+	return filepath.Join(root+"-fixture", name)
 }

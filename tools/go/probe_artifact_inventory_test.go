@@ -34,10 +34,18 @@ func TestProbeArtifactIncremental(t *testing.T) {
 	write := func(budget *ProbeArtifactBudget, class ProbeArtifactClass, path string, data []byte) error {
 		return writeProbeArtifact(budget, class, path, bytes.NewReader(data), int64(len(data)), fmt.Sprintf("%x", sha256.Sum256(data)), 0600)
 	}
-	refusal := func(err error) *probeArtifactRefusal {
-		var refused *probeArtifactRefusal
-		errors.As(err, &refused)
-		return refused
+	// tick runs one sampler tick and returns the refusal it queued, if any. A
+	// refusal must not fail a call that does not act on the refused path.
+	tick := func(t *testing.T, budget *ProbeArtifactBudget) *probeArtifactRefusal {
+		t.Helper()
+		before := len(budget.pendingRefusals)
+		if err := accountProbeArtifacts(budget, probeArtifactReserve, nil); err != nil {
+			t.Fatal("a refusal failed an unrelated call", err)
+		}
+		if len(budget.pendingRefusals) == before {
+			return nil
+		}
+		return budget.pendingRefusals[len(budget.pendingRefusals)-1]
 	}
 	t.Run("running totals match the recount after every action", func(t *testing.T) {
 		budget, root := setup(t)
@@ -107,13 +115,26 @@ func TestProbeArtifactIncremental(t *testing.T) {
 		if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\n0000"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		err := accountProbeArtifacts(budget, probeArtifactReserve, nil)
-		refused := refusal(err)
+		refused := tick(t, budget)
 		if refused == nil || refused.Rule != "unclaimed-name" || refused.Detected != "png" || refused.Size != 12 || refused.Links != 1 || len(budget.pendingRefusals) != 1 || budget.forcedAudits != 1 {
-			t.Fatalf("planted name: %v %+v", err, refused)
+			t.Fatalf("planted name: %+v", refused)
 		}
-		if err := accountProbeArtifacts(budget, probeArtifactReserve, nil); err != nil || budget.held[path] != 12 {
-			t.Fatal("refused name was not admitted as charged", err)
+		budget.nextAudit = time.Time{}
+		if again := tick(t, budget); again != nil || budget.held[path] != 12 {
+			t.Fatal("refused name was reported again or not charged", again)
+		}
+	})
+	t.Run("a refusal fails a call that acts on its path", func(t *testing.T) {
+		budget, root := setup(t)
+		path := filepath.Join(root, "taken.json")
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		budget.nextStampCheck = time.Now().Add(time.Hour) // Found by the claim's own folder listing.
+		err := accountProbeArtifacts(budget, probeArtifactReserve, []ProbeArtifactClaim{{ID: "artifact:" + path, Path: path, MaxFinalBytes: 10}})
+		var refused *probeArtifactRefusal
+		if !errors.As(err, &refused) || refused.Path != path || refused.Rule != "unclaimed-name" || budget.claims["artifact:"+path].Path != "" {
+			t.Fatal("a reserve over an unclaimed file was not refused", err)
 		}
 	})
 	t.Run("shape rules refuse with their rule names", func(t *testing.T) {
@@ -133,7 +154,7 @@ func TestProbeArtifactIncremental(t *testing.T) {
 				t.Fatal(err)
 			}
 			budget.nextAudit = time.Time{}
-			refused := refusal(accountProbeArtifacts(budget, probeArtifactReserve, nil))
+			refused := tick(t, budget)
 			if refused == nil || refused.Rule != row.rule || refused.Detected != row.detected {
 				t.Fatalf("%s: %+v", row.rule, refused)
 			}
@@ -157,12 +178,12 @@ func TestProbeArtifactIncremental(t *testing.T) {
 		}
 		info, _ := os.Lstat(other)
 		budget.Roots[other] = info
-		budget.sampling = true // A sampler call: no folder stamp check.
+		budget.nextStampCheck = time.Now().Add(time.Hour) // No folder stamp check due.
 		if err := write(budget, probeArtifactNormal, filepath.Join(other, "next.json"), []byte("{}")); err != nil {
 			t.Fatal("scoped call walked outside its claim", err)
 		}
 		budget.nextAudit = time.Time{}
-		refused := refusal(accountProbeArtifacts(budget, probeArtifactReserve, nil))
+		refused := tick(t, budget)
 		if refused == nil || refused.Rule != "changed-immutable" || refused.Path != path {
 			t.Fatalf("audit missed the edit: %+v", refused)
 		}
@@ -176,7 +197,7 @@ func TestProbeArtifactIncremental(t *testing.T) {
 		}
 		info, _ := os.Lstat(path)
 		var log probeAppendFile
-		if err := log.adopt(nil, path, header, info); err != nil {
+		if err := log.adopt(nil, nil, path, header, info); err != nil {
 			t.Fatal(err)
 		}
 		defer log.close()

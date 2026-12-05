@@ -387,34 +387,50 @@ type probeExposureTotals struct {
 // reserved size. The audit compares this recount with the running totals.
 func sumProbeExposure(budget *ProbeArtifactBudget) probeExposureTotals {
 	var totals probeExposureTotals
-	exposure := make(map[string]uint64, len(budget.held))
-	for path, size := range budget.held {
-		exposure[path] = size
+	charged := map[string][]ProbeArtifactClaim{}
+	for path := range budget.held {
+		charged[path] = nil
 	}
-	finalizer := map[string]bool{}
 	for id, claim := range budget.claims {
 		path := claim.Path
 		if budget.snapshotBaseline[id] != nil {
-			path = budget.snapshotBirth[id]
-			if path == "" {
-				totals.OrdinaryFiles++
-				totals.OrdinaryBytes += claim.MaxFinalBytes
+			if path = budget.snapshotBirth[id]; path == "" {
+				totals.charge(claim.MaxFinalBytes, false)
 				continue
 			}
 		}
-		exposure[path] = max(exposure[path], claim.MaxFinalBytes)
-		finalizer[path] = finalizer[path] || claim.Class == probeArtifactFinalizer
+		charged[path] = append(charged[path], claim)
 	}
-	for path, size := range exposure {
-		if finalizer[path] {
-			totals.FinalizerFiles++
-			totals.FinalizerBytes += size
-		} else {
-			totals.OrdinaryFiles++
-			totals.OrdinaryBytes += size
-		}
+	for path, claims := range charged {
+		held, present := budget.held[path]
+		totals.chargePath(held, present, claims)
 	}
 	return totals
+}
+
+// chargePath is the one pricing step for a path, shared by the recount and
+// the running totals: exposure is the maximum of the measured high-water and
+// every claim charged there, and finalizer class when any of them is.
+func (totals *probeExposureTotals) chargePath(held uint64, present bool, claims []ProbeArtifactClaim) {
+	finalizer := false
+	for _, claim := range claims {
+		held, present = max(held, claim.MaxFinalBytes), true
+		finalizer = finalizer || claim.Class == probeArtifactFinalizer
+	}
+	if present {
+		totals.charge(held, finalizer)
+	}
+}
+
+// charge adds one file of size bytes to its partition.
+func (totals *probeExposureTotals) charge(size uint64, finalizer bool) {
+	if finalizer {
+		totals.FinalizerFiles++
+		totals.FinalizerBytes += size
+	} else {
+		totals.OrdinaryFiles++
+		totals.OrdinaryBytes += size
+	}
 }
 
 // probeOverlay stages one call's writes to a budget map. Reads see the staged
@@ -475,6 +491,8 @@ func (o *probeOverlay[K, V]) merge() {
 	for key, value := range o.written {
 		o.base[key] = value
 	}
+	clear(o.removed)
+	clear(o.written)
 }
 
 // probeStaging is one call's staged change to the budget maps. Its exposure
@@ -544,28 +562,18 @@ func (s *probeStaging) claimsAt(path string, staged bool) []string {
 func (s *probeStaging) exposure(paths, ids map[string]bool, staged bool) probeExposureTotals {
 	var totals probeExposureTotals
 	for path := range paths {
-		size, present := s.held.at(path, staged)
-		finalizer := false
+		held, present := s.held.at(path, staged)
+		var claims []ProbeArtifactClaim
 		for _, id := range s.claimsAt(path, staged) {
 			claim, _ := s.claims.at(id, staged)
-			size, present = max(size, claim.MaxFinalBytes), true
-			finalizer = finalizer || claim.Class == probeArtifactFinalizer
+			claims = append(claims, claim)
 		}
-		switch {
-		case !present:
-		case finalizer:
-			totals.FinalizerFiles++
-			totals.FinalizerBytes += size
-		default:
-			totals.OrdinaryFiles++
-			totals.OrdinaryBytes += size
-		}
+		totals.chargePath(held, present, claims)
 	}
 	for id := range ids {
 		if _, unborn, ok := s.exposureKey(id, staged); ok && unborn {
 			claim, _ := s.claims.at(id, staged)
-			totals.OrdinaryFiles++
-			totals.OrdinaryBytes += claim.MaxFinalBytes
+			totals.charge(claim.MaxFinalBytes, false)
 		}
 	}
 	return totals
@@ -594,7 +602,8 @@ func (s *probeStaging) totals() probeExposureTotals {
 	return totals
 }
 
-// merge applies the staged maps, the totals and the path index to the budget.
+// merge applies the staged maps, the totals and the path index to the budget
+// and leaves the staging empty, so the call can stage its next phase.
 func (s *probeStaging) merge() {
 	s.budget.totals = s.totals()
 	ids := s.touchedIDs()

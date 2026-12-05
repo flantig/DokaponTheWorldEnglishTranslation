@@ -29,6 +29,11 @@ import (
 	"time"
 )
 
+// TestProbeRecords builds its artifact budgets with AuditPeriod zero, so every
+// accounting call is a full audit and first checks the running exposure totals
+// against sumProbeExposure. Its snapshot, rotation and retirement cases are
+// therefore the totals coverage for those actions; TestProbeArtifactIncremental
+// covers write, reserve, commit and release with a long period.
 func TestProbeRecords(t *testing.T) {
 	t.Run("unsupported glyph label remains lossless and widget-owned", func(t *testing.T) {
 		op2, op3 := uint8(2), uint8(3)
@@ -184,8 +189,9 @@ func TestProbeRecords(t *testing.T) {
 		if err := os.WriteFile(archived, []byte("changed\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err == nil {
-			t.Fatal("archived epoch log remained mutable")
+		// The change is refused (queued for the run's failure), not this unrelated call.
+		if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err != nil || len(budget.pendingRefusals) != 1 || budget.pendingRefusals[0].Path != archived || budget.pendingRefusals[0].Rule != "changed-immutable" {
+			t.Fatal("archived epoch log remained mutable", err, budget.pendingRefusals)
 		}
 	}
 	for _, fault := range []string{"overlap", "append-shrink", "commit-no-proof", "commit-hash", "commit-inode", "release-present", "release-absent", "ordinary-files", "ordinary-bytes", "finalizer-files", "finalizer-bytes", "finalizer-reserved", "native-growth", "native-overflow", "native-settings", "symlink", "hardlink", "snapshot-release", "snapshot-commit", "snapshot-extra", "snapshot-baseline", "snapshot-unremoved", "finalizer-after-overage", "finalizer-after-files", "native-socket", "foreign-socket", "retire-no-proof", "retire-wrong-inode", "retire-replaced", "retire-overage", "retire-overage-ordinary", "retire-before-launch", "directory-bound", "large-maxfiles", "settings-open-identity", "settings-rename", "settings-temp", "settings-key", "settings-missing", "settings-extra", "settings-alias", "settings-parent", "settings-symlink", "settings-hardlink", "settings-size", "settings-rollback", "settings-temp-cap", "settings-pad-retire", "settings-prelaunch-temp", "settings-temp-dir", "settings-ack-rename", "settings-ack-key", "settings-ack-mode", "vulkan-growth", "vulkan-replace", "vulkan-directory", "vulkan-socket", "vulkan-sibling", "vulkan-parent", "playtime-replace", "playtime-directory", "playtime-socket", "playtime-sibling", "playtime-parent", "playtime-oversize", "playtime-symlink", "playtime-hardlink"} {
@@ -557,7 +563,16 @@ func TestProbeRecords(t *testing.T) {
 			}
 			if variant != "growth" {
 				held := maps.Clone(budget.held)
-				if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err == nil || !reflect.DeepEqual(pins, budget.NativeFiles) || !reflect.DeepEqual(held, budget.held) {
+				// A changed native file fails the call; a changed sibling is refused
+				// for the run (queued) and then charged at its new size.
+				err := accountProbeArtifacts(&budget, probeArtifactReserve, nil)
+				if variant == "sibling" {
+					if err != nil || len(budget.pendingRefusals) != 1 || budget.pendingRefusals[0].Path != sibling || !reflect.DeepEqual(pins, budget.NativeFiles) {
+						t.Fatal("changed sibling was not refused", fault, err, budget.pendingRefusals)
+					}
+					continue
+				}
+				if err == nil || !reflect.DeepEqual(pins, budget.NativeFiles) || !reflect.DeepEqual(held, budget.held) {
 					t.Fatal("foreign native file mutation changed authority/exposure", fault, err)
 				}
 				if variant == "replace" {
@@ -604,8 +619,9 @@ func TestProbeRecords(t *testing.T) {
 			err = accountProbeArtifacts(&budget, probeArtifactReserve, nil)
 			if fault == "foreign-socket" {
 				closeErr := listener.Close()
-				if err == nil || closeErr != nil {
-					t.Fatalf("unregistered socket admitted: %v %v", err, closeErr)
+				// Refused for the run (queued), not for this unrelated call.
+				if err != nil || closeErr != nil || len(budget.pendingRefusals) != 1 || budget.pendingRefusals[0].Path != claim.Path {
+					t.Fatalf("unregistered socket admitted: %v %v %+v", err, closeErr, budget.pendingRefusals)
 				}
 				continue
 			}
@@ -831,7 +847,14 @@ func TestProbeRecords(t *testing.T) {
 			}
 		}
 		err = accountProbeArtifacts(&budget, probeArtifactReserve, []ProbeArtifactClaim{claim})
-		if slices.Contains([]string{"ordinary-files", "ordinary-bytes", "finalizer-bytes", "native-settings", "symlink", "hardlink"}, fault) {
+		if fault == "symlink" {
+			// A link elsewhere is refused for the run, not for this unrelated reserve.
+			if err != nil || len(budget.pendingRefusals) != 1 || budget.pendingRefusals[0].Path != filepath.Join(root, "alias") || budget.pendingRefusals[0].Rule != "not-regular" {
+				t.Fatalf("symlink was not refused: %v %+v", err, budget.pendingRefusals)
+			}
+			continue
+		}
+		if slices.Contains([]string{"ordinary-files", "ordinary-bytes", "finalizer-bytes", "native-settings", "hardlink"}, fault) {
 			if err == nil || len(budget.claims) != 0 {
 				t.Fatalf("%s unsafe reservation admitted: %v", fault, err)
 			}
@@ -1833,7 +1856,7 @@ func TestProbeRecords(t *testing.T) {
 			}
 			started := time.Now()
 			state := ProbeFrameRun{Policy: policy, Budget: &budget, Started: started, Runtime: ProbeCaptureRuntime{Snapshots: snapshots}, CardPath: filepath.Join(candidate.Root, "card.ps2")}
-			if err := state.csv.adopt(nil, csvPath, csv, csvInfo); err != nil {
+			if err := state.csv.adopt(&budget, nil, csvPath, csv, csvInfo); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(state.csv.close)

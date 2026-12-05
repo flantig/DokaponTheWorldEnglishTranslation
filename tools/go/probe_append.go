@@ -21,17 +21,18 @@ const probeAppendTailBytes = 4096
 // commit checks the range; the periodic audit rehashes the whole file against
 // the running hash.
 type probeAppendFile struct {
-	path string
-	file *os.File
-	info os.FileInfo
-	size int64
-	tail []byte
-	hash hash.Hash
+	path   string
+	budget *ProbeArtifactBudget // records a tampering refusal; may be nil
+	file   *os.File
+	info   os.FileInfo
+	size   int64
+	tail   []byte
+	hash   hash.Hash
 }
 
 // adopt takes ownership of a file the caller has just created with exactly
 // data, opening it for reading and appending through the given parent.
-func (f *probeAppendFile) adopt(parent *os.File, path string, data []byte, created os.FileInfo) error {
+func (f *probeAppendFile) adopt(budget *ProbeArtifactBudget, parent *os.File, path string, data []byte, created os.FileInfo) error {
 	var file *os.File
 	var err error
 	if parent == nil {
@@ -47,7 +48,7 @@ func (f *probeAppendFile) adopt(parent *os.File, path string, data []byte, creat
 		_ = file.Close()
 		return fmt.Errorf("owned append file changed after creation: %s", path)
 	}
-	f.path, f.file, f.info, f.size = path, file, created, int64(len(data))
+	f.path, f.budget, f.file, f.info, f.size = path, budget, file, created, int64(len(data))
 	f.hash = sha256.New()
 	f.hash.Write(data)
 	f.tail = bytes.Clone(data[max(0, len(data)-probeAppendTailBytes):])
@@ -81,19 +82,31 @@ func (f *probeAppendFile) append(data []byte) (from int64, prior os.FileInfo, er
 	}
 	held, heldErr := f.file.Stat()
 	named, namedErr := os.Lstat(f.path)
+	// Tampering is a refusal with the file's facts, recorded in the budget so
+	// the lifecycle journals it like any other refused file.
+	refuse := func(rule, message string) error {
+		if namedErr != nil {
+			return fmt.Errorf("%s: %s", message, f.path)
+		}
+		refusal := newProbeArtifactRefusal(rule, message, f.path, named)
+		if f.budget != nil {
+			f.budget.recordRefusals([]*probeArtifactRefusal{refusal})
+		}
+		return refusal
+	}
 	if heldErr != nil || namedErr != nil || !os.SameFile(held, named) || !os.SameFile(held, f.info) {
-		return 0, nil, fmt.Errorf("owned append file identity changed: %s", f.path)
+		return 0, nil, refuse("append-replaced", "owned append file identity changed")
 	}
 	if named.Size() != f.size || !probeSameState(named, f.info) {
-		return 0, nil, fmt.Errorf("owned append file changed since its last append: %s", f.path)
+		return 0, nil, refuse("append-changed", "owned append file changed since its last append")
 	}
 	_, links, _, authorityErr := probeFileAuthority(f.path, named, probePrivateFile)
 	if authorityErr != nil || links != 1 {
-		return 0, nil, fmt.Errorf("owned append file is not its exclusive private file: %s", f.path)
+		return 0, nil, refuse("append-foreign", "owned append file is not its exclusive private file")
 	}
 	tail := make([]byte, len(f.tail))
 	if _, err := f.file.ReadAt(tail, f.size-int64(len(tail))); err != nil || !bytes.Equal(tail, f.tail) {
-		return 0, nil, fmt.Errorf("owned append file tail changed: %s", f.path)
+		return 0, nil, refuse("append-tail", "owned append file tail changed")
 	}
 	from = f.size
 	if _, err := f.file.Write(data); err != nil {

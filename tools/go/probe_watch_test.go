@@ -559,18 +559,27 @@ func TestProbeCampaignScale(t *testing.T) {
 	}
 	if inject == "" {
 		result, root, times, _ := run(t, 0, nil)
+		// STOP cleanup must stay inside its reserve and still write its timing
+		// receipt, at any frame count.
+		_, receiptErr := os.Stat(filepath.Join(root, "receipts", "controller-timing.json"))
+		if result.Timing == nil || result.Timing.CleanupNS >= result.Timing.StopReserveNS || receiptErr != nil || result.Steps[2].Status != "COMPLETED" {
+			t.Fatalf("STOP cleanup outside its reserve or without its timing receipt: %+v %v", result.Timing, receiptErr)
+		}
 		if len(times) < 2002 {
 			t.Fatalf("too few frames for the gate: %d (failure %q)", len(times), result.Frames.Failure)
 		}
-		median := func(part []float64) float64 {
-			gaps := make([]float64, 0, len(part)-1)
+		// Frame gaps (ms), sorted, for the median, p99 and maximum.
+		gaps := func(part []float64) []float64 {
+			sorted := make([]float64, 0, len(part)-1)
 			for index := 1; index < len(part); index++ {
-				gaps = append(gaps, (part[index]-part[index-1])*1000)
+				sorted = append(sorted, (part[index]-part[index-1])*1000)
 			}
-			slices.Sort(gaps)
-			return gaps[len(gaps)/2]
+			slices.Sort(sorted)
+			return sorted
 		}
-		early, late := median(times[:1001]), median(times[len(times)-1001:])
+		all, first, last := gaps(times), gaps(times[:1001]), gaps(times[len(times)-1001:])
+		early, late := first[len(first)/2], last[len(last)/2]
+		p99, longest := all[len(all)*99/100], all[len(all)-1]
 		status, _ := os.ReadFile("/proc/self/status")
 		highWater := ""
 		for line := range strings.SplitSeq(string(status), "\n") {
@@ -591,7 +600,7 @@ func TestProbeCampaignScale(t *testing.T) {
 			}
 		}
 		perHour := float64(len(journal)) / (times[len(times)-1] - times[0]) * 3600
-		t.Logf("frames=%d end=%s early_median_ms=%.1f late_median_ms=%.1f rss_hwm=%s audits=%d forced=%d longest_audit_ms=%d journal_bytes=%d journal_30h_bytes=%.0f failure=%q", len(times), result.EndReason, early, late, highWater, health.Audits, health.Forced, health.Longest, len(journal), perHour*30, result.Frames.Failure)
+		t.Logf("frames=%d end=%s early_median_ms=%.1f late_median_ms=%.1f p99_ms=%.1f max_ms=%.1f stop_cleanup_ms=%d rss_hwm=%s audits=%d forced=%d longest_audit_ms=%d journal_bytes=%d journal_30h_bytes=%.0f failure=%q", len(times), result.EndReason, early, late, p99, longest, result.Timing.CleanupNS/1e6, highWater, health.Audits, health.Forced, health.Longest, len(journal), perHour*30, result.Frames.Failure)
 		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= 200<<10 || health.Longest >= 2000 || perHour*30 > float64(128<<20) {
 			t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s, longest audit %d ms, journal %.0f B/30 h", early, late, highWater, health.Longest, perHour*30)
 		}
@@ -607,31 +616,34 @@ func TestProbeCampaignScale(t *testing.T) {
 	}
 	audit := probeArtifactAuditPeriod.Seconds() + 3
 	for _, row := range []struct {
-		name, expect string
-		atCap        bool
+		name string
+		// path (relative to the run root) and the rules a refusal of it may carry.
+		path  string
+		rules []string
+		atCap bool
 		// Frame time (s) allowed after the tamper; 0 means the next tick.
 		within float64
 		tamper func(root string)
 	}{
-		{name: "plant after an audit", expect: "unexpected.bin", tamper: func(root string) { _ = os.WriteFile(filepath.Join(root, "unexpected.bin"), []byte("x"), 0600) }},
-		{name: "plant before STOP", expect: "late.bin", atCap: true, tamper: func(root string) { _ = os.WriteFile(filepath.Join(root, "late.bin"), []byte("{}"), 0600) }},
-		{name: "hard link", expect: "linked.jpg", tamper: func(root string) { _ = os.Link(firstJPEG(root), filepath.Join(root, "part-001", "linked.jpg")) }},
-		{name: "0666", expect: "part-001", within: audit, tamper: func(root string) { _ = os.Chmod(firstJPEG(root), 0666) }},
-		{name: "symlink", expect: "link", tamper: func(root string) { _ = os.Symlink("/etc/hostname", filepath.Join(root, "link")) }},
-		{name: "same-size JPEG edit", expect: "part-001", within: audit, tamper: func(root string) {
+		{name: "plant after an audit", path: "unexpected.bin", rules: []string{"unclaimed-name"}, tamper: func(root string) { _ = os.WriteFile(filepath.Join(root, "unexpected.bin"), []byte("x"), 0600) }},
+		{name: "plant before STOP", path: "late.bin", rules: []string{"unclaimed-name"}, atCap: true, tamper: func(root string) { _ = os.WriteFile(filepath.Join(root, "late.bin"), []byte("{}"), 0600) }},
+		{name: "hard link", path: "part-001/linked.jpg", rules: []string{"hard-link"}, tamper: func(root string) { _ = os.Link(firstJPEG(root), filepath.Join(root, "part-001", "linked.jpg")) }},
+		{name: "0666", path: "part-001/f0001.jpg", rules: []string{"foreign-access"}, within: audit, tamper: func(root string) { _ = os.Chmod(firstJPEG(root), 0666) }},
+		{name: "symlink", path: "link", rules: []string{"not-regular"}, tamper: func(root string) { _ = os.Symlink("/etc/hostname", filepath.Join(root, "link")) }},
+		{name: "same-size JPEG edit", path: "part-001/f0001.jpg", rules: []string{"changed-immutable"}, within: audit, tamper: func(root string) {
 			if file, err := os.OpenFile(firstJPEG(root), os.O_WRONLY, 0); err == nil {
 				_, _ = file.WriteAt([]byte{0}, 100)
 				_ = file.Close()
 			}
 		}},
-		{name: "truncate then regrow the CSV", expect: "frames.csv", tamper: func(root string) {
+		{name: "truncate then regrow the CSV", path: "frames.csv", rules: []string{"changed-immutable", "append-changed", "append-tail"}, tamper: func(root string) {
 			path := filepath.Join(root, "frames.csv")
 			if data, err := os.ReadFile(path); err == nil {
 				_ = os.Truncate(path, 0)
 				_ = os.WriteFile(path, data, 0600)
 			}
 		}},
-		{name: "journal byte rewrite", expect: "events.jsonl", tamper: func(root string) {
+		{name: "journal byte rewrite", path: "events.jsonl", rules: []string{"changed-immutable", "append-changed", "append-tail"}, tamper: func(root string) {
 			if file, err := os.OpenFile(filepath.Join(root, "events.jsonl"), os.O_WRONLY, 0); err == nil {
 				_, _ = file.WriteAt([]byte{' '}, 1)
 				_ = file.Close()
@@ -644,10 +656,33 @@ func TestProbeCampaignScale(t *testing.T) {
 				injectAt = frames
 			}
 			result, root, times, tamperedAt := run(t, injectAt, row.tamper)
+			// Refusal facts from the journaled events, and from the failure for a
+			// tampered journal that cannot take its own refusal event.
 			journal, _ := os.ReadFile(filepath.Join(root, "events.jsonl"))
-			refused := bytes.Contains(journal, []byte(`"go-artifact-refusal"`)) && bytes.Contains(journal, []byte(row.expect))
-			if tamperedAt < 0 || !strings.Contains(result.Frames.Failure, row.expect) && !refused {
-				t.Fatalf("tamper at %d frames not refused: failure %q", tamperedAt, result.Frames.Failure)
+			var refusals []probeArtifactRefusal
+			facts := [][]byte{[]byte(strings.TrimPrefix(result.Frames.Failure, "artifact refusal: "))}
+			for line := range bytes.SplitSeq(journal, []byte{'\n'}) {
+				if bytes.Contains(line, []byte(`"event":"go-artifact-refusal"`)) {
+					facts = append(facts, line)
+				}
+			}
+			for _, data := range facts {
+				var refusal probeArtifactRefusal
+				if json.Unmarshal(data, &refusal) == nil && refusal.Path != "" {
+					refusals = append(refusals, refusal)
+				}
+			}
+			if tamperedAt < 0 || !slices.ContainsFunc(refusals, func(refusal probeArtifactRefusal) bool {
+				return refusal.Path == filepath.Join(root, row.path) && slices.Contains(row.rules, refusal.Rule)
+			}) {
+				t.Fatalf("tamper at %d frames not refused as %s %v: %+v (failure %q)", tamperedAt, row.path, row.rules, refusals, result.Frames.Failure)
+			}
+			if row.atCap {
+				// Planted just before STOP: the stop completes and writes its receipt.
+				_, receiptErr := os.Stat(filepath.Join(root, "receipts", "controller-timing.json"))
+				if result.Steps[2].Status != "COMPLETED" || receiptErr != nil {
+					t.Fatalf("STOP after a late plant: %s %q %v", result.Steps[2].Status, result.Steps[2].Reason, receiptErr)
+				}
 			}
 			// No later than the listed point: frames retained after the tamper.
 			if !row.atCap && tamperedAt < len(times) {

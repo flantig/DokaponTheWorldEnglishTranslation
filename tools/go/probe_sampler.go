@@ -127,10 +127,6 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 	if profile.Frames == nil || state == nil || state.Started.IsZero() && !state.Finalizing {
 		return nil
 	}
-	if state.Budget != nil {
-		state.Budget.sampling = true
-		defer func() { state.Budget.sampling = false }()
-	}
 	var failure error
 	attempted := false
 	for {
