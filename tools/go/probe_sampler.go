@@ -40,9 +40,14 @@ func (timing *ProbeLifecycleTiming) bound(local time.Time) time.Time {
 
 // expired is checked at work admission points. STOP and disposal never use it.
 // The wall cutoff is compared without the monotonic reading, so time the host
-// spent asleep still counts against an outer wall deadline.
+// spent asleep still counts against an outer wall deadline. A recorded
+// interruption expires the work window at once.
 func (timing *ProbeLifecycleTiming) expired(now time.Time) bool {
-	if timing == nil || now.Before(timing.workDeadline) && (timing.wallCutoff.IsZero() || now.Round(0).Before(timing.wallCutoff)) {
+	if timing == nil {
+		return false
+	}
+	interrupted := timing.interruption != nil && timing.interruption.Load() != nil
+	if !interrupted && now.Before(timing.workDeadline) && (timing.wallCutoff.IsZero() || now.Round(0).Before(timing.wallCutoff)) {
 		return false
 	}
 	timing.WorkExpired = true
@@ -52,7 +57,7 @@ func (timing *ProbeLifecycleTiming) expired(now time.Time) bool {
 // snapshot observes one monotonic instant without changing the live cutoff.
 func (timing ProbeLifecycleTiming) snapshot(started, cleanupStarted time.Time) *ProbeLifecycleTiming {
 	now := time.Now()
-	timing.workDeadline, timing.wallCutoff = time.Time{}, time.Time{}
+	timing.workDeadline, timing.wallCutoff, timing.interruption = time.Time{}, time.Time{}, nil
 	timing.ElapsedNS = now.Sub(started).Nanoseconds()
 	if !cleanupStarted.IsZero() {
 		timing.CleanupNS += now.Sub(cleanupStarted).Nanoseconds()

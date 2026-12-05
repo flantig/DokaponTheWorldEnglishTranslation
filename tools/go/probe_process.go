@@ -39,7 +39,21 @@ type ProbeLifecycleProcesses struct {
 	Startup          *RegistryInput
 	BootstrapPending bool
 	PeerSocket       os.FileInfo
+	Exits            []ProbeExitStatus
 }
+
+// probeExitedError is the stale-identity error for an owned process seen as a
+// zombie. It carries the exit status read from /proc and still matches
+// os.ErrProcessDone, with the same message as the plain stale error.
+type probeExitedError struct {
+	Exit ProbeExitStatus
+}
+
+func (e *probeExitedError) Error() string {
+	return "probe runtime process identity is stale: " + os.ErrProcessDone.Error()
+}
+
+func (e *probeExitedError) Unwrap() error { return os.ErrProcessDone }
 
 // terminateProbeProcesses owns process retirement for STOP and failure cleanup.
 // exitedBeforeStop means at least one candidate had already exited and can be

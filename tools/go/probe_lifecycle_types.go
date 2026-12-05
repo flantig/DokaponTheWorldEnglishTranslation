@@ -254,6 +254,27 @@ type ProbeLifecycleTiming struct {
 	Overrun       bool   `json:"overall_deadline_reached"`
 	workDeadline  time.Time
 	wallCutoff    time.Time // zero unless wall_deadline is set
+	// interruption is set once by the controller's SIGTERM/SIGINT handler; a
+	// pointer so snapshots copy the timing without copying the atomic.
+	interruption *atomic.Pointer[ProbeInterruption]
+}
+
+// ProbeInterruption records the signal that stopped ordinary work. STOP and
+// disposal still ran after it.
+type ProbeInterruption struct {
+	Signal string    `json:"signal"`
+	At     time.Time `json:"at"`
+}
+
+// ProbeExitStatus is one observed process exit. A direct-child exit is the wait
+// status of Go's own child: the Flatpak launcher, or the emulator itself when
+// it runs unwrapped. A native exit is read from /proc while the emulator was
+// still a zombie. Code is -1 when a signal ended the process.
+type ProbeExitStatus struct {
+	Process string `json:"process"`
+	PID     int    `json:"pid"`
+	Code    int    `json:"code"`
+	Signal  int    `json:"signal,omitempty"`
 }
 
 type ProbeLifecycleReport struct {
@@ -266,6 +287,9 @@ type ProbeLifecycleReport struct {
 	SourceFormat                string                `json:"source_format"`
 	Session                     string                `json:"session"`
 	Status                      string                `json:"status"`
+	EndReason                   string                `json:"end_reason,omitempty"`
+	Interruption                *ProbeInterruption    `json:"interruption,omitempty"`
+	Exits                       []ProbeExitStatus     `json:"exits,omitempty"`
 	Steps                       []ProbeLifecycleStep  `json:"steps"`
 	SourceSHA256                map[string]string     `json:"source_sha256"`
 	PadLayoutSHA256             string                `json:"pad_layout_sha256"`

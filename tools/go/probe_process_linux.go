@@ -91,6 +91,17 @@ func observeProbeProcess(runtime ProbeMemoryRuntime, pid int, expected *ProbePro
 	}
 	if fields[0] == "Z" || fields[0] == "X" {
 		if hasExpectedIdentity {
+			// Field 52 (exit_code, Linux 3.5+) holds the waitpid status while
+			// the process is a zombie; the reaping parent clears it.
+			if fields[0] == "Z" && len(fields) >= 50 {
+				if raw, err := strconv.ParseUint(fields[49], 10, 32); err == nil {
+					exit := ProbeExitStatus{Process: "native", PID: pid, Code: int(raw>>8) & 0xff, Signal: int(raw & 0x7f)}
+					if exit.Signal != 0 {
+						exit.Code = -1
+					}
+					return observed, &probeExitedError{Exit: exit}
+				}
+			}
 			return observed, fmt.Errorf("probe runtime process identity is stale: %w", os.ErrProcessDone)
 		}
 		return ProbeProcessRecord{PID: pid, Starttime: starttime, State: fields[0]}, fmt.Errorf("probe runtime process identity is stale")
@@ -386,6 +397,11 @@ func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error
 			return fmt.Errorf("owned launcher wait failed: %w", err)
 		}
 		if pid == state.Command.Process.Pid {
+			exit := ProbeExitStatus{Process: "direct-child", PID: pid, Code: status.ExitStatus()}
+			if status.Signaled() {
+				exit.Signal = int(status.Signal())
+			}
+			state.Exits = append(state.Exits, exit)
 			_ = state.Command.Process.Release()
 			state.Command = nil
 			state.LauncherReaped = true

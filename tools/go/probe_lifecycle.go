@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -246,7 +248,23 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	var timing *ProbeLifecycleTiming
 	var cleanupStarted time.Time
 	if limited {
-		timing = &ProbeLifecycleTiming{LimitSeconds: uint64(limit / time.Second), StopReserveNS: reserve.Nanoseconds(), workDeadline: started.Add(limit - reserve), wallCutoff: wallCutoff}
+		timing = &ProbeLifecycleTiming{LimitSeconds: uint64(limit / time.Second), StopReserveNS: reserve.Nanoseconds(), workDeadline: started.Add(limit - reserve), wallCutoff: wallCutoff, interruption: &atomic.Pointer[ProbeInterruption]{}}
+		// SIGTERM and SIGINT stop work cooperatively for a timed session: the
+		// next admission point sees an expired window, and the requested STOP
+		// and disposal still run. Untimed sessions keep the default signals.
+		signals, returned := make(chan os.Signal, 1), make(chan struct{})
+		signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
+		go func() {
+			select {
+			case received := <-signals:
+				timing.interruption.CompareAndSwap(nil, &ProbeInterruption{Signal: received.String(), At: time.Now().UTC()})
+			case <-returned:
+			}
+		}()
+		defer func() {
+			signal.Stop(signals)
+			close(returned)
+		}()
 		defer func() {
 			report.Timing = timing.snapshot(started, cleanupStarted)
 			if report.Timing.WorkExpired || report.Timing.Overrun {
@@ -811,6 +829,17 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	cardPath := filepath.Join(dataRoot, "memcards", "probe-slot1.ps2")
 	phase, epoch, lastNonce := "new", 0, uint64(0)
 	processes := ProbeLifecycleProcesses{}
+	// Registered after the work loop's state exists, so it runs before the
+	// timing snapshot and sees the final steps, frames and exits.
+	defer func() {
+		report.Exits = slices.Clone(processes.Exits)
+		if timing != nil {
+			report.Interruption = timing.interruption.Load()
+		}
+		if profile.Policy != nil && profile.Policy.UntilStory > 0 {
+			report.EndReason = probeEndReason(report, timing)
+		}
+	}()
 	var runErr error
 	var readyDeadline time.Time
 	ctx, cancel := context.WithCancel(context.Background())
@@ -4118,6 +4147,10 @@ requests:
 				launchStatusReady := false
 				for polls := 0; polls < pollLimit && time.Now().Before(deadline); polls++ {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_child", Root: profile.Root}, processes.Native.PID, processes.Native, profile.Program.SHA256); err != nil {
+						var exited *probeExitedError
+						if errors.As(err, &exited) {
+							processes.Exits = append(processes.Exits, exited.Exit)
+						}
 						step.Reason = err.Error()
 						break actions
 					}
@@ -5389,6 +5422,54 @@ func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy Pro
 		verdict.Outcome = "STALLED"
 	}
 	return verdict
+}
+
+// probeFatalSignals are the Linux signal numbers that count as an observed
+// emulator crash: SEGV, ABRT, BUS, ILL, FPE and SYS. SIGKILL is not one, since
+// an operator or the fault tool sends it on purpose.
+var probeFatalSignals = []int{11, 6, 7, 4, 8, 31}
+
+// probeEndReason names why a campaign run ended, in the campaign runner's
+// precedence: an observed fatal signal, a runner error, the run-time limit, a
+// stall, the story target, an emulator exit of unknown cause, PINE
+// unreachable, else autoplay_failure. An interruption is a runner error. A
+// sampler failure is one when it ended a step, or after the target as a
+// final health failure; otherwise the cause that ended the step decides.
+func probeEndReason(report ProbeLifecycleReport, timing *ProbeLifecycleTiming) string {
+	crashed := slices.ContainsFunc(report.Exits, func(exit ProbeExitStatus) bool {
+		return slices.Contains(probeFatalSignals, exit.Signal)
+	})
+	failure := ""
+	if report.Frames != nil {
+		failure = report.Frames.Failure
+	}
+	timeLimit := timing != nil && timing.WorkExpired && report.Interruption == nil || failure == "frame sampler run-time budget exhausted"
+	stalled, reached, exited, pine, samplerEnded := false, false, false, false, false
+	for _, step := range report.Steps {
+		stalled = stalled || step.WatchOutcome == "STALLED"
+		reached = reached || step.WatchOutcome == "TARGET" || step.WatchOutcome == "FINALE"
+		exited = exited || step.ExitedBeforeStop || strings.Contains(step.Reason, os.ErrProcessDone.Error())
+		pine = pine || strings.HasPrefix(step.Reason, probePINEUnreachable)
+		samplerEnded = samplerEnded || failure != "" && strings.Contains(step.Reason, failure)
+	}
+	runnerError := report.Interruption != nil || failure != "" && !timeLimit && (samplerEnded || reached)
+	switch {
+	case crashed:
+		return "crash_signal_observed"
+	case runnerError:
+		return "runner_error"
+	case timeLimit:
+		return "runner_time_limit"
+	case stalled:
+		return "watchdog_stall"
+	case reached:
+		return "story_target_reached"
+	case exited:
+		return "emulator_exited_cause_unknown"
+	case pine:
+		return "pine_unreachable"
+	}
+	return "autoplay_failure"
 }
 
 // errProbeControlReadback marks a control write whose readback differs; any

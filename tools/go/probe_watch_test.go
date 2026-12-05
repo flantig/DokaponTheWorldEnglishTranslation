@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -282,15 +283,17 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		outcome         string
 		samples         int // zero when the finale hold makes the count timing-bound
 		holdMS, reflips int
-		status          string // watch step status; empty means COMPLETED
+		endReason       string
+		interruptAfter  time.Duration // SIGTERM to this process once the run is under way
 		pineWindow      time.Duration
 		extra           string
 		captureErrors   uint64
 	}{
-		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1},
-		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1},
-		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1},
-		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, status: "UNKNOWN", samples: 2, pineWindow: 3 * time.Second},
+		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
+		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
+		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1, endReason: "story_target_reached"},
+		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, samples: 2, pineWindow: 3 * time.Second, endReason: "pine_unreachable"},
+		{name: "SIGTERM stops work and still disposes", child: "watch-campaign-target", until: 99, frames: true, interruptAfter: 3 * time.Second, endReason: "runner_error"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			args := []string{row.child}
@@ -323,24 +326,37 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 			}
 			input, _ := json.Marshal(profile)
+			if row.interruptAfter > 0 {
+				// The controller installs its handler first, so this never kills the test.
+				time.AfterFunc(row.interruptAfter, func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) })
+			}
 			result, err := runProbeLifecycle(input, time.Now())
-			watch := result.Steps[min(1, len(result.Steps)-1)]
-			if row.status == "UNKNOWN" {
-				if err != nil || len(result.Steps) != 3 || watch.Status != "UNKNOWN" || !strings.HasPrefix(watch.Reason, probePINEUnreachable) || watch.Samples != row.samples || result.Steps[2].Status != "COMPLETED" {
-					t.Fatalf("PINE window: %+v %v", result, err)
+			if err != nil || len(result.Steps) != 3 || result.EndReason != row.endReason {
+				t.Fatalf("campaign end: %+v %v", result, err)
+			}
+			watch, stop := result.Steps[1], result.Steps[2]
+			if card, err := os.ReadFile(profile.Inputs["card"].Path); err != nil || string(card) != sourceCard || stop.Status != "COMPLETED" || stop.CardAfter == "" {
+				t.Fatalf("campaign disposal or source card: %+v %v", stop, err)
+			}
+			switch row.endReason {
+			case "pine_unreachable":
+				if watch.Status != "UNKNOWN" || !strings.HasPrefix(watch.Reason, probePINEUnreachable) || watch.Samples != row.samples {
+					t.Fatalf("PINE window: %+v", watch)
+				}
+				return
+			case "runner_error":
+				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() || watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" {
+					t.Fatalf("interruption: %+v %+v", result.Interruption, watch)
 				}
 				return
 			}
-			if err != nil || result.Status != "COMPLETED" || len(result.Steps) != 3 {
-				t.Fatalf("campaign lifecycle: %+v %v", result, err)
+			if result.Status != "COMPLETED" {
+				t.Fatalf("campaign lifecycle: %+v", result)
 			}
 			journal, err := os.ReadFile(filepath.Join(profile.Root, "events.jsonl"))
 			progress := bytes.Count(journal, []byte(`"event":"go-watch-progress"`))
 			if err != nil || watch.WatchOutcome != row.outcome || watch.Reflips != row.reflips || row.samples != 0 && watch.Samples != row.samples || progress != watch.Samples {
 				t.Fatalf("campaign watch: %+v progress=%d %v\n%s", watch, progress, err, journal)
-			}
-			if card, err := os.ReadFile(profile.Inputs["card"].Path); err != nil || string(card) != sourceCard {
-				t.Fatal("campaign changed the source card", err)
 			}
 			if !row.frames {
 				return
@@ -367,5 +383,35 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				t.Fatalf("cadence or zero change threshold not applied: rows=%d %+v", len(rows), frames)
 			}
 		})
+	}
+}
+
+func TestProbeEndReason(t *testing.T) {
+	step := func(outcome, reason string, exited bool) ProbeLifecycleStep {
+		return ProbeLifecycleStep{WatchOutcome: outcome, Reason: reason, ExitedBeforeStop: exited}
+	}
+	gap := "frame sampler successful capture gap exceeded120s"
+	for _, row := range []struct {
+		name   string
+		report ProbeLifecycleReport
+		timing *ProbeLifecycleTiming
+		want   string
+	}{
+		{"fatal signal wins over a reached target", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TARGET", "", false)}, Exits: []ProbeExitStatus{{Process: "native", Code: -1, Signal: 11}}}, nil, "crash_signal_observed"},
+		{"SIGKILL is an exit of unknown cause", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", "probe runtime process identity is stale: process already finished", false), step("", "", true)}, Exits: []ProbeExitStatus{{Process: "native", Code: -1, Signal: 9}}}, nil, "emulator_exited_cause_unknown"},
+		{"interruption", ProbeLifecycleReport{Interruption: &ProbeInterruption{Signal: "terminated"}}, &ProbeLifecycleTiming{WorkExpired: true}, "runner_error"},
+		{"controller deadline", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probeControllerCutoff, false)}}, &ProbeLifecycleTiming{WorkExpired: true}, "runner_time_limit"},
+		{"sampler run time", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: "frame sampler run-time budget exhausted"}}, nil, "runner_time_limit"},
+		{"sampler gap ended the watch", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("", gap, false)}}, nil, "runner_error"},
+		{"final health after the target", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("FINALE", "", false)}}, nil, "runner_error"},
+		{"final health after an exit", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("", "", true)}}, nil, "emulator_exited_cause_unknown"},
+		{"stall", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("STALLED", "progress stalled", false)}}, nil, "watchdog_stall"},
+		{"target", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TARGET", "", false)}}, nil, "story_target_reached"},
+		{"PINE", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probePINEUnreachable+": EOF", false)}}, nil, "pine_unreachable"},
+		{"anything else", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", "fresh intro handoff owner changed", false)}}, nil, "autoplay_failure"},
+	} {
+		if got := probeEndReason(row.report, row.timing); got != row.want {
+			t.Errorf("%s: %s, want %s", row.name, got, row.want)
+		}
 	}
 }
