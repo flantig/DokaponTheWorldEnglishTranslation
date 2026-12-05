@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,12 +79,13 @@ func TestSequenceWithoutPad(t *testing.T) {
 func TestProbeCampaignChecks(t *testing.T) {
 	process := func(pid int) *ProbeProcessRecord { return &ProbeProcessRecord{PID: pid, Starttime: uint64(pid) * 10} }
 	pad := fmt.Sprintf("%x", sha256.Sum256(probePadLayout))
+	release, hook := strings.Repeat("1", 64), strings.Repeat("2", 64)
 	// segment builds a passing run of one kind: every step COMPLETED on
 	// process 100 at epoch 1, then the kind's own expectations applied.
 	segment := func(t *testing.T, kind string) (ProbeSegmentSpec, ProbeSegmentRun) {
 		root := t.TempDir()
-		profile := ProbeLifecycleProfile{Root: root, Session: "campaign", Program: RegistryInput{SHA256: "p"}, Inputs: map[string]RegistryInput{"iso": {SHA256: "i"}, "card": {SHA256: "c"}}, Policy: &ProbeLifecyclePolicy{TerminalRepeats: 10, MaxRecoveries: 1}}
-		report := ProbeLifecycleReport{Status: "COMPLETED", SourceSHA256: map[string]string{"iso": "i", "card": "c", "program": "p"}, PadLayoutSHA256: pad, Timing: &ProbeLifecycleTiming{LimitSeconds: 400}}
+		profile := ProbeLifecycleProfile{Root: root, Session: "campaign", Program: RegistryInput{SHA256: "p"}, Inputs: map[string]RegistryInput{"iso": {SHA256: release}, "card": {SHA256: "c"}}, Policy: &ProbeLifecyclePolicy{TerminalRepeats: 10, MaxRecoveries: 1}}
+		report := ProbeLifecycleReport{Status: "COMPLETED", SourceSHA256: map[string]string{"iso": release, "card": "c", "program": "p"}, PadLayoutSHA256: pad, Timing: &ProbeLifecycleTiming{LimitSeconds: 400}}
 		operations := probeSegmentOperations[kind]
 		if operations == nil {
 			operations = []string{"initial", "observe-frame", "warm", "observe-frame", "cold", "observe-frame", "stop"}
@@ -146,7 +148,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 				}
 			}
 		}
-		run := ProbeSegmentRun{Profile: &profile, Report: &report, SourcesBefore: map[string]string{"iso": "i"}, SourcesAfter: map[string]string{"iso": "i"}, Residual: []string{}}
+		run := ProbeSegmentRun{Profile: &profile, Report: &report, SourcesBefore: map[string]string{"iso": release}, SourcesAfter: map[string]string{"iso": release}, Residual: []string{}}
 		if kind == "lifecycle-c" {
 			confirmed := time.Now().Add(-time.Hour)
 			run.Fault = &ProbeFaultReport{Session: "campaign", Epoch: 1, Native: *process(100), CardSHA256Before: "c", Signal: "SIGKILL", ExitConfirmedAt: &confirmed}
@@ -326,8 +328,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 	profileRaw, _ := json.Marshal(taggedProfile)
 	reportRaw, _ := json.Marshal(smokeRun.Report)
 	smokeEntry := ProbeCampaignIndexEntry{Version: 1, Segment: smokeTag, Verdict: ProbeSegmentVerdict{Status: "PASS"}, Profile: writePinned("L-06s.profile.json", profileRaw), Report: writePinned("L-06s.stdout.json", reportRaw), Journal: writePinned("L-06s.events.jsonl", journal(smokeTag, "go-frame-capture", "go-frame-retained")), Run: smokeRun}
-	bundleProfile := ProbeLifecycleProfile{Root: filepath.Join(root, "L-05S0"), Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "stop"}}}
-	spec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: root, Platform: "linux", CriteriaSHA256: criteriaSHA, Segments: []ProbeSegmentSpec{
+	bundleProfile := ProbeLifecycleProfile{Root: filepath.Join(root, "L-05S0"), Inputs: map[string]RegistryInput{"iso": {SHA256: release}}, Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "stop"}}}
+	spec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: root, Platform: "linux", CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, HookImageSHA256: hook, Segments: []ProbeSegmentSpec{
 		{ID: "rig", Kind: "rig"},
 		smokeSpec,
 		{ID: "L-05S0", Kind: "bundle-s0", Profile: &bundleProfile, DependsOn: []string{"rig"}},
@@ -383,6 +385,21 @@ func TestProbeCampaignChecks(t *testing.T) {
 	if _, err := verdictProbeCriteria([]string{root}); err == nil || !strings.Contains(err.Error(), "which the spec lacks") {
 		t.Fatalf("unknown index segment admitted: %v", err)
 	}
+	// withProfile gives segment index a new kind and a changed copy of its
+	// profile, leaving the shared spec untouched.
+	withProfile := func(spec ProbeSequenceSpec, index int, kind string, change func(*ProbeLifecycleProfile)) ProbeSequenceSpec {
+		spec.Segments = slices.Clone(spec.Segments)
+		profile := *spec.Segments[index].Profile
+		profile.Inputs = maps.Clone(profile.Inputs)
+		if change != nil {
+			change(&profile)
+		}
+		spec.Segments[index].Kind, spec.Segments[index].Profile = kind, &profile
+		return spec
+	}
+	if err := checkProbeCampaignSpec(spec); err != nil {
+		t.Fatalf("campaign spec refused: %v", err)
+	}
 	for _, change := range []struct {
 		reason string
 		spec   func(ProbeSequenceSpec) ProbeSequenceSpec
@@ -410,6 +427,57 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{"expects 1 steps", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			spec.Segments = slices.Clone(spec.Segments)
 			spec.Segments[2].Expect = []ProbeStepExpect{{Status: "COMPLETED"}}
+			return spec
+		}},
+		{"only diagnostic-03 may use", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Inputs = map[string]RegistryInput{"iso": {SHA256: hook}} })
+		}},
+		{"must pin the hook image", func(spec ProbeSequenceSpec) ProbeSequenceSpec { return withProfile(spec, 1, "diagnostic-03", nil) }},
+		{"does not pin the release image", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Inputs = nil })
+		}},
+		{"distinct hook image", func(spec ProbeSequenceSpec) ProbeSequenceSpec { spec.HookImageSHA256 = release; return spec }},
+		{"resumes from a bundle-s0b", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "lifecycle-a", func(profile *ProbeLifecycleProfile) {
+				profile.Requests = []ProbeLifecycleRequest{{Operation: "resume"}}
+			})
+		}},
+		{"assembles exactly one bundle-s0", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), ProbeSegmentSpec{ID: "L-05S0b", Kind: "bundle-s0b", DependsOn: []string{"rig"}})
+			return spec
+		}},
+		{"leaves its saved resume and seed to the scheduler", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			resumed := ProbeSegmentSpec{ID: "L-05A", Profile: spec.Segments[1].Profile, DependsOn: []string{"L-05S0b"}}
+			spec.Segments = append(slices.Clone(spec.Segments), ProbeSegmentSpec{ID: "L-05S0b", Kind: "bundle-s0b", DependsOn: []string{"L-05S0"}}, resumed)
+			seed := uint64(1)
+			return withProfile(spec, 4, "lifecycle-a", func(profile *ProbeLifecycleProfile) {
+				profile.Seed = &seed
+				profile.Requests = []ProbeLifecycleRequest{{Operation: "resume"}}
+			})
+		}},
+		{"needs a display entry", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.PadBackend = "private-x11" })
+		}},
+		{"display or lease is outside its bounds", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec = withProfile(spec, 2, "bundle-s0", func(profile *ProbeLifecycleProfile) { profile.PadBackend = "private-x11" })
+			spec.Segments[2].Display = &ProbeSegmentDisplay{Display: ":42", LeaseSeconds: 3600}
+			return spec
+		}},
+		{"after it was torn down", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			display := &ProbeSegmentDisplay{Display: ":42", LeaseSeconds: 14400}
+			spec = withProfile(spec, 2, "bundle-s0", func(profile *ProbeLifecycleProfile) { profile.PadBackend = "private-x11" })
+			spec.Segments[2].Display = display
+			spec = withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.PadBackend = "private-x11" })
+			spec.Segments[1].Display = display
+			spec.Segments = append(spec.Segments, ProbeSegmentSpec{ID: "rig-2", Kind: "rig"}, spec.Segments[2])
+			spec.Segments[4].ID = "L-05S0-again"
+			return spec
+		}},
+		{"must declare it identically", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec = withProfile(spec, 2, "bundle-s0", func(profile *ProbeLifecycleProfile) { profile.PadBackend = "private-x11" })
+			spec.Segments[2].Display = &ProbeSegmentDisplay{Display: ":42", LeaseSeconds: 14400}
+			spec = withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.PadBackend = "private-x11" })
+			spec.Segments[1].Display = &ProbeSegmentDisplay{Display: ":42", LeaseSeconds: 20000}
 			return spec
 		}},
 	} {

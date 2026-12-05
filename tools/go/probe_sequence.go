@@ -6,17 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"reflect"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
-// runProbeSequence only succeeds across three fresh immutable lifecycle profiles.
-// Pending sequence roots never replay. Carry is copied only after actual source
+// runProbeSequence runs either three fresh immutable story profiles (version
+// 1) or a campaign of segments (version 2, runProbeCampaign). Pending
+// sequence roots never replay. Carry is copied only after actual source
 // completion, stopped ownership and the controller's stable postflush hash.
 func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	report := ProbeSequenceReport{Version: 1, SourceFormat: "go-probe-sequence-v1", Status: "INCOMPLETE", Runs: []ProbeSequenceRun{}, Limits: "Controlled/offline sequence evidence only. No native stories, device parity, comparison-family coverage, resource/soak agreement or handover acceptance."}
@@ -32,11 +37,21 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	if err := decoder.Decode(&spec); err != nil {
 		return report, err
 	}
-	if spec.Version != 1 || spec.SourceFormat != report.SourceFormat || len(spec.Profiles) != 3 || spec.Seed > ^uint64(0)-2 {
+	campaign := spec.Version == 2
+	profiles := spec.Profiles
+	if campaign {
+		report.Version, report.SourceFormat, report.Segments = 2, "go-probe-sequence-v2", []ProbeSegmentOutcome{}
+		report.Limits = "Scheduled campaign segments with the shared segment checks. Criterion credit follows only from -probe-criteria-verdict and the gold-stamp review."
+		if err := checkProbeCampaignSpec(spec); err != nil {
+			return report, err
+		}
+		for _, segment := range spec.Segments {
+			if segment.Profile != nil {
+				profiles = append(profiles, *segment.Profile)
+			}
+		}
+	} else if spec.Version != 1 || spec.SourceFormat != report.SourceFormat || len(spec.Profiles) != 3 || spec.Seed > ^uint64(0)-2 {
 		return report, fmt.Errorf("sequence requires exactly three bounded source recipes")
-	}
-	if probePadUnavailable != "" {
-		return report, errors.New(probePadUnavailable)
 	}
 	root, err := os.Lstat(spec.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(spec.Root)
@@ -54,32 +69,60 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		return report, fmt.Errorf("invalid built-in sequence order")
 	}
 	recipes := recipeData.SequenceOrder
+	// A story sequence keeps one launch block: Flatpak on Linux, the Windows
+	// launch on Windows. Both are compared by their JSON keys, so the Windows
+	// block is covered by the same check as soon as its profile field exists.
+	var firstLaunch map[string]json.RawMessage
 	sessions := map[string]bool{}
 	roots := map[string]bool{}
 	padBackend := ""
-	for index, profile := range spec.Profiles {
+	for index, profile := range profiles {
 		effectiveBackend := profile.PadBackend
 		switch effectiveBackend {
 		case "":
 			effectiveBackend = "event-sink"
 		case "event-sink", "uinput", "private-x11":
+		case "vigem-x360":
 		default:
 			return report, fmt.Errorf("unsupported owned pad backend")
 		}
-		if index > 0 && effectiveBackend != padBackend {
+		// The owned pad services are Linux only; ViGEm is the Windows pad.
+		switch {
+		case effectiveBackend == "vigem-x360" && runtime.GOOS != "windows":
+			return report, fmt.Errorf("the vigem-x360 pad backend requires Windows")
+		case effectiveBackend != "vigem-x360" && probePadUnavailable != "":
+			return report, errors.New(probePadUnavailable)
+		}
+		// A campaign mixes pad backends per segment; a story sequence keeps one.
+		if !campaign && index > 0 && effectiveBackend != padBackend {
 			return report, fmt.Errorf("sequence pad backend differs")
 		}
 		padBackend = effectiveBackend
-		if profile.Scenario == nil || profile.Scenario.Recipe != recipes[index] || profile.SourceFormat != "go-owned-lifecycle-v1" || profile.Version != 1 || profile.Resume != nil || profile.Seed == nil || *profile.Seed != spec.Seed+uint64(index) || profile.Session == "" || sessions[profile.Session] || roots[profile.Root] || len(profile.Inputs) != 4 || len(profile.Requests) < 1 || len(profile.Requests) > 32 || profile.Requests[0].Operation != "initial" || profile.Requests[len(profile.Requests)-1].Operation != "stop" {
+		if campaign && (profile.Session == "" || sessions[profile.Session] || roots[profile.Root]) {
+			return report, fmt.Errorf("campaign segment sessions and run roots must be distinct")
+		}
+		if !campaign && (profile.Scenario == nil || profile.Scenario.Recipe != recipes[index] || profile.SourceFormat != "go-owned-lifecycle-v1" || profile.Version != 1 || profile.Resume != nil || profile.Seed == nil || *profile.Seed != spec.Seed+uint64(index) || profile.Session == "" || sessions[profile.Session] || roots[profile.Root] || len(profile.Inputs) != 4 || len(profile.Requests) < 1 || len(profile.Requests) > 32 || profile.Requests[0].Operation != "initial" || profile.Requests[len(profile.Requests)-1].Operation != "stop") {
 			return report, fmt.Errorf("sequence recipe/profile/session/request boundary differs")
 		}
-		if _, _, _, err := planProbeLaunch(profile); err != nil {
-			return report, err
+		// A campaign completes the saved resume and the private display at run
+		// time; the lifecycle validates those profiles when it starts them.
+		deferred := campaign && (profile.PadBackend == "private-x11" || len(profile.Requests) > 0 && profile.Requests[0].Operation == "resume")
+		if !deferred {
+			if _, _, _, err := planProbeLaunch(profile); err != nil {
+				return report, err
+			}
 		}
-		if !reflect.DeepEqual(profile.Flatpak, spec.Profiles[0].Flatpak) || profile.Program != spec.Profiles[0].Program || profile.Inputs["iso"] != spec.Profiles[0].Inputs["iso"] || profile.Inputs["settings"] != spec.Profiles[0].Inputs["settings"] || profile.Inputs["bios"] != spec.Profiles[0].Inputs["bios"] {
+		var launch map[string]json.RawMessage
+		if encoded, err := json.Marshal(profile); err != nil || json.Unmarshal(encoded, &launch) != nil {
+			return report, fmt.Errorf("sequence profile does not encode")
+		}
+		if index == 0 {
+			firstLaunch = launch
+		}
+		if !campaign && (!bytes.Equal(launch["flatpak"], firstLaunch["flatpak"]) || !bytes.Equal(launch["windows"], firstLaunch["windows"]) || profile.Program != spec.Profiles[0].Program || profile.Inputs["iso"] != spec.Profiles[0].Inputs["iso"] || profile.Inputs["settings"] != spec.Profiles[0].Inputs["settings"] || profile.Inputs["bios"] != spec.Profiles[0].Inputs["bios"]) {
 			return report, fmt.Errorf("sequence source/build/input lineage differs")
 		}
-		if index > 0 && profile.Inputs["card"] != (RegistryInput{}) {
+		if !campaign && index > 0 && profile.Inputs["card"] != (RegistryInput{}) {
 			return report, fmt.Errorf("later sequence card must be an unclaimed carry placeholder")
 		}
 		info, err := os.Lstat(profile.Root)
@@ -116,45 +159,28 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		return report, fmt.Errorf("sequence already has an owner")
 	}
 	defer lockProbeFile(lock, false)
-	pending := RegistryInput{Path: filepath.Join(spec.Root, "sequence.pending.json"), Size: int64(len(raw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}
-	pendingPin, err := writeNewFile(pending.Path, directory, bytes.NewReader(raw), pending.Size, pending.SHA256, 0400)
-	if err != nil {
+	if _, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, "sequence.pending.json"), raw); err != nil {
 		return report, fmt.Errorf("pending sequence prevents replay: %w", err)
 	}
-	if err := directory.Sync(); err != nil {
-		return report, err
-	}
-	if _, err := bindProbeSequenceOutput(root, pendingPin, pending); err != nil {
-		return report, err
+	if campaign {
+		return runProbeCampaign(spec, report, directory, root)
 	}
 	carry := spec.Profiles[0].Inputs["card"]
 	var carryPin os.FileInfo
 	for index, declared := range spec.Profiles {
 		started := time.Now()
 		profile := declared
-		profile.Inputs = map[string]RegistryInput{}
-		for role, input := range declared.Inputs {
-			profile.Inputs[role] = input
-		}
+		profile.Inputs = maps.Clone(declared.Inputs)
 		profile.Inputs["card"] = carry
 		profileRaw, _ := json.Marshal(profile)
-		profilePath := filepath.Join(spec.Root, fmt.Sprintf("run-%d-profile.json", index+1))
-		profileOutput := RegistryInput{Path: profilePath, Size: int64(len(profileRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(profileRaw))}
-		profilePin, err := writeNewFile(profilePath, directory, bytes.NewReader(profileRaw), profileOutput.Size, profileOutput.SHA256, 0400)
+		profileOutput, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, fmt.Sprintf("run-%d-profile.json", index+1)), profileRaw)
 		if err != nil {
-			return report, err
-		}
-		if err := directory.Sync(); err != nil {
 			return report, err
 		}
 		if carryPin != nil {
 			if _, err := bindProbeSequenceOutput(root, carryPin, carry); err != nil {
 				return report, err
 			}
-		}
-		profileOutput, err = bindProbeSequenceOutput(root, profilePin, profileOutput)
-		if err != nil {
-			return report, err
 		}
 		result, runErr := runProbeLifecycle(profileRaw, started)
 		row := ProbeSequenceRun{Recipe: recipes[index], Profile: profileOutput, InitialCardSHA256: carry.SHA256, Lifecycle: result}
@@ -164,16 +190,7 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 			report.Reason = reason
 			return report, nil
 		}
-		stop := result.Steps[len(result.Steps)-1]
-		carryPath := filepath.Join(spec.Root, fmt.Sprintf("carry-%d.ps2", index+1))
-		carryPin, err = writeNewFile(carryPath, directory, bytes.NewReader(card), int64(len(card)), stop.CardAfter, 0400)
-		if err != nil {
-			return report, err
-		}
-		if err := directory.Sync(); err != nil {
-			return report, err
-		}
-		carry, err = bindProbeSequenceOutput(root, carryPin, RegistryInput{Path: carryPath, Size: int64(len(card)), SHA256: stop.CardAfter})
+		carry, carryPin, err = publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, fmt.Sprintf("carry-%d.ps2", index+1)), card)
 		if err != nil {
 			return report, err
 		}
@@ -184,6 +201,22 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	}
 	report.Status = "PASS"
 	return report, nil
+}
+
+// publishProbeSequenceOutput writes one new read-only file into a held
+// sequence directory, makes its entry durable and returns its pin and the
+// written identity once the path still names that file.
+func publishProbeSequenceOutput(directory *os.File, root os.FileInfo, path string, data []byte) (RegistryInput, os.FileInfo, error) {
+	output := RegistryInput{Path: path, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+	written, err := writeNewFile(path, directory, bytes.NewReader(data), output.Size, output.SHA256, 0400)
+	if err != nil {
+		return output, nil, err
+	}
+	if err := directory.Sync(); err != nil {
+		return output, nil, err
+	}
+	output, err = bindProbeSequenceOutput(root, written, output)
+	return output, written, err
 }
 
 // bindProbeSequenceOutput admits a pathname only while it still identifies the
@@ -202,13 +235,27 @@ func bindProbeSequenceOutput(root, written os.FileInfo, output RegistryInput) (R
 	return output, nil
 }
 
+// probeDisplayLeaseSeconds is the shortest supervisor lease per kind (plan
+// N7): the S0 bundle story waits up to 3.5 h, a .05 scenario at most 10 min.
+var probeDisplayLeaseSeconds = map[string]int{"bundle-s0": 14400, "lifecycle-a": 3600, "lifecycle-b": 3600, "lifecycle-c": 3600, "lifecycle-d": 3600}
+
 // checkProbeCampaignSpec validates a go-probe-sequence-v2 spec before any
 // effect; the scheduler and the criteria verdict load specs only through it.
-// Segment ids are unique plain names, each kind is in the pinned criteria map
-// for the spec's platform, dependencies name earlier segments (so the graph
-// is acyclic by order), lifecycle kinds carry a profile under the campaign
-// root without a segment tag of their own (the scheduler stamps it), and an
-// expect list has one known status per request.
+//   - Segment ids are unique plain names and each kind is in the pinned
+//     criteria map for the spec's platform.
+//   - Dependencies name earlier segments, so the graph is acyclic by order.
+//     An S0b assembly depends on one S0 bundle; a .05 scenario, whose saved
+//     resume and seed the scheduler fills in, depends on an S0b assembly; a
+//     story with an empty card placeholder depends on the story it carries
+//     from.
+//   - Lifecycle kinds carry an untagged profile under the campaign root (the
+//     scheduler stamps the segment) and an expect list with one known status
+//     per request, or none.
+//   - R1: the hook image is pinned only by diagnostic-03 segments, which must
+//     pin it; every other lifecycle segment pins the release image.
+//   - A private-x11 segment names its display and no server of its own; the
+//     lease meets the kind's minimum, and segments sharing a display are
+//     consecutive with one identical display entry.
 func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 	criteria, err := loadProbeCriteria()
 	if err != nil {
@@ -220,31 +267,78 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 	if spec.CriteriaSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)) {
 		return fmt.Errorf("campaign spec pins another criteria map")
 	}
-	seen := map[string]bool{}
+	hash := regexp.MustCompile(`^[0-9a-f]{64}$`)
+	if !hash.MatchString(spec.ReleaseImageSHA256) || spec.HookImageSHA256 != "" && (!hash.MatchString(spec.HookImageSHA256) || spec.HookImageSHA256 == spec.ReleaseImageSHA256) {
+		return fmt.Errorf("campaign spec needs a release image hash and a distinct hook image hash")
+	}
+	for _, path := range spec.Guarded {
+		if !filepath.IsAbs(path) {
+			return fmt.Errorf("guarded campaign file %q is not absolute", path)
+		}
+	}
+	kinds := map[string]string{}
+	var display *ProbeSegmentDisplay
+	closed := map[string]bool{}
 	for _, segment := range spec.Segments {
 		if _, _, err := criteria.union(ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}, ""); err != nil {
 			return err
 		}
-		if seen[segment.ID] {
+		if kinds[segment.ID] != "" {
 			return fmt.Errorf("campaign segment %s is repeated", segment.ID)
 		}
+		dependencyKinds := []string{}
 		for _, dependency := range segment.DependsOn {
-			if !seen[dependency] {
+			if kinds[dependency] == "" {
 				return fmt.Errorf("campaign segment %s depends on %s, which is not an earlier segment", segment.ID, dependency)
 			}
+			dependencyKinds = append(dependencyKinds, kinds[dependency])
 		}
-		seen[segment.ID] = true
+		kinds[segment.ID] = segment.Kind
+		resumed := strings.HasPrefix(segment.Kind, "lifecycle-")
+		switch {
+		case segment.Kind == "bundle-s0b" && !slices.Equal(dependencyKinds, []string{"bundle-s0"}):
+			return fmt.Errorf("campaign segment %s assembles exactly one bundle-s0 run", segment.ID)
+		case resumed && !slices.Contains(dependencyKinds, "bundle-s0b"):
+			return fmt.Errorf("campaign segment %s resumes from a bundle-s0b segment it must depend on", segment.ID)
+		}
+		if display != nil && (segment.Display == nil || segment.Display.Display != display.Display) {
+			closed[display.Display] = true
+		}
+		display = segment.Display
+		if display != nil && closed[display.Display] {
+			return fmt.Errorf("campaign segment %s reuses display %s after it was torn down", segment.ID, display.Display)
+		}
 		offline := segment.Kind == "rig" || segment.Kind == "bundle-s0b"
 		profile := segment.Profile
 		switch {
-		case offline && (profile != nil || len(segment.Expect) != 0):
-			return fmt.Errorf("campaign segment %s runs no lifecycle and takes no profile or expect", segment.ID)
+		case offline && (profile != nil || len(segment.Expect) != 0 || segment.Display != nil):
+			return fmt.Errorf("campaign segment %s runs no lifecycle and takes no profile, expect or display", segment.ID)
 		case offline:
 			continue
 		case profile == nil || profile.Segment != nil || !strings.HasPrefix(profile.Root, spec.Root+string(os.PathSeparator)):
 			return fmt.Errorf("campaign segment %s needs an untagged profile under the campaign root", segment.ID)
 		case len(segment.Expect) != 0 && len(segment.Expect) != len(profile.Requests):
 			return fmt.Errorf("campaign segment %s expects %d steps for %d requests", segment.ID, len(segment.Expect), len(profile.Requests))
+		case resumed && (profile.Resume != nil || profile.Seed != nil || len(profile.Requests) == 0 || profile.Requests[0].Operation != "resume"):
+			return fmt.Errorf("campaign segment %s starts with resume and leaves its saved resume and seed to the scheduler", segment.ID)
+		case segment.Kind == "story" && (profile.Scenario == nil || profile.Scenario.Recipe == "" || profile.Inputs["card"] == (RegistryInput{}) && !slices.Contains(dependencyKinds, "story")):
+			return fmt.Errorf("campaign story %s needs a recipe and either a card or a story to carry from", segment.ID)
+		}
+		switch iso := profile.Inputs["iso"].SHA256; {
+		case segment.Kind == "diagnostic-03" && (spec.HookImageSHA256 == "" || iso != spec.HookImageSHA256):
+			return fmt.Errorf("campaign segment %s is diagnostic-03 and must pin the hook image", segment.ID)
+		case segment.Kind != "diagnostic-03" && iso == spec.HookImageSHA256 && iso != "":
+			return fmt.Errorf("campaign segment %s pins the hook image, which only diagnostic-03 may use", segment.ID)
+		case segment.Kind != "diagnostic-03" && iso != spec.ReleaseImageSHA256:
+			return fmt.Errorf("campaign segment %s does not pin the release image", segment.ID)
+		}
+		x11 := profile.PadBackend == "private-x11"
+		switch {
+		case x11 != (segment.Display != nil) || profile.PrivateX11 != nil:
+			return fmt.Errorf("campaign segment %s: a private-x11 pad needs a display entry and no server of its own", segment.ID)
+		case !x11:
+		case spec.Platform != "linux" || !regexp.MustCompile(`^:[1-9][0-9]{1,3}$`).MatchString(segment.Display.Display) || segment.Display.LeaseSeconds < probeDisplayLeaseSeconds[segment.Kind] || segment.Display.LeaseSeconds > 7*24*3600:
+			return fmt.Errorf("campaign segment %s display or lease is outside its bounds", segment.ID)
 		}
 		for _, expect := range segment.Expect {
 			if !slices.Contains([]string{"COMPLETED", "REFUSED", "UNKNOWN"}, expect.Status) {
@@ -252,5 +346,557 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			}
 		}
 	}
+	for index := 1; index < len(spec.Segments); index++ {
+		previous, current := spec.Segments[index-1].Display, spec.Segments[index].Display
+		if previous != nil && current != nil && previous.Display == current.Display && *previous != *current {
+			return fmt.Errorf("campaign segments sharing display %s must declare it identically", current.Display)
+		}
+	}
 	return nil
+}
+
+// Seams for the offline rehearsal: the scheduler's display, fault and residue
+// observations. Production uses the real implementations.
+var (
+	probeStartDisplay     = startProbeDisplay
+	probeCampaignFault    = faultProbeNative
+	probeCampaignResidue  = observeProbeCampaignResidue
+	probeCampaignFreeDisk = probeAvailableStorage
+)
+
+// probeCampaignBundle is an assembled S0b source: the saved resume a .05
+// scenario profile is completed with, the bundle card and the S0 seed.
+type probeCampaignBundle struct {
+	Resume ProbeLifecycleResume
+	Card   RegistryInput
+	Seed   uint64
+}
+
+// runProbeCampaign runs the segments of a validated v2 spec in order on the
+// held, locked campaign root (plan section 1.4). A segment whose dependency
+// did not PASS is recorded UNKNOWN and skipped; independent segments
+// continue. Every segment appends one line to campaign-index.jsonl with its
+// completed run-time profile, its outputs pinned by hash, the source hashes
+// before and after, the residue after it and the shared segment verdict. A
+// halting failure (rig, residual emulator, changed source or guarded file,
+// release image refused at run time, lost root, display teardown) stops the
+// machine: later segments get no entry and stay UNKNOWN in the verdict.
+func runProbeCampaign(spec ProbeSequenceSpec, report ProbeSequenceReport, directory *os.File, root os.FileInfo) (ProbeSequenceReport, error) {
+	var index probeAppendFile
+	defer index.close()
+	indexPath := filepath.Join(spec.Root, "campaign-index.jsonl")
+	// stopDisplay is set while the private display of the current segments runs.
+	var x11 ProbeX11Spec
+	var stopDisplay func() error
+	defer func() {
+		if stopDisplay != nil {
+			_ = stopDisplay()
+		}
+	}()
+	verdicts := map[string]string{}
+	runs := map[string]ProbeSegmentRun{}
+	reports := map[string][]byte{}
+	carries := map[string]RegistryInput{}
+	bundles := map[string]probeCampaignBundle{}
+	statuses := []string{}
+	for position, segment := range spec.Segments {
+		if current, err := os.Lstat(spec.Root); err != nil || !os.SameFile(root, current) {
+			return report, fmt.Errorf("campaign root was lost: halting")
+		}
+		tag := ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}
+		entry := ProbeCampaignIndexEntry{Version: 1, Segment: tag, Run: ProbeSegmentRun{Residual: []string{}}}
+		halt := ""
+		for _, dependency := range segment.DependsOn {
+			if verdicts[dependency] != "PASS" {
+				entry.Run.Blocked = dependency
+			}
+		}
+		// Disk below the floor halts before any further segment runs (plan 3.3).
+		if segment.Kind != "rig" && entry.Run.Blocked == "" {
+			free, err := probeCampaignFreeDisk(directory)
+			entry.Run.FreeBytes = free
+			if err != nil || free < probeCampaignFreeBytes {
+				halt = "free disk is below the 40 GiB floor or unobserved"
+			}
+		}
+		var storyProfile *ProbeLifecycleProfile
+		switch {
+		case entry.Run.Blocked != "" || halt != "":
+		case segment.Kind == "rig":
+			free, err := probeCampaignFreeDisk(directory)
+			residue, residueErr := probeCampaignResidue(nil)
+			entry.Run.FreeBytes, entry.Run.Residual = free, residue
+			if err = errors.Join(err, residueErr); err != nil {
+				entry.Run.Error = err.Error()
+			}
+		case segment.Kind == "bundle-s0b":
+			source := segment.DependsOn[0]
+			bundle, qualifier, err := assembleProbeBundle(spec, segment, directory, root, runs[source], reports[source], &entry)
+			if err != nil {
+				entry.Run.Error = err.Error()
+			} else {
+				bundles[segment.ID] = bundle
+			}
+			entry.Run.Qualifier = qualifier
+		default:
+			profile := *segment.Profile
+			profile.Inputs = maps.Clone(segment.Profile.Inputs)
+			profile.Segment = &tag
+			for _, dependency := range segment.DependsOn {
+				if carry, carried := carries[dependency]; carried && profile.Inputs["card"] == (RegistryInput{}) {
+					profile.Inputs["card"] = carry
+				}
+				if bundle, assembled := bundles[dependency]; assembled {
+					resume, seed := bundle.Resume, bundle.Seed
+					profile.Resume, profile.Seed, profile.Inputs["card"] = &resume, &seed, bundle.Card
+				}
+			}
+			if segment.Display != nil && stopDisplay == nil {
+				var err error
+				if x11, stopDisplay, err = probeStartDisplay(*segment.Display); err != nil {
+					stopDisplay, halt = nil, "display start: "+err.Error()
+					break
+				}
+			}
+			if segment.Display != nil {
+				server := x11
+				profile.PrivateX11 = &server
+			}
+			reportRaw, err := runProbeCampaignLifecycle(spec, segment, profile, directory, root, &entry)
+			reports[segment.ID] = reportRaw
+			if err != nil {
+				halt = err.Error()
+			}
+			storyProfile = &profile
+		}
+		// The display lives while consecutive segments declare it; the spec
+		// check guarantees they declare it identically.
+		next := position + 1
+		if stopDisplay != nil && (halt != "" || next == len(spec.Segments) || spec.Segments[next].Display == nil || segment.Display == nil || *spec.Segments[next].Display != *segment.Display) {
+			if err := stopDisplay(); err != nil && halt == "" {
+				halt = "display teardown: " + err.Error()
+			}
+			stopDisplay = nil
+		}
+		entry.Run.Halt = halt
+		entry.Verdict = checkProbeSegment(segment, entry.Run)
+		if segment.Kind == "rig" && entry.Verdict.Status != "PASS" {
+			halt = "rig check failed"
+		}
+		if segment.Kind == "story" && entry.Verdict.Status == "PASS" {
+			_, card, _ := checkProbeStory(*storyProfile, storyProfile.Scenario.Recipe, *entry.Run.Report, nil)
+			carry, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, "carry-"+segment.ID+".ps2"), card)
+			if err != nil {
+				return report, err
+			}
+			carries[segment.ID] = carry
+		}
+		line, _ := json.Marshal(entry)
+		line = append(line, '\n')
+		if index.file == nil {
+			written, err := writeNewFile(indexPath, directory, bytes.NewReader(line), int64(len(line)), fmt.Sprintf("%x", sha256.Sum256(line)), 0600)
+			if err == nil {
+				err = directory.Sync()
+			}
+			if err == nil {
+				err = index.adopt(nil, directory, indexPath, line, written)
+			}
+			if err != nil {
+				return report, fmt.Errorf("campaign index: %w", err)
+			}
+		} else if _, _, err := index.append(line); err != nil {
+			return report, fmt.Errorf("campaign index: %w", err)
+		}
+		verdicts[segment.ID], runs[segment.ID] = entry.Verdict.Status, entry.Run
+		statuses = append(statuses, entry.Verdict.Status)
+		report.Segments = append(report.Segments, ProbeSegmentOutcome{Root: spec.Root, Segment: tag, Status: entry.Verdict.Status, Reasons: entry.Verdict.Reasons})
+		if halt != "" {
+			report.Status, report.Reason = "HALTED", "halted after "+segment.ID+": "+halt
+			return report, nil
+		}
+	}
+	report.Status = "PASS"
+	switch {
+	case slices.Contains(statuses, "FAIL"):
+		report.Status = "FAIL"
+	case slices.Contains(statuses, "UNKNOWN"):
+		report.Status = "UNKNOWN"
+	}
+	return report, nil
+}
+
+// runProbeCampaignLifecycle runs one lifecycle segment from its completed
+// run-time profile and fills the index entry: the profile, stdout report,
+// journal, effect receipts and (lifecycle-c) fault report, each pinned by
+// hash, plus the source hashes before and after and the residue after. It
+// returns the stdout report bytes and a halting error: the release or hook
+// image refused at run time, a changed source or guarded file, or residue.
+func runProbeCampaignLifecycle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, profile ProbeLifecycleProfile, directory *os.File, root os.FileInfo, entry *ProbeCampaignIndexEntry) ([]byte, error) {
+	run := &entry.Run
+	run.Profile = &profile
+	profileRaw, _ := json.Marshal(profile)
+	profilePin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, segment.ID+".profile.json"), profileRaw)
+	if err != nil {
+		return nil, err
+	}
+	entry.Profile = &profilePin
+	paths := slices.Clone(spec.Guarded)
+	for _, input := range profile.Inputs {
+		paths = append(paths, input.Path)
+	}
+	hashSources := func() map[string]string {
+		hashes := map[string]string{}
+		for _, path := range paths {
+			info, err := os.Lstat(path)
+			if err == nil {
+				hashes[path], _, err = hashProbeFile(path, 0, info)
+			}
+			if err != nil {
+				hashes[path] = "unavailable: " + err.Error()
+			}
+		}
+		return hashes
+	}
+	run.SourcesBefore = hashSources()
+	image := spec.ReleaseImageSHA256
+	if segment.Kind == "diagnostic-03" {
+		image = spec.HookImageSHA256
+	}
+	if run.SourcesBefore[profile.Inputs["iso"].Path] != image {
+		run.Error = "game image differs from its campaign pin"
+		return nil, fmt.Errorf("the game image was refused at run time")
+	}
+	ended := make(chan struct{})
+	faulted := make(chan struct{})
+	if segment.Kind == "lifecycle-c" {
+		go func() {
+			defer close(faulted)
+			faultProbeCampaignWatch(spec, segment, profile, profilePin, directory, root, ended, entry)
+		}()
+	} else {
+		close(faulted)
+	}
+	result, runErr := runProbeLifecycle(profileRaw, time.Now())
+	close(ended)
+	<-faulted
+	run.Report = &result
+	if runErr != nil {
+		run.Error = runErr.Error()
+	}
+	reportRaw, _ := json.Marshal(result)
+	reportPin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, segment.ID+".stdout.json"), reportRaw)
+	if err != nil {
+		return reportRaw, err
+	}
+	entry.Report = &reportPin
+	pin := func(path string) (*RegistryInput, error) {
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("segment output is not a regular file: %s", path)
+		}
+		digest, _, err := hashProbeFile(path, 0, info)
+		return &RegistryInput{Path: path, Size: info.Size(), SHA256: digest}, err
+	}
+	if entry.Journal, err = pin(filepath.Join(profile.Root, "events.jsonl")); err != nil {
+		return reportRaw, err
+	}
+	receipts, _ := os.ReadDir(filepath.Join(profile.Root, "receipts"))
+	for _, receipt := range receipts {
+		pinned, err := pin(filepath.Join(profile.Root, "receipts", receipt.Name()))
+		if err != nil {
+			return reportRaw, err
+		}
+		if pinned != nil {
+			entry.Receipts = append(entry.Receipts, *pinned)
+		}
+	}
+	run.SourcesAfter = hashSources()
+	residue, residueErr := probeCampaignResidue(&profile)
+	run.Residual = residue
+	switch {
+	case residueErr != nil:
+		run.Residual = append(run.Residual, "residue unobserved: "+residueErr.Error())
+		return reportRaw, fmt.Errorf("residue unobserved")
+	case len(residue) != 0:
+		return reportRaw, fmt.Errorf("residual emulator process or socket")
+	case !maps.Equal(run.SourcesBefore, run.SourcesAfter):
+		return reportRaw, fmt.Errorf("a source or guarded file changed")
+	}
+	return reportRaw, nil
+}
+
+// faultProbeCampaignWatch is the scheduler-run timed fault of lifecycle-c
+// (plan H8). It waits for the first durable watch-progress effect receipt of
+// the profile's watch request, then sends one --probe-fault for the newest
+// startup epoch through the same identity checks as the manual packet, and
+// pins the fault report in the index entry. It gives up when the lifecycle
+// ends first; the C check then finds no fault report (UNKNOWN).
+func faultProbeCampaignWatch(spec ProbeSequenceSpec, segment ProbeSegmentSpec, profile ProbeLifecycleProfile, profilePin RegistryInput, directory *os.File, root os.FileInfo, ended <-chan struct{}, entry *ProbeCampaignIndexEntry) {
+	watch := ""
+	for _, request := range profile.Requests {
+		if request.Operation == "watch" && watch == "" {
+			watch = request.Nonce
+		}
+	}
+	progress := regexp.MustCompile(`^` + regexp.QuoteMeta(watch) + `-[0-9]{2}-watch-progress\.pending\.json$`)
+	for {
+		names, _ := filepath.Glob(filepath.Join(profile.Root, "receipts", watch+"-*-watch-progress.pending.json"))
+		if watch != "" && len(names) != 0 && progress.MatchString(filepath.Base(names[0])) {
+			break
+		}
+		select {
+		case <-ended:
+			entry.Run.FaultError = "the lifecycle ended before its first watch-progress receipt"
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+	epoch := -1
+	startups, _ := filepath.Glob(filepath.Join(profile.Root, "startup-epoch-*.json"))
+	for _, path := range startups {
+		var value int
+		if _, err := fmt.Sscanf(filepath.Base(path), "startup-epoch-%d.json", &value); err == nil && value > epoch {
+			epoch = value
+		}
+	}
+	request, _ := json.Marshal(ProbeFaultRequest{Version: 1, Profile: profilePin, Epoch: epoch})
+	result, err := probeCampaignFault(request)
+	if err != nil {
+		entry.Run.FaultError = err.Error()
+		return
+	}
+	raw, _ := json.Marshal(result)
+	pinned, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, segment.ID+".fault.json"), raw)
+	if err != nil {
+		entry.Run.FaultError = err.Error()
+		return
+	}
+	entry.Fault, entry.Run.Fault = &pinned, &result
+}
+
+// assembleProbeBundle is the S0b step (.05 packet Part 2): from the S0 run it
+// writes run.json (the S0 stdout report, byte for byte), card.ps2 (the
+// private card after STOP, equal to STOP's hash), resume-evidence.json (the
+// accepting restore step's evidence, byte for byte) and resume-receipt.json
+// (seed, ISO, artifacts, checkpoint 1, the restore step's draws and coverage,
+// and the saved facts of checkpoint 1's last save-complete event) into a new
+// read-only folder named after the segment. It then runs the qualifier on
+// what the resume loader will build and pins its report in the index entry.
+func assembleProbeBundle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, directory *os.File, root os.FileInfo, s0 ProbeSegmentRun, runRaw []byte, entry *ProbeCampaignIndexEntry) (probeCampaignBundle, *ProbeEvidenceReport, error) {
+	var bundle probeCampaignBundle
+	if s0.Report == nil || s0.Profile == nil || s0.Profile.Seed == nil || len(runRaw) == 0 {
+		return bundle, nil, fmt.Errorf("the S0 run left no report to assemble")
+	}
+	steps := s0.Report.Steps
+	var restore *ProbeLifecycleStep
+	for index := range steps {
+		if steps[index].Request.Operation == "restore" {
+			restore = &steps[index]
+		}
+	}
+	stop := steps[len(steps)-1]
+	if restore == nil || restore.Evidence == nil || restore.Checkpoint == nil || stop.Request.Operation != "stop" || stop.CardAfter == "" {
+		return bundle, nil, fmt.Errorf("the S0 run lacks its accepting restore or stopped card")
+	}
+	card, err := readInput(filepath.Join(s0.Profile.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"), 64<<20)
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != stop.CardAfter {
+		return bundle, nil, fmt.Errorf("the S0 private card differs from STOP's hash")
+	}
+	evidenceRaw, err := readInput(restore.Evidence.Path, 4<<20)
+	var evidence ProbeEvidenceBundle
+	if err != nil || int64(len(evidenceRaw)) != restore.Evidence.Size || fmt.Sprintf("%x", sha256.Sum256(evidenceRaw)) != restore.Evidence.SHA256 || json.Unmarshal(evidenceRaw, &evidence) != nil {
+		return bundle, nil, fmt.Errorf("the restore evidence differs from its record")
+	}
+	var saved struct {
+		Event           string           `json:"event"`
+		Checkpoint      int              `json:"checkpoint"`
+		State           *ProbeSavedState `json:"state"`
+		Slot            *int             `json:"slot"`
+		Actor           *uint32          `json:"actor"`
+		OriginalControl *uint32          `json:"original_control"`
+	}
+	found := false
+	for _, event := range evidence.Events {
+		var candidate = saved
+		if json.Unmarshal(event.Data, &candidate) == nil && candidate.Event == "save-complete" && candidate.Checkpoint == 1 {
+			saved, found = candidate, true
+		}
+	}
+	if !found || saved.State == nil || saved.Actor == nil {
+		return bundle, nil, fmt.Errorf("checkpoint 1 has no save-complete facts")
+	}
+	folder := filepath.Join(spec.Root, segment.ID)
+	if err := os.Mkdir(folder, 0700); err != nil {
+		return bundle, nil, err
+	}
+	held, err := openProbeDirectory(folder, true)
+	if err != nil {
+		return bundle, nil, err
+	}
+	defer held.Close()
+	heldInfo, err := held.Stat()
+	if err != nil {
+		return bundle, nil, err
+	}
+	seed := *s0.Profile.Seed
+	receipt := ProbeResumeFacts{ISOSHA256: s0.Profile.Inputs["iso"].SHA256, Seed: &seed, AcceptedCheckpoints: []int{1}, Slot: saved.Slot, Actor: saved.Actor, OriginalControl: saved.OriginalControl, Expected: saved.State, Coverage: restore.Checkpoint.CoveredAreas, ScheduledIntervals: restore.ScheduledIntervals, Artifacts: map[string]RegistryInput{}}
+	for _, artifact := range []struct {
+		role, name string
+		data       []byte
+	}{{"run", "run.json", runRaw}, {"card", "card.ps2", card}} {
+		pinned, _, err := publishProbeSequenceOutput(held, heldInfo, filepath.Join(folder, artifact.name), artifact.data)
+		if err != nil {
+			return bundle, nil, err
+		}
+		receipt.Artifacts[artifact.role] = pinned
+	}
+	receiptRaw, _ := json.Marshal(receipt)
+	receiptPin, _, err := publishProbeSequenceOutput(held, heldInfo, filepath.Join(folder, "resume-receipt.json"), receiptRaw)
+	if err != nil {
+		return bundle, nil, err
+	}
+	evidencePin, _, err := publishProbeSequenceOutput(held, heldInfo, filepath.Join(folder, "resume-evidence.json"), evidenceRaw)
+	if err != nil {
+		return bundle, nil, err
+	}
+	// The qualifier sees what the resume loader builds: the evidence with
+	// the receipt and the loaded run report.
+	receipt.Run = runRaw
+	evidence.Resume = &receipt
+	qualifierInput, _ := json.Marshal(evidence)
+	qualified, err := reportProbeEvidence(qualifierInput)
+	if err != nil {
+		return bundle, nil, fmt.Errorf("bundle qualifier: %w", err)
+	}
+	qualifiedRaw, _ := json.Marshal(qualified)
+	qualifierPin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, segment.ID+".qualifier.json"), qualifiedRaw)
+	if err != nil {
+		return bundle, nil, err
+	}
+	entry.Qualifier = &qualifierPin
+	bundle = probeCampaignBundle{Resume: ProbeLifecycleResume{Root: folder, Receipt: receiptPin, Evidence: evidencePin}, Card: receipt.Artifacts["card"], Seed: seed}
+	return bundle, &qualified, nil
+}
+
+// startProbeDisplay starts one private Xephyr exactly as the .05 packet step
+// 3 does: under `timeout --foreground` with the declared lease, file-size and
+// core limits and nice 19, with the argv planProbeLaunch requires. The server
+// is the supervisor's only child; its identity is observed and pinned before
+// any segment uses it. stop ends the supervisor (TERM, then kill after 15 s)
+// and requires the display socket to be gone.
+func startProbeDisplay(declared ProbeSegmentDisplay) (ProbeX11Spec, func() error, error) {
+	spec := ProbeX11Spec{Display: declared.Display, Authority: declared.Authority, ServerProgram: declared.ServerProgram}
+	number := strings.TrimPrefix(declared.Display, ":")
+	socket := "/tmp/.X11-unix/X" + number
+	for _, path := range []string{socket, "/tmp/.X" + number + "-lock"} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			return spec, nil, fmt.Errorf("private display %s is already in use", declared.Display)
+		}
+	}
+	for _, input := range []RegistryInput{declared.Authority, declared.ServerProgram} {
+		info, err := os.Lstat(input.Path)
+		if err == nil {
+			var digest string
+			digest, _, err = hashProbeFile(input.Path, 0, info)
+			if err == nil && (digest != input.SHA256 || info.Size() != input.Size) {
+				err = fmt.Errorf("hash differs")
+			}
+		}
+		if err != nil {
+			return spec, nil, fmt.Errorf("display input %s: %w", input.Path, err)
+		}
+	}
+	argv := []string{declared.ServerProgram.Path, declared.Display, "-screen", "1024x768", "-auth", declared.Authority.Path, "-nolisten", "tcp", "-no-host-grab", "-noreset"}
+	supervisor := exec.Command("/usr/bin/timeout", append([]string{"--foreground", "--signal=TERM", "--kill-after=5s", strconv.Itoa(declared.LeaseSeconds), "/usr/bin/prlimit", "--fsize=8388608:8388608", "--core=0:0", "/usr/bin/nice", "-n", "19"}, argv...)...)
+	if err := supervisor.Start(); err != nil {
+		return spec, nil, err
+	}
+	waited := make(chan struct{})
+	go func() {
+		_ = supervisor.Wait()
+		close(waited)
+	}()
+	stop := func() error {
+		_ = supervisor.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-waited:
+		case <-time.After(15 * time.Second):
+			_ = supervisor.Process.Kill()
+			<-waited
+		}
+		if _, err := os.Lstat(socket); !os.IsNotExist(err) {
+			return fmt.Errorf("private display socket remains after teardown")
+		}
+		return nil
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if _, err := os.Lstat(socket); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = stop()
+			return spec, nil, fmt.Errorf("private display %s did not start", declared.Display)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	pid := supervisor.Process.Pid
+	children, err := os.ReadFile(fmt.Sprintf("/proc/%d/task/%d/children", pid, pid))
+	fields := strings.Fields(string(children))
+	server := 0
+	if err == nil && len(fields) == 1 {
+		server, err = strconv.Atoi(fields[0])
+	}
+	if err == nil && server > 0 {
+		spec.Server, err = observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_child"}, server, nil, declared.ServerProgram.SHA256)
+	}
+	if err != nil || server < 1 || !slices.Equal(spec.Server.Cmdline, argv) {
+		_ = stop()
+		return spec, nil, fmt.Errorf("private display server identity is not the declared Xephyr: %v", err)
+	}
+	return spec, stop, nil
+}
+
+// observeProbeCampaignResidue lists what a finished segment must not leave
+// behind (.05 Part 5 "All", port packet rule 7): any pcsx2-qt process, a
+// listening PCSX2 PINE socket, and the profile root's pad and peer sockets.
+// It reads /proc, so other systems report it unobserved.
+func observeProbeCampaignResidue(profile *ProbeLifecycleProfile) ([]string, error) {
+	residue := []string{}
+	if runtime.GOOS != "linux" {
+		return residue, fmt.Errorf("the residue check reads /proc and needs Linux")
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return residue, err
+	}
+	for _, entry := range entries {
+		if _, err := strconv.Atoi(entry.Name()); err != nil {
+			continue
+		}
+		if comm, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm")); err == nil && strings.TrimSpace(string(comm)) == "pcsx2-qt" {
+			residue = append(residue, "pcsx2-qt pid "+entry.Name())
+		}
+	}
+	sockets, err := os.ReadFile("/proc/net/unix")
+	if err != nil {
+		return residue, err
+	}
+	pine := regexp.MustCompile(`/pcsx2\.sock(\.[0-9]+)?$`)
+	for line := range strings.SplitSeq(string(sockets), "\n") {
+		if fields := strings.Fields(line); len(fields) > 7 && pine.MatchString(fields[len(fields)-1]) {
+			residue = append(residue, "PINE socket "+fields[len(fields)-1])
+		}
+	}
+	if profile != nil {
+		for _, name := range []string{"pad.sock", "peer.sock"} {
+			if _, err := os.Lstat(filepath.Join(profile.Root, name)); !os.IsNotExist(err) {
+				residue = append(residue, "socket "+filepath.Join(profile.Root, name))
+			}
+		}
+	}
+	return residue, nil
 }

@@ -105,8 +105,18 @@ func (verdict *ProbeSegmentVerdict) add(status, reason string) {
 // comparison, so a refused step is not reported twice.
 func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentVerdict {
 	verdict := ProbeSegmentVerdict{Status: "PASS"}
+	if run.Blocked != "" {
+		verdict.add("UNKNOWN", "dependency "+run.Blocked+" did not pass")
+		return verdict
+	}
+	if run.Halt != "" {
+		verdict.add("FAIL", "the campaign halted here: "+run.Halt)
+	}
 	switch spec.Kind {
 	case "rig":
+		if run.Error != "" {
+			verdict.add("UNKNOWN", "rig observation: "+run.Error)
+		}
 		if run.FreeBytes < probeCampaignFreeBytes {
 			verdict.add("FAIL", "free disk is below the 40 GiB floor")
 		}
@@ -173,7 +183,7 @@ func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentV
 	case "lifecycle-b":
 		checkLifecycleB(profile, report, &verdict)
 	case "lifecycle-c":
-		checkLifecycleC(profile, report, run.Fault, &verdict)
+		checkLifecycleC(profile, report, run, &verdict)
 	case "bundle-s0":
 		checkBundleS0(profile, &verdict)
 	case "story":
@@ -329,11 +339,12 @@ func checkLifecycleB(profile ProbeLifecycleProfile, report ProbeLifecycleReport,
 // startup identity with SIGKILL, confirmed before stop began; the watch ended
 // on the exit rather than a stall; stop saw the exit; recover relaunched once
 // at epoch +1 from a card backup equal to the stopped card.
-func checkLifecycleC(profile ProbeLifecycleProfile, report ProbeLifecycleReport, fault *ProbeFaultReport, verdict *ProbeSegmentVerdict) {
+func checkLifecycleC(profile ProbeLifecycleProfile, report ProbeLifecycleReport, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
 	steps := report.Steps
 	watch, stop, relaunch := steps[1], steps[2], steps[3]
+	fault := run.Fault
 	if fault == nil {
-		verdict.add("UNKNOWN", "the fault report is missing")
+		verdict.add("UNKNOWN", strings.TrimSuffix("the fault report is missing: "+run.FaultError, ": "))
 		return
 	}
 	var startup ProbeStartupFacts

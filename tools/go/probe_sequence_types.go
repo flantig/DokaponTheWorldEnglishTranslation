@@ -14,6 +14,13 @@ type ProbeSequenceSpec struct {
 	Platform       string             `json:"platform,omitempty"`
 	CriteriaSHA256 string             `json:"criteria_sha256,omitempty"`
 	Segments       []ProbeSegmentSpec `json:"segments,omitempty"`
+	// R1: only diagnostic-03 segments may pin the hook image; every other
+	// lifecycle segment pins the release image, rechecked before it runs.
+	ReleaseImageSHA256 string `json:"release_image_sha256,omitempty"`
+	HookImageSHA256    string `json:"hook_image_sha256,omitempty"`
+	// Guarded files (for example the global emulator settings) must keep
+	// their hash across every segment; a change halts the campaign.
+	Guarded []string `json:"guarded,omitempty"`
 }
 
 type ProbeSequenceRun struct {
@@ -26,12 +33,13 @@ type ProbeSequenceRun struct {
 }
 
 type ProbeSequenceReport struct {
-	Version      int                `json:"version"`
-	SourceFormat string             `json:"source_format"`
-	Status       string             `json:"status"`
-	Reason       string             `json:"reason,omitempty"`
-	Runs         []ProbeSequenceRun `json:"runs"`
-	Limits       string             `json:"limits"`
+	Version      int                   `json:"version"`
+	SourceFormat string                `json:"source_format"`
+	Status       string                `json:"status"`
+	Reason       string                `json:"reason,omitempty"`
+	Runs         []ProbeSequenceRun    `json:"runs"`
+	Segments     []ProbeSegmentOutcome `json:"segments,omitempty"`
+	Limits       string                `json:"limits"`
 }
 
 // ProbeSegmentSpec is one campaign segment of a go-probe-sequence-v2 spec. The
@@ -45,6 +53,7 @@ type ProbeSegmentSpec struct {
 	Profile   *ProbeLifecycleProfile `json:"profile,omitempty"`
 	DependsOn []string               `json:"depends_on,omitempty"`
 	Expect    []ProbeStepExpect      `json:"expect,omitempty"`
+	Display   *ProbeSegmentDisplay   `json:"display,omitempty"`
 }
 
 // ProbeStepExpect is one step's expected status and reason prefix.
@@ -65,7 +74,14 @@ type ProbeSegmentRun struct {
 	SourcesBefore map[string]string      `json:"sources_before,omitempty"`
 	SourcesAfter  map[string]string      `json:"sources_after,omitempty"`
 	Residual      []string               `json:"residual"`
-	FreeBytes     uint64                 `json:"free_bytes,omitempty"`
+	// FaultError says why the scheduled lifecycle-c fault was not sent.
+	FaultError string `json:"fault_error,omitempty"`
+	// Blocked names a dependency that did not PASS; the segment was skipped.
+	Blocked string `json:"blocked,omitempty"`
+	// Halt is the scheduler failure that stopped the campaign after this
+	// segment (residue, changed source, refused image, display teardown).
+	Halt      string `json:"halt,omitempty"`
+	FreeBytes uint64 `json:"free_bytes,omitempty"`
 }
 
 // ProbeSegmentVerdict is one segment's outcome. FAIL beats UNKNOWN beats PASS.
@@ -121,4 +137,15 @@ type ProbeCriterionOutcome struct {
 	Status   string   `json:"status"`
 	Segments []string `json:"segments"`
 	Reason   string   `json:"reason,omitempty"`
+}
+
+// ProbeSegmentDisplay is the private Xephyr a private-x11 segment needs. The
+// scheduler starts it under a supervisor whose lease bounds its life, shares
+// it with the following segments that name the same display, and tears it
+// down after the last of them.
+type ProbeSegmentDisplay struct {
+	Display       string        `json:"display"`
+	LeaseSeconds  int           `json:"lease_seconds"`
+	Authority     RegistryInput `json:"authority"`
+	ServerProgram RegistryInput `json:"server_program"`
 }
