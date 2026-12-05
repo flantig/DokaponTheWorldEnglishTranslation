@@ -75,6 +75,17 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 	if len(profile.ProgramArgs) > 16 {
 		return launchProgram, args, nativeArgs, fmt.Errorf("program argument prefix exceeds bounded contract")
 	}
+	// The Windows block runs the program directly, like the fixture path, and
+	// is verified only by the Windows binary.
+	switch native := profile.Windows; {
+	case native == nil:
+	case profile.Flatpak != nil:
+		return launchProgram, args, nativeArgs, fmt.Errorf("flatpak and windows launch blocks are exclusive")
+	case runtime.GOOS != "windows":
+		return launchProgram, args, nativeArgs, fmt.Errorf("the windows launch block requires Windows")
+	case !regexp.MustCompile(`^Qt[0-9]+QWindowIcon$`).MatchString(native.WindowClass):
+		return launchProgram, args, nativeArgs, fmt.Errorf("windows launch block requires the pinned Qt main-window class")
+	}
 	if profile.Flatpak == nil {
 		return launchProgram, args, nativeArgs, nil
 	}
@@ -311,6 +322,9 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if err != nil {
 		return report, err
 	}
+	// nativePCSX2 gates everything a real PCSX2 needs on either platform; the
+	// Flatpak-only launcher, portal and process-query steps keep profile.Flatpak.
+	biosCompanions, pineSlot, nativePCSX2 := profile.nativePCSX2()
 	if native := profile.Flatpak; native != nil {
 		project, err := filepath.EvalSymlinks(native.ProjectRoot)
 		if err != nil || project != native.ProjectRoot {
@@ -543,9 +557,11 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if native := profile.Flatpak; native != nil {
 		sourceInputs["launcher"] = native.Launcher
 		roleOrder = append(roleOrder, "launcher")
+	}
+	if nativePCSX2 {
 		companions := []string{}
 		mainStem := strings.TrimSuffix(filepath.Base(profile.Inputs["bios"].Path), filepath.Ext(profile.Inputs["bios"].Path))
-		for name, input := range native.BIOSCompanions {
+		for name, input := range biosCompanions {
 			if filepath.Base(name) != name || !strings.EqualFold(strings.TrimSuffix(name, filepath.Ext(name)), mainStem) || input.Path != filepath.Join(filepath.Dir(profile.Inputs["bios"].Path), name) || input.Path == profile.Inputs["bios"].Path {
 				return report, fmt.Errorf("BIOS companion is outside the pinned source stem")
 			}
@@ -555,12 +571,12 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 		sort.Strings(companions)
 		roleOrder = append(roleOrder, companions...)
-		if native.ISOAlias != "" {
-			input := profile.Inputs["iso"]
-			input.Path = native.ISOAlias
-			sourceInputs["portal-iso"] = input
-			roleOrder = append(roleOrder, "portal-iso")
-		}
+	}
+	if native := profile.Flatpak; native != nil && native.ISOAlias != "" {
+		input := profile.Inputs["iso"]
+		input.Path = native.ISOAlias
+		sourceInputs["portal-iso"] = input
+		roleOrder = append(roleOrder, "portal-iso")
 	}
 	var scenarioGlyphs json.RawMessage
 	var storageGlyphs json.RawMessage
@@ -1033,6 +1049,8 @@ requests:
 		frameEpochReady := false
 		if profile.Flatpak != nil {
 			step.Launcher = processes.Launcher
+		}
+		if nativePCSX2 {
 			step.Startup = processes.Startup
 		}
 		// Current source bytes and role identities precede effects, not supplied claims.
@@ -3590,7 +3608,7 @@ requests:
 					step.Reason = err.Error()
 					break actions
 				}
-				if profile.Flatpak != nil && (int64(len(settings)) != profile.Inputs["settings"].Size || fmt.Sprintf("%x", sha256.Sum256(settings)) != profile.Inputs["settings"].SHA256) {
+				if nativePCSX2 && (int64(len(settings)) != profile.Inputs["settings"].Size || fmt.Sprintf("%x", sha256.Sum256(settings)) != profile.Inputs["settings"].SHA256) {
 					step.Reason = "source settings changed before private preparation"
 					break actions
 				}
@@ -3633,11 +3651,11 @@ requests:
 						required[fmt.Sprintf("Pad%d.Type", port)] = "NotConnected"
 					}
 				}
-				if profile.Flatpak != nil {
+				if nativePCSX2 {
 					required["EmuCore.EnablePINE"] = "true"
 					required["EmuCore.PINESlot"] = probePINEDefaultSlot
-					if profile.Flatpak.PINESlot != 0 {
-						required["EmuCore.PINESlot"] = strconv.Itoa(profile.Flatpak.PINESlot)
+					if pineSlot != 0 {
+						required["EmuCore.PINESlot"] = strconv.Itoa(pineSlot)
 					}
 					required["UI.StartFullscreen"] = "false"
 					required["UI.SetupWizardIncomplete"] = "false"
@@ -3647,12 +3665,22 @@ requests:
 						}
 					}
 				}
-				values, uiInsertAt, uiLineEnding, err := parseProbeSettings(settings, padBackend, profile.Flatpak != nil)
+				// Native Windows pins: STOP closes the main window, so no confirm or
+				// save-state on shutdown; no update check, pause on focus loss or
+				// separate render window; only SDL reads the virtual pad; the Vulkan
+				// renderer (14) keeps the Linux cache file list. Key names and
+				// background input are confirmed in the Windows rehearsal.
+				if profile.Windows != nil {
+					for key, value := range map[string]string{"UI.ConfirmShutdown": "false", "EmuCore.SaveStateOnShutdown": "false", "AutoUpdater.CheckAtStartup": "false", "UI.PauseOnFocusLoss": "false", "UI.RenderToSeparateWindow": "false", "UI.HideMainWindowWhenRunning": "false", "InputSources.XInput": "false", "InputSources.DInput": "false", "EmuCore/GS.Renderer": "14"} {
+						required[key] = value
+					}
+				}
+				values, uiInsertAt, uiLineEnding, err := parseProbeSettings(settings, padBackend, nativePCSX2)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
 				}
-				if profile.Flatpak != nil {
+				if nativePCSX2 {
 					version, present := values["UI.SettingsVersion"]
 					if present && version != "1" {
 						step.Reason = "private settings version is unsupported"
@@ -3688,7 +3716,7 @@ requests:
 						break actions
 					}
 				}
-				if profile.Flatpak != nil {
+				if nativePCSX2 {
 					entries, err := os.ReadDir(filepath.Dir(profile.Inputs["bios"].Path))
 					if err != nil {
 						step.Reason = "source BIOS companions unavailable"
@@ -3697,7 +3725,7 @@ requests:
 					stem := strings.TrimSuffix(filepath.Base(profile.Inputs["bios"].Path), filepath.Ext(profile.Inputs["bios"].Path))
 					for _, entry := range entries {
 						if entry.Name() != filepath.Base(profile.Inputs["bios"].Path) && strings.EqualFold(strings.TrimSuffix(entry.Name(), filepath.Ext(entry.Name())), stem) {
-							if _, pinned := profile.Flatpak.BIOSCompanions[entry.Name()]; !pinned {
+							if _, pinned := biosCompanions[entry.Name()]; !pinned {
 								step.Reason = "source BIOS companion is not pinned: " + entry.Name()
 								break actions
 							}
@@ -3718,10 +3746,13 @@ requests:
 						step.Reason = err.Error()
 						break actions
 					}
-					if name == "cache" && profile.Flatpak != nil && artifactBudget != nil {
+					if name == "cache" && nativePCSX2 && artifactBudget != nil {
 						path := filepath.Join(dataRoot, name)
 						pin, err := os.Lstat(path)
-						if err != nil || !pin.IsDir() || pin.Mode().Perm() != 0700 {
+						if err == nil {
+							_, _, pin, err = probeFileAuthority(path, pin, probePrivateDirectory)
+						}
+						if err != nil || !pin.IsDir() {
 							step.Reason = "private cache parent is unavailable"
 							break actions
 						}
@@ -3745,7 +3776,7 @@ requests:
 					}
 					var source io.Reader
 					var sourceFile *os.File
-					if copyRole == "settings" && profile.Flatpak != nil {
+					if copyRole == "settings" && nativePCSX2 {
 						source = bytes.NewReader(settings)
 						input.Size, input.SHA256 = int64(len(settings)), fmt.Sprintf("%x", sha256.Sum256(settings))
 					} else {
@@ -3764,7 +3795,7 @@ requests:
 						step.Reason = err.Error()
 						break actions
 					}
-					if copyRole == "settings" && profile.Flatpak != nil {
+					if copyRole == "settings" && nativePCSX2 {
 						step.Evidence = &RegistryInput{Path: target, Size: input.Size, SHA256: input.SHA256}
 						if artifactBudget != nil {
 							artifactBudget.NativeSettings = &ProbeNativeSettings{Prepared: artifactBudget.claims["artifact:"+target], Parent: artifactBudget.Roots[filepath.Dir(target)], Values: values, Backend: padBackend}
@@ -3878,7 +3909,7 @@ requests:
 					}
 					nativePaths := []string{filepath.Join(profile.Root, "peer.sock"), filepath.Join(profile.Root, fmt.Sprintf("child-epoch-%d.log", epoch)), filepath.Join(profileDir, "emulog.txt")}
 					playtime := filepath.Join(dataRoot, "inis", probePlaytimeFile)
-					if profile.Flatpak != nil {
+					if nativePCSX2 {
 						for _, name := range probeVulkanCacheFiles {
 							nativePaths = append(nativePaths, filepath.Join(dataRoot, "cache", name))
 						}
@@ -3901,22 +3932,26 @@ requests:
 				}
 				args := slices.Clone(launchArgs)
 				program := launchProgram.Path
-				if native := profile.Flatpak; native != nil {
+				// Every native epoch refuses a running owner and rotates the prior log;
+				// the Flatpak also asks its launcher that the app is not running.
+				if nativePCSX2 {
 					before, uncertain, err := selectProbeProcesses(ProbeMemoryRuntime{}, nil, profile.Program.SHA256, nil, 0)
 					if err != nil || len(before) != 0 || len(uncertain) != 0 {
 						step.Reason = "source native owner already exists or is uncertain"
 						break actions
 					}
-					queryContext, queryCancel := context.WithDeadline(ctx, workTiming.bound(time.Now().Add(10*time.Second)))
-					query := exec.CommandContext(queryContext, native.Launcher.Path, append(slices.Clone(native.LauncherArgs), "ps", "--columns=application")...)
-					var listing bytes.Buffer
-					query.Stdout = &listing
-					query.Stderr = io.Discard
-					queryErr := query.Run()
-					queryCancel()
-					if queryErr != nil || slices.Contains(strings.Fields(listing.String()), probeFlatpakAppID) {
-						step.Reason = "source Flatpak app is already present or unavailable"
-						break actions
+					if native := profile.Flatpak; native != nil {
+						queryContext, queryCancel := context.WithDeadline(ctx, workTiming.bound(time.Now().Add(10*time.Second)))
+						query := exec.CommandContext(queryContext, native.Launcher.Path, append(slices.Clone(native.LauncherArgs), "ps", "--columns=application")...)
+						var listing bytes.Buffer
+						query.Stdout = &listing
+						query.Stderr = io.Discard
+						queryErr := query.Run()
+						queryCancel()
+						if queryErr != nil || slices.Contains(strings.Fields(listing.String()), probeFlatpakAppID) {
+							step.Reason = "source Flatpak app is already present or unavailable"
+							break actions
+						}
 					}
 					logPath := filepath.Join(profileDir, "emulog.txt")
 					if _, err := os.Lstat(logPath); err == nil {
@@ -4038,7 +4073,7 @@ requests:
 					}
 					processes.Command.Env = append(processes.Command.Env, "DOKAPON_PROBE_SESSION_ROOT="+profile.Root, "DISPLAY="+profile.PrivateX11.Display, "XAUTHORITY="+profile.PrivateX11.Authority.Path, "QT_QPA_PLATFORM=xcb")
 				}
-				if profile.Flatpak != nil && artifactBudget != nil && artifactBudget.NativeSettings != nil && !artifactBudget.NativeSettings.Armed {
+				if nativePCSX2 && artifactBudget != nil && artifactBudget.NativeSettings != nil && !artifactBudget.NativeSettings.Armed {
 					settings := artifactBudget.NativeSettings
 					claim := settings.Prepared
 					claim.MaxFinalBytes = 1 << 20
@@ -4067,7 +4102,7 @@ requests:
 					break actions
 				}
 				_ = log.Close()
-				if profile.Flatpak != nil && artifactBudget != nil && artifactBudget.NativeSettings != nil {
+				if nativePCSX2 && artifactBudget != nil && artifactBudget.NativeSettings != nil {
 					artifactBudget.NativeSettings.Armed = true
 				}
 				processes.Launched = true
@@ -4088,7 +4123,7 @@ requests:
 							processes.Launcher = &launcher
 						}
 						if processes.Launcher != nil {
-							processes.Candidates, processes.Unqualified, err = selectProbeProcesses(ProbeMemoryRuntime{PINESlot: profile.Flatpak.PINESlot}, nil, profile.Program.SHA256, nativeArgs, processes.Launcher.Starttime)
+							processes.Candidates, processes.Unqualified, err = selectProbeProcesses(ProbeMemoryRuntime{PINESlot: pineSlot}, nil, profile.Program.SHA256, nativeArgs, processes.Launcher.Starttime)
 							if err == nil && len(processes.Candidates) == 1 && len(processes.Unqualified) == 0 {
 								observed = processes.Candidates[0]
 								processes.Candidates = nil
@@ -4181,7 +4216,7 @@ requests:
 						step.Reason = err.Error()
 						break actions
 					}
-					if profile.Flatpak != nil && processes.Startup == nil {
+					if nativePCSX2 && processes.Startup == nil {
 						logPath := filepath.Join(profileDir, "emulog.txt")
 						info, statErr := os.Lstat(logPath)
 						if os.IsNotExist(statErr) {
@@ -5546,7 +5581,7 @@ func defaultProbeLifecycleDeadlines(profile *ProbeLifecycleProfile) error {
 		profile.QuietMS = 15000
 	}
 	readyLimit := 10000
-	if profile.Flatpak != nil {
+	if _, _, native := profile.nativePCSX2(); native {
 		readyLimit = 60000
 	}
 	if profile.ReadyTimeoutMS < 1 || profile.ReadyTimeoutMS > readyLimit || profile.StopTimeoutMS < 1 || profile.StopTimeoutMS > 10000 || profile.QuietMS < 1 || profile.QuietMS > 15000 {

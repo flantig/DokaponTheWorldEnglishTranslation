@@ -74,7 +74,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 		if observed, err := observeProbeProcess(runtime, pid, nil, ""); err == nil || err.Error() != "Windows process image build differs" || !reflect.DeepEqual(observed, ProbeProcessRecord{}) {
 			t.Fatal("unverified executable returned an observation", observed, err)
 		}
-		stale := ProbeProcessRecord{PID: pid, Windows: &ProbeWindowsProcess{CreationFILETIME: ^uint64(0), Assurance: probeWindowsProcessAssurance}}
+		stale := ProbeProcessRecord{PID: pid, Starttime: ^uint64(0), Windows: &ProbeWindowsProcess{CreationFILETIME: ^uint64(0), Assurance: probeWindowsProcessAssurance}}
 		if observed, err := observeProbeProcess(runtime, pid, &stale, build); err == nil || err.Error() != "Windows process creation identity changed" || !reflect.DeepEqual(observed, ProbeProcessRecord{}) {
 			t.Fatal("different creation FILETIME returned an observation", observed, err)
 		}
@@ -87,7 +87,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 			}
 			t.Skipf("host kernel cannot qualify the required command line: %v", err)
 		}
-		if err != nil || owned.Windows == nil || owned.Windows.CreationFILETIME == 0 || owned.Windows.Image.SHA256 != build || owned.Starttime != 0 || owned.State != "RUNNING" {
+		if err != nil || owned.Windows == nil || owned.Windows.CreationFILETIME == 0 || owned.Windows.Image.SHA256 != build || owned.Starttime != owned.Windows.CreationFILETIME || owned.State != "RUNNING" {
 			t.Fatalf("launched child observation: %+v, %v", owned, err)
 		}
 		fresh, err := observeProbeProcess(ProbeMemoryRuntime{}, pid, &owned, build)
@@ -109,7 +109,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 			t.Fatal("child creation FILETIME", err, queryErr)
 		}
 		birth := uint64(creation.HighDateTime)<<32 | uint64(creation.LowDateTime)
-		expected := ProbeProcessRecord{PID: pid, Windows: &ProbeWindowsProcess{CreationFILETIME: birth, Assurance: probeWindowsProcessAssurance}}
+		expected := ProbeProcessRecord{PID: pid, Starttime: birth, Windows: &ProbeWindowsProcess{CreationFILETIME: birth, Assurance: probeWindowsProcessAssurance}}
 		deadline := time.Now().Add(3 * time.Second)
 		if exited, _, _, err := stopProbeProcess(ProbeMemoryRuntime{}, expected, build, syscall.SIGTERM, deadline, nil); err == nil || exited {
 			t.Fatal("stop accepted a missing launched process handle")
@@ -128,7 +128,7 @@ func TestWindowsProcessObservation(t *testing.T) {
 		}
 		wrongBirth := *expected.Windows
 		wrongBirth.CreationFILETIME++
-		stale := ProbeProcessRecord{PID: pid, Windows: &wrongBirth}
+		stale := ProbeProcessRecord{PID: pid, Starttime: ^uint64(0), Windows: &wrongBirth}
 		if exited, _, _, err := stopProbeProcess(runtime, stale, build, syscall.SIGTERM, deadline, nil); err == nil || exited {
 			t.Fatal("signaled child with different creation time qualified exit")
 		}

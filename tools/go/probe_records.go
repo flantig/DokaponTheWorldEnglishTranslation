@@ -117,6 +117,13 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 				return report, fmt.Errorf("Go Flatpak PINE slot/namespace facts differ")
 			}
 
+		} else if profile.Windows != nil {
+			// A Windows owner is a direct child with its startup receipt, the
+			// stock PINE port and its persisted creation identity; an owner
+			// already EXITED is not admitted.
+			if step.Launcher != nil || step.Startup == nil || step.Startup.Path != filepath.Join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", step.Epoch)) || step.Startup.Size < 1 || len(step.Startup.SHA256) != 64 || owned.PINESlot != 0 || owned.PINESocket != "" || owned.EnvironmentSHA256 != "" || owned.Windows == nil || owned.Starttime != owned.Windows.CreationFILETIME || owned.State == "EXITED" || bundle.AfterProcess.State == "EXITED" {
+				return report, fmt.Errorf("Go Windows native/startup facts differ")
+			}
 		} else if owned.PINESlot != 0 || owned.PINESocket != "" || owned.EnvironmentSHA256 != "" || step.Launcher != nil || step.Startup != nil {
 			return report, fmt.Errorf("direct child facts contain a different launcher contract")
 		}

@@ -184,7 +184,7 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 			if receiptErr != nil || !bytes.Equal(receipt, plan.Admission) {
 				return ProbeMemoryReport{}, fmt.Errorf("probe runtime admitted session evidence changed")
 			}
-			if runtime.Provenance == "owned_go" && records.GoOwner.Profile.Flatpak != nil {
+			if runtime.Provenance == "owned_go" && (records.GoOwner.Profile.Flatpak != nil || records.GoOwner.Profile.Windows != nil) {
 				input := records.GoOwner.Step.Startup
 				info, err := os.Lstat(input.Path)
 				data, readErr := readInput(input.Path, 4<<20)

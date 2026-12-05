@@ -76,6 +76,11 @@
   ],
   "plan_cases": [
     {
+      "name": "windows and flatpak blocks together",
+      "fault": "windows-and-flatpak",
+      "error": true
+    },
+    {
       "name": "valid",
       "fault": "",
       "error": false

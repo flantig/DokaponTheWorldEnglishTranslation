@@ -22,10 +22,12 @@ const probeWindowsProcessAssurance = "windows-owned-handle-creation-image"
 
 // observeProbeProcess requires the launched handle for bootstrap. Later checks
 // validate the expected lifetime on the supplied handle or one reopened by PID.
-// A matching EXITED record with os.ErrProcessDone proves exit. A handle error
+// Starttime is the creation FILETIME, both in the record returned and in the
+// expected record checked. A matching EXITED record with os.ErrProcessDone
+// proves exit. A handle error
 // can wrap the same sentinel and return an empty record.
 func observeProbeProcess(runtime ProbeMemoryRuntime, pid int, expected *ProbeProcessRecord, build string) (observed ProbeProcessRecord, result error) {
-	if pid < 1 || strings.HasPrefix(runtime.Provenance, "synthetic_") || expected != nil && (expected.PID != pid || expected.Starttime != 0 || expected.Windows == nil || expected.Windows.CreationFILETIME == 0 || expected.Windows.Assurance != probeWindowsProcessAssurance) {
+	if pid < 1 || strings.HasPrefix(runtime.Provenance, "synthetic_") || expected != nil && (expected.PID != pid || expected.Windows == nil || expected.Windows.CreationFILETIME == 0 || expected.Starttime != expected.Windows.CreationFILETIME || expected.Windows.Assurance != probeWindowsProcessAssurance) {
 		return observed, fmt.Errorf("Windows process requires its native owned identity")
 	}
 	process := runtime.Process
@@ -60,7 +62,7 @@ func observeProbeProcess(runtime ProbeMemoryRuntime, pid int, expected *ProbePro
 			result = fmt.Errorf("Windows process creation identity changed")
 			return
 		}
-		observed = ProbeProcessRecord{PID: pid, State: "RUNNING", Windows: &ProbeWindowsProcess{CreationFILETIME: created, PINEPort: probePINEPort, Assurance: probeWindowsProcessAssurance}}
+		observed = ProbeProcessRecord{PID: pid, Starttime: created, State: "RUNNING", Windows: &ProbeWindowsProcess{CreationFILETIME: created, PINEPort: probePINEPort, Assurance: probeWindowsProcessAssurance}}
 		status, err := windows.WaitForSingleObject(handle, 0)
 		if err != nil {
 			result = fmt.Errorf("Windows process state unavailable: %w", err)

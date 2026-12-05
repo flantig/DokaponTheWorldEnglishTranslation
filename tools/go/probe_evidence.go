@@ -843,7 +843,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			return report, fmt.Errorf("capture legacy trigger transport or source differs")
 		}
 		if checkpointOnly && precedingCapture != nil {
-			if receipt.Epoch < precedingCapture.Epoch || receipt.Epoch > precedingCapture.Epoch+1 || receipt.Epoch == precedingCapture.Epoch && (receipt.PID != precedingCapture.PID || receipt.Starttime != precedingCapture.Starttime) || receipt.Epoch == precedingCapture.Epoch+1 && receipt.PID == precedingCapture.PID {
+			if receipt.Epoch < precedingCapture.Epoch || receipt.Epoch > precedingCapture.Epoch+1 || receipt.Epoch == precedingCapture.Epoch && (receipt.PID != precedingCapture.PID || receipt.Starttime != precedingCapture.Starttime) || receipt.Epoch == precedingCapture.Epoch+1 && receipt.PID == precedingCapture.PID && receipt.Starttime == precedingCapture.Starttime {
 				return report, fmt.Errorf("checkpoint capture epoch/process transition differs")
 			}
 			if receipt.Epoch == precedingCapture.Epoch+1 && transitionOperation != "cold-load" {
@@ -1179,7 +1179,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			for _, present := range required {
 				complete = complete && present
 			}
-			if warm != nil && cold != nil && (cold.Epoch != warm.Epoch+1 || cold.PID == warm.PID || cold.BuildSHA256 != warm.BuildSHA256) {
+			if warm != nil && cold != nil && (cold.Epoch != warm.Epoch+1 || cold.PID == warm.PID && cold.Starttime == warm.Starttime || cold.BuildSHA256 != warm.BuildSHA256) {
 				return report, fmt.Errorf("checkpoint cold capture does not follow verified warm owner")
 			}
 			if !complete {

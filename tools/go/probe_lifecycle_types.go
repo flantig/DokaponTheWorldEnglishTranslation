@@ -99,6 +99,20 @@ type ProbeWindowsLaunch struct {
 	BIOSCompanions map[string]RegistryInput `json:"bios_companions,omitempty"`
 }
 
+// nativePCSX2 reports whether the profile runs a real PCSX2 (the Linux
+// Flatpak or the native Windows program) and returns the facts both forms
+// share: the pinned BIOS companions and the PINE slot (0, the stock slot, on
+// Windows). A profile with neither runs the test fixture as a direct child.
+func (profile ProbeLifecycleProfile) nativePCSX2() (companions map[string]RegistryInput, pineSlot int, ok bool) {
+	switch {
+	case profile.Flatpak != nil:
+		return profile.Flatpak.BIOSCompanions, profile.Flatpak.PINESlot, true
+	case profile.Windows != nil:
+		return profile.Windows.BIOSCompanions, 0, true
+	}
+	return nil, 0, false
+}
+
 // ProbeFaultRequest asks for one abnormal exit of the owned emulator in a
 // running lifecycle session. Profile pins the exact profile the controller runs,
 // and Epoch names the startup receipt whose native process is the only target.

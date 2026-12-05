@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1618,6 +1619,8 @@ func TestProbeRecords(t *testing.T) {
 			profile.ProgramArgs = []string{"-datapath=/foreign"}
 		case "launcher-hash":
 			profile.Flatpak.Launcher.SHA256 = ""
+		case "windows-and-flatpak":
+			profile.Windows = &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}
 		}
 		before, _ := json.Marshal(profile)
 		launchProgram, args, nativeArgs, err := planProbeLaunch(profile)
@@ -1628,6 +1631,17 @@ func TestProbeRecords(t *testing.T) {
 		if !row.Error && (launchProgram != profile.Flatpak.Launcher || !slices.Equal(args, flatpakFixture.LaunchArgs) || !slices.Equal(nativeArgs, flatpakFixture.NativeArgs)) {
 			t.Fatalf("%s literal launch/native argv differs", row.Name)
 		}
+	}
+	// The windows block runs the program directly and only in the Windows
+	// binary; its main-window class must be a Qt window class.
+	windowsProfile := flatpakFixture.Profile
+	windowsProfile.Flatpak, windowsProfile.Windows = nil, &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}
+	if launchProgram, args, _, err := planProbeLaunch(windowsProfile); (err == nil) != (runtime.GOOS == "windows") || err == nil && (launchProgram != windowsProfile.Program || args[len(args)-1] != windowsProfile.Inputs["iso"].Path) {
+		t.Fatal("windows launch plan", err)
+	}
+	windowsProfile.Windows = &ProbeWindowsLaunch{WindowClass: "Notepad"}
+	if _, _, _, err := planProbeLaunch(windowsProfile); err == nil {
+		t.Fatal("windows launch plan accepted a non-Qt main-window class")
 	}
 	privateBytes, _ := json.Marshal(flatpakFixture.Profile)
 	var privateProfile ProbeLifecycleProfile
