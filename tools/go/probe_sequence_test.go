@@ -888,6 +888,31 @@ func TestProbeCampaignChecks(t *testing.T) {
 		t.Fatalf("a skip past a passing dependency admitted: %v", reasons)
 	}
 
+	// The Windows smoke must pin the very preflight file its rig pinned.
+	rigSpec := ProbeSegmentSpec{ID: "W-0", Kind: "rig"}
+	w1Spec := ProbeSegmentSpec{ID: "W-1", Kind: "smoke", DependsOn: []string{rigSpec.ID}}
+	w1Tag := ProbeSegmentTag{ID: w1Spec.ID, Kind: w1Spec.Kind, Platform: "windows"}
+	rigPin := RegistryInput{Path: `C:\campaign\W-0\W-0.preflight.json`, Size: 64, SHA256: strings.Repeat("a", 64)}
+	rigPassed := map[string]ProbeSegmentOutcome{rigSpec.ID: {Status: "PASS"}}
+	for _, row := range []struct {
+		name       string
+		rig, smoke *RegistryInput
+		mismatch   bool
+	}{
+		{"the rig's own pin", &rigPin, &rigPin, false},
+		{"another preflight file", &rigPin, &RegistryInput{Path: rigPin.Path, Size: 64, SHA256: strings.Repeat("c", 64)}, true},
+		{"a rig that pinned no preflight", nil, &rigPin, true},
+	} {
+		entries := map[string]ProbeCampaignIndexEntry{
+			rigSpec.ID: {Segment: ProbeSegmentTag{ID: rigSpec.ID, Kind: "rig", Platform: "windows"}, Preflight: row.rig},
+			w1Spec.ID:  {Segment: w1Tag, Preflight: row.smoke},
+		}
+		reasons := bindProbeSegmentRun(spec, w1Spec, w1Tag, ProbeSegmentRun{}, entries, nil, rigPassed)
+		if slices.Contains(reasons, "the smoke's preflight is not the pinned preflight of its rig") != row.mismatch {
+			t.Fatalf("smoke preflight pin, %s: %v", row.name, reasons)
+		}
+	}
+
 	// Required evidence: counts, recipes, cohorts and the soak's run cap.
 	credit := func(kind string, change func(*ProbeLifecycleProfile, *ProbeLifecycleReport)) probeCreditedSegment {
 		profile, report := ProbeLifecycleProfile{}, ProbeLifecycleReport{}

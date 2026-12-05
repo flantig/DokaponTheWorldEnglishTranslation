@@ -436,7 +436,9 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 			return run, fmt.Errorf("campaign index output %s: %w", output.input.Path, err)
 		}
 	}
-	// The Windows rig's go test -json streams are judged as they are.
+	// The Windows rig runs the pinned test binary itself; its framed
+	// test2json output, pinned as <id>.native-tests.txt and
+	// <id>.scale-test.txt, is judged as it is.
 	for _, output := range []struct {
 		input  *RegistryInput
 		stream *[]byte
@@ -544,7 +546,8 @@ var probeSegmentJournaled = map[string]bool{"bundle-s0": true, "story": true, "s
 // image (the hook image for diagnostic-03); a story carrying from a story
 // must start from that story's recorded carry, equal to its stop card; and a
 // skipped segment must name a dependency that did not pass, while a segment
-// that ran needs every dependency to have passed.
+// that ran needs every dependency to have passed. A smoke that pins a
+// preflight (the Windows W-1) must pin the same file as the rig it depends on.
 func bindProbeSegmentRun(spec ProbeSequenceSpec, segment ProbeSegmentSpec, tag ProbeSegmentTag, run ProbeSegmentRun, entries map[string]ProbeCampaignIndexEntry, loaded map[string]ProbeSegmentRun, judged map[string]ProbeSegmentOutcome) []string {
 	reasons := []string{}
 	if run.Blocked != "" {
@@ -556,6 +559,18 @@ func bindProbeSegmentRun(spec ProbeSequenceSpec, segment ProbeSegmentSpec, tag P
 	for _, dependency := range segment.DependsOn {
 		if judged[dependency].Status != "PASS" {
 			reasons = append(reasons, "ran although dependency "+dependency+" did not pass")
+		}
+	}
+	// The scheduler hands the rig's own preflight pin to its smoke, so any
+	// other file is a preflight the rig did not run.
+	if own := entries[segment.ID].Preflight; segment.Kind == "smoke" && own != nil {
+		matched := false
+		for _, dependency := range segment.DependsOn {
+			rig := entries[dependency]
+			matched = matched || rig.Segment.Kind == "rig" && rig.Preflight != nil && rig.Preflight.SHA256 == own.SHA256 && rig.Preflight.Size == own.Size
+		}
+		if !matched {
+			reasons = append(reasons, "the smoke's preflight is not the pinned preflight of its rig")
 		}
 	}
 	if run.Profile == nil || segment.Profile == nil {
