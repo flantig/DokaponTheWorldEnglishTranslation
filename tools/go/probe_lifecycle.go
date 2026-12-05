@@ -955,7 +955,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	artifactClass := probeArtifactNormal
 	// A continuation rebuilds its recovery state from everything durable on
 	// the root before any request runs (plan 1.3, R2).
-	rebuilt, err := rebuildProbeLifecycleRoot(profile.Root, receiptDir, factsSHA, profile.Windows != nil, profile.Requests)
+	rebuilt, err := rebuildProbeLifecycleRoot(profile, receiptDir, factsSHA)
 	if err != nil {
 		return report, err
 	}
@@ -5635,7 +5635,7 @@ const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|
 
 var (
 	probeLifecycleNonce        = regexp.MustCompile(`^([1-9][0-9]*)-(` + probeLifecycleOperations + `)$`)
-	probeLifecycleEffectRecord = regexp.MustCompile(`^(([1-9][0-9]*)-(` + probeLifecycleOperations + `))-[0-9]{2}-[a-z0-9-]+\.pending\.json$`)
+	probeLifecycleEffectRecord = regexp.MustCompile(`^(([1-9][0-9]*)-(` + probeLifecycleOperations + `))-[0-9]{2}-([a-z0-9-]+?)(-repeat[0-9]+)?\.pending\.json$`)
 )
 
 // probeLifecycleRoot is the recovery state a lifecycle invocation inherits
@@ -5656,19 +5656,27 @@ type probeLifecycleRoot struct {
 // send. A nonce is durable once it has a step completion receipt or a
 // pending effect receipt. In nonce order: a completed stop proves disposal
 // and flushes the last safe card; a completed recover clears the read
-// failure, and the attempt count is the largest any recover recorded; any
-// other durable step, or an unfinished stop or recover, names a process this
-// invocation does not own, so the phase is unknown and only a stop is
-// admitted. An unfinished watch or frame read is the read-only failure a
-// recover may follow; any other unfinished effect (and an unfinished Windows
-// stop, which may have ended the emulator by force) leaves the card
-// ambiguous. Every cleanup-epoch record is read too: a forced end, or one
-// that cannot be read, refuses every launch on this root for good.
+// failure; any other durable step, or an unfinished stop or recover, names
+// a process this invocation does not own, so the phase is unknown and only
+// a stop is admitted. An unfinished watch or frame read is the read-only
+// failure a recover may follow; any other unfinished effect (and an
+// unfinished Windows stop, which may have ended the emulator by force)
+// leaves the card ambiguous.
 //
-// The requests must carry every durable nonce in nonce order. A continuation
-// that leaves one out or reorders them is refused as a whole, because the
-// receipts it skipped would otherwise stop counting.
-func rebuildProbeLifecycleRoot(root, receiptDir, factsSHA string, windows bool, requests []ProbeLifecycleRequest) (probeLifecycleRoot, error) {
+// Receipts can be deleted or forged on the root, so the rebuild trusts
+// none of them by name:
+//   - the attempt count is the largest any completed step carries, so
+//     deleting a spent recover's own receipts does not refund it, and a
+//     startup receipt newer than the rebuilt epoch refuses the continuation;
+//   - each pending receipt must parse as this session's effect for its own
+//     nonce, action and segment, with the hash of the request sent now;
+//   - a forced end in a completed stop or in any cleanup-epoch record (or a
+//     cleanup record that cannot be read) refuses every launch for good.
+//
+// The requests must carry every durable nonce in nonce order. A
+// continuation that leaves one out or reorders them is refused as a whole,
+// because the receipts it skipped would otherwise stop counting.
+func rebuildProbeLifecycleRoot(profile ProbeLifecycleProfile, receiptDir, factsSHA string) (probeLifecycleRoot, error) {
 	state := probeLifecycleRoot{phase: "new"}
 	entries, err := os.ReadDir(receiptDir)
 	if err != nil && !os.IsNotExist(err) {
@@ -5676,6 +5684,7 @@ func rebuildProbeLifecycleRoot(root, receiptDir, factsSHA string, windows bool, 
 	}
 	completed := map[string]bool{}
 	ordinals := map[uint64]string{}
+	pending := map[string][]string{} // nonce -> pending receipt names
 	for _, entry := range entries {
 		nonce, ordinal := "", ""
 		if parts := probeLifecycleNonce.FindStringSubmatch(strings.TrimSuffix(entry.Name(), ".complete.json")); parts != nil && strings.HasSuffix(entry.Name(), ".complete.json") {
@@ -5683,6 +5692,7 @@ func rebuildProbeLifecycleRoot(root, receiptDir, factsSHA string, windows bool, 
 			completed[nonce] = true
 		} else if parts := probeLifecycleEffectRecord.FindStringSubmatch(entry.Name()); parts != nil {
 			nonce, ordinal = parts[1], parts[2]
+			pending[nonce] = append(pending[nonce], entry.Name())
 		} else {
 			continue
 		}
@@ -5694,11 +5704,13 @@ func rebuildProbeLifecycleRoot(root, receiptDir, factsSHA string, windows bool, 
 	}
 	durable := slices.Sorted(maps.Keys(ordinals))
 	sent := []uint64{}
-	for _, request := range requests {
+	requests := map[string]ProbeLifecycleRequest{}
+	for _, request := range profile.Requests {
 		if parts := probeLifecycleNonce.FindStringSubmatch(request.Nonce); parts != nil {
 			number, _ := strconv.ParseUint(parts[1], 10, 64)
 			if ordinals[number] == request.Nonce {
 				sent = append(sent, number)
+				requests[request.Nonce] = request
 			}
 		}
 	}
@@ -5713,13 +5725,23 @@ func rebuildProbeLifecycleRoot(root, receiptDir, factsSHA string, windows bool, 
 	for _, number := range durable {
 		nonce := ordinals[number]
 		operation := strings.TrimPrefix(nonce, strconv.FormatUint(number, 10)+"-")
+		requestBytes, _ := json.Marshal(requests[nonce])
+		requestSHA := fmt.Sprintf("%x", sha256.Sum256(requestBytes))
+		for _, name := range pending[nonce] {
+			parts := probeLifecycleEffectRecord.FindStringSubmatch(name)
+			var effect ProbeLifecycleEffect
+			data, err := readInput(filepath.Join(receiptDir, name), 1<<20)
+			if err != nil || json.Unmarshal(data, &effect) != nil || effect.Phase != "pending" || effect.Nonce != nonce || effect.Action != parts[4] || effect.Session != profile.Session || !reflect.DeepEqual(effect.Segment, profile.Segment) || effect.RequestSHA256 != requestSHA {
+				return state, fmt.Errorf("pending lifecycle receipt %s is not this session's effect for its request", name)
+			}
+		}
 		state.continued, state.lastNonce, state.phase = true, number, "unknown"
 		if !completed[nonce] {
 			switch operation {
 			case "watch", "observe-frame":
 				state.readFailure = true
 			case "stop":
-				state.ambiguousFailure = state.ambiguousFailure || windows
+				state.ambiguousFailure = state.ambiguousFailure || profile.Windows != nil
 			default:
 				state.ambiguousFailure = true
 			}
@@ -5731,15 +5753,25 @@ func rebuildProbeLifecycleRoot(root, receiptDir, factsSHA string, windows bool, 
 			return state, fmt.Errorf("completed lifecycle receipt %s is unreadable or belongs to another profile", nonce)
 		}
 		state.epoch = max(state.epoch, saved.Epoch)
+		state.recoveryAttempts = max(state.recoveryAttempts, saved.RecoveryAttempts)
+		if len(saved.ForcedEndUnknown) != 0 && state.forcedEnd == "" {
+			state.forcedEnd = "an earlier forced end (" + nonce + ") left " + strings.Join(saved.ForcedEndUnknown, ", ") + " unknown; this root never relaunches"
+		}
 		switch operation {
 		case "stop":
 			state.phase, state.lastSafeCardSHA = "stopped", saved.CardAfter
 		case "recover":
 			state.readFailure, state.lastSafeCardSHA = false, saved.CardAfter
-			state.recoveryAttempts = max(state.recoveryAttempts, saved.RecoveryAttempts)
 		}
 	}
-	records, err := filepath.Glob(filepath.Join(root, "cleanup-epoch-*.json"))
+	startups, _ := filepath.Glob(filepath.Join(profile.Root, "startup-epoch-*.json"))
+	for _, path := range startups {
+		var epoch int
+		if _, err := fmt.Sscanf(filepath.Base(path), "startup-epoch-%d.json", &epoch); err != nil || epoch > state.epoch {
+			return state, fmt.Errorf("startup receipt %s is newer than the rebuilt epoch %d", filepath.Base(path), state.epoch)
+		}
+	}
+	records, err := filepath.Glob(filepath.Join(profile.Root, "cleanup-epoch-*.json"))
 	if err != nil {
 		state.forcedEnd = "earlier cleanup records unreadable: " + err.Error()
 	}

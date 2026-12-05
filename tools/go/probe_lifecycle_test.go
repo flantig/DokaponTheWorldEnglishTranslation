@@ -7298,14 +7298,43 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 	// An operation written as a nonce ("6-stop") keeps that nonce, so a row can
 	// leave a durable nonce out. A continuation that leaves one out or
 	// reorders them is refused as a whole (refusal).
+	// The tamper rows delete receipts by ordinal prefix or rewrite one field.
+	removeReceipts := func(t *testing.T, receipts string, prefixes ...string) {
+		for _, prefix := range prefixes {
+			paths, _ := filepath.Glob(filepath.Join(receipts, prefix+"*"))
+			for _, path := range paths {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	}
+	rewriteReceipt := func(t *testing.T, path, key string, value any) {
+		var fields map[string]any
+		data, err := os.ReadFile(path)
+		if err == nil {
+			err = json.Unmarshal(data, &fields)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		fields[key] = value
+		data, _ = json.Marshal(fields)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, row := range []struct {
 		name          string
 		first         []string
-		continuations [][]string // operations, nonce ordinal is position + 1
-		statuses      []string   // of the last continuation
-		reason        string     // of its recover step
-		ambiguous     string     // a pending effect receipt a crash left behind
-		refusal       string     // the error refusing the last continuation
+		continuations [][]string                          // operations, nonce ordinal is position + 1
+		statuses      []string                            // of the last continuation
+		reason        string                              // of its recover step
+		ambiguous     string                              // a pending effect receipt a crash left behind
+		keep          bool                                // keep the receipts already at the ambiguous ordinal
+		forge         string                              // "empty" or "renamed": the ambiguous receipt is forged
+		tamper        func(t *testing.T, receipts string) // before the last continuation
+		refusal       string                              // the error refusing the last continuation
 	}{
 		{name: "continuation recovers after a read-only failure", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED"}},
 		{name: "continuation without a failure is refused", first: []string{"initial", "stop"}, continuations: [][]string{{"initial", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "COMPLETED", "REFUSED", "REFUSED"}, reason: "recovery requires proved disposal after a read-only failure"},
@@ -7321,6 +7350,28 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		// unknown and this invocation owns no process, so the stop and the second
 		// recover both refuse and nothing launches.
 		{name: "a crash during recover launches nothing", first: []string{"initial", "watch", "stop"}, ambiguous: "4-recover-01-launch.pending.json", continuations: [][]string{{"initial", "watch", "stop", "recover", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "UNKNOWN", "REFUSED", "REFUSED", "REFUSED"}, reason: "lifecycle operation not valid in current state"},
+		// Tampering on the root (review R1 to R4): every receipt is checked,
+		// none is trusted by its name.
+		{name: "two durable nonces at one ordinal are refused", first: []string{"initial", "watch", "stop"}, ambiguous: "2-cold-00-terminate.pending.json", keep: true, continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, refusal: "durable lifecycle nonces 2-cold and 2-watch share an ordinal"},
+		{name: "a completion of another profile is refused", first: []string{"initial", "watch", "stop"}, tamper: func(t *testing.T, receipts string) {
+			rewriteReceipt(t, filepath.Join(receipts, "1-initial.complete.json"), "profile_sha256", strings.Repeat("0", 64))
+		}, continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, refusal: "completed lifecycle receipt 1-initial is unreadable or belongs to another profile"},
+		{name: "deleting a spent recover does not refund it", first: []string{"initial", "watch", "stop"}, tamper: func(t *testing.T, receipts string) {
+			removeReceipts(t, receipts, "4-")
+		}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "5-watch", "6-stop", "7-recover", "8-stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "explicit Go recovery budget exhausted"},
+		{name: "deleting everything after a recover leaves a newer startup", first: []string{"initial", "watch", "stop"}, tamper: func(t *testing.T, receipts string) {
+			removeReceipts(t, receipts, "4-", "5-", "6-")
+			// The offline harness writes no native startup receipt; this one stands
+			// in for the one the deleted recover's launch would have left.
+			if err := os.WriteFile(filepath.Join(filepath.Dir(receipts), "startup-epoch-1.json"), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "recover", "stop"}}, refusal: "startup receipt startup-epoch-1.json is newer than the rebuilt epoch 0"},
+		{name: "an empty pending receipt is refused", first: []string{"initial", "watch", "stop"}, ambiguous: "2-watch-00-watch-progress.pending.json", forge: "empty", continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, refusal: "pending lifecycle receipt 2-watch-00-watch-progress.pending.json is not this session's effect for its request"},
+		{name: "a renamed write receipt is refused", first: []string{"initial", "watch", "stop"}, ambiguous: "2-watch-00-watch-progress.pending.json", forge: "renamed", continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, refusal: "pending lifecycle receipt 2-watch-00-watch-progress.pending.json is not this session's effect for its request"},
+		{name: "a forced end in a completed stop refuses recovery", first: []string{"initial", "watch", "stop"}, tamper: func(t *testing.T, receipts string) {
+			rewriteReceipt(t, filepath.Join(receipts, "3-stop.complete.json"), "forced_end_unknown", []string{"PCSX2.ini"})
+		}, continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "an earlier forced end (3-stop) left PCSX2.ini unknown; this root never relaunches"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			candidate := profile
@@ -7350,21 +7401,33 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			receipts := filepath.Join(candidate.Root, "receipts")
 			if row.ambiguous != "" {
-				// The crash replaces whatever the first run left at that ordinal.
-				ordinal, _, _ := strings.Cut(row.ambiguous, "-")
-				stale, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", ordinal+"-*"))
-				for _, path := range stale {
-					if err := os.Remove(path); err != nil {
-						t.Fatal(err)
-					}
+				// The crash replaces whatever the first run left at that ordinal,
+				// with the receipt the controller writes before the effect.
+				parts := probeLifecycleEffectRecord.FindStringSubmatch(row.ambiguous)
+				if !row.keep {
+					removeReceipts(t, receipts, parts[2]+"-")
 				}
-				if err := os.WriteFile(filepath.Join(candidate.Root, "receipts", row.ambiguous), []byte("{}"), 0600); err != nil {
+				request, _ := json.Marshal(ProbeLifecycleRequest{Session: candidate.Session, Operation: parts[3], Phase: "requested", Nonce: parts[1]})
+				effect := ProbeLifecycleEffect{Version: 1, Session: candidate.Session, Segment: candidate.Segment, Nonce: parts[1], RequestSHA256: fmt.Sprintf("%x", sha256.Sum256(request)), Action: parts[4], Phase: "pending"}
+				data, _ := json.Marshal(effect)
+				switch row.forge {
+				case "empty":
+					data = []byte("{}")
+				case "renamed":
+					effect.Action = "terminate"
+					data, _ = json.Marshal(effect)
+				}
+				if err := os.WriteFile(filepath.Join(receipts, row.ambiguous), data, 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
 			var outcome ProbeLifecycleReport
 			for index, operations := range row.continuations {
+				if index == len(row.continuations)-1 && row.tamper != nil {
+					row.tamper(t, receipts)
+				}
 				outcome, err = run(operations)
 				if index == len(row.continuations)-1 && row.refusal != "" {
 					if err == nil || err.Error() != row.refusal || len(outcome.Steps) != 0 {
