@@ -322,7 +322,8 @@ var probeScaleFramesLine = regexp.MustCompile(`frames=([0-9]+) `)
 // residue: the pinned preflight PASSed on Windows with every item of
 // probePreflightWindowsChecks and probePreflightViGEmChecks (the Windows
 // campaign drives the ViGEm pad), each check PASS and each owner_confirm item
-// listed in the reasons for the W-0 record; the native test binary is the
+// named in the owner's pinned owner-confirm.json (UNKNOWN until it is, so W-0
+// cannot pass) and listed in the reasons; the native test binary is the
 // one the segment pins. The scheduler ran that binary itself (-test.v=
 // test2json, observeProbeWindowsRig), and each run must end in PASS, run
 // only its required tests, pass each one with its subtests and skip none.
@@ -345,11 +346,19 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 		}
 		for _, item := range preflight.OwnerConfirm {
 			seen[item.Name] = true
-			if item.Status != "OWNER_CONFIRM" {
+			switch {
+			case item.Status != "OWNER_CONFIRM":
 				verdict.add("FAIL", fmt.Sprintf("owner_confirm item %q is %s", item.Name, item.Status))
-				continue
+			case !slices.Contains(run.OwnerConfirmed, item.Name):
+				verdict.add("UNKNOWN", fmt.Sprintf("owner-confirm.json does not confirm %q", item.Name))
+			default:
+				verdict.add("PASS", "the owner confirms in owner-confirm.json: "+item.Name)
 			}
-			verdict.add("PASS", "the owner confirms in the W-0 record: "+item.Name)
+		}
+		for _, name := range run.OwnerConfirmed {
+			if !slices.ContainsFunc(preflight.OwnerConfirm, func(item ProbePreflightCheck) bool { return item.Name == name }) {
+				verdict.add("FAIL", fmt.Sprintf("owner-confirm.json names %q, which the preflight does not leave to the owner", name))
+			}
 		}
 		for _, name := range slices.Concat(probePreflightWindowsChecks, probePreflightViGEmChecks) {
 			if !seen[name] {

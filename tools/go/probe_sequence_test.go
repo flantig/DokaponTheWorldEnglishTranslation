@@ -384,7 +384,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}
 		tests += "\x16PASS\n"
 		scale := "\x16=== RUN   TestProbeCampaignScale\n    probe_watch_test.go:824: frames=60000 end=story_target_reached\n\x16--- PASS: TestProbeCampaignScale (900.00s)\n\x16PASS\n"
-		return ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Preflight: &preflight, NativeTests: []byte(tests), ScaleTest: []byte(scale), TestBinarySHA256: binary}
+		return ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Preflight: &preflight, NativeTests: []byte(tests), ScaleTest: []byte(scale), TestBinarySHA256: binary, OwnerConfirmed: []string{"PCSX2 reads the pad in the background"}}
 	}
 	// replace edits one stream in place.
 	replace := func(stream *[]byte, old, new string) {
@@ -402,12 +402,14 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "rig passes above the floor", platform: "linux", run: ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}}, status: "PASS"},
 		{name: "rig below the floor is FAIL", platform: "linux", run: ProbeSegmentRun{FreeBytes: 39 << 30}, status: "FAIL"},
 		{name: "an unobserved rig is UNKNOWN", platform: "linux", run: ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Error: "statfs failed"}, status: "UNKNOWN"},
-		{name: "the Windows rig passes and lists the owner items", platform: "windows", run: windowsRig(), status: "PASS", reason: "the owner confirms in the W-0 record: PCSX2 reads the pad in the background"},
+		{name: "the Windows rig passes and lists the owner items", platform: "windows", run: windowsRig(), status: "PASS", reason: "the owner confirms in owner-confirm.json: PCSX2 reads the pad in the background"},
 		{name: "a Windows rig without a preflight is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.Preflight = nil }, status: "UNKNOWN", reason: "no preflight report"},
 		{name: "a failed preflight check is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			run.Preflight.Status, run.Preflight.Checks[8] = "FAIL", ProbePreflightCheck{Name: "on AC power", Status: "FAIL", Detail: "on battery"}
 		}, status: "FAIL", reason: `preflight check "on AC power" is FAIL: on battery`},
 		{name: "an owner item not left to the owner is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.Preflight.OwnerConfirm[0].Status = "PASS" }, status: "FAIL", reason: `owner_confirm item "PCSX2 reads the pad in the background" is PASS`},
+		{name: "an owner item without owner-confirm.json is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.OwnerConfirmed = nil }, status: "UNKNOWN", reason: `owner-confirm.json does not confirm "PCSX2 reads the pad in the background"`},
+		{name: "an owner confirmation of an item the preflight checks is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.OwnerConfirmed = append(run.OwnerConfirmed, "on AC power") }, status: "FAIL", reason: `owner-confirm.json names "on AC power", which the preflight does not leave to the owner`},
 		{name: "a preflight without the ViGEm checks is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			run.Preflight.Checks = run.Preflight.Checks[:len(run.Preflight.Checks)-2]
 		}, status: "FAIL", reason: "the preflight lacks no real controller and no known consumer"},

@@ -98,6 +98,10 @@ type ProbeSegmentRun struct {
 	HaltBeforeRun bool `json:"halt_before_run,omitempty"`
 	// TestBinarySHA256 is the native test binary hash the Windows rig read.
 	TestBinarySHA256 string `json:"test_binary_sha256,omitempty"`
+	// OwnerConfirmed lists the preflight owner_confirm items the owner named
+	// in owner-confirm.json in the campaign root (the Windows rig pins the
+	// file among its evidence). Nil when the owner wrote no such file.
+	OwnerConfirmed []string `json:"owner_confirmed,omitempty"`
 	// recordedRoot and localRoot rebase recorded paths when the verdict
 	// reads a campaign root copied from where it ran.
 	recordedRoot, localRoot string

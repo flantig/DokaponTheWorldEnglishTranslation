@@ -905,7 +905,8 @@ func assembleProbeBundle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, direc
 
 // observeProbeWindowsRig gathers the Windows rig's (W-0) evidence into the
 // index entry and its run: the preflight of the first later segment's
-// profile (published as <id>.preflight.json), then the runs of the native
+// profile (published as <id>.preflight.json), the owner's owner-confirm.json
+// when the campaign root holds one (pinned in place), then the runs of the native
 // test binary the segment pins. The binary must match its pin and be a PE
 // file; the scheduler runs it itself, from its own folder (the bundle ships
 // the fixtures the tests read in testdata/ beside it), with -test.v=test2json
@@ -937,6 +938,25 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 		return err
 	}
 	entry.Preflight, run.Preflight = &pin, &preflight
+	// The owner's confirmation of the owner_confirm items, when written.
+	confirmPath := filepath.Join(spec.Root, "owner-confirm.json")
+	switch confirmRaw, err := readInput(confirmPath, 1<<20); {
+	case os.IsNotExist(err):
+	case err != nil:
+		return fmt.Errorf("owner-confirm.json: %w", err)
+	default:
+		var confirm struct {
+			Version   int      `json:"version"`
+			Confirmed []string `json:"confirmed"`
+		}
+		decoder := json.NewDecoder(bytes.NewReader(confirmRaw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&confirm); err != nil || confirm.Version != 1 || confirm.Confirmed == nil {
+			return fmt.Errorf("owner-confirm.json must be {\"version\": 1, \"confirmed\": [item names]}")
+		}
+		entry.Evidence = append(entry.Evidence, RegistryInput{Path: confirmPath, Size: int64(len(confirmRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(confirmRaw))})
+		run.OwnerConfirmed = confirm.Confirmed
+	}
 	binary := *segment.TestBinary
 	info, err := os.Stat(binary.Path)
 	if err == nil {
