@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -35,19 +36,6 @@ func serveProbePad(ctx context.Context, spec ProbePadSpec, ready chan<- error, d
 		return
 	}
 	reportProbePadRefusal(spec, errors.New(probePadUnavailable), ready, done, removed)
-}
-
-// reportProbePadRefusal reports a pad that never started: no claim, no
-// removal, the same error for startup and completion.
-func reportProbePadRefusal(spec ProbePadSpec, err error, ready chan<- error, done chan<- error, removed *ProbeArtifactClaim) {
-	if removed != nil {
-		*removed = ProbeArtifactClaim{}
-	}
-	if spec.Published != nil {
-		*spec.Published = ProbeArtifactClaim{}
-	}
-	ready <- err
-	done <- err
 }
 
 // probeLocalPads is the Windows pad transport: one registered service per
@@ -146,13 +134,18 @@ type probeViGEm struct {
 }
 
 var (
-	probeXInput = windows.NewLazySystemDLL("xinput1_4.dll")
-	probeWinMM  = windows.NewLazySystemDLL("winmm.dll")
+	probeXInputGetState = windows.NewLazySystemDLL("xinput1_4.dll").NewProc("XInputGetState")
+	probeJoyGetNumDevs  = windows.NewLazySystemDLL("winmm.dll").NewProc("joyGetNumDevs")
+	probeJoyGetPosEx    = windows.NewLazySystemDLL("winmm.dll").NewProc("joyGetPosEx")
 )
 
 // openProbeViGEm hash-checks and loads the pinned client DLL. Dependencies
 // load only from the DLL's own folder and System32.
 func openProbeViGEm(input RegistryInput) (*probeViGEm, error) {
+	// The XUSB_REPORT-by-pointer call form is the x64 ABI; nothing else is qualified.
+	if runtime.GOARCH != "amd64" {
+		return nil, fmt.Errorf("the ViGEm client is qualified only on Windows amd64")
+	}
 	if !filepath.IsAbs(input.Path) || input.Size < 1 || len(input.SHA256) != 64 {
 		return nil, fmt.Errorf("ViGEm client DLL pin is invalid")
 	}
@@ -236,7 +229,7 @@ func (v *probeViGEm) controllers() ([]int, int, error) {
 	var xinput []int
 	for index := range 4 {
 		var state [16]byte // XINPUT_STATE
-		switch code, _, _ := probeXInput.NewProc("XInputGetState").Call(uintptr(index), uintptr(unsafe.Pointer(&state))); code {
+		switch code, _, _ := probeXInputGetState.Call(uintptr(index), uintptr(unsafe.Pointer(&state))); code {
 		case 0:
 			xinput = append(xinput, index)
 		case uintptr(windows.ERROR_DEVICE_NOT_CONNECTED):
@@ -244,11 +237,11 @@ func (v *probeViGEm) controllers() ([]int, int, error) {
 			return nil, 0, fmt.Errorf("XInputGetState(%d) failed: %d", index, code)
 		}
 	}
-	devices, _, _ := probeWinMM.NewProc("joyGetNumDevs").Call()
+	devices, _, _ := probeJoyGetNumDevs.Call()
 	joysticks := 0
 	for id := range devices {
 		info := [13]uint32{52, 0xff} // JOYINFOEX with JOY_RETURNALL
-		if code, _, _ := probeWinMM.NewProc("joyGetPosEx").Call(id, uintptr(unsafe.Pointer(&info))); code == 0 {
+		if code, _, _ := probeJoyGetPosEx.Call(id, uintptr(unsafe.Pointer(&info))); code == 0 {
 			joysticks++
 		}
 	}
@@ -291,23 +284,30 @@ func (v *probeViGEm) addX360() (int, error) {
 		v.target = 0
 		return -1, err
 	}
-	var index uint32
-	err := v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(&index)))
+	// Pointers pass through check as uintptr, so they point to the heap and
+	// stay alive until the calls return.
+	index := new(uint32)
+	err := v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(index)))
 	for deadline := time.Now().Add(time.Second); err != nil && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
-		err = v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(&index)))
+		err = v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(index)))
 	}
+	runtime.KeepAlive(index)
 	if err != nil {
 		return -1, errors.Join(err, v.remove())
 	}
-	return int(index), nil
+	return int(*index), nil
 }
 
 func (v *probeViGEm) update(report probeXUSBReport) error {
 	if v.target == 0 {
 		return fmt.Errorf("virtual pad target is not plugged in")
 	}
-	return v.check("vigem_target_x360_update", v.client, v.target, uintptr(unsafe.Pointer(&report)))
+	held := new(probeXUSBReport)
+	*held = report
+	err := v.check("vigem_target_x360_update", v.client, v.target, uintptr(unsafe.Pointer(held)))
+	runtime.KeepAlive(held)
+	return err
 }
 
 func (v *probeViGEm) remove() error {

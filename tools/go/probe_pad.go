@@ -117,3 +117,17 @@ func parseProbePadCommand(command []byte, readErr error, layout ProbePadLayout, 
 	}
 	return parsed, valid
 }
+
+// reportProbePadRefusal reports a pad that never started: no claim, no
+// removal, the same error for startup and completion, so lifecycle cleanup
+// finishes normally.
+func reportProbePadRefusal(spec ProbePadSpec, err error, ready chan<- error, done chan<- error, removed *ProbeArtifactClaim) {
+	if removed != nil {
+		*removed = ProbeArtifactClaim{}
+	}
+	if spec.Published != nil {
+		*spec.Published = ProbeArtifactClaim{}
+	}
+	ready <- err
+	done <- err
+}
