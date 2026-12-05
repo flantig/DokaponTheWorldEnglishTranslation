@@ -187,12 +187,19 @@ func (v *probeViGEm) close() {
 }
 
 // call runs one client export and returns its result register.
+// uintptrescapes keeps any pointer converted to uintptr in the call
+// expression on the heap and alive until the call returns.
+//
+//go:uintptrescapes
 func (v *probeViGEm) call(proc string, args ...uintptr) uintptr {
 	result, _, _ := syscall.SyscallN(v.procs[proc], args...)
 	return result
 }
 
-// check turns a VIGEM_ERROR into an error.
+// check turns a VIGEM_ERROR into an error. Like call, it keeps pointer
+// arguments converted in its call expression alive.
+//
+//go:uintptrescapes
 func (v *probeViGEm) check(proc string, args ...uintptr) error {
 	if code := uint32(v.call(proc, args...)); code != probeViGEmNone {
 		return fmt.Errorf("%s: VIGEM_ERROR 0x%08x", proc, code)
@@ -284,30 +291,23 @@ func (v *probeViGEm) addX360() (int, error) {
 		v.target = 0
 		return -1, err
 	}
-	// Pointers pass through check as uintptr, so they point to the heap and
-	// stay alive until the calls return.
-	index := new(uint32)
-	err := v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(index)))
+	var index uint32
+	err := v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(&index)))
 	for deadline := time.Now().Add(time.Second); err != nil && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)
-		err = v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(index)))
+		err = v.check("vigem_target_x360_get_user_index", v.client, v.target, uintptr(unsafe.Pointer(&index)))
 	}
-	runtime.KeepAlive(index)
 	if err != nil {
 		return -1, errors.Join(err, v.remove())
 	}
-	return int(*index), nil
+	return int(index), nil
 }
 
 func (v *probeViGEm) update(report probeXUSBReport) error {
 	if v.target == 0 {
 		return fmt.Errorf("virtual pad target is not plugged in")
 	}
-	held := new(probeXUSBReport)
-	*held = report
-	err := v.check("vigem_target_x360_update", v.client, v.target, uintptr(unsafe.Pointer(held)))
-	runtime.KeepAlive(held)
-	return err
+	return v.check("vigem_target_x360_update", v.client, v.target, uintptr(unsafe.Pointer(&report)))
 }
 
 func (v *probeViGEm) remove() error {
