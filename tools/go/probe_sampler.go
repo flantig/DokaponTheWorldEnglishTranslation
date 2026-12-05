@@ -167,8 +167,8 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 				}
 				gap = *state.Summary.FinalCaptureGapSeconds
 			}
-			if gap > 120 {
-				failure = fmt.Errorf("frame sampler successful capture gap exceeded120s")
+			if gap > probeCaptureGapSeconds {
+				failure = fmt.Errorf("frame sampler successful capture gap exceeded%ds", probeCaptureGapSeconds)
 				break
 			}
 		}

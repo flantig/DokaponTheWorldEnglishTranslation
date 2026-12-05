@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -21,7 +22,15 @@ const (
 	// RGB channel (0..255) between the same paused screen captured on Linux
 	// and on Windows.
 	probeStillPairMaxDifference = 8.0
+	// probeCaptureGapSeconds is the longest capture time without a usable
+	// frame: the sampler's successful-capture gap, and the longest run of
+	// uniform frames a Windows soak may hold.
+	probeCaptureGapSeconds = 120
 )
+
+// errProbeUniformFrame marks a frame that decodes but shows nothing: its luma
+// standard deviation is at most probeFrameMinLumaDeviation.
+var errProbeUniformFrame = errors.New("frame is uniform")
 
 // checkProbeCriterionFrame decodes one retained frame for the windows.06
 // criterion. It must be a 640x480 JPEG whose luma standard deviation is
@@ -58,7 +67,7 @@ func checkProbeCriterionFrame(raw []byte) (image.Image, float64, error) {
 	mean := sum / pixels
 	deviation := math.Sqrt(max(0, squares/pixels-mean*mean))
 	if deviation <= probeFrameMinLumaDeviation {
-		return nil, deviation, fmt.Errorf("frame is uniform: luma standard deviation %.2f, above %.0f required", deviation, probeFrameMinLumaDeviation)
+		return nil, deviation, fmt.Errorf("%w: luma standard deviation %.2f, above %.0f required", errProbeUniformFrame, deviation, probeFrameMinLumaDeviation)
 	}
 	return frame, deviation, nil
 }

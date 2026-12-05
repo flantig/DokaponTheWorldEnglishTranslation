@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -294,7 +295,7 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 	case "cohort":
 		checkProbeCohort(run, report, &verdict)
 	case "soak":
-		checkProbeSoak(run, report, &verdict)
+		checkProbeSoak(platform, run, report, &verdict)
 	default:
 		verdict.add("UNKNOWN", "no segment check for kind "+spec.Kind)
 	}
@@ -612,10 +613,11 @@ func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegment
 // (1) the run ends on the story target with TARGET or FINALE; (2) the new
 // game reached the board through its boot handoff (control 1 written); (3) every frames.csv row has the fixed form and
 // every full part holds the policy's frames per part; (4) every frame is a
-// 640x480 JPEG; (5) checkProbeSoakPace; (6) the emulator log has no fault
+// 640x480 JPEG, and on Windows no run of uniform frames
+// (checkProbeCriterionFrame) spans more than the capture gap; (5) checkProbeSoakPace; (6) the emulator log has no fault
 // line. The campaign allows no recovery in the soak (coordinator,
 // 2026-12-05).
-func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	root := run.localPath(profile.Root)
 	reached := false
@@ -644,7 +646,8 @@ func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *P
 	}
 	lines := strings.Split(strings.TrimSuffix(string(rows), "\n"), "\n")
 	parts := map[string]int{}
-	afterHandoff := []float64{} // frame times once the COM actor holds control
+	afterHandoff := []float64{}                                                      // frame times once the COM actor holds control
+	uniform, blank, blankSince, longestBlank, lastSeconds := 0, false, 0.0, 0.0, 0.0 // windows.06 uniform frames
 	for _, line := range lines[1:] {
 		if !probeSoakFrameRow.MatchString(line) {
 			verdict.add("FAIL", "a frames.csv row has the wrong form")
@@ -657,16 +660,47 @@ func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *P
 			afterHandoff = append(afterHandoff, seconds)
 		}
 		parts[filepath.Dir(name)]++
-		frame, err := os.Open(filepath.Join(root, filepath.FromSlash(name)))
+		frame, err := readInput(filepath.Join(root, filepath.FromSlash(name)), 16<<20)
 		if err != nil {
 			verdict.add("FAIL", "a listed frame is missing: "+name)
 			return
 		}
-		config, format, err := image.DecodeConfig(frame)
-		_ = frame.Close()
+		if platform == "windows" {
+			// windows.06 judges Windows frames by what they show. A short
+			// uniform run is a normal fade; a blank screen held longer than
+			// the capture gap is the failure. The sampler keeps no unchanged
+			// frame, so a held screen is one uniform frame and a time gap: a
+			// run lasts until the next frame that is not uniform.
+			seconds, _ := strconv.ParseFloat(fields[1], 64)
+			_, _, err := checkProbeCriterionFrame(frame)
+			switch {
+			case errors.Is(err, errProbeUniformFrame):
+				if !blank {
+					blankSince = seconds
+				}
+				uniform, blank = uniform+1, true
+			case err != nil:
+				verdict.add("FAIL", "a frame fails the windows.06 criterion: "+name+": "+err.Error())
+				return
+			case blank:
+				longestBlank, blank = max(longestBlank, seconds-blankSince), false
+			}
+			lastSeconds = seconds
+			continue
+		}
+		config, format, err := image.DecodeConfig(bytes.NewReader(frame))
 		if err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
 			verdict.add("FAIL", "a frame is not a 640x480 JPEG: "+name)
 			return
+		}
+	}
+	if platform == "windows" {
+		if blank {
+			longestBlank = max(longestBlank, lastSeconds-blankSince)
+		}
+		verdict.add("PASS", fmt.Sprintf("windows.06 information: %d uniform frames, longest uniform run %.1f s", uniform, longestBlank))
+		if longestBlank > probeCaptureGapSeconds {
+			verdict.add("FAIL", fmt.Sprintf("uniform frames span %.1f s, more than the %d s capture gap", longestBlank, probeCaptureGapSeconds))
 		}
 	}
 	names := slices.Sorted(maps.Keys(parts))

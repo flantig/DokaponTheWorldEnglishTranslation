@@ -2,17 +2,21 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 // TestProbeCriterionFrame checks the windows.06 frame criterion: a 640x480
 // JPEG with visible content passes, a uniform, wrongly sized or non-JPEG
-// frame fails, and a still pair passes only within the per-channel limit.
+// frame fails, a still pair passes only within the per-channel limit, and a
+// Windows soak fails only on a uniform run longer than the capture gap.
 func TestProbeCriterionFrame(t *testing.T) {
 	scene := func(width, height int, shade func(x, y int) uint8) *image.NRGBA {
 		raster := image.NewNRGBA(image.Rect(0, 0, width, height))
@@ -74,6 +78,51 @@ func TestProbeCriterionFrame(t *testing.T) {
 		difference, err := probeStillPairDifference(linux, windows)
 		if (err == nil) != row.pass {
 			t.Errorf("%s: difference %.2f: %v", row.name, difference, err)
+		}
+	}
+	// A Windows soak: a short uniform run is a fade and passes; a uniform run
+	// held past the capture gap, up to the next usable frame or the end of
+	// the soak, fails. The count and the longest run are always reported.
+	black := encode(scene(640, 480, func(int, int) uint8 { return 0 }), 82)
+	type soakFrame struct {
+		seconds string
+		uniform bool
+	}
+	for _, row := range []struct {
+		name   string
+		frames []soakFrame
+		info   string
+		fail   bool
+	}{
+		{"fade", []soakFrame{{"0.00", false}, {"10.00", true}, {"12.00", true}, {"20.00", false}}, "2 uniform frames, longest uniform run 10.0 s", false},
+		{"held blank screen", []soakFrame{{"0.00", false}, {"10.00", true}, {"200.00", false}}, "1 uniform frames, longest uniform run 190.0 s", true},
+		{"blank to the end", []soakFrame{{"0.00", false}, {"10.00", true}, {"140.50", true}}, "2 uniform frames, longest uniform run 130.5 s", true},
+	} {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "part-001"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		csv := "frame,seconds,mode,control,story\n"
+		for index, frame := range row.frames {
+			name := fmt.Sprintf("part-001/f%04d.jpg", index+1)
+			raw := encode(board, 82)
+			if frame.uniform {
+				raw = black
+			}
+			if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+			csv += name + "," + frame.seconds + ",0x1b0,1,1\n"
+		}
+		if err := os.WriteFile(filepath.Join(root, "frames.csv"), []byte(csv), 0600); err != nil {
+			t.Fatal(err)
+		}
+		profile := ProbeLifecycleProfile{Root: root, Frames: &ProbeFramePolicy{FramesPerPart: 1000, MaxRetainedFrames: 60000}}
+		verdict := ProbeSegmentVerdict{Status: "PASS"}
+		checkProbeSoak("windows", ProbeSegmentRun{Profile: &profile}, ProbeLifecycleReport{}, &verdict)
+		reasons := strings.Join(verdict.Reasons, "; ")
+		if !strings.Contains(reasons, "windows.06 information: "+row.info) || strings.Contains(reasons, "more than the 120 s capture gap") != row.fail || strings.Contains(reasons, "fails the windows.06 criterion") {
+			t.Errorf("%s: %s", row.name, reasons)
 		}
 	}
 }
