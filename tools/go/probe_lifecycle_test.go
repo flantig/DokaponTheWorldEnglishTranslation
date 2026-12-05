@@ -5656,7 +5656,7 @@ func TestProbeLifecycle(t *testing.T) {
 		scenarioProfile.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save")
 		scenarioProfile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "scenario", Phase: "requested", Nonce: "2-scenario"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "3-stop"}}
 		glyphs := map[string]string{}
-		for _, character := range "MoveInfoListHelpOptsSavFile12toanewfcm.px" {
+		for _, character := range "MoveInfoListHelpOptsSavFile12toanewfcm.pxrd?" {
 			glyphs[strconv.Itoa(int(character))] = string(character)
 		}
 		glyphRaw, _ := json.Marshal(glyphs)
