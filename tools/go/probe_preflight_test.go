@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"runtime"
+	"slices"
 	"testing"
 )
 
@@ -31,5 +33,16 @@ func TestProbePreflight(t *testing.T) {
 	}
 	if failed != (report.Status == "FAIL") {
 		t.Fatal("overall status does not follow the checks", report.Status, report.Checks)
+	}
+	// Owner-confirmed items are listed apart and never lower the status.
+	for _, check := range report.Checks {
+		if check.Status == "OWNER_CONFIRM" {
+			t.Fatal("owner item among the checks", check)
+		}
+	}
+	if background := slices.ContainsFunc(report.OwnerConfirm, func(check ProbePreflightCheck) bool {
+		return check.Name == "PCSX2 reads the pad in the background" && check.Status == "OWNER_CONFIRM"
+	}); background != (runtime.GOOS == "windows") {
+		t.Fatal("background pad input owner item", report.OwnerConfirm)
 	}
 }

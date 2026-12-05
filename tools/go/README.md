@@ -2257,10 +2257,12 @@ Behavior details:
   root private, owned and with 40 GiB free, no PCSX2 process or PINE
   endpoint, and on Windows a non-elevated controller, NTFS, outside
   OneDrive, AC power, sleep and hibernate never on AC, no idle lock, Windows
-  Update paused past 30 h, a Defender exclusion for the run root (reading it
-  needs administrator rights, so it may stay UNOBSERVED), WER DontShowUI=1,
-  and for the ViGEm pad no real controller, no known consumer and ViGEmBus
-  1.22.0.
+  Update paused past 30 h, a Defender exclusion for the run root, WER
+  DontShowUI=1, and for the ViGEm pad no real controller, no known consumer
+  and ViGEmBus 1.22.0. What it cannot read and the owner confirms by hand
+  (background pad input, and the Defender exclusion, which needs
+  administrator rights to read) is listed under `owner_confirm` and does not
+  lower the status.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs

@@ -17,14 +17,17 @@ import (
 
 // preflightProbePlatform checks the Windows rig settings a 30 h campaign run
 // depends on. It only reads: registry values, powercfg queries and system
-// facts. A value it cannot read (some need administrator rights) is
-// UNOBSERVED with what the owner should confirm by hand.
+// facts. A value it cannot read is UNOBSERVED; one the owner confirms by
+// hand (OWNER_CONFIRM) is listed apart by preflightProbeRig.
 func preflightProbePlatform(profile ProbeLifecycleProfile) []ProbePreflightCheck {
 	var checks []ProbePreflightCheck
 	add := func(name string, err error, detail string) {
 		check := ProbePreflightCheck{Name: name, Status: "PASS", Detail: detail}
 		var unobserved probePreflightUnobserved
+		var confirm probePreflightOwnerConfirm
 		switch {
+		case errors.As(err, &confirm):
+			check.Status, check.Detail = "OWNER_CONFIRM", err.Error()
 		case errors.As(err, &unobserved):
 			check.Status, check.Detail = "UNOBSERVED", err.Error()
 		case err != nil:
@@ -73,7 +76,7 @@ func preflightProbePlatform(profile ProbeLifecycleProfile) []ProbePreflightCheck
 		}
 		add("ViGEmBus "+probeViGEmBusVersion+" installed", err, version)
 	}
-	add("PCSX2 reads the pad in the background", probePreflightUnobserved{"proved in the Windows rehearsal, not checkable here"}, "")
+	add("PCSX2 reads the pad in the background", probePreflightOwnerConfirm{"not readable here; the owner confirms PCSX2 Settings, Controllers, background input in the W-0 record"}, "")
 	return checks
 }
 
@@ -81,6 +84,12 @@ func preflightProbePlatform(profile ProbeLifecycleProfile) []ProbePreflightCheck
 type probePreflightUnobserved struct{ reason string }
 
 func (u probePreflightUnobserved) Error() string { return u.reason }
+
+// probePreflightOwnerConfirm marks a fact this check cannot read that the
+// owner confirms by hand; it is listed apart and never lowers the status.
+type probePreflightOwnerConfirm struct{ reason string }
+
+func (c probePreflightOwnerConfirm) Error() string { return c.reason }
 
 // probePathWithin reports whether path is base or inside it, ignoring case.
 func probePathWithin(path, base string) bool {
@@ -186,7 +195,7 @@ func probeUpdatesPaused(run time.Duration) error {
 func probeDefenderExcludes(root string) error {
 	paths, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths`, registry.QUERY_VALUE)
 	if err != nil {
-		return probePreflightUnobserved{"the exclusion list needs administrator rights to read; confirm the run root under Windows Security, Virus and threat protection, Exclusions"}
+		return probePreflightOwnerConfirm{"the exclusion list needs administrator rights to read; the owner confirms the run root under Windows Security, Virus and threat protection, Exclusions"}
 	}
 	defer paths.Close()
 	names, err := paths.ReadValueNames(0)

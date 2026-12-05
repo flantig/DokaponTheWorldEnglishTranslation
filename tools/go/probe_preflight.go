@@ -10,13 +10,17 @@ import (
 
 // ProbePreflightReport is the read-only rig check before a campaign run. It
 // changes no setting: every check reports PASS, FAIL or UNOBSERVED (could not
-// be read, for example without administrator rights), with what it saw.
+// be read), with what it saw. OwnerConfirm lists what the owner confirms by
+// hand in the W-0 record (status OWNER_CONFIRM: for example background pad
+// input, or the Defender exclusion that needs administrator rights to read);
+// those items never lower Status.
 type ProbePreflightReport struct {
-	Version  int                   `json:"version"`
-	Platform string                `json:"platform"`
-	Root     string                `json:"root"`
-	Status   string                `json:"status"`
-	Checks   []ProbePreflightCheck `json:"checks"`
+	Version      int                   `json:"version"`
+	Platform     string                `json:"platform"`
+	Root         string                `json:"root"`
+	Status       string                `json:"status"`
+	Checks       []ProbePreflightCheck `json:"checks"`
+	OwnerConfirm []ProbePreflightCheck `json:"owner_confirm"`
 }
 
 type ProbePreflightCheck struct {
@@ -33,7 +37,7 @@ const probePreflightMinFree = 40 << 30
 // rig checks (preflightProbePlatform). Status is PASS only when every check
 // passes, FAIL when any fails, otherwise UNOBSERVED.
 func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
-	report := ProbePreflightReport{Version: 1, Platform: runtime.GOOS, Checks: []ProbePreflightCheck{}}
+	report := ProbePreflightReport{Version: 1, Platform: runtime.GOOS, Checks: []ProbePreflightCheck{}, OwnerConfirm: []ProbePreflightCheck{}}
 	var profile ProbeLifecycleProfile
 	if err := json.Unmarshal(raw, &profile); err != nil {
 		return report, fmt.Errorf("preflight requires a lifecycle profile: %w", err)
@@ -74,7 +78,13 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 		err = fmt.Errorf("PCSX2 residue: %v", residue)
 	}
 	add("no PCSX2 process or PINE endpoint", err, "")
-	report.Checks = append(report.Checks, preflightProbePlatform(profile)...)
+	for _, check := range preflightProbePlatform(profile) {
+		if check.Status == "OWNER_CONFIRM" {
+			report.OwnerConfirm = append(report.OwnerConfirm, check)
+		} else {
+			report.Checks = append(report.Checks, check)
+		}
+	}
 	report.Status = "PASS"
 	for _, check := range report.Checks {
 		switch {
