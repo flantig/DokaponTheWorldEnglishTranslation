@@ -102,7 +102,7 @@ func TestProbeCriterionFrame(t *testing.T) {
 		if err := os.Mkdir(filepath.Join(root, "part-001"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		csv := "frame,seconds,mode,control,story\n"
+		csv := "frame,t,mode,story,week\n"
 		for index, frame := range row.frames {
 			name := fmt.Sprintf("part-001/f%04d.jpg", index+1)
 			raw := encode(board, 82)

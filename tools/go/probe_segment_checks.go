@@ -741,7 +741,7 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 	}
 	lines := strings.Split(strings.TrimSuffix(string(rows), "\n"), "\n")
 	parts := map[string]int{}
-	afterHandoff := []float64{}                                                      // frame times once the COM actor holds control
+	afterHandoff := []float64{}                                                      // frame times once the story column is at least 1 (after the COM handoff)
 	uniform, blank, blankSince, longestBlank, lastSeconds := 0, false, 0.0, 0.0, 0.0 // windows.06 uniform frames
 	for _, line := range lines[1:] {
 		if !probeSoakFrameRow.MatchString(line) {
@@ -750,7 +750,7 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 		}
 		fields := strings.Split(line, ",")
 		name := fields[0]
-		if control, _ := strconv.Atoi(fields[3]); control >= 1 {
+		if story, _ := strconv.Atoi(fields[3]); story >= 1 {
 			seconds, _ := strconv.ParseFloat(fields[1], 64)
 			afterHandoff = append(afterHandoff, seconds)
 		}
