@@ -239,6 +239,12 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Report.Steps = slices.Insert(run.Report.Steps, 1, extra)
 			run.Profile.Requests = slices.Insert(run.Profile.Requests, 1, extra.Request)
 		}},
+		{name: "a C watch that ran out of skips is FAIL", kind: "lifecycle-c", status: "FAIL", reason: "the watch did not end on the process exit: explicit Go skip budget exhausted", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[1].Reason = "explicit Go skip budget exhausted"
+		}},
+		{name: "a C watch whose re-flip write failed is FAIL", kind: "lifecycle-c", status: "FAIL", reason: "the watch did not end on the process exit: re-flip control write failed", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[1].Reason = "re-flip control write failed: short write"
+		}},
 		{name: "a refused D request with effects is FAIL", kind: "lifecycle-d", status: "FAIL", reason: "a refused request had effects", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].Effects = []string{"status-paused"}
 		}},
@@ -799,6 +805,34 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("required %+v: %q, want %q", row.required, missing, row.missing)
 		}
 	}
+	// Gate 4 rule 5 as proposed: the full soak profile only, frame count,
+	// mean gap and late drift; within the bounds it stays owner-pending.
+	pace := func(frames int, gap func(index int) float64) []float64 {
+		times := make([]float64, frames)
+		for index := 1; index < frames; index++ {
+			times[index] = times[index-1] + gap(index)
+		}
+		return times
+	}
+	steady := func(seconds float64) func(int) float64 { return func(int) float64 { return seconds } }
+	for _, row := range []struct {
+		capFrames      uint64
+		times          []float64
+		status, reason string
+	}{
+		{6000, pace(5000, steady(2)), "UNKNOWN", "applies only to the 60,000-frame soak profile"},
+		{60000, pace(50000, steady(2)), "UNKNOWN", "proposed and await the owner"},
+		{60000, pace(40000, steady(2)), "FAIL", "40000 frames after the COM handoff"},
+		{60000, pace(50000, steady(2.6)), "FAIL", "mean gap 2.60 s is above 2.5 s"},
+		{60000, pace(50000, func(index int) float64 { return 2 + 0.3*float64(index)/50000 }), "FAIL", "more than 10 percent above the early"},
+	} {
+		verdict := ProbeSegmentVerdict{Status: "PASS"}
+		checkProbeSoakPace(row.capFrames, row.times, &verdict)
+		if verdict.Status != row.status || !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
+			t.Fatalf("soak pace %d frames: %+v, want %s %q", len(row.times), verdict, row.status, row.reason)
+		}
+	}
+
 	// localPath moves only the recorded root and paths below it.
 	for _, row := range []struct{ recorded, path, local string }{
 		{`C:\campaign`, `C:\campaign\L-06s\events.jsonl`, filepath.Join("/copy", "L-06s", "events.jsonl")},

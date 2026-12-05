@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -465,8 +466,11 @@ func checkLifecycleB(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *
 func checkLifecycleC(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile, steps := *run.Profile, report.Steps
 	watch, stop, relaunch := steps[1], steps[2], steps[3]
-	if watch.WatchOutcome == "STALLED" || watch.Reason == "" {
-		verdict.add("FAIL", "the watch did not end on the process exit")
+	// The watch ends on whichever exit reason its first failed read reports,
+	// so C names the reasons that are not an exit rather than the exit ones.
+	notExit := []string{"progress stalled", "explicit Go skip budget exhausted", "checkpoint schedule prefix differs", "re-flip control write failed", probeControllerCutoff}
+	if watch.WatchOutcome == "STALLED" || watch.Reason == "" || slices.ContainsFunc(notExit, func(reason string) bool { return strings.HasPrefix(watch.Reason, reason) }) {
+		verdict.add("FAIL", "the watch did not end on the process exit: "+watch.Reason)
 	}
 	if !stop.ExitedBeforeStop {
 		verdict.add("FAIL", "stop did not see the exit")
@@ -565,14 +569,52 @@ func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict 
 // probeSoakFrameRow is the port packet rule 3 frames.csv row.
 var probeSoakFrameRow = regexp.MustCompile(`^part-[0-9]{3}/f[0-9]{4,}\.jpg,[0-9]+\.[0-9]{1,2},0x[0-9a-f]+,[0-9]+,[0-9]+$`)
 
+// The proposed gate 4 rule 5 bounds for the 60,000-frame cap (owner pending,
+// plan section 4): at least probeSoakFrameFloor frames after the COM
+// handoff and at most the cap, a mean gap of at most probeSoakMeanGapSeconds,
+// and a late-run mean gap at most probeSoakLateDrift above the early one,
+// each mean taken over a tenth of those frames.
+const (
+	probeSoakFrameCap       = 60000
+	probeSoakFrameFloor     = 43000
+	probeSoakMeanGapSeconds = 2.5
+	probeSoakLateDrift      = 0.10
+)
+
+// checkProbeSoakPace is gate 4 rule 5 over the frame times after the COM
+// handoff. It applies only to the full soak profile (the 60,000-frame cap); a
+// shorter run, such as a rehearsal soak, is UNKNOWN. Until the owner confirms
+// the proposed bounds, a run within them is UNKNOWN too, never PASS.
+func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegmentVerdict) {
+	frames := len(times)
+	switch {
+	case capFrames != probeSoakFrameCap:
+		verdict.add("UNKNOWN", "gate 4 rule 5 applies only to the 60,000-frame soak profile")
+		return
+	case frames < probeSoakFrameFloor || frames > probeSoakFrameCap:
+		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: %d frames after the COM handoff, outside %d to %d", frames, probeSoakFrameFloor, probeSoakFrameCap))
+		return
+	}
+	window := frames / 10
+	mean := (times[frames-1] - times[0]) / float64(frames-1)
+	early := (times[window] - times[0]) / float64(window)
+	late := (times[frames-1] - times[frames-1-window]) / float64(window)
+	if mean > probeSoakMeanGapSeconds {
+		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: mean gap %.2f s is above %.1f s", mean, probeSoakMeanGapSeconds))
+	}
+	if late > early*(1+probeSoakLateDrift) {
+		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: late mean gap %.2f s is more than 10 percent above the early %.2f s", late, early))
+	}
+	verdict.add("UNKNOWN", "gate 4 rule 5 bounds are proposed and await the owner")
+}
+
 // checkProbeSoak is the port packet gate 4 pass rules 1 to 6 for the soak:
 // (1) the run ends on the story target with TARGET or FINALE; (2) the new
-// game reached the board; (3) every frames.csv row has the fixed form and
+// game reached the board through its boot handoff (control 1 written); (3) every frames.csv row has the fixed form and
 // every full part holds the policy's frames per part; (4) every frame is a
-// 640x480 JPEG; (6) the emulator log has no fault line. The campaign allows
-// no recovery in the soak (coordinator, 2026-12-05). Rule 5's gap, drift and
-// frame-count bounds were set for 43,000 to 52,000 frames, before the owner's
-// 60,000-frame cap, so until the owner fixes them the soak is UNKNOWN.
+// 640x480 JPEG; (5) checkProbeSoakPace; (6) the emulator log has no fault
+// line. The campaign allows no recovery in the soak (coordinator,
+// 2026-12-05).
 func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	root := run.localPath(profile.Root)
@@ -586,8 +628,10 @@ func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *P
 	if report.EndReason != "story_target_reached" || !reached {
 		verdict.add("FAIL", "the soak did not end on the story target")
 	}
-	if len(report.Steps) < 2 || report.Steps[1].Request.Operation != "newgame" {
-		verdict.add("FAIL", "the soak did not start a new game to the board")
+	// Rule 2: the new game reached the board, its boot handoff having written
+	// control 1 to the COM actor (with readback) before the board wait.
+	if len(report.Steps) < 2 || report.Steps[1].Request.Operation != "newgame" || !slices.Contains(report.Steps[1].Effects, "boot-handoff") {
+		verdict.add("FAIL", "the soak did not start a new game to the board through the boot handoff")
 	}
 	if profile.Frames == nil || profile.Frames.FramesPerPart == 0 {
 		verdict.add("FAIL", "the soak samples no frames in fixed parts")
@@ -600,12 +644,18 @@ func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *P
 	}
 	lines := strings.Split(strings.TrimSuffix(string(rows), "\n"), "\n")
 	parts := map[string]int{}
+	afterHandoff := []float64{} // frame times once the COM actor holds control
 	for _, line := range lines[1:] {
 		if !probeSoakFrameRow.MatchString(line) {
 			verdict.add("FAIL", "a frames.csv row has the wrong form")
 			return
 		}
-		name, _, _ := strings.Cut(line, ",")
+		fields := strings.Split(line, ",")
+		name := fields[0]
+		if control, _ := strconv.Atoi(fields[3]); control >= 1 {
+			seconds, _ := strconv.ParseFloat(fields[1], 64)
+			afterHandoff = append(afterHandoff, seconds)
+		}
 		parts[filepath.Dir(name)]++
 		frame, err := os.Open(filepath.Join(root, filepath.FromSlash(name)))
 		if err != nil {
@@ -632,7 +682,7 @@ func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *P
 	case regexp.MustCompile(`TLB Miss|R5900|unmapped`).Match(log):
 		verdict.add("FAIL", "the emulator log has a fault line")
 	}
-	verdict.add("UNKNOWN", "gate 4 rule 5 (gap, drift and frame-count bounds) awaits the owner's bounds for the 60,000-frame cap")
+	checkProbeSoakPace(profile.Frames.MaxRetainedFrames, afterHandoff, verdict)
 }
 
 // checkRefusedCapture is the plan 1.7a rule beyond the canonical expect. The
