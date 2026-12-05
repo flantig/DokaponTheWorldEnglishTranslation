@@ -49,6 +49,8 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 		}
 		report.Checks = append(report.Checks, check)
 	}
+	_, _, _, err := planProbeLaunch(profile)
+	add("lifecycle launch contract", err, "")
 	info, err := os.Lstat(profile.Root)
 	if err == nil {
 		_, _, _, err = probeFileAuthority(profile.Root, info, probePrivateDirectory)
