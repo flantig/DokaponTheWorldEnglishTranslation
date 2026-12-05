@@ -2265,6 +2265,22 @@ Behavior details:
   (background pad input, and the Defender exclusion, which needs
   administrator rights to read) is listed under `owner_confirm` and does not
   lower the status.
+- `-zone-battery <recipe.json> -source <image.iso>` checks a `guarded_words`
+  counter hook (such as `recipes/diagnostic/probe03-d2-hook.json`) on the
+  image the recipe pins and changes nothing. It is the Go port of the
+  landing-zone battery the mod workspace ran in Python
+  (`tools/zone_safety.py`): for the stub and counter zones, zero content,
+  u32 words pointing in at any alignment, lui/addiu chains, instruction
+  stride reach, branch and jump targets, and fall-through from the word
+  before. For the hook it checks the site jump and kept delay slot, the
+  replayed displaced instruction (no control transfer, independent of the
+  delay slot), the stub words and their `$gp` counter address from
+  `.reginfo`, the zero counter, `$t0` written before any read on every path
+  from the return (register flow over 32768 words around the site), and that
+  the stub writes only `$t0` and the displaced destination. The JSON report
+  ends with `status` PASS or FAIL, and a FAIL exits nonzero. Class-4 pointer
+  slots and the informational table and density scans are not ported. Rerun
+  it whenever the recipe is rebound to a new image.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs

@@ -45,6 +45,7 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeCardAfter := flags.String("probe-card-after", "", "read-only PS2 memory card image after a save; reports both directory trees and their difference")
 	probeVerdictRoot := flags.String("probe-criteria-verdict", "", "read-only criteria verdict over a campaign root; a second root (the other platform) may follow as an argument")
 	probePreflightPath := flags.String("probe-preflight", "", "read-only rig check for a lifecycle profile: run root, residue and, on Windows, power, lock, update, Defender, crash dialog and pad facts; changes nothing")
+	zoneBattery := flags.String("zone-battery", "", "read-only landing-zone battery for a guarded_words hook recipe, on the --source image the recipe pins; changes nothing")
 	snapshot := flags.String("snapshot", "", "artifact snapshot operation: create, list or restore")
 	snapshotDir := flags.String("snapshot-dir", "", "directory of immutable tagged snapshots")
 	tag := flags.String("tag", "", "unique snapshot tag")
@@ -74,6 +75,31 @@ func run(args []string, stdout io.Writer) (err error) {
 			}
 		}
 	}()
+	if *zoneBattery != "" {
+		if flags.NFlag() != 2 || *sourcePath == "" || flags.NArg() != 0 {
+			return fmt.Errorf("zone battery takes one hook recipe and its --source image; nothing is written")
+		}
+		recipeData, err := readInput(*zoneBattery, 1<<20)
+		if err != nil {
+			return err
+		}
+		source, err := os.Open(*sourcePath)
+		if err != nil {
+			return err
+		}
+		defer source.Close()
+		report, err := runZoneBattery(recipeData, source)
+		if err != nil {
+			return err
+		}
+		if err := json.NewEncoder(stdout).Encode(report); err != nil {
+			return err
+		}
+		if report.Status != "PASS" {
+			return fmt.Errorf("zone battery: %s", report.Status)
+		}
+		return nil
+	}
 	if *probePreflightPath != "" {
 		if flags.NFlag() != 1 || flags.NArg() != 0 {
 			return fmt.Errorf("probe preflight takes one lifecycle profile; nothing is written")
