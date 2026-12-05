@@ -76,7 +76,10 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 	parent := filepath.Dir(path)
 	resolved, resolveErr := filepath.EvalSymlinks(parent)
 	info, statErr := os.Lstat(parent)
-	if resolveErr != nil || statErr != nil || !filepath.IsAbs(path) || filepath.Clean(path) != path || resolved != parent || !info.IsDir() || info.Mode().Perm() != 0700 || !os.SameFile(settings.Parent, info) {
+	if resolveErr != nil || statErr != nil || !filepath.IsAbs(path) || filepath.Clean(path) != path || resolved != parent || !info.IsDir() || !os.SameFile(settings.Parent, info) {
+		return nil, fmt.Errorf("native settings parent authority differs")
+	}
+	if _, _, _, err := probeFileAuthority(parent, info, probePrivateDirectory); err != nil {
 		return nil, fmt.Errorf("native settings parent authority differs")
 	}
 	directory, err := openProbeDirectory(parent, false)
@@ -100,8 +103,6 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 		boundedReason = "opened file stat failed"
 	case !before.Mode().IsRegular():
 		boundedReason = "opened file is not regular"
-	case before.Mode().Perm() != 0600:
-		boundedReason = fmt.Sprintf("opened file mode is %04o", before.Mode().Perm())
 	case before.Size() < 0 || before.Size() > 1<<20:
 		boundedReason = fmt.Sprintf("opened file size is %d", before.Size())
 	case expected == nil:
@@ -114,7 +115,7 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 		directory.Close()
 		return nil, fmt.Errorf("native settings are not their bounded exclusive file: %s", boundedReason)
 	}
-	_, links, _, ownerErr := probeFileAuthority(path, before, probeNoForeignWrites)
+	_, links, _, ownerErr := probeFileAuthority(path, before, probePrivateFile)
 	if ownerErr != nil || links != 1 {
 		file.Close()
 		directory.Close()

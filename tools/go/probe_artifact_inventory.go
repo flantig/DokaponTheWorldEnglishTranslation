@@ -257,7 +257,8 @@ func inventoryProbeArtifacts(budget *ProbeArtifactBudget, dirs, files []string, 
 		inventory.current[path] = verified
 		if settingsCandidate {
 			suffix := strings.TrimPrefix(path, settingsPath+".")
-			if len(suffix) != 6 || strings.Trim(suffix, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" || verified.Mode().Perm() != 0600 || verified.Size() > 1<<20 || inventory.settingsTemp != "" {
+			_, _, _, privateErr := probeFileAuthority(path, verified, probePrivateFile)
+			if len(suffix) != 6 || strings.Trim(suffix, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" || privateErr != nil || verified.Size() > 1<<20 || inventory.settingsTemp != "" {
 				return fmt.Errorf("native settings staging file exceeds its exact slot: %s", path)
 			}
 			inventory.settingsTemp = path

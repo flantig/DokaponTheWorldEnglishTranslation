@@ -118,10 +118,10 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 			return report, fmt.Errorf("probe runtime producer and evidence format differ")
 		}
 		rootInfo, err = os.Lstat(runtime.Root)
-		if err != nil || !rootInfo.IsDir() || rootInfo.Mode().Perm() != 0700 {
+		if err != nil || !rootInfo.IsDir() {
 			return report, fmt.Errorf("probe runtime root must be an owned private0700 directory")
 		}
-		_, _, _, ownerErr := probeFileAuthority(runtime.Root, rootInfo, probeOwnerAndLinks)
+		_, _, _, ownerErr := probeFileAuthority(runtime.Root, rootInfo, probePrivateDirectory)
 		if ownerErr != nil {
 			return report, fmt.Errorf("probe runtime root must be owned by this user")
 		}
@@ -155,7 +155,8 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 	for phase := 0; phase < 2; phase++ {
 		if len(runtimeRaw) > 0 {
 			currentRoot, rootErr := os.Lstat(runtime.Root)
-			if rootErr != nil || !os.SameFile(rootInfo, currentRoot) || currentRoot.Mode().Perm() != 0700 {
+			_, _, _, rootOwnerErr := probeFileAuthority(runtime.Root, currentRoot, probePrivateDirectory)
+			if rootErr != nil || !os.SameFile(rootInfo, currentRoot) || rootOwnerErr != nil {
 				return ProbeMemoryReport{}, fmt.Errorf("probe runtime root identity changed")
 			}
 			receiptPath := filepath.Join(runtime.Root, "records.json")
@@ -170,7 +171,8 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 				receiptPath = runtime.Evidence.Path
 			}
 			receiptInfo, receiptErr := os.Lstat(receiptPath)
-			if receiptErr != nil || !receiptInfo.Mode().IsRegular() || receiptInfo.Mode().Perm() != 0600 {
+			_, _, _, receiptOwnerErr := probeFileAuthority(receiptPath, receiptInfo, probePrivateFile)
+			if receiptErr != nil || !receiptInfo.Mode().IsRegular() || receiptOwnerErr != nil {
 				return ProbeMemoryReport{}, fmt.Errorf("probe runtime requires a private regular session receipt")
 			}
 			if phase == 0 {

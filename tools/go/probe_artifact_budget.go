@@ -630,10 +630,10 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		s.held.set(settingsPath, max(settingsHeld, uint64(info.Size())))
 		if settingsTemp != "" {
 			info, err := os.Lstat(settingsTemp)
-			if err != nil || !os.SameFile(current[settingsTemp], info) || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() < 0 || info.Size() > 1<<20 {
+			if err != nil || !os.SameFile(current[settingsTemp], info) || !info.Mode().IsRegular() || info.Size() < 0 || info.Size() > 1<<20 {
 				return fmt.Errorf("native settings staging identity changed before acknowledgment")
 			}
-			_, links, _, ownerErr := probeFileAuthority(settingsTemp, info, probeNoForeignWrites)
+			_, links, _, ownerErr := probeFileAuthority(settingsTemp, info, probePrivateFile)
 			if ownerErr != nil || links != 1 {
 				return fmt.Errorf("native settings staging ownership changed before acknowledgment")
 			}
@@ -642,7 +642,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			s.held.set(settingsTemp, max(tempHeld, uint64(info.Size())))
 		}
 		parent, err := os.Lstat(filepath.Dir(settingsPath))
-		if err != nil || !os.SameFile(budget.NativeSettings.Parent, parent) || !parent.IsDir() || parent.Mode().Perm() != 0700 {
+		if err != nil || !os.SameFile(budget.NativeSettings.Parent, parent) || !parent.IsDir() {
 			return fmt.Errorf("native settings parent changed before acknowledgment")
 		}
 		if _, _, _, err := probeFileAuthority(filepath.Dir(settingsPath), parent, probePrivateDirectory); err != nil {

@@ -3387,7 +3387,8 @@ requests:
 				captureRoot := filepath.Join(profile.Root, "captures")
 				createErr := os.Mkdir(captureRoot, 0700)
 				captureInfo, statErr := os.Lstat(captureRoot)
-				if statErr != nil || createErr != nil && (!os.IsExist(createErr) || captureDirInfo == nil) || !captureInfo.IsDir() || captureInfo.Mode().Perm() != 0700 || captureDirInfo != nil && !os.SameFile(captureInfo, captureDirInfo) {
+				_, _, _, captureOwnerErr := probeFileAuthority(captureRoot, captureInfo, probePrivateDirectory)
+				if statErr != nil || createErr != nil && (!os.IsExist(createErr) || captureDirInfo == nil) || !captureInfo.IsDir() || captureOwnerErr != nil || captureDirInfo != nil && !os.SameFile(captureInfo, captureDirInfo) {
 					step.Reason = "capture directory is not the owned private directory"
 					break actions
 				}
@@ -5016,7 +5017,8 @@ requests:
 					createErr := os.Mkdir(captureRoot, 0700)
 					captureInfo, captureErr := os.Lstat(captureRoot)
 					snapshotInfo, snapshotErr := os.Lstat(filepath.Join(dataRoot, "snaps"))
-					if createErr != nil && (!os.IsExist(createErr) || captureDirInfo == nil) || captureErr != nil || snapshotErr != nil || !captureInfo.IsDir() || captureInfo.Mode().Perm() != 0700 || captureDirInfo != nil && !os.SameFile(captureDirInfo, captureInfo) {
+					_, _, _, captureOwnerErr := probeFileAuthority(captureRoot, captureInfo, probePrivateDirectory)
+					if createErr != nil && (!os.IsExist(createErr) || captureDirInfo == nil) || captureErr != nil || snapshotErr != nil || !captureInfo.IsDir() || captureOwnerErr != nil || captureDirInfo != nil && !os.SameFile(captureDirInfo, captureInfo) {
 						frameRun.Summary.Status, frameRun.Summary.Failure = "UNKNOWN", "frame sampler private capture roots unavailable"
 					} else {
 						captureDirInfo = captureInfo
