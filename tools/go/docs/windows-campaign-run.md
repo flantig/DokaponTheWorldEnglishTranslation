@@ -1,6 +1,6 @@
 # Run the Windows campaign
 
-This guide covers the Windows half of the final campaign (plan sections 3.2 and 5). It runs on the owner's Windows x64 PC, in the owner's normal, non-elevated account. The supplied `dokapon-windows-campaign.zip` needs no Go installation and no SDK. Linux judges the result after the run (step 9).
+This guide covers the Windows half of the final campaign (plan sections 3.2 and 5). It runs on the owner's Windows x64 PC, in the owner's normal, non-elevated account. The supplied `dokapon-windows-campaign.zip` needs no Go installation and no SDK. Linux judges the result after the run (step 10).
 
 The bundle's profiles and spec pin the exact paths below. Use them as written. If a path has to change, the spec has to be rebuilt.
 
@@ -23,7 +23,7 @@ Do these once, as the owner. Administrator rights are needed only where a step s
 - **Controllers:** unplug every real game controller. Quit Steam, DS4Windows, DSX and reWASD. The preflight refuses while any of them is running, but it only knows these image names.
 - **PCSX2:** in PCSX2 Settings, Controllers, turn on background input.
 
-The preflight (step 5) checks all of these. It never changes a setting.
+The preflight (step 6) checks all of these. It never changes a setting.
 
 ## 2. Install ViGEmBus and check its version
 
@@ -91,9 +91,30 @@ Then create one empty folder for each lifecycle segment, named as listed in the 
 Get-Content -LiteralPath 'C:\Dokapon\kit\campaign\segment-roots.txt' | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $root $_) | Out-Null }
 ```
 
-Put nothing else in the root. The campaign spec stays in the kit (`campaign\windows-final.json`). The scheduler publishes its own copy into the root as `sequence.pending.json`.
+Put nothing else in the root except the two test runs of step 5. The campaign spec stays in the kit (`campaign\windows-final.json`). The scheduler publishes its own copy into the root as `sequence.pending.json`.
 
-## 5. Run the preflight
+## 5. Run the native tests into the root
+
+W-0 needs two test runs in the campaign root. The rig segment pins them, and the verdict reads them:
+
+- `w0-tests.json`: the native Windows tests;
+- `w0-scale.json`: the gate 2 scale test.
+
+The kit's `tests` folder holds the test binary `dokapon-go-tools.test.exe`, `test2json.exe` and the files the tests read. `test2json.exe` turns the test output into the JSON lines the verdict reads. The spec pins the test binary's hash, and the rig compares it.
+
+Run both from a normal prompt (not PowerShell, whose `>` would write UTF-16):
+
+```bat
+cd /d C:\Dokapon\kit\tests
+test2json.exe -t -p dokapon/tools dokapon-go-tools.test.exe -test.v=test2json -test.run "^(TestProbeRecords|TestProbeArtifactIncremental|TestPlatformFiles|TestProbeLocalPadTransport|TestProbeVirtualPad|TestWindowsProcessObservation|TestWindowsPINEPeer|TestProbePreflight)$" > C:\Dokapon\runs\windows-final\w0-tests.json
+set DOKAPON_CAMPAIGN_SCALE_FRAMES=60000
+test2json.exe -t -p dokapon/tools dokapon-go-tools.test.exe -test.v=test2json -test.timeout 0 -test.run "^TestProbeCampaignScale$" > C:\Dokapon\runs\windows-final\w0-scale.json
+set DOKAPON_CAMPAIGN_SCALE_FRAMES=
+```
+
+The scale test runs for hours. Close other heavy programs while it runs. Every listed test must pass, and the scale test must not be skipped. If one fails, report it, and do not start the campaign. To run again, delete both files first.
+
+## 6. Run the preflight
 
 The preflight runs the same start validation the controller uses before a launch. It checks:
 
@@ -116,7 +137,7 @@ Every entry under `checks` must say `PASS`. Fix each `FAIL` and run the prefligh
 
 `owner_confirm` lists what the program cannot read by itself, for example background pad input, or the Defender exclusion when it is not readable without administrator rights. Check each item by hand, and copy the list with a yes or no for each into the W-0 record. These items never change `status`.
 
-## 6. Register the scheduled task
+## 7. Register the scheduled task
 
 The campaign runs as a scheduled task in the owner's logged-on session. It never runs inside an SSH session. Register the task once, from a normal (non-elevated) prompt:
 
@@ -126,7 +147,7 @@ schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /T
 
 - `/IT` runs the task only in the logged-on session.
 - `/RL LIMITED` keeps the task non-elevated.
-- The 23:59 time only satisfies the required schedule; step 7 starts the task by hand.
+- The 23:59 time only satisfies the required schedule; step 8 starts the task by hand.
 
 A task created this way is stopped after 72 hours, which would cut the campaign short. Remove that limit in Windows PowerShell, then read it back. The second line must print `PT0S` (no limit):
 
@@ -141,7 +162,7 @@ Check the registration:
 schtasks /Query /TN "Dokapon campaign" /V /FO LIST
 ```
 
-## 7. Start and watch the run
+## 8. Start and watch the run
 
 ```bat
 schtasks /Run /TN "Dokapon campaign"
@@ -163,7 +184,7 @@ Remove the task after the run:
 schtasks /Delete /TN "Dokapon campaign" /F
 ```
 
-## 8. Copy the root back
+## 9. Copy the root back
 
 The campaign root is the evidence. Copy the whole folder, unchanged, to the Linux machine, for example over the owner's SSH from Linux:
 
@@ -180,7 +201,7 @@ Also send:
 
 Copy, never move: the PC keeps its root until the verdict is accepted.
 
-## 9. How Linux judges the roots
+## 10. How Linux judges the roots
 
 On Linux, the same Go commit judges both roots together, read-only:
 
