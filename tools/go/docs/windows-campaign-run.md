@@ -91,28 +91,21 @@ Then create one empty folder for each lifecycle segment, named as listed in the 
 Get-Content -LiteralPath 'C:\Dokapon\kit\campaign\segment-roots.txt' | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $root $_) | Out-Null }
 ```
 
-Put nothing else in the root except the two test runs of step 5. The campaign spec stays in the kit (`campaign\windows-final.json`). The scheduler publishes its own copy into the root as `sequence.pending.json`.
+Put nothing else in the root except `owner-confirm.json` (step 6). The campaign spec stays in the kit (`campaign\windows-final.json`). The scheduler publishes its own copy into the root as `sequence.pending.json`.
 
-## 5. Run the native tests into the root
+## 5. The native tests: the scheduler runs them
 
-W-0 needs two test runs in the campaign root. The rig segment pins them, and the verdict reads them:
+The owner runs no tests by hand. The rig segment (W-0) runs them itself at the start of the campaign (step 8), from the kit's `tests` folder:
 
-- `w0-tests.json`: the native Windows tests;
-- `w0-scale.json`: the gate 2 scale test.
+- `tests\dokapon-go-tools.test.exe`, the test binary. The spec pins its hash, and the rig refuses any other file.
+- `tests\testdata\`, the files the tests read. The rig runs the binary with `tests` as its working folder, so keep both exactly where the bundle put them.
 
-The kit's `tests` folder holds the test binary `dokapon-go-tools.test.exe`, `test2json.exe` and the files the tests read. `test2json.exe` turns the test output into the JSON lines the verdict reads. The spec pins the test binary's hash, and the rig compares it.
+The rig first checks the binary's hash and that it is a Windows program, then runs it twice with `-test.v=test2json` (the testing package's own framed output) and a fixed set of environment variables:
 
-Run both from a normal prompt (not PowerShell, whose `>` would write UTF-16):
+1. the eight W-0 native tests: TestProbeRecords, TestProbeArtifactIncremental, TestPlatformFiles, TestProbeLocalPadTransport, TestProbeVirtualPad, TestWindowsProcessObservation, TestWindowsPINEPeer and TestProbePreflight;
+2. the gate 2 scale test, TestProbeCampaignScale, with `DOKAPON_CAMPAIGN_SCALE_FRAMES=60000`, which the rig sets itself.
 
-```bat
-cd /d C:\Dokapon\kit\tests
-test2json.exe -t -p dokapon/tools dokapon-go-tools.test.exe -test.v=test2json -test.run "^(TestProbeRecords|TestProbeArtifactIncremental|TestPlatformFiles|TestProbeLocalPadTransport|TestProbeVirtualPad|TestWindowsProcessObservation|TestWindowsPINEPeer|TestProbePreflight)$" > C:\Dokapon\runs\windows-final\w0-tests.json
-set DOKAPON_CAMPAIGN_SCALE_FRAMES=60000
-test2json.exe -t -p dokapon/tools dokapon-go-tools.test.exe -test.v=test2json -test.timeout 0 -test.run "^TestProbeCampaignScale$" > C:\Dokapon\runs\windows-final\w0-scale.json
-set DOKAPON_CAMPAIGN_SCALE_FRAMES=
-```
-
-The scale test runs for hours. Close other heavy programs while it runs. Every listed test must pass, and the scale test must not be skipped. If one fails, report it, and do not start the campaign. To run again, delete both files first.
+It saves each output in the root (`<rig id>.native-tests.txt`, `<rig id>.scale-test.txt`) and pins it. W-0 passes only if each run ends in PASS, runs only those tests, passes every one with all its subtests, skips nothing, names the pinned binary's hash, and the scale test ran 60,000 frames. The scale test runs for hours, so the campaign spends its first hours there. Close other heavy programs before step 8.
 
 ## 6. Run the preflight
 
@@ -135,7 +128,13 @@ Get-Content C:\Dokapon\logs\preflight.json
 
 Every entry under `checks` must say `PASS`. Fix each `FAIL` and run the preflight again. `UNOBSERVED` means the fact could not be read: fix it or report it. Do not start the campaign until `status` is `PASS`.
 
-`owner_confirm` lists what the program cannot read by itself, for example background pad input, or the Defender exclusion when it is not readable without administrator rights. Check each item by hand, and copy the list with a yes or no for each into the W-0 record. These items never change `status`.
+`owner_confirm` lists what the program cannot read by itself, for example background pad input, or the Defender exclusion when it is not readable without administrator rights. These items never change `status`, but W-0 cannot pass until the owner confirms each one in `owner-confirm.json` in the campaign root. Check each item by hand. Then write the file, naming exactly the items you confirmed, spelled as under `owner_confirm` in `preflight.json`. For example, when background pad input is the only item:
+
+```powershell
+'{"version": 1, "confirmed": ["PCSX2 reads the pad in the background"]}' | Set-Content -Encoding ascii -LiteralPath 'C:\Dokapon\runs\windows-final\owner-confirm.json'
+```
+
+The rig pins the file when the campaign starts. An item the file does not name leaves W-0 UNKNOWN, and a name that is not an `owner_confirm` item fails W-0. Do not change the file after step 8.
 
 ## 7. Register the scheduled task
 
@@ -149,11 +148,12 @@ schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /T
 - `/RL LIMITED` keeps the task non-elevated.
 - The 23:59 time only satisfies the required schedule; step 8 starts the task by hand.
 
-A task created this way is stopped after 72 hours, which would cut the campaign short. Remove that limit in Windows PowerShell, then read it back. The second line must print `PT0S` (no limit):
+A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
 
 ```powershell
-Set-ScheduledTask -TaskName 'Dokapon campaign' -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0)
+Set-ScheduledTask -TaskName 'Dokapon campaign' -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -Priority 4)
 (Get-ScheduledTask -TaskName 'Dokapon campaign').Settings.ExecutionTimeLimit
+(Get-ScheduledTask -TaskName 'Dokapon campaign').Settings.Priority
 ```
 
 Check the registration:
@@ -176,7 +176,7 @@ While the task runs:
 
 `Status: Running` means the campaign is in progress. When the task ends, `campaign.stdout.json` holds the run report.
 
-Do not use `schtasks /End` while the campaign runs. It ends the controller abruptly. The segments that have not finished then have no index line, and the verdict marks them UNKNOWN. If you have to end it, say so in the W-0 record.
+Do not use `schtasks /End` while the campaign runs. It ends the controller abruptly. The segments that have not finished then have no index line, and the verdict marks them UNKNOWN. If you have to end it, say so in your notes from the run.
 
 Remove the task after the run:
 
@@ -197,7 +197,7 @@ Also send:
 
 - `C:\Dokapon\logs\preflight.json`;
 - `campaign.stdout.json` and `campaign.stderr.txt`;
-- the W-0 record.
+- your notes from the run: anything unusual, such as an ended task.
 
 Copy, never move: the PC keeps its root until the verdict is accepted.
 

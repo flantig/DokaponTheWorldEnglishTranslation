@@ -2264,7 +2264,9 @@ Behavior details:
   and ViGEmBus 1.22.0. What it cannot read and the owner confirms by hand
   (background pad input, and the Defender exclusion, which needs
   administrator rights to read) is listed under `owner_confirm` and does not
-  lower the status.
+  lower the status. The report also records the `profile_sha256` it
+  checked. In a Windows campaign the owner confirms those items in
+  `owner-confirm.json` in the campaign root (see docs/windows-campaign-run.md).
 - `-zone-battery <recipe.json> -source <image.iso>` checks a `guarded_words`
   counter hook (such as `recipes/diagnostic/probe03-d2-hook.json`) on the
   image the recipe pins and changes nothing. It is the Go port of the
