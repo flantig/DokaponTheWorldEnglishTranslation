@@ -49,7 +49,7 @@ func (f *probeAppendFile) adopt(budget *ProbeArtifactBudget, parent *os.File, pa
 		_ = file.Close()
 		return fmt.Errorf("owned append file changed after creation: %s", path)
 	}
-	state, err := observeProbeState(path, created)
+	state, err := observeProbeState(path, created, probeObserveHot)
 	if err != nil {
 		_ = file.Close()
 		return err
@@ -103,7 +103,7 @@ func (f *probeAppendFile) append(data []byte) (from int64, prior probeObservatio
 	if heldErr != nil || namedErr != nil || !os.SameFile(held, named) || !os.SameFile(held, f.state.info) {
 		return 0, prior, refuse("append-replaced", "owned append file identity changed")
 	}
-	current, observeErr := observeProbeState(f.path, named)
+	current, observeErr := observeProbeState(f.path, named, probeObserveHot)
 	if observeErr != nil {
 		return 0, prior, observeErr
 	}
@@ -130,7 +130,7 @@ func (f *probeAppendFile) append(data []byte) (from int64, prior probeObservatio
 	if _, err := f.file.ReadAt(readback, from); err != nil || !bytes.Equal(readback, data) || statErr != nil || !os.SameFile(after, named) || after.Size() != from+int64(len(data)) {
 		return 0, prior, fmt.Errorf("owned append readback differs: %s", f.path)
 	}
-	state, err := observeProbeState(f.path, after)
+	state, err := observeProbeState(f.path, after, probeObserveHot)
 	if err != nil || state.info.Size() != after.Size() {
 		return 0, prior, errors.Join(err, fmt.Errorf("owned append state after write is unknown: %s", f.path))
 	}

@@ -229,7 +229,7 @@ func TestPlatformFiles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		state, err := observeProbeState(path, info)
+		state, err := observeProbeState(path, info, probeObserveHot)
 		if err != nil {
 			t.Fatal(err)
 		}

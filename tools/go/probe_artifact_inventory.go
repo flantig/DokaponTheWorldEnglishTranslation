@@ -29,6 +29,14 @@ type probeObservation struct {
 	changeNS int64
 }
 
+// An observation retries a transient read failure for up to this window (on
+// Windows; Linux reads once). The hot paths (appends, claims, folder checks)
+// stay short; the full-walk stamps and immutable scan can afford to wait.
+const (
+	probeObserveHot  = 35 * time.Millisecond
+	probeObserveScan = 500 * time.Millisecond
+)
+
 // probeSameState reports whether two observations show the same inode in the
 // same state: size, modification time, mode and change time. An unknown change
 // time never counts as the same state.

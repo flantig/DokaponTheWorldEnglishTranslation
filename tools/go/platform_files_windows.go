@@ -338,16 +338,16 @@ func readProbeHandleState(path string) (probeObservation, uint64, error) {
 // handle names info's file. The state is the handle's, not info's: a file
 // that grew since the caller's Lstat is recorded as it is now, which only
 // makes a later comparison stricter. A transient read failure is retried
-// with a short backoff (5 to 20 ms); a lasting one is "change time
-// unavailable", which callers refuse and never store.
+// with a doubling backoff that adds up to window over five tries; a lasting
+// one is "change time unavailable", which callers refuse and never store.
 // Residual window: a change landing after the second change-time read and
 // before the next observation is seen by that next observation, not this one.
-func observeProbeState(path string, info os.FileInfo) (probeObservation, error) {
+func observeProbeState(path string, info os.FileInfo, window time.Duration) (probeObservation, error) {
 	last := fmt.Errorf("no observed file")
 	if info == nil {
 		return probeObservation{}, fmt.Errorf("change time unavailable: %s: %w", path, last)
 	}
-	for attempt, delay := 0, 5*time.Millisecond; attempt < 4; attempt, delay = attempt+1, delay*2 {
+	for attempt, delay := 0, window/15; attempt < 5; attempt, delay = attempt+1, delay*2 {
 		if attempt > 0 {
 			time.Sleep(delay)
 		}

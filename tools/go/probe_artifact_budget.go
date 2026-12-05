@@ -75,7 +75,13 @@ type ProbeArtifactClaim struct {
 type probeAppendRecord struct {
 	state      probeObservation
 	fullSHA256 string
+	// unobserved counts the full audits in a row whose observation failed.
+	unobserved int
 }
+
+// probeAppendUnobservedAudits is how many full audits in a row may fail to
+// observe an append file before it is refused.
+const probeAppendUnobservedAudits = 3
 
 // ProbeArtifactBudget is owned by the serialized lifecycle, never by a writer.
 // Finalizer capacity stays unavailable to ordinary work even after finalization.
@@ -282,7 +288,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	// walk refuses a run root on a volume without change times (not NTFS).
 	stamps := map[string]probeObservation{}
 	for directory, info := range inventory.listed {
-		stamp, err := observeProbeState(directory, info)
+		stamp, err := observeProbeState(directory, info, probeObserveScan)
 		if err != nil {
 			return err
 		}
@@ -360,7 +366,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		var seen probeObservation
 		if path != settingsPath {
 			var err error
-			if seen, err = observeProbeState(path, info); err != nil {
+			if seen, err = observeProbeState(path, info, probeObserveScan); err != nil {
 				return err
 			}
 		}
@@ -526,7 +532,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				return fmt.Errorf("artifact commit stable readback differs")
 			}
 			if claim.FullSHA256 != "" {
-				state, err := observeProbeState(claim.Path, info)
+				state, err := observeProbeState(claim.Path, info, probeObserveHot)
 				if err != nil {
 					return err
 				}
@@ -648,7 +654,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			}
 		}
 		current[settingsPath] = info
-		state, err := observeProbeState(settingsPath, info)
+		state, err := observeProbeState(settingsPath, info, probeObserveHot)
 		if err != nil {
 			return err
 		}
@@ -664,7 +670,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if ownerErr != nil || links != 1 {
 				return fmt.Errorf("native settings staging ownership changed before acknowledgment")
 			}
-			state, err := observeProbeState(settingsTemp, info)
+			state, err := observeProbeState(settingsTemp, info, probeObserveHot)
 			if err != nil {
 				return err
 			}
@@ -787,7 +793,7 @@ func scopeProbeInventory(budget *ProbeArtifactBudget, claims []ProbeArtifactClai
 			files = append(files, claim.Path)
 		}
 		// An unreadable change time lists the folder again.
-		fresh, freshErr := observeProbeState(directory, info)
+		fresh, freshErr := observeProbeState(directory, info, probeObserveHot)
 		if stamp := budget.stamps[directory]; err != nil || freshErr != nil || stamp.info == nil || !probeSameState(stamp, fresh) || directory != filepath.Dir(claim.Path) {
 			dirs = append(dirs, directory)
 		}
@@ -806,8 +812,22 @@ func auditProbeAppendFiles(budget *ProbeArtifactBudget, current map[string]os.Fi
 		if budget.refused[path] != nil || info == nil {
 			continue
 		}
-		// An unreadable change time leaves the rehash to the next audit.
-		if state, err := observeProbeState(path, info); err != nil || !probeSameState(record.state, state) {
+		// An unreadable change time leaves the rehash to the next audit, a few
+		// times in a row at most.
+		state, err := observeProbeState(path, info, probeObserveScan)
+		if err != nil {
+			record.unobserved++
+			budget.appended[path] = record
+			if record.unobserved >= probeAppendUnobservedAudits {
+				refusals = append(refusals, newProbeArtifactRefusal("append-unobserved", "append file state unavailable at consecutive audits", path, info))
+			}
+			continue
+		}
+		if record.unobserved != 0 {
+			record.unobserved = 0
+			budget.appended[path] = record
+		}
+		if !probeSameState(record.state, state) {
 			continue
 		}
 		if digest, _, err := hashProbeFile(path, 0, info); err != nil || digest != record.fullSHA256 {
@@ -828,17 +848,29 @@ func probeUnchangedContent(budget *ProbeArtifactBudget, path string, prior, seen
 	if runtime.GOOS != "windows" || !probeSameState(prior, sameButChangeTime) {
 		return false
 	}
-	want := ""
+	// Any committed whole-file hash of the path is accepted, so the answer does
+	// not depend on map order: the append running hash, an append claim's
+	// FullSHA256 or a writer claim's ExpectedSHA256.
+	want := map[string]bool{}
 	if record, appended := budget.appended[path]; appended {
-		want = record.fullSHA256
+		want[record.fullSHA256] = true
 	}
 	for id := range budget.pathClaims[path] {
-		if claim := budget.claims[id]; want == "" && claim.Path == path && !budget.active[id] && claim.FullSHA256 == "" {
-			want = claim.ExpectedSHA256
+		claim := budget.claims[id]
+		switch {
+		case claim.Path != path || budget.active[id]:
+		case claim.FullSHA256 != "":
+			want[claim.FullSHA256] = true
+		default:
+			want[claim.ExpectedSHA256] = true
 		}
 	}
+	delete(want, "")
+	if len(want) == 0 {
+		return false
+	}
 	digest, _, err := hashProbeFile(path, 0, seen.info)
-	return want != "" && err == nil && digest == want
+	return err == nil && want[digest]
 }
 
 // hashProbeFile hashes path from offset from to the size of want, through a
@@ -918,7 +950,7 @@ func decideProbeAudit(budget *ProbeArtifactBudget, action ProbeArtifactAction, c
 			return true
 		}
 		// An unreadable change time forces the audit.
-		if fresh, err := observeProbeState(directory, info); err != nil || !probeSameState(stamp, fresh) {
+		if fresh, err := observeProbeState(directory, info, probeObserveHot); err != nil || !probeSameState(stamp, fresh) {
 			budget.forcedAudits++
 			return true
 		}

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -117,7 +118,7 @@ func probeAvailableStorage(directory *os.File) (uint64, error) {
 }
 
 // observeProbeState pairs an Lstat result with the ctime it already holds.
-func observeProbeState(path string, info os.FileInfo) (probeObservation, error) {
+func observeProbeState(path string, info os.FileInfo, _ time.Duration) (probeObservation, error) {
 	if info == nil {
 		return probeObservation{}, fmt.Errorf("change time unavailable: %s", path)
 	}
