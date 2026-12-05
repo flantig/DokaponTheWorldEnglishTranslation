@@ -223,8 +223,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	}
 	settingsPath := ""
 	if settings := budget.NativeSettings; settings != nil {
-		if runtime.GOOS != "linux" {
-			return fmt.Errorf("native settings handoff requires Linux Flatpak")
+		if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+			return fmt.Errorf("native settings handoff requires the Linux Flatpak or native Windows PCSX2")
 		}
 		reserved := budget.active[settings.Prepared.ID] && budget.claims[settings.Prepared.ID].MaxFinalBytes == 1<<20
 		for _, claim := range claims {
