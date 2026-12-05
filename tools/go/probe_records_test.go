@@ -87,7 +87,7 @@ func TestProbeRecords(t *testing.T) {
 		}
 		t.Log("A3 native source reproduced both independent Pillow JPEGs")
 	}
-	for _, fault := range []string{"", "occupied", "wrong-inode", "digest", "overage", "parent", "basename", "closed-parent"} {
+	for _, fault := range []string{"", "occupied", "wrong-inode", "digest", "overage", "parent", "basename", "closed-parent", "stale-source"} {
 		root := t.TempDir()
 		_ = os.Chmod(root, 0700)
 		parentInfo, _ := os.Lstat(root)
@@ -128,8 +128,12 @@ func TestProbeRecords(t *testing.T) {
 		} else if fault == "closed-parent" {
 			_ = parent.Close()
 		}
-		renameErr := renameProbeArtifact(parent, oldBase, filepath.Base(archived))
-		if fault == "occupied" || fault == "basename" || fault == "closed-parent" {
+		expected := source.ExpectedInfo
+		if fault == "stale-source" {
+			expected = parentInfo
+		}
+		renameErr := renameProbeArtifact(parent, oldBase, filepath.Base(archived), expected)
+		if fault == "occupied" || fault == "basename" || fault == "closed-parent" || fault == "stale-source" {
 			_ = parent.Close()
 			original, readErr := os.ReadFile(live)
 			if renameErr == nil || readErr != nil || string(original) != "old\n" {

@@ -278,6 +278,16 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		budget.recordRefusals(refusals)
 		return err
 	}
+	// A folder whose change time cannot be read is never stamped: the first
+	// walk refuses a run root on a volume without change times (not NTFS).
+	stamps := map[string]probeObservation{}
+	for directory, info := range inventory.listed {
+		stamp, err := observeProbeState(directory, info)
+		if err != nil {
+			return err
+		}
+		stamps[directory] = stamp
+	}
 	if full {
 		if budget.stamps == nil && budget.RunRoot != "" {
 			// The first walk names what existed before the budget.
@@ -287,18 +297,13 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				}
 			}
 		}
-		budget.stamps = map[string]probeObservation{}
-		for directory, info := range inventory.listed {
-			budget.stamps[directory] = observeProbeState(directory, info)
-		}
+		budget.stamps = stamps
 		budget.audits++
 		budget.nextAudit = time.Now().Add(budget.AuditPeriod)
 		refusals = append(refusals, auditProbeAppendFiles(budget, current)...)
 		budget.longestAudit = max(budget.longestAudit, time.Since(started))
 	} else {
-		for directory, info := range inventory.listed {
-			budget.stamps[directory] = observeProbeState(directory, info)
-		}
+		maps.Copy(budget.stamps, stamps)
 	}
 	for path, pin := range nativeFiles {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
@@ -349,7 +354,16 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	}
 	for path, info := range current {
 		grow(path)
-		prior, seen := budget.observed[path], observeProbeState(path, info)
+		// The settings file is neither compared nor stored here; every other
+		// path is stored, so its state is read once for both.
+		prior := budget.observed[path]
+		var seen probeObservation
+		if path != settingsPath {
+			var err error
+			if seen, err = observeProbeState(path, info); err != nil {
+				return err
+			}
+		}
 		if prior.info != nil && budget.refused[path] == nil {
 			// A path an active claim may still change is mutable until committed.
 			mutable := path == settingsPath || path == settingsTemp
@@ -363,7 +377,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			case path == settingsPath:
 			case !os.SameFile(prior.info, info):
 				refusals = append(refusals, newProbeArtifactRefusal("replaced-inode", "observed artifact inode changed", path, info))
-			case !mutable && !probeSameState(prior, seen):
+			case !mutable && !probeSameState(prior, seen) && !probeUnchangedContent(budget, path, prior, seen):
 				refusals = append(refusals, newProbeArtifactRefusal("changed-immutable", "unreserved immutable artifact changed", path, info))
 			}
 		}
@@ -512,7 +526,11 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				return fmt.Errorf("artifact commit stable readback differs")
 			}
 			if claim.FullSHA256 != "" {
-				s.appended.set(claim.Path, probeAppendRecord{state: observeProbeState(claim.Path, info), fullSHA256: claim.FullSHA256})
+				state, err := observeProbeState(claim.Path, info)
+				if err != nil {
+					return err
+				}
+				s.appended.set(claim.Path, probeAppendRecord{state: state, fullSHA256: claim.FullSHA256})
 			}
 			claim.MaxFinalBytes = uint64(info.Size())
 			s.claims.set(claim.ID, claim)
@@ -630,7 +648,11 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			}
 		}
 		current[settingsPath] = info
-		s.observed.set(settingsPath, observeProbeState(settingsPath, info))
+		state, err := observeProbeState(settingsPath, info)
+		if err != nil {
+			return err
+		}
+		s.observed.set(settingsPath, state)
 		settingsHeld, _ := s.held.get(settingsPath)
 		s.held.set(settingsPath, max(settingsHeld, uint64(info.Size())))
 		if settingsTemp != "" {
@@ -642,7 +664,11 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if ownerErr != nil || links != 1 {
 				return fmt.Errorf("native settings staging ownership changed before acknowledgment")
 			}
-			s.observed.set(settingsTemp, observeProbeState(settingsTemp, info))
+			state, err := observeProbeState(settingsTemp, info)
+			if err != nil {
+				return err
+			}
+			s.observed.set(settingsTemp, state)
 			tempHeld, _ := s.held.get(settingsTemp)
 			s.held.set(settingsTemp, max(tempHeld, uint64(info.Size())))
 		}
@@ -760,7 +786,9 @@ func scopeProbeInventory(budget *ProbeArtifactBudget, claims []ProbeArtifactClai
 		if directory == filepath.Dir(claim.Path) {
 			files = append(files, claim.Path)
 		}
-		if stamp := budget.stamps[directory]; err != nil || stamp.info == nil || !probeSameState(stamp, observeProbeState(directory, info)) || directory != filepath.Dir(claim.Path) {
+		// An unreadable change time lists the folder again.
+		fresh, freshErr := observeProbeState(directory, info)
+		if stamp := budget.stamps[directory]; err != nil || freshErr != nil || stamp.info == nil || !probeSameState(stamp, fresh) || directory != filepath.Dir(claim.Path) {
 			dirs = append(dirs, directory)
 		}
 	}
@@ -775,7 +803,11 @@ func auditProbeAppendFiles(budget *ProbeArtifactBudget, current map[string]os.Fi
 	var refusals []*probeArtifactRefusal
 	for path, record := range budget.appended {
 		info := current[path]
-		if budget.refused[path] != nil || !probeSameState(record.state, observeProbeState(path, info)) {
+		if budget.refused[path] != nil || info == nil {
+			continue
+		}
+		// An unreadable change time leaves the rehash to the next audit.
+		if state, err := observeProbeState(path, info); err != nil || !probeSameState(record.state, state) {
 			continue
 		}
 		if digest, _, err := hashProbeFile(path, 0, info); err != nil || digest != record.fullSHA256 {
@@ -783,6 +815,30 @@ func auditProbeAppendFiles(budget *ProbeArtifactBudget, current map[string]os.Fi
 		}
 	}
 	return refusals
+}
+
+// probeUnchangedContent decides a Windows difference in the change time alone
+// (same file, size, write time and mode): NTFS moves the change time for
+// metadata a scanner or indexer may touch, so there the content is rehashed
+// against its committed whole-file hash (the append running hash, or the
+// committed writer hash). Elsewhere, or without a committed hash, any
+// difference stays an immutable-artifact refusal.
+func probeUnchangedContent(budget *ProbeArtifactBudget, path string, prior, seen probeObservation) bool {
+	sameButChangeTime := probeObservation{info: seen.info, changeNS: prior.changeNS}
+	if runtime.GOOS != "windows" || !probeSameState(prior, sameButChangeTime) {
+		return false
+	}
+	want := ""
+	if record, appended := budget.appended[path]; appended {
+		want = record.fullSHA256
+	}
+	for id := range budget.pathClaims[path] {
+		if claim := budget.claims[id]; want == "" && claim.Path == path && !budget.active[id] && claim.FullSHA256 == "" {
+			want = claim.ExpectedSHA256
+		}
+	}
+	digest, _, err := hashProbeFile(path, 0, seen.info)
+	return want != "" && err == nil && digest == want
 }
 
 // hashProbeFile hashes path from offset from to the size of want, through a
@@ -856,7 +912,13 @@ func decideProbeAudit(budget *ProbeArtifactBudget, action ProbeArtifactAction, c
 		if slices.Contains(scoped, directory) {
 			continue
 		}
-		if info, err := os.Lstat(directory); err != nil || !probeSameState(stamp, observeProbeState(directory, info)) {
+		info, err := os.Lstat(directory)
+		if err != nil {
+			budget.forcedAudits++
+			return true
+		}
+		// An unreadable change time forces the audit.
+		if fresh, err := observeProbeState(directory, info); err != nil || !probeSameState(stamp, fresh) {
 			budget.forcedAudits++
 			return true
 		}

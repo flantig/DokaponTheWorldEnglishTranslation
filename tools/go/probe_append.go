@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"os"
@@ -48,7 +49,12 @@ func (f *probeAppendFile) adopt(budget *ProbeArtifactBudget, parent *os.File, pa
 		_ = file.Close()
 		return fmt.Errorf("owned append file changed after creation: %s", path)
 	}
-	f.path, f.budget, f.file, f.state, f.size = path, budget, file, observeProbeState(path, created), int64(len(data))
+	state, err := observeProbeState(path, created)
+	if err != nil {
+		_ = file.Close()
+		return err
+	}
+	f.path, f.budget, f.file, f.state, f.size = path, budget, file, state, int64(len(data))
 	f.hash = sha256.New()
 	f.hash.Write(data)
 	f.tail = bytes.Clone(data[max(0, len(data)-probeAppendTailBytes):])
@@ -97,7 +103,11 @@ func (f *probeAppendFile) append(data []byte) (from int64, prior probeObservatio
 	if heldErr != nil || namedErr != nil || !os.SameFile(held, named) || !os.SameFile(held, f.state.info) {
 		return 0, prior, refuse("append-replaced", "owned append file identity changed")
 	}
-	if named.Size() != f.size || !probeSameState(observeProbeState(f.path, named), f.state) {
+	current, observeErr := observeProbeState(f.path, named)
+	if observeErr != nil {
+		return 0, prior, observeErr
+	}
+	if named.Size() != f.size || !probeSameState(current, f.state) {
 		return 0, prior, refuse("append-changed", "owned append file changed since its last append")
 	}
 	_, links, _, authorityErr := probeFileAuthority(f.path, named, probePrivateFile)
@@ -120,8 +130,12 @@ func (f *probeAppendFile) append(data []byte) (from int64, prior probeObservatio
 	if _, err := f.file.ReadAt(readback, from); err != nil || !bytes.Equal(readback, data) || statErr != nil || !os.SameFile(after, named) || after.Size() != from+int64(len(data)) {
 		return 0, prior, fmt.Errorf("owned append readback differs: %s", f.path)
 	}
+	state, err := observeProbeState(f.path, after)
+	if err != nil || state.info.Size() != after.Size() {
+		return 0, prior, errors.Join(err, fmt.Errorf("owned append state after write is unknown: %s", f.path))
+	}
 	prior = f.state
-	f.state, f.size = observeProbeState(f.path, after), after.Size()
+	f.state, f.size = state, after.Size()
 	f.hash.Write(data)
 	f.tail = append(f.tail, data...)
 	f.tail = bytes.Clone(f.tail[max(0, len(f.tail)-probeAppendTailBytes):])

@@ -213,17 +213,27 @@ func TestPlatformFiles(t *testing.T) {
 	}
 	// The incremental audit relies on the change time moving on every change
 	// that can keep size and modification time: a same-size rewrite with the
-	// old time restored, a mode change, and a new folder entry.
+	// old time restored, an append and Sync through a handle held open across
+	// both observations (a native writer), a mode change, and a new folder entry.
 	statePath := filepath.Join(root, "change-time.bin")
 	if err := os.WriteFile(statePath, []byte("before"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	held, err := os.OpenFile(statePath, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
 	observe := func(path string) probeObservation {
 		info, err := os.Lstat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return observeProbeState(path, info)
+		state, err := observeProbeState(path, info)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return state
 	}
 	for _, change := range []struct {
 		name, path string
@@ -238,6 +248,12 @@ func TestPlatformFiles(t *testing.T) {
 				return err
 			}
 			return os.Chtimes(statePath, info.ModTime(), info.ModTime())
+		}},
+		{"held-handle append and Sync", statePath, func() error {
+			if _, err := held.Write([]byte("+")); err != nil {
+				return err
+			}
+			return held.Sync()
 		}},
 		{"mode change", statePath, func() error { return os.Chmod(statePath, 0400) }},
 		{"new folder entry", root, func() error { return os.WriteFile(filepath.Join(root, "change-time-entry.bin"), nil, 0600) }},
@@ -254,6 +270,21 @@ func TestPlatformFiles(t *testing.T) {
 			t.Fatalf("%s: change time did not move", change.name)
 		}
 		t.Logf("PLATFORM_CAPABILITY change_time_moves=%q", change.name)
+	}
+	// The read-only input rule (Perm()&0222 == 0) holds for a file whose write
+	// bits are cleared on Linux or whose read-only attribute is set on Windows,
+	// and refuses a writable one.
+	if err := os.Chmod(statePath, 0600); err != nil {
+		t.Fatal("restore writable fixture", err)
+	}
+	if info, err := os.Lstat(statePath); err != nil || info.Mode().Perm()&0222 == 0 {
+		t.Fatal("writable input passes the read-only input rule", err)
+	}
+	if err := os.Chmod(statePath, 0444); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(statePath); err != nil || info.Mode().Perm()&0222 != 0 {
+		t.Fatal("read-only input fails the read-only input rule", err)
 	}
 	if err := os.Chmod(statePath, 0600); err != nil {
 		t.Fatal("restore writable fixture", err)

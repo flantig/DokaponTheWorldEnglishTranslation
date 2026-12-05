@@ -2252,6 +2252,17 @@ Behavior details:
 - On Windows a profile with `frame_sampling` above 30 h or above 60,000
   retained frames is refused (the owner campaign limits, the same as Linux
   campaigns).
+- On Windows, run the controller non-elevated from the account that owns
+  the run root. Put the run root on an NTFS volume under the user profile,
+  outside OneDrive and any backup or sync scope: the artifact audit needs
+  NTFS change times, and a sync or backup tool that touches files there
+  makes the audit rehash or refuse them. A volume without change times is
+  refused at the first walk ("change time unavailable").
+- On Windows, every pinned input other than the program (ISO, BIOS, source
+  card, settings, resume and image inputs) must carry the read-only
+  attribute (Properties, Read-only), the Windows form of the Linux rule
+  that inputs have no write bits. The SHA-256 pins remain the integrity
+  check.
 - A file under the run root that no writer claimed (outside `profile/` and
   the snapshot folders), or one that breaks the file rules, ends frame
   sampling with a `go-artifact-refusal` event; the run still finalizes. See

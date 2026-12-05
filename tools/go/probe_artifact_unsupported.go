@@ -7,6 +7,6 @@ import (
 	"os"
 )
 
-func renameProbeArtifact(*os.File, string, string) error {
+func renameProbeArtifact(*os.File, string, string, os.FileInfo) error {
 	return fmt.Errorf("artifact no-replace rename requires the qualified Linux amd64 ABI")
 }

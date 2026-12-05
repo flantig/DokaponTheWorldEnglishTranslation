@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -101,12 +102,13 @@ func openProbeFileAt(parent *os.File, name string, flag int, mode os.FileMode) (
 // probeChildName admits one local basename that Windows cannot reinterpret as
 // a stream, a device path or a trailing-dot alias of another name.
 func probeChildName(name string) bool {
-	return name != "" && name != "." && name != ".." && filepath.IsLocal(name) && filepath.Base(name) == name && !strings.ContainsAny(name, `:/\`) && strings.TrimRight(name, ". ") == name
+	return name != "." && name != ".." && filepath.IsLocal(name) && filepath.Base(name) == name && !strings.ContainsAny(name, `:/\`) && strings.TrimRight(name, ". ") == name
 }
 
 // openProbeChildForRemoval opens one existing regular child of the parent
-// HANDLE with DELETE access, never following a reparse point. Removal marks
-// it for deletion; the no-replace rename moves it.
+// HANDLE with DELETE access. It opens a reparse point itself, never its
+// target, and then refuses it, so only a plain regular file is returned.
+// Removal marks it for deletion; the no-replace rename moves it.
 func openProbeChildForRemoval(parent *os.File, name string) (*os.File, error) {
 	if parent == nil || !probeChildName(name) {
 		return nil, fmt.Errorf("anchored removal requires a parent and one child name")
@@ -124,7 +126,13 @@ func openProbeChildForRemoval(parent *os.File, name string) (*os.File, error) {
 		}
 		return nil, &os.PathError{Op: "openat", Path: name, Err: err}
 	}
-	return os.NewFile(uintptr(handle), filepath.Join(parent.Name(), name)), nil
+	file := os.NewFile(uintptr(handle), filepath.Join(parent.Name(), name))
+	var facts windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(handle, &facts); err != nil || facts.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+		file.Close()
+		return nil, fmt.Errorf("anchored child is not a plain regular file: %s", name)
+	}
+	return file, nil
 }
 
 // removeProbeFileAt marks the exact anchored file handle for deletion on close.
@@ -217,7 +225,7 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 	}
 	owner, _, err := security.Owner()
 	if err != nil || owner == nil || !owner.Equals(user.User.Sid) {
-		return identity, 0, nil, fmt.Errorf("file is not owned by current user: %s", path)
+		return identity, 0, nil, fmt.Errorf("file is not owned by current user %s (owner %v; run non-elevated with the root under the user profile): %s", user.User.Sid, owner, path)
 	}
 	identity = [2]uint64{uint64(facts.VolumeSerialNumber), uint64(facts.FileIndexHigh)<<32 | uint64(facts.FileIndexLow)}
 	links = uint64(facts.NumberOfLinks)
@@ -287,30 +295,82 @@ type probeFileBasicInfo struct {
 	FileAttributes                                          uint32
 }
 
-// probeInodeFacts reads the link count and the NTFS change time (ns since the
-// Unix epoch) through a fresh no-follow handle on path, which must still be
-// info's file. The change time moves on every data, attribute and security
-// change, which os.FileInfo does not expose. Windows has no numeric owner, so
-// UID stays zero. Any failure leaves ChangeNS -1 (unknown), which
-// probeSameState never treats as unchanged.
-func probeInodeFacts(path string, info os.FileInfo) probeInode {
-	facts := probeInode{ChangeNS: -1}
+// readProbeHandleState reads one consistent state of path from ONE no-follow
+// handle: the change time (FileBasicInfo) before and after the handle's size,
+// write time, attributes and file ID (GetFileInformationByHandle), so a write
+// between the reads shows as a moved change time and is refused. A zero
+// change time means the volume does not keep one (not NTFS), which refuses.
+func readProbeHandleState(path string) (probeObservation, uint64, error) {
 	name, err := windows.UTF16PtrFromString(path)
-	if info == nil || err != nil {
-		return facts
+	if err != nil {
+		return probeObservation{}, 0, err
 	}
 	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
-		return facts
+		return probeObservation{}, 0, err
 	}
 	file := os.NewFile(uintptr(handle), path)
 	defer file.Close()
-	opened, err := file.Stat()
-	var links windows.ByHandleFileInformation
-	var basic probeFileBasicInfo
-	if err != nil || !os.SameFile(info, opened) || windows.GetFileInformationByHandle(handle, &links) != nil || windows.GetFileInformationByHandleEx(handle, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&basic)), uint32(unsafe.Sizeof(basic))) != nil {
-		return facts
+	var before, after probeFileBasicInfo
+	var facts windows.ByHandleFileInformation
+	size := uint32(unsafe.Sizeof(before))
+	if err := windows.GetFileInformationByHandleEx(handle, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&before)), size); err != nil {
+		return probeObservation{}, 0, err
 	}
-	changed := windows.Filetime{LowDateTime: uint32(basic.ChangeTime), HighDateTime: uint32(basic.ChangeTime >> 32)}
-	return probeInode{Links: uint64(links.NumberOfLinks), ChangeNS: changed.Nanoseconds()}
+	opened, statErr := file.Stat()
+	factsErr := windows.GetFileInformationByHandle(handle, &facts)
+	afterErr := windows.GetFileInformationByHandleEx(handle, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&after)), size)
+	if err := errors.Join(statErr, factsErr, afterErr); err != nil {
+		return probeObservation{}, 0, err
+	}
+	written := windows.Filetime{LowDateTime: uint32(after.LastWriteTime), HighDateTime: uint32(after.LastWriteTime >> 32)}
+	switch {
+	case before.ChangeTime == 0:
+		return probeObservation{}, 0, fmt.Errorf("volume supplies no change time (NTFS is required): %s", path)
+	case before != after || !opened.ModTime().Equal(time.Unix(0, written.Nanoseconds())):
+		return probeObservation{}, 0, fmt.Errorf("file changed while its state was read: %s", path)
+	}
+	changed := windows.Filetime{LowDateTime: uint32(after.ChangeTime), HighDateTime: uint32(after.ChangeTime >> 32)}
+	return probeObservation{info: opened, changeNS: changed.Nanoseconds()}, uint64(facts.NumberOfLinks), nil
+}
+
+// observeProbeState returns the one-handle state of path, provided the
+// handle names info's file. The state is the handle's, not info's: a file
+// that grew since the caller's Lstat is recorded as it is now, which only
+// makes a later comparison stricter. A transient read failure is retried
+// with a short backoff (5 to 20 ms); a lasting one is "change time
+// unavailable", which callers refuse and never store.
+// Residual window: a change landing after the second change-time read and
+// before the next observation is seen by that next observation, not this one.
+func observeProbeState(path string, info os.FileInfo) (probeObservation, error) {
+	last := fmt.Errorf("no observed file")
+	if info == nil {
+		return probeObservation{}, fmt.Errorf("change time unavailable: %s: %w", path, last)
+	}
+	for attempt, delay := 0, 5*time.Millisecond; attempt < 4; attempt, delay = attempt+1, delay*2 {
+		if attempt > 0 {
+			time.Sleep(delay)
+		}
+		state, _, err := readProbeHandleState(path)
+		if err == nil && !os.SameFile(info, state.info) {
+			err = fmt.Errorf("path names another file")
+		}
+		if err == nil {
+			return state, nil
+		}
+		last = err
+	}
+	return probeObservation{}, fmt.Errorf("change time unavailable: %s: %w", path, last)
+}
+
+// probeInodeFacts reads the link count and the NTFS change time (ns since the
+// Unix epoch) for a refusal report, from one handle that must still be info's
+// file. Windows has no numeric owner, so UID stays zero; a failure leaves
+// ChangeNS -1.
+func probeInodeFacts(path string, info os.FileInfo) probeInode {
+	state, links, err := readProbeHandleState(path)
+	if info == nil || err != nil || !os.SameFile(info, state.info) {
+		return probeInode{ChangeNS: -1}
+	}
+	return probeInode{Links: links, ChangeNS: state.changeNS}
 }

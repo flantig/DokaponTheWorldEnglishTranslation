@@ -232,7 +232,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
 	}
 	if frames := profile.Frames; frames != nil && probeHostOS == "windows" && (frames.MaxRunSeconds > probeWindowsMaxRunSeconds || frames.MaxRetainedFrames > probeWindowsMaxFrames) {
-		return report, fmt.Errorf("Windows frame runs are limited to %d h and %d retained frames", probeWindowsMaxRunSeconds/3600, probeWindowsMaxFrames)
+		return report, fmt.Errorf("frame runs on Windows are limited to %d h and %d retained frames", probeWindowsMaxRunSeconds/3600, probeWindowsMaxFrames)
 	}
 	// The controller limit is the earlier of the frame-sampling duration and the
 	// outer wall deadline, in whole seconds from process start so a partial second
@@ -1042,6 +1042,10 @@ requests:
 				step.Reason, sourceOK = probeControllerCutoff, false
 				break
 			}
+			// Inputs other than the program and launcher must be read-only: no write
+			// bits on Linux, the read-only attribute on Windows (which Go reports as
+			// 0444). The same rule guards the resume, startup and image inputs; the
+			// hash pins stay the integrity guard.
 			input := sourceInputs[role]
 			info, statErr := os.Lstat(input.Path)
 			canonical, canonicalErr := filepath.EvalSymlinks(input.Path)
@@ -3987,7 +3991,7 @@ requests:
 								break actions
 							}
 						}
-						renameErr := renameProbeArtifact(parent, filepath.Base(logPath), filepath.Base(prior))
+						renameErr := renameProbeArtifact(parent, filepath.Base(logPath), filepath.Base(prior), after)
 						if renameErr == nil {
 							renameErr = parent.Sync()
 						}
@@ -3996,7 +4000,7 @@ requests:
 						_, absentErr := os.Lstat(logPath)
 						currentParent, parentErr := os.Lstat(profileDir)
 						if renameErr != nil || parentCloseErr != nil || archiveErr != nil || !os.IsNotExist(absentErr) || parentErr != nil || !os.SameFile(openedParent, currentParent) || !os.SameFile(after, archived) || after.Size() != archived.Size() || after.ModTime() != archived.ModTime() || after.Mode() != archived.Mode() {
-							step.Reason = "epoch log no-replace rotation or parent durability is unknown"
+							step.Reason = fmt.Sprintf("epoch log no-replace rotation or parent durability is unknown: %v", errors.Join(renameErr, parentCloseErr))
 							break actions
 						}
 						_, links, archived, ownerErr = probeFileAuthority(prior, archived, probeNoForeignWrites)

@@ -29,15 +29,6 @@ type probeObservation struct {
 	changeNS int64
 }
 
-// observeProbeState pairs an Lstat result of path with its change time. On
-// Windows that is a fresh handle read, so it is taken right after the Lstat.
-func observeProbeState(path string, info os.FileInfo) probeObservation {
-	if info == nil {
-		return probeObservation{changeNS: -1}
-	}
-	return probeObservation{info: info, changeNS: probeInodeFacts(path, info).ChangeNS}
-}
-
 // probeSameState reports whether two observations show the same inode in the
 // same state: size, modification time, mode and change time. An unknown change
 // time never counts as the same state.

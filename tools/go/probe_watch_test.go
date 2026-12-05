@@ -834,7 +834,7 @@ func TestProbeWindowsLongRunRefusal(t *testing.T) {
 		profile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "2-stop"}}
 		input, _ := json.Marshal(profile)
 		_, err := runProbeLifecycle(input, time.Now())
-		refused := err != nil && strings.Contains(err.Error(), "Windows frame runs are limited")
+		refused := err != nil && strings.Contains(err.Error(), "frame runs on Windows are limited")
 		if refused != row.refused {
 			t.Errorf("seconds=%d frames=%d: %v", row.seconds, row.frames, err)
 		}

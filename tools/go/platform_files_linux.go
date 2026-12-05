@@ -116,6 +116,18 @@ func probeAvailableStorage(directory *os.File) (uint64, error) {
 	return disk.Bavail * uint64(disk.Bsize), nil
 }
 
+// observeProbeState pairs an Lstat result with the ctime it already holds.
+func observeProbeState(path string, info os.FileInfo) (probeObservation, error) {
+	if info == nil {
+		return probeObservation{}, fmt.Errorf("change time unavailable: %s", path)
+	}
+	facts := probeInodeFacts(path, info)
+	if facts.ChangeNS < 0 {
+		return probeObservation{}, fmt.Errorf("change time unavailable: %s", path)
+	}
+	return probeObservation{info: info, changeNS: facts.ChangeNS}, nil
+}
+
 // probeInodeFacts reads the owner, link count and inode change time (ns) from
 // an Lstat result; the path is unused on Linux. The change time moves on
 // every write, chmod, link or rename, so equal change times mean the inode is
