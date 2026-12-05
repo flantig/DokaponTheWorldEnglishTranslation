@@ -613,7 +613,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if len(payload) == 5 && payload[0] <= 3 && slices.Contains(os.Args, "pre-acquisition-delay") {
 					_, started := os.Stat(filepath.Join(root, "go-records-2-scenario.json"))
 					_, completed := os.Stat(filepath.Join(root, "receipts", "2-scenario-11-acquire-board.complete.json"))
-					if started == nil && os.IsNotExist(completed) {
+					if started == nil && os.IsNotExist(completed) && humanHandoffWrites > 0 {
 						time.Sleep(700 * time.Millisecond)
 					}
 				}
@@ -1855,6 +1855,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 							}
 						}
 					}
+					// In the A27 flow the unsupported Move appears only after the human
+					// handoff resumed, so the acquisition (not the handoff) refuses it.
+					_, handoffResumedErr := os.Stat(filepath.Join(root, "receipts", "2-scenario-06-status-running.complete.json"))
 					for index, character := range []byte(text) {
 						node := nodes + uint32(index)*32
 						for b := 0; b < 4; b++ {
@@ -1863,7 +1866,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						for b, value := range []byte("char" + strconv.Itoa(int(character))) {
 							memory[node+0x10+uint32(b)] = value
 						}
-						if (widget == 0 && !slices.Contains(os.Args, "scenario-first-save") || widget == 5 && slices.Contains(os.Args, "scenario-first-save")) && index == 0 && (slices.Contains(os.Args, "unsupported-ui") || acquisitionUnsupported && scenarioControl != 0 && acquisitionPauses > 0 || acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 4)) {
+						if (widget == 0 && !slices.Contains(os.Args, "scenario-first-save") || widget == 5 && slices.Contains(os.Args, "scenario-first-save")) && index == 0 && (slices.Contains(os.Args, "unsupported-ui") && (handoffResumedErr == nil || !slices.Contains(os.Args, "scenario-first-save")) || acquisitionUnsupported && scenarioControl != 0 && acquisitionPauses > 0 || acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 4)) {
 							for b, value := range []byte("char2047\x00") {
 								memory[node+0x10+uint32(b)] = value
 							}
@@ -5979,7 +5982,7 @@ func TestProbeLifecycle(t *testing.T) {
 			{Name: "sampler CSV acknowledgement gates selected baseline", Fault: "frame-csv-conflict"},
 			{Name: "sampler refuses missing image and preserves late first birth", Fault: "frame-late-on-stop"},
 			{Name: "sampler checkpoint derivative preserves ordinary baseline", Checkpoint: true},
-			{Name: "checkpoint after the frame cap is captured, not retained", Checkpoint: true, FrameCap: 2},
+			{Name: "checkpoint after the frame cap is captured, not retained", Checkpoint: true, FrameCap: 1},
 		} {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
@@ -6038,7 +6041,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			frames := result.Frames
 			csv, csvErr := os.ReadFile(filepath.Join(candidate.Root, "frames.csv"))
-			missingFrameFacts := frames != nil && row.Fault == "" && !row.FinalEpochEmpty && (frames.SampleSuccesses < 2 || frames.EpochCaptures < 1 || frames.LastSampleSeconds == nil || frames.LastSelectedSeconds == nil || frames.PreviousComparisonHash == "" || frames.LastJPEG == "" || frames.LastJPEGSHA256 == "" || csvErr != nil || !bytes.HasPrefix(csv, []byte("frame,t,mode,story,week\n")))
+			missingFrameFacts := frames != nil && row.Fault == "" && !row.FinalEpochEmpty && (frames.SampleSuccesses < 2 && row.FrameCap == 0 || frames.EpochCaptures < 1 || frames.LastSampleSeconds == nil || frames.LastSelectedSeconds == nil || frames.PreviousComparisonHash == "" || frames.LastJPEG == "" || frames.LastJPEGSHA256 == "" || csvErr != nil || !bytes.HasPrefix(csv, []byte("frame,t,mode,story,week\n")))
 			if err != nil || result.Status != wantStatus || len(result.Steps) != len(operations) || frames == nil || frames.CodecQualification != "go-image-jpeg-unqualified" || missingFrameFacts {
 				encoded, encodeErr := json.Marshal(result)
 				t.Logf("%s full lifecycle report: %s (marshal=%v)", row.Name, encoded, encodeErr)
@@ -6122,7 +6125,10 @@ func TestProbeLifecycle(t *testing.T) {
 					if cold.Request.Operation != "cold" || cold.Status != "COMPLETED" || cold.Epoch != 1 || cold.Owned == nil || result.Steps[0].Owned == nil || cold.Owned.PID == result.Steps[0].Owned.PID || cold.CardBefore == "" || cold.CardAfter == "" {
 						t.Fatal(row.Name, "epoch reset lacked the healthy stop/flush/backup/fresh-launch transition", cold)
 					}
-				} else if frames.LastMean == nil || *frames.LastMean != 0 || *frames.LastSampleSeconds <= *frames.LastSelectedSeconds {
+				} else if row.FrameCap == 0 && (frames.LastMean == nil || *frames.LastMean != 0 || *frames.LastSampleSeconds <= *frames.LastSelectedSeconds) {
+					// A capped row ends sampling at its only selected frame, so no later
+					// below-threshold sample refreshes health.
+
 					t.Fatal(row.Name, "stable below-threshold sample did not refresh capture health only", frames)
 				}
 			}
@@ -6131,7 +6137,9 @@ func TestProbeLifecycle(t *testing.T) {
 				// The independent probe-sequence cadence oracle binds seed17 to
 				// 7876s. Compact gameplay starts that once-only watch schedule;
 				// the unchanged70s sampler bound must expire before acquisition.
-				if waiting.Status != "UNKNOWN" || waiting.Frames == nil || waiting.Frames.SampleSuccesses < 2 || len(waiting.Effects) != 0 || waiting.Reason != "frame sampler run-time budget exhausted" || !slices.Equal(waiting.ScheduledIntervals, []int{7876}) || waiting.UI == nil || waiting.UI.Projection != "headers-only" || len(waiting.UI.PlayerRecords) != 0 || len(waiting.UI.Widgets) != 0 || len(waiting.UI.Saved.Players) != 0 {
+				// Since d02a054 the controller reserves min(30s, limit/20) = 3.5s of the
+				// 70s limit for STOP, so its work cutoff (66.5s) ends the wait first.
+				if waiting.Status != "UNKNOWN" || waiting.Frames == nil || waiting.Frames.SampleSuccesses < 2 || len(waiting.Effects) != 0 || waiting.Reason != probeControllerCutoff || !slices.Equal(waiting.ScheduledIntervals, []int{7876}) || waiting.UI == nil || waiting.UI.Projection != "headers-only" || len(waiting.UI.PlayerRecords) != 0 || len(waiting.UI.Widgets) != 0 || len(waiting.UI.Saved.Players) != 0 {
 					t.Fatal(row.Name, "did not fail within actual long acquire-board wait", waiting)
 				}
 				entries, err := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
@@ -6156,7 +6164,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if row.FrameCap > 0 {
 					// Owner decision: the cap ends sampling cleanly, checkpoints included.
 					if frames.CheckpointCommits != 0 || frames.SelectedCommits != row.FrameCap || frames.SamplingEnded == "" || frames.Failure != "" || checkpoint.Status != "COMPLETED" || checkpoint.Capture == nil {
-						t.Fatal(row.Name, "checkpoint after the cap failed or was retained", frames, checkpoint.Reason)
+						t.Fatalf("%s: checkpoint after the cap failed or was retained: %+v %q", row.Name, frames, checkpoint.Reason)
 					}
 					if _, err := os.Lstat(filepath.Join(candidate.Root, "checkpoint-frames")); !os.IsNotExist(err) {
 						t.Fatal(row.Name, "checkpoint frame retained after the cap", err)
@@ -6187,9 +6195,11 @@ func TestProbeLifecycle(t *testing.T) {
 			card, cardErr := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
 			stopStatus := "COMPLETED"
 			if row.Fault == "frame-csv-conflict" {
-				stopStatus = "UNKNOWN"
-				if last.Reason == "" || result.TimingReceiptError == "" {
-					t.Fatal(row.Name, "CSV authority refusal lost its stop or timing evidence error")
+				// Since B3 the rewritten CSV is a queued artifact refusal: it fails the
+				// sampler with the file's facts, and STOP still completes and writes
+				// its timing receipt.
+				if !strings.HasPrefix(frames.Failure, "artifact refusal: ") || !strings.Contains(frames.Failure, filepath.Join(candidate.Root, "frames.csv")) || result.TimingReceiptError != "" {
+					t.Fatal(row.Name, "CSV authority refusal lost its facts or its stop timing", frames.Failure, result.TimingReceiptError)
 				}
 			}
 			if last.Request.Operation != "stop" || last.Status != stopStatus || !slices.Equal(last.Effects, []string{"terminate", "flush"}) || last.ExitedBeforeStop || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != last.CardAfter {
@@ -6312,7 +6322,9 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if refusal.ID == "pre-acquisition-delay" {
 				spec := *candidate.Scenario
-				spec.TimeoutMS = 6000
+				// The budget must outlast the first wait and the human handoff, which
+				// resets it; the delayed reads after the handoff then expire it.
+				spec.TimeoutMS = 15000
 				candidate.Scenario = &spec
 			}
 			input, _ := json.Marshal(candidate)
