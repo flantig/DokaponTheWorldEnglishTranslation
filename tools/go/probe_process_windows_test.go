@@ -30,6 +30,11 @@ func TestWindowsProcessObservation(t *testing.T) {
 	if _, err := observeProbeNativeResidue(); err != nil {
 		t.Fatal("native residue unobserved", err)
 	}
+	// The launch guard of a Windows profile uses the residue observer, never
+	// the unsupported global discovery.
+	if err := refuseProbeNativeOwner(ProbeLifecycleProfile{Windows: &ProbeWindowsLaunch{}}); err != nil {
+		t.Fatal("Windows launch guard with no PCSX2 running", err)
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

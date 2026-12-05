@@ -3957,8 +3957,7 @@ requests:
 				// Every native epoch refuses a running owner and rotates the prior log;
 				// the Flatpak also asks its launcher that the app is not running.
 				if nativePCSX2 {
-					before, uncertain, err := selectProbeProcesses(ProbeMemoryRuntime{}, nil, profile.Program.SHA256, nil, 0)
-					if err != nil || len(before) != 0 || len(uncertain) != 0 {
+					if err := refuseProbeNativeOwner(profile); err != nil {
 						step.Reason = "source native owner already exists or is uncertain"
 						break actions
 					}
@@ -5667,4 +5666,23 @@ func reportProbeArtifactRefusals(root string, journal *ProbeEventJournal, frameR
 		}
 	}
 	return len(pending), failure
+}
+
+// refuseProbeNativeOwner refuses a launch while another PCSX2 may own the
+// machine. Linux selects processes of the pinned build from /proc; Windows
+// has no global discovery by build, so any PCSX2 process or PINE listener
+// (observeProbeNativeResidue) refuses there.
+func refuseProbeNativeOwner(profile ProbeLifecycleProfile) error {
+	if profile.Windows != nil {
+		residue, err := observeProbeNativeResidue()
+		if err != nil || len(residue) != 0 {
+			return errors.Join(fmt.Errorf("another PCSX2 may own this machine: %v", residue), err)
+		}
+		return nil
+	}
+	before, uncertain, err := selectProbeProcesses(ProbeMemoryRuntime{}, nil, profile.Program.SHA256, nil, 0)
+	if err != nil || len(before) != 0 || len(uncertain) != 0 {
+		return errors.Join(fmt.Errorf("the pinned PCSX2 build is already running or uncertain"), err)
+	}
+	return nil
 }

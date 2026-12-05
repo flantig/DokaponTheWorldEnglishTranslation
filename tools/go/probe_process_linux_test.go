@@ -259,6 +259,9 @@ func TestProbeStopSignal(t *testing.T) {
 	if _, err := observeProbeNativeResidue(); err != nil {
 		t.Fatal("native residue unobserved", err)
 	}
+	if err := refuseProbeNativeOwner(ProbeLifecycleProfile{Program: RegistryInput{SHA256: strings.Repeat("0", 64)}}); err != nil {
+		t.Fatal("Linux launch guard refused an absent build", err)
+	}
 	start := func(script string) (*exec.Cmd, ProbeProcessRecord) {
 		child := exec.Command("/bin/sh", "-c", script)
 		if _, err := child.StdinPipe(); err != nil {
