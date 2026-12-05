@@ -26,6 +26,10 @@ func TestWindowsProcessObservation(t *testing.T) {
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return
 	}
+	// The residue observer reads every process and the TCP listener table.
+	if _, err := observeProbeNativeResidue(); err != nil {
+		t.Fatal("native residue unobserved", err)
+	}
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

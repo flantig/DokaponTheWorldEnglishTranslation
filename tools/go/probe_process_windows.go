@@ -364,3 +364,67 @@ func reapProbeLauncher(state *ProbeLifecycleProcesses, deadline time.Time) error
 func faultProbeNative(raw []byte) (ProbeFaultReport, error) {
 	return ProbeFaultReport{}, fmt.Errorf("the abnormal-exit fault requires Linux pidfd signaling")
 }
+
+// listProbeProcessImages snapshots every running process (Toolhelp).
+func listProbeProcessImages() ([]windows.ProcessEntry32, error) {
+	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(snapshot)
+	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
+	var entries []windows.ProcessEntry32
+	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+		entries = append(entries, entry)
+	}
+	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+		return nil, err
+	}
+	return entries, nil
+}
+
+var probeGetExtendedTcpTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
+
+// observeProbeNativeResidue lists any process whose image name starts with
+// pcsx2 and any IPv4 TCP listener on the PINE port with its owning PID.
+func observeProbeNativeResidue() ([]string, error) {
+	residue := []string{}
+	entries, err := listProbeProcessImages()
+	if err != nil {
+		return residue, err
+	}
+	for _, entry := range entries {
+		if image := windows.UTF16ToString(entry.ExeFile[:]); strings.HasPrefix(strings.ToLower(image), "pcsx2") {
+			residue = append(residue, fmt.Sprintf("%s pid %d", image, entry.ProcessID))
+		}
+	}
+	// TCP_TABLE_OWNER_PID_LISTENER rows are MIB_TCPROW_OWNER_PID: state,
+	// local address, local port (network order), remote address and port,
+	// owning PID; the table starts with its row count.
+	const afInet, ownerPIDListener = 2, 3
+	size := uint32(0)
+	probeGetExtendedTcpTable.Call(0, uintptr(unsafe.Pointer(&size)), 0, afInet, ownerPIDListener, 0)
+	for attempt := 0; attempt < 3; attempt++ {
+		table := make([]uint32, size/4+1)
+		size = uint32(len(table) * 4)
+		code, _, _ := probeGetExtendedTcpTable.Call(uintptr(unsafe.Pointer(&table[0])), uintptr(unsafe.Pointer(&size)), 0, afInet, ownerPIDListener, 0)
+		if code == uintptr(windows.ERROR_INSUFFICIENT_BUFFER) {
+			continue
+		}
+		if code != 0 {
+			return residue, fmt.Errorf("TCP listener table unavailable: %d", code)
+		}
+		count := int(table[0])
+		if count < 0 || 1+count*6 > len(table) {
+			return residue, fmt.Errorf("TCP listener table is malformed")
+		}
+		for row := range count {
+			fields := table[1+row*6 : 1+row*6+6]
+			if port := uint16(fields[2]>>8&0xff | fields[2]&0xff<<8); port == probePINEPort {
+				residue = append(residue, fmt.Sprintf("PINE listener port %d pid %d", port, fields[5]))
+			}
+		}
+		return residue, nil
+	}
+	return residue, fmt.Errorf("TCP listener table kept growing")
+}

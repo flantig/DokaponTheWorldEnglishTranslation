@@ -255,6 +255,10 @@ func TestProbeFaultNative(t *testing.T) {
 // signal, a pending signal refuses, and a target that ignores SIGTERM leaves
 // a delivered but unconfirmed signal.
 func TestProbeStopSignal(t *testing.T) {
+	// The residue observer reads /proc processes and Unix sockets.
+	if _, err := observeProbeNativeResidue(); err != nil {
+		t.Fatal("native residue unobserved", err)
+	}
 	start := func(script string) (*exec.Cmd, ProbeProcessRecord) {
 		child := exec.Command("/bin/sh", "-c", script)
 		if _, err := child.StdinPipe(); err != nil {

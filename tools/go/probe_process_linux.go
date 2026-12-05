@@ -618,3 +618,32 @@ func checkProbeFaultPhase(anchor *os.File, profile ProbeLifecycleProfile, epoch 
 	}
 	return nil
 }
+
+// observeProbeNativeResidue lists any pcsx2-qt process and any listening
+// PCSX2 PINE socket, read from /proc.
+func observeProbeNativeResidue() ([]string, error) {
+	residue := []string{}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return residue, err
+	}
+	for _, entry := range entries {
+		if _, err := strconv.Atoi(entry.Name()); err != nil {
+			continue
+		}
+		if comm, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm")); err == nil && strings.TrimSpace(string(comm)) == "pcsx2-qt" {
+			residue = append(residue, "pcsx2-qt pid "+entry.Name())
+		}
+	}
+	sockets, err := os.ReadFile("/proc/net/unix")
+	if err != nil {
+		return residue, err
+	}
+	pine := regexp.MustCompile(`/pcsx2\.sock(\.[0-9]+)?$`)
+	for line := range strings.SplitSeq(string(sockets), "\n") {
+		if fields := strings.Fields(line); len(fields) > 7 && pine.MatchString(fields[len(fields)-1]) {
+			residue = append(residue, "PINE socket "+fields[len(fields)-1])
+		}
+	}
+	return residue, nil
+}

@@ -257,18 +257,13 @@ func (v *probeViGEm) controllers() ([]int, int, error) {
 
 // processes lists the image names of every running process.
 func (v *probeViGEm) processes() ([]string, error) {
-	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	entries, err := listProbeProcessImages()
 	if err != nil {
 		return nil, err
 	}
-	defer windows.CloseHandle(snapshot)
-	entry := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
-	var images []string
-	for err = windows.Process32First(snapshot, &entry); err == nil; err = windows.Process32Next(snapshot, &entry) {
+	images := make([]string, 0, len(entries))
+	for _, entry := range entries {
 		images = append(images, windows.UTF16ToString(entry.ExeFile[:]))
-	}
-	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-		return nil, err
 	}
 	return images, nil
 }

@@ -861,35 +861,13 @@ func startProbeDisplay(declared ProbeSegmentDisplay) (ProbeX11Spec, func() error
 }
 
 // observeProbeCampaignResidue lists what a finished segment must not leave
-// behind (.05 Part 5 "All", port packet rule 7): any pcsx2-qt process, a
-// listening PCSX2 PINE socket, and the profile root's pad and peer sockets.
-// It reads /proc, so other systems report it unobserved.
+// behind (.05 Part 5 "All", port packet rule 7): any PCSX2 process, a
+// listening PCSX2 PINE endpoint (observeProbeNativeResidue, per platform),
+// and the profile root's pad and peer sockets.
 func observeProbeCampaignResidue(profile *ProbeLifecycleProfile) ([]string, error) {
-	residue := []string{}
-	if runtime.GOOS != "linux" {
-		return residue, fmt.Errorf("the residue check reads /proc and needs Linux")
-	}
-	entries, err := os.ReadDir("/proc")
+	residue, err := observeProbeNativeResidue()
 	if err != nil {
 		return residue, err
-	}
-	for _, entry := range entries {
-		if _, err := strconv.Atoi(entry.Name()); err != nil {
-			continue
-		}
-		if comm, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm")); err == nil && strings.TrimSpace(string(comm)) == "pcsx2-qt" {
-			residue = append(residue, "pcsx2-qt pid "+entry.Name())
-		}
-	}
-	sockets, err := os.ReadFile("/proc/net/unix")
-	if err != nil {
-		return residue, err
-	}
-	pine := regexp.MustCompile(`/pcsx2\.sock(\.[0-9]+)?$`)
-	for line := range strings.SplitSeq(string(sockets), "\n") {
-		if fields := strings.Fields(line); len(fields) > 7 && pine.MatchString(fields[len(fields)-1]) {
-			residue = append(residue, "PINE socket "+fields[len(fields)-1])
-		}
 	}
 	if profile != nil {
 		for _, name := range []string{"pad.sock", "peer.sock"} {
