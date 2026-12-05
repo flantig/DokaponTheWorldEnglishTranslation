@@ -293,6 +293,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		pineWindow      time.Duration
 		extra           string
 		captureErrors   uint64
+		preReadTimeouts uint64           // transient pre-read timeouts the frame summary counts
+		failure         string           // the frame failure a runner_error row ends on
 		segment         *ProbeSegmentTag // a campaign segment tags every event, effect receipt and step
 	}{
 		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
@@ -301,6 +303,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		{name: "the retained-frame cap ends sampling and the campaign still passes", child: "watch-campaign-target", until: 3, frames: true, frameCap: 3, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
 		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1, endReason: "story_target_reached"},
+		{name: "a timed-out capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-timeout", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, preReadTimeouts: 1, endReason: "story_target_reached"},
+		{name: "a short capture pre-read without a timeout ends the run", child: "watch-campaign-target", extra: "capture-pre-read-short", until: 3, frames: true, failure: "capture pre-read: incomplete probe packet: unexpected EOF", endReason: "runner_error"},
 		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, samples: 2, pineWindow: 3 * time.Second, endReason: "pine_unreachable"},
 		{name: "a missed snapshot deadline ends the run with its causes journaled", child: "watch-campaign-target", extra: "frame-late-on-stop", until: 3, frames: true, captureFailure: true, endReason: "runner_error"},
 		{name: "SIGTERM stops work and still disposes", child: "watch-campaign-target", until: 99, frames: true, interruptAfter: 3 * time.Second, endReason: "runner_error"},
@@ -406,6 +410,12 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				}
 				return
 			case "runner_error":
+				if row.failure != "" {
+					if result.Frames == nil || !strings.Contains(result.Frames.Failure, row.failure) || result.Frames.PreReadTimeouts != 0 {
+						t.Fatalf("frame failure: %+v", result.Frames)
+					}
+					return
+				}
 				if row.captureFailure {
 					journal, _ := os.ReadFile(filepath.Join(profile.Root, "events.jsonl"))
 					var facts map[string]any
@@ -501,7 +511,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			// The fixture repeats one image, so only a zero threshold keeps them
 			// all, and a 4s cadence could fit at most two into four 1s polls. The
 			// floor stays low because -race slows each capture several times.
-			if len(rows) < 4 || uint64(len(rows)) != frames.SelectedCommits || frames.SelectedCommits != frames.SampleSuccesses || frames.CaptureErrors != row.captureErrors || frames.Failure != "" {
+			if len(rows) < 4 || uint64(len(rows)) != frames.SelectedCommits || frames.SelectedCommits != frames.SampleSuccesses || frames.CaptureErrors != row.captureErrors+frames.PreReadTimeouts || frames.PreReadTimeouts < row.preReadTimeouts || (row.preReadTimeouts == 0) != (frames.PreReadTimeouts == 0) || (frames.PreReadTimeouts == 0) != (frames.TimeoutGapSeconds == 0) || frames.Failure != "" {
 				t.Fatalf("cadence or zero change threshold not applied: rows=%d %+v", len(rows), frames)
 			}
 		})

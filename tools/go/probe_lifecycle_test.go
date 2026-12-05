@@ -153,6 +153,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 	// The scale gate reaches the story target once its side file says so.
 	campaignScale := slices.Contains(os.Args, "campaign-scale")
 	preReadRefusal := slices.Contains(os.Args, "capture-pre-read-refusal")
+	// A pre-read reply that never comes (the controller's read deadline
+	// ends it) or that is cut short with the connection closed.
+	preReadTimeout := slices.Contains(os.Args, "capture-pre-read-timeout")
+	preReadShort := slices.Contains(os.Args, "capture-pre-read-short")
 	exitMarker := ""
 	for _, argument := range os.Args {
 		if strings.HasPrefix(argument, "watch-exit=") {
@@ -568,6 +572,17 @@ func TestProbeLifecycleChild(t *testing.T) {
 			}
 			if watchCampaign == "silent" && watchSample >= 2 {
 				break // A live emulator whose PINE stops answering.
+			}
+			if (preReadTimeout || preReadShort) && frameIndex == 0 && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}) {
+				if preReadShort {
+					_, _ = connection.Write([]byte{7, 0})
+					break
+				}
+				// No reply until well past the controller's read deadline (at
+				// most 1 s), then the connection closes.
+				preReadTimeout = false
+				time.Sleep(3 * time.Second)
+				break
 			}
 			if preReadRefusal && frameIndex == 0 && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}) {
 				// Only a capture opens its connection with a tag read; refuse the first one.

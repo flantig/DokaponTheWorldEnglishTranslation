@@ -3,9 +3,15 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 )
+
+// errProbeIncompletePacket marks a reply that ended before its full length;
+// the read error stays wrapped, so a caller can tell a deadline from a short
+// stream.
+var errProbeIncompletePacket = errors.New("incomplete probe packet")
 
 // exchangeProbeFrame is the existing bounded PINE framing shared by typed reads
 // and lifecycle status. Public typed reads keep their separate opcode0..3 gate.
@@ -19,13 +25,13 @@ func exchangeProbeFrame(connection io.ReadWriter, request []byte, replySize int)
 	}
 	reply := make([]byte, replySize)
 	if _, err := io.ReadFull(connection, reply[:4]); err != nil {
-		return nil, fmt.Errorf("incomplete probe packet: %w", err)
+		return nil, fmt.Errorf("%w: %w", errProbeIncompletePacket, err)
 	}
 	if binary.LittleEndian.Uint32(reply) != uint32(len(reply)) {
 		return nil, fmt.Errorf("unexpected probe packet length")
 	}
 	if _, err := io.ReadFull(connection, reply[4:]); err != nil {
-		return nil, fmt.Errorf("incomplete probe packet: %w", err)
+		return nil, fmt.Errorf("%w: %w", errProbeIncompletePacket, err)
 	}
 	if reply[4] != 0 {
 		if write8 {

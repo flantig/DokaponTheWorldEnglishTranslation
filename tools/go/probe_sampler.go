@@ -21,11 +21,17 @@ var probeWatchPINEWindow = 40 * time.Second // A variable only so tests can shor
 
 const probePINEUnreachable = "owned PINE unreachable through the bounded watch retry window"
 
+// probeCapturePreReadTimeout is the reason prefix of a capture pre-read
+// whose reply missed the read deadline (owner decision 2026-12-05, after
+// gate 2 ended on one such read under load).
+const probeCapturePreReadTimeout = "capture pre-read timed out"
+
 // probeTransientCaptureFailures are capture failure reasons (prefixes) a long
 // run outlives: they count as capture errors, and only the 120s successful
 // capture gap ends the run. Identity and authority refusals stay fatal. A
 // missed snapshot deadline is not listed: the sampler still refuses it.
 var probeTransientCaptureFailures = []string{
+	probeCapturePreReadTimeout, // Counted apart, with the longest gap it caused.
 	"capture lock timeout",
 	"capture pre-read: probe memory read failed", // A PINE REFUSED reply, not an identity refusal.
 	"capture lacks known source frame tags",
@@ -261,6 +267,17 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 				return strings.HasPrefix(receipt.Reason, prefix)
 			})
 			if transient {
+				if strings.HasPrefix(receipt.Reason, probeCapturePreReadTimeout) {
+					state.Summary.PreReadTimeouts++
+					if state.TimeoutGap.IsZero() {
+						// The same anchor as the 120 s gap rule above.
+						state.TimeoutGap = state.EpochStarted
+						if state.LastSample.After(state.TimeoutGap) {
+							state.TimeoutGap = state.LastSample
+						}
+					}
+					state.Summary.TimeoutGapSeconds = max(state.Summary.TimeoutGapSeconds, completed.Sub(state.TimeoutGap).Seconds())
+				}
 				// The native slot is released only if no snapshot was born, so
 				// a PNG written into the slot still ends the run as before.
 				claim.ExpectedInfo = state.Budget.SnapshotRoots[state.Runtime.Snapshots]
@@ -298,6 +315,10 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			}
 			state.NativeSlot = nil
 			break
+		}
+		if !state.TimeoutGap.IsZero() {
+			state.Summary.TimeoutGapSeconds = max(state.Summary.TimeoutGapSeconds, completed.Sub(state.TimeoutGap).Seconds())
+			state.TimeoutGap = time.Time{}
 		}
 		state.LastSample = completed
 		state.Summary.SampleSuccesses++

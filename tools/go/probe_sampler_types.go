@@ -47,6 +47,8 @@ type ProbeFrameSummary struct {
 	CheckpointCommits      uint64           `json:"checkpoint_commits"`
 	PineErrors             uint64           `json:"pine_errors"`
 	CaptureErrors          uint64           `json:"capture_errors"`
+	PreReadTimeouts        uint64           `json:"pre_read_timeouts,omitempty"`           // transient pre-read deadline misses
+	TimeoutGapSeconds      float64          `json:"longest_timeout_gap_seconds,omitempty"` // longest capture gap holding one
 	LastPineSeconds        *float64         `json:"last_pine_seconds,omitempty"`
 	LastSampleSeconds      *float64         `json:"last_sample_seconds,omitempty"`
 	FinalCaptureGapSeconds *float64         `json:"final_capture_gap_seconds,omitempty"`
@@ -89,6 +91,7 @@ type ProbeFrameRun struct {
 	LastSample               time.Time
 	LastVisual               time.Time
 	LastSelected             time.Time
+	TimeoutGap               time.Time // start of an open gap holding a pre-read timeout
 	Previous                 []byte
 	csv                      probeAppendFile // frames.csv, held open for the run
 	Summary                  ProbeFrameSummary
