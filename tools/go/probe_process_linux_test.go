@@ -257,9 +257,23 @@ func TestProbeFaultNative(t *testing.T) {
 // signal, a pending signal refuses, and a target that ignores SIGTERM leaves
 // a delivered but unconfirmed signal.
 func TestProbeStopSignal(t *testing.T) {
-	// The residue observer reads /proc processes and Unix sockets.
-	if _, err := observeProbeNativeResidue(); err != nil {
-		t.Fatal("native residue unobserved", err)
+	// The residue observer reads /proc processes and Unix sockets. A shell
+	// started through a link named bwrap, whose argv names the PCSX2 app id,
+	// stands in for a sandbox left behind; the trailing ":" keeps the shell
+	// from replacing itself with sleep.
+	bwrap := filepath.Join(t.TempDir(), "bwrap")
+	if err := os.Symlink("/bin/sh", bwrap); err != nil {
+		t.Fatal(err)
+	}
+	sandbox := exec.Command(bwrap, "-c", "sleep 30; :", probeFlatpakAppID)
+	if err := sandbox.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sandbox.Process.Kill(); _ = sandbox.Wait() })
+	want := fmt.Sprintf("bwrap process pid %d argv %q", sandbox.Process.Pid, []string{bwrap, "-c", "sleep 30; :", probeFlatpakAppID})
+	residue, err := observeProbeNativeResidue()
+	if err != nil || !slices.Contains(residue, want) {
+		t.Fatalf("native residue %v %v, want %q", residue, err, want)
 	}
 	// A Windows root is judged here, but never launched.
 	if err := refuseProbeNativeOwner(ProbeLifecycleProfile{Windows: &ProbeWindowsLaunch{}}); err != errProbeWindowsLaunch {

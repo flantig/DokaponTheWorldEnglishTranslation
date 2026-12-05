@@ -583,7 +583,7 @@ Segments run in order on the locked root. A segment whose dependency did not PAS
 | `evidence` | the startup receipts, storage evidence and step evidence the checks read |
 | `carry` | a passing story's carried card |
 | `controller` | the controller executable hash, VCS revision and modified flag |
-| `run` | the source and guarded file hashes before and after, the residue after the segment, free disk, and the scheduler-only facts (`blocked`, `halt`, `halt_before_run`, `fault_error`) |
+| `run` | the source and guarded file hashes before and after, the residue after the segment (on Linux: every PCSX2 process, and every Flatpak launcher or bwrap process whose argv names the PCSX2 app id, each with pid, name and argv; every listening PINE socket; the root's pad and peer sockets), free disk, and the scheduler-only facts (`blocked`, `halt`, `halt_before_run`, `fault_error`) |
 
 A halt stops the machine with status `HALTED`: a rig failure, free disk below 40 GiB, a residual emulator process or socket, a changed source or guarded file, the game image refused at run time, a display that fails to start or tear down, or a lost root. Segments after a halt get no line and stay UNKNOWN in the verdict. The run report status is otherwise the worst segment status. The residue scan reuses the lifecycle's process selector, with no build or argument filter.
 

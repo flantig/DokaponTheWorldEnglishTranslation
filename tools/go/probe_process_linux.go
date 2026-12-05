@@ -619,15 +619,44 @@ func checkProbeFaultPhase(anchor *os.File, profile ProbeLifecycleProfile, epoch 
 	return nil
 }
 
-// observeProbeNativeResidue lists any pcsx2-qt process and any listening
-// PCSX2 PINE socket, read from /proc.
+// observeProbeNativeResidue lists any pcsx2-qt process, any Flatpak launcher
+// or bwrap sandbox process of the PCSX2 app (port packet rule 7), and any
+// listening PCSX2 PINE socket, read from /proc. Each process line carries its
+// pid, name and argv, so the index records what was found.
 func observeProbeNativeResidue() ([]string, error) {
 	residue := []string{}
 	// Every live PCSX2 process counts, qualified or not: the selector the
 	// lifecycle uses to adopt the emulator, with no build or argv filter.
 	matched, unqualified, _ := selectProbeProcesses(ProbeMemoryRuntime{}, nil, "", nil, 0)
 	for _, process := range slices.Concat(matched, unqualified) {
-		residue = append(residue, fmt.Sprintf("PCSX2 process pid %d", process.PID))
+		residue = append(residue, fmt.Sprintf("PCSX2 process pid %d argv %q", process.PID, process.Cmdline))
+	}
+	// The launcher and its sandbox can outlive the emulator. Their names are
+	// generic, so only those whose argv names the PCSX2 app id count; one
+	// whose argv cannot be read counts too.
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return residue, err
+	}
+	for _, entry := range entries {
+		pid, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		comm, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm"))
+		name := strings.TrimSpace(string(comm))
+		if err != nil || name != "flatpak" && name != "bwrap" {
+			continue
+		}
+		cmdline, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
+		argv := strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")
+		switch {
+		case os.IsNotExist(err):
+		case err != nil:
+			residue = append(residue, fmt.Sprintf("%s process pid %d argv unreadable", name, pid))
+		case slices.ContainsFunc(argv, func(arg string) bool { return strings.Contains(arg, probeFlatpakAppID) }):
+			residue = append(residue, fmt.Sprintf("%s process pid %d argv %q", name, pid, argv))
+		}
 	}
 	sockets, err := os.ReadFile("/proc/net/unix")
 	if err != nil {
