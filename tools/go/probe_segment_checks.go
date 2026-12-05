@@ -706,10 +706,13 @@ func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegment
 
 // checkProbeSoak is the port packet gate 4 pass rules 1 to 6 for the soak:
 // (1) the run ends on the story target with TARGET or FINALE; (2) the new
-// game reached the board through its boot handoff (control 1 written); (3) every frames.csv row has the fixed form and
-// every full part holds the policy's frames per part; (4) every frame is a
-// 640x480 JPEG, and on Windows no run of uniform frames
-// (checkProbeCriterionFrame) spans more than the capture gap; (5) checkProbeSoakPace; (6) the emulator log has no fault
+// game reached the board through its boot handoff (control 1 written); (3)
+// every frames.csv row has the fixed form and every full part holds the
+// policy's frames per part; (4) every frame is a 640x480 JPEG (on Linux only
+// its header is read), and on Windows (windows.06) the time column never goes
+// back, no blank span (checkProbeCriterionFrame) lasts longer than the
+// capture gap, and at least the rule 5 frame floor follows the COM handoff;
+// (5) checkProbeSoakPace; (6) the emulator log has no fault
 // line. The campaign allows no recovery in the soak (coordinator,
 // 2026-12-05).
 func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
@@ -741,61 +744,83 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 	}
 	lines := strings.Split(strings.TrimSuffix(string(rows), "\n"), "\n")
 	parts := map[string]int{}
-	afterHandoff := []float64{}                                                      // frame times once the story column is at least 1 (after the COM handoff)
-	uniform, blank, blankSince, longestBlank, lastSeconds := 0, false, 0.0, 0.0, 0.0 // windows.06 uniform frames
-	for _, line := range lines[1:] {
+	afterHandoff := []float64{} // frame times once the story column is at least 1 (after the COM handoff)
+	// windows.06: the count of uniform frames, the longest blank span, the
+	// time of the last frame that showed something (the screen may have gone
+	// blank any time after it), whether a blank span is open, and the time of
+	// the previous row.
+	uniform, longestBlank, lastContent, blank, previous := 0, 0.0, 0.0, false, 0.0
+	for index, line := range lines[1:] {
 		if !probeSoakFrameRow.MatchString(line) {
 			verdict.add("FAIL", "a frames.csv row has the wrong form")
 			return
 		}
 		fields := strings.Split(line, ",")
 		name := fields[0]
+		seconds, _ := strconv.ParseFloat(fields[1], 64)
 		if story, _ := strconv.Atoi(fields[3]); story >= 1 {
-			seconds, _ := strconv.ParseFloat(fields[1], 64)
 			afterHandoff = append(afterHandoff, seconds)
 		}
 		parts[filepath.Dir(name)]++
-		frame, err := readInput(filepath.Join(root, filepath.FromSlash(name)), 16<<20)
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if platform != "windows" {
+			// Only the header is read: a full soak holds gigabytes of frames.
+			file, err := os.Open(path)
+			if err != nil {
+				verdict.add("FAIL", "a listed frame is missing: "+name)
+				return
+			}
+			config, format, err := image.DecodeConfig(file)
+			file.Close()
+			if err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
+				verdict.add("FAIL", "a frame is not a 640x480 JPEG: "+name)
+				return
+			}
+			continue
+		}
+		// windows.06 judges Windows frames by what they show. A short uniform
+		// run is a normal fade; a blank screen held longer than the capture
+		// gap is the failure. The sampler keeps no unchanged frame, so a held
+		// screen is one uniform frame and a time gap: a blank span runs from
+		// the last frame that showed something to the next one. The spans
+		// are only meaningful on a time column that never goes back.
+		if index > 0 && seconds < previous {
+			verdict.add("FAIL", "the frames.csv time column goes back at "+name)
+			return
+		}
+		if index == 0 {
+			lastContent = seconds
+		}
+		previous = seconds
+		frame, err := readInput(path, 16<<20)
 		if err != nil {
 			verdict.add("FAIL", "a listed frame is missing: "+name)
 			return
 		}
-		if platform == "windows" {
-			// windows.06 judges Windows frames by what they show. A short
-			// uniform run is a normal fade; a blank screen held longer than
-			// the capture gap is the failure. The sampler keeps no unchanged
-			// frame, so a held screen is one uniform frame and a time gap: a
-			// run lasts until the next frame that is not uniform.
-			seconds, _ := strconv.ParseFloat(fields[1], 64)
-			_, _, err := checkProbeCriterionFrame(frame)
-			switch {
-			case errors.Is(err, errProbeUniformFrame):
-				if !blank {
-					blankSince = seconds
-				}
-				uniform, blank = uniform+1, true
-			case err != nil:
-				verdict.add("FAIL", "a frame fails the windows.06 criterion: "+name+": "+err.Error())
-				return
-			case blank:
-				longestBlank, blank = max(longestBlank, seconds-blankSince), false
-			}
-			lastSeconds = seconds
-			continue
-		}
-		config, format, err := image.DecodeConfig(bytes.NewReader(frame))
-		if err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
-			verdict.add("FAIL", "a frame is not a 640x480 JPEG: "+name)
+		_, _, err = checkProbeCriterionFrame(frame)
+		switch {
+		case errors.Is(err, errProbeUniformFrame):
+			uniform, blank = uniform+1, true
+		case err != nil:
+			verdict.add("FAIL", "a frame fails the windows.06 criterion: "+name+": "+err.Error())
 			return
+		default:
+			if blank {
+				longestBlank, blank = max(longestBlank, seconds-lastContent), false
+			}
+			lastContent = seconds
 		}
 	}
 	if platform == "windows" {
 		if blank {
-			longestBlank = max(longestBlank, lastSeconds-blankSince)
+			longestBlank = max(longestBlank, previous-lastContent)
 		}
-		verdict.add("PASS", fmt.Sprintf("windows.06 information: %d uniform frames, longest uniform run %.1f s", uniform, longestBlank))
-		if longestBlank > probeCaptureGapSeconds {
-			verdict.add("FAIL", fmt.Sprintf("uniform frames span %.1f s, more than the %d s capture gap", longestBlank, probeCaptureGapSeconds))
+		verdict.add("PASS", fmt.Sprintf("windows.06 information: %d uniform frames, longest blank span %.1f s", uniform, longestBlank))
+		switch {
+		case longestBlank > probeCaptureGapSeconds:
+			verdict.add("FAIL", fmt.Sprintf("windows.06: a blank span of %.1f s is longer than the %d s capture gap", longestBlank, probeCaptureGapSeconds))
+		case len(afterHandoff) < probeSoakFrameFloor:
+			verdict.add("UNKNOWN", fmt.Sprintf("windows.06 needs at least %d frames after the COM handoff, the run has %d", probeSoakFrameFloor, len(afterHandoff)))
 		}
 	}
 	names := slices.Sorted(maps.Keys(parts))

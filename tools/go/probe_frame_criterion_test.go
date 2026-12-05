@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,8 +17,8 @@ import (
 // TestProbeCriterionFrame checks the windows.06 frame criterion: a 640x480
 // JPEG with visible content passes (a dark two-shade scene too), a uniform,
 // wrongly sized or non-JPEG frame fails, a black frame with a small
-// notification is still blank, a still pair passes only within the per-channel limit, and a
-// Windows soak fails only on a uniform run longer than the capture gap.
+// notification is still blank, a still pair passes only within the
+// per-channel limit, and the soak frame rules hold on both platforms.
 func TestProbeCriterionFrame(t *testing.T) {
 	scene := func(width, height int, shade func(x, y int) uint8) *image.NRGBA {
 		raster := image.NewNRGBA(image.Rect(0, 0, width, height))
@@ -83,23 +84,32 @@ func TestProbeCriterionFrame(t *testing.T) {
 			t.Errorf("%s: difference %.2f: %v", row.name, difference, err)
 		}
 	}
-	// A Windows soak: a short uniform run is a fade and passes; a uniform run
-	// held past the capture gap, up to the next usable frame or the end of
-	// the soak, fails. The count and the longest run are always reported.
-	black := encode(scene(640, 480, func(int, int) uint8 { return 0 }), 82)
+	// A Windows soak: a short blank span is a fade and passes; a blank
+	// screen held past the capture gap fails. A span runs from the last frame
+	// that showed something to the next one, or to the end of the soak. The
+	// count and the longest span are always reported; a time column that
+	// goes back fails; below the rule 5 frame floor the check is UNKNOWN. On
+	// Linux only each frame's header is read: a PNG or a missing frame fails.
+	content, black := encode(board, 82), encode(scene(640, 480, func(int, int) uint8 { return 0 }), 82)
 	type soakFrame struct {
 		seconds string
-		uniform bool
+		raw     []byte // nil: listed but not written
 	}
 	for _, row := range []struct {
-		name   string
-		frames []soakFrame
-		info   string
-		fail   bool
+		name     string
+		platform string
+		frames   []soakFrame
+		info     string
+		fail     string
 	}{
-		{"fade", []soakFrame{{"0.00", false}, {"10.00", true}, {"12.00", true}, {"20.00", false}}, "2 uniform frames, longest uniform run 10.0 s", false},
-		{"held blank screen", []soakFrame{{"0.00", false}, {"10.00", true}, {"200.00", false}}, "1 uniform frames, longest uniform run 190.0 s", true},
-		{"blank to the end", []soakFrame{{"0.00", false}, {"10.00", true}, {"140.50", true}}, "2 uniform frames, longest uniform run 130.5 s", true},
+		{"fade", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"12.00", black}, {"20.00", content}}, "2 uniform frames, longest blank span 20.0 s", ""},
+		{"held blank screen", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"200.00", content}}, "1 uniform frames, longest blank span 200.0 s", "longer than the 120 s capture gap"},
+		{"blank from long before its first uniform frame", "windows", []soakFrame{{"0.00", content}, {"100.00", black}, {"210.00", content}}, "1 uniform frames, longest blank span 210.0 s", "longer than the 120 s capture gap"},
+		{"blank to the end", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"140.50", black}}, "2 uniform frames, longest blank span 140.5 s", "longer than the 120 s capture gap"},
+		{"time goes back", "windows", []soakFrame{{"0.00", content}, {"20.00", content}, {"10.00", content}}, "", "the frames.csv time column goes back at part-001/f0003.jpg"},
+		{"linux frames", "linux", []soakFrame{{"0.00", content}, {"10.00", black}}, "", ""},
+		{"linux png frame", "linux", []soakFrame{{"0.00", content}, {"10.00", pngFrame.Bytes()}}, "", "a frame is not a 640x480 JPEG: part-001/f0002.jpg"},
+		{"linux missing frame", "linux", []soakFrame{{"0.00", content}, {"10.00", nil}}, "", "a listed frame is missing: part-001/f0002.jpg"},
 	} {
 		root := t.TempDir()
 		if err := os.Mkdir(filepath.Join(root, "part-001"), 0700); err != nil {
@@ -108,12 +118,10 @@ func TestProbeCriterionFrame(t *testing.T) {
 		csv := "frame,t,mode,story,week\n"
 		for index, frame := range row.frames {
 			name := fmt.Sprintf("part-001/f%04d.jpg", index+1)
-			raw := encode(board, 82)
-			if frame.uniform {
-				raw = black
-			}
-			if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), raw, 0600); err != nil {
-				t.Fatal(err)
+			if frame.raw != nil {
+				if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), frame.raw, 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			csv += name + "," + frame.seconds + ",0x1b0,1,1\n"
 		}
@@ -122,10 +130,21 @@ func TestProbeCriterionFrame(t *testing.T) {
 		}
 		profile := ProbeLifecycleProfile{Root: root, Frames: &ProbeFramePolicy{FramesPerPart: 1000, MaxRetainedFrames: 60000}}
 		verdict := ProbeSegmentVerdict{Status: "PASS"}
-		checkProbeSoak("windows", ProbeSegmentRun{Profile: &profile}, ProbeLifecycleReport{}, &verdict)
+		checkProbeSoak(row.platform, ProbeSegmentRun{Profile: &profile}, ProbeLifecycleReport{}, &verdict)
 		reasons := strings.Join(verdict.Reasons, "; ")
-		if !strings.Contains(reasons, "windows.06 information: "+row.info) || strings.Contains(reasons, "more than the 120 s capture gap") != row.fail || strings.Contains(reasons, "fails the windows.06 criterion") {
-			t.Errorf("%s: %s", row.name, reasons)
+		// The empty report fails the other soak rules, so only the frame
+		// reasons are read.
+		frameReason := func(reason string) bool { return strings.Contains(reasons, reason) }
+		floor := "windows.06 needs at least 43000 frames after the COM handoff, the run has"
+		switch {
+		case row.info != "" && !frameReason("windows.06 information: "+row.info):
+			t.Errorf("%s: no information row: %s", row.name, reasons)
+		case row.fail != "" && !frameReason(row.fail):
+			t.Errorf("%s: expected %q: %s", row.name, row.fail, reasons)
+		case row.fail == "" && slices.ContainsFunc([]string{"a frame is not", "a listed frame is missing", "goes back", "capture gap"}, frameReason):
+			t.Errorf("%s: unexpected frame reason: %s", row.name, reasons)
+		case row.fail == "" && (row.platform == "windows") != frameReason(floor):
+			t.Errorf("%s: the frame floor applies to Windows only: %s", row.name, reasons)
 		}
 	}
 }
