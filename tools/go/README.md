@@ -2252,6 +2252,15 @@ Behavior details:
 - On Windows a profile with `frame_sampling` above 30 h or above 60,000
   retained frames is refused (the owner campaign limits, the same as Linux
   campaigns).
+- Before a campaign run, `-probe-preflight <profile.json>` reports the rig
+  checks as JSON (PASS, FAIL or UNOBSERVED each) and changes nothing: run
+  root private, owned and with 40 GiB free, no PCSX2 process or PINE
+  endpoint, and on Windows a non-elevated controller, NTFS, outside
+  OneDrive, AC power, sleep and hibernate never on AC, no idle lock, Windows
+  Update paused past 30 h, a Defender exclusion for the run root (reading it
+  needs administrator rights, so it may stay UNOBSERVED), WER DontShowUI=1,
+  and for the ViGEm pad no real controller, no known consumer and ViGEmBus
+  1.22.0.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs

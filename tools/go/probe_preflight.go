@@ -1,0 +1,83 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
+// ProbePreflightReport is the read-only rig check before a campaign run. It
+// changes no setting: every check reports PASS, FAIL or UNOBSERVED (could not
+// be read, for example without administrator rights), with what it saw.
+type ProbePreflightReport struct {
+	Version  int                   `json:"version"`
+	Platform string                `json:"platform"`
+	Root     string                `json:"root"`
+	Status   string                `json:"status"`
+	Checks   []ProbePreflightCheck `json:"checks"`
+}
+
+type ProbePreflightCheck struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Detail string `json:"detail"`
+}
+
+// probePreflightMinFree is the free space a campaign run root needs.
+const probePreflightMinFree = 40 << 30
+
+// preflightProbeRig checks the machine a lifecycle profile will run on: the
+// run root (private, owned, free space), no PCSX2 residue, and the platform
+// rig checks (preflightProbePlatform). Status is PASS only when every check
+// passes, FAIL when any fails, otherwise UNOBSERVED.
+func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
+	report := ProbePreflightReport{Version: 1, Platform: runtime.GOOS, Checks: []ProbePreflightCheck{}}
+	var profile ProbeLifecycleProfile
+	if err := json.Unmarshal(raw, &profile); err != nil {
+		return report, fmt.Errorf("preflight requires a lifecycle profile: %w", err)
+	}
+	if !filepath.IsAbs(profile.Root) || filepath.Clean(profile.Root) != profile.Root {
+		return report, fmt.Errorf("preflight requires the profile's absolute run root")
+	}
+	report.Root = profile.Root
+	add := func(name string, err error, detail string) {
+		check := ProbePreflightCheck{Name: name, Status: "PASS", Detail: detail}
+		if err != nil {
+			check.Status, check.Detail = "FAIL", err.Error()
+		}
+		report.Checks = append(report.Checks, check)
+	}
+	info, err := os.Lstat(profile.Root)
+	if err == nil {
+		_, _, _, err = probeFileAuthority(profile.Root, info, probePrivateDirectory)
+	}
+	add("run root private and owned", err, profile.Root)
+	if root, err := openProbeDirectory(profile.Root, false); err != nil {
+		add("run root free space", err, "")
+	} else {
+		free, err := probeAvailableStorage(root)
+		root.Close()
+		if err == nil && free < probePreflightMinFree {
+			err = fmt.Errorf("%d GiB free, 40 GiB required", free>>30)
+		}
+		add("run root free space", err, fmt.Sprintf("%d GiB free", free>>30))
+	}
+	residue, err := observeProbeCampaignResidue(nil)
+	if err == nil && len(residue) != 0 {
+		err = fmt.Errorf("PCSX2 residue: %v", residue)
+	}
+	add("no PCSX2 process or PINE endpoint", err, "")
+	report.Checks = append(report.Checks, preflightProbePlatform(profile)...)
+	report.Status = "PASS"
+	for _, check := range report.Checks {
+		switch {
+		case check.Status == "FAIL":
+			report.Status = "FAIL"
+		case check.Status != "PASS" && report.Status == "PASS":
+			report.Status = "UNOBSERVED"
+		}
+	}
+	return report, nil
+}
