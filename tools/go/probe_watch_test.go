@@ -487,7 +487,9 @@ func TestProbeEndReason(t *testing.T) {
 // gaps are controller overhead). It checks that the median gap of the last
 // 1,000 frames is within 10 % of the first 1,000 and both are under 150 ms,
 // that the process RSS high-water stays under 200 MB, that no artifact audit
-// took 2 s, and logs the journal growth extrapolated to 30 h.
+// took 2 s, that forced audits stay within frames/200 + 4, and that the
+// journal projected per frame to the campaign profile's retained-frame cap
+// (plus 30 h of health events) stays under its journal limit.
 //
 // DOKAPON_CAMPAIGN_SCALE_INJECT=all instead runs each tampering injection in
 // a short run (DOKAPON_CAMPAIGN_SCALE_FRAMES, default 600) and checks it is
@@ -603,16 +605,24 @@ func TestProbeCampaignScale(t *testing.T) {
 		}
 		// Owner decision: an offline run is far faster than native pace, so the
 		// journal is projected per frame, not per hour: the run's bytes per frame
-		// (health events excluded) times the 60,000-frame retained cap, plus one
-		// health event every 10 s for 30 h.
+		// (health events excluded) times the campaign profile's retained-frame
+		// cap, plus one health event every 10 s for 30 h, against that profile's
+		// journal limit. Events written after the cap ends sampling (watch polls
+		// until the story target) are not projected.
+		campaignRaw, err := os.ReadFile("examples/probe-campaign/profile.json")
+		var campaign ProbeLifecycleProfile
+		if err != nil || json.Unmarshal(campaignRaw, &campaign) != nil || campaign.Frames == nil {
+			t.Fatal("campaign profile limits", err)
+		}
+		retainedCap, journalLimit := float64(campaign.Frames.MaxRetainedFrames), float64(campaign.Frames.MaxJournalBytes)
 		perFrame := float64(len(journal)-healthBytes) / float64(len(times))
 		perHealth := float64(healthBytes) / float64(max(healthEvents, 1))
-		projected := perFrame*60000 + perHealth*30*3600/10
+		projected := perFrame*retainedCap + perHealth*30*3600/10
 		t.Logf("frames=%d end=%s early_median_ms=%.1f late_median_ms=%.1f p99_ms=%.1f max_ms=%.1f stop_cleanup_ms=%d rss_hwm=%s audits=%d forced=%d longest_audit_ms=%d journal_bytes=%d journal_projected_bytes=%.0f (%.0f B/frame) failure=%q", len(times), result.EndReason, early, late, p99, longest, result.Timing.CleanupNS/1e6, highWater, health.Audits, health.Forced, health.Longest, len(journal), projected, perFrame, result.Frames.Failure)
 		// Forced audits come from new part folders (one per 200 frames) and epoch
 		// changes, not from each capture's own snapshot and part-folder churn.
 		forcedBound := len(times)/200 + 4
-		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= 200<<10 || health.Longest >= 2000 || health.Forced > forcedBound || projected > float64(128<<20) {
+		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= 200<<10 || health.Longest >= 2000 || health.Forced > forcedBound || projected > journalLimit {
 			t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s, longest audit %d ms, forced audits %d (bound %d), journal %.0f B projected", early, late, highWater, health.Longest, health.Forced, forcedBound, projected)
 		}
 		return
