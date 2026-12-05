@@ -225,7 +225,7 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 		if state.Policy.MaxJournalBytes == 0 || state.Policy.MaxJournalBytes >= 1<<63 || state.csv.file == nil || uint64(state.csv.size) > state.Policy.MaxJournalBytes || uint64(len(row)) > state.Policy.MaxJournalBytes-uint64(state.csv.size) {
 			return fmt.Errorf("frame CSV prefix or byte bound differs")
 		}
-		csvClaim := ProbeArtifactClaim{ID: "frames-csv", Path: csvPath, MaxFinalBytes: uint64(state.csv.size) + uint64(len(row)), Class: probeArtifactNormal, ExpectedInfo: state.csv.info}
+		csvClaim := ProbeArtifactClaim{ID: "frames-csv", Path: csvPath, MaxFinalBytes: uint64(state.csv.size) + uint64(len(row)), Class: probeArtifactNormal, ExpectedInfo: state.csv.state.info}
 		if err := accountProbeArtifacts(state.Budget, probeArtifactReserve, []ProbeArtifactClaim{csvClaim}); err != nil {
 			return fmt.Errorf("frame CSV reservation: %w", err)
 		}

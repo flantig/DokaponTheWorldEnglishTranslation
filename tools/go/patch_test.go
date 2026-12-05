@@ -21460,7 +21460,7 @@ func TestMisalignedTargetAndWriterBoundary(t *testing.T) {
 			}
 			writeErr = writeProbeArtifact(budget, probeArtifactNormal, path, bytes.NewReader(payload), size, digest, 0600)
 			if budget != nil {
-				verified = budget.observed[path]
+				verified = budget.observed[path].info
 			}
 		} else {
 			var pinned *os.File

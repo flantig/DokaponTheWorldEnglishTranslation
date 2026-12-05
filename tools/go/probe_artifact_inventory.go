@@ -13,16 +13,36 @@ import (
 )
 
 // probeInode is the part of an Lstat result that os.FileInfo does not expose.
+// A negative ChangeNS means the change time is unknown.
 type probeInode struct {
 	UID      uint32
 	Links    uint64
 	ChangeNS int64
 }
 
-// probeSameState reports whether two Lstat results show the same inode in the
-// same state: size, modification time, mode and (Linux only) change time.
-func probeSameState(a, b os.FileInfo) bool {
-	return a != nil && b != nil && os.SameFile(a, b) && a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && a.Mode() == b.Mode() && probeInodeFacts(a).ChangeNS == probeInodeFacts(b).ChangeNS
+// probeObservation is one observed state of a file or folder: the Lstat
+// result and the change time read with it. os.FileInfo carries no change time
+// on Windows, so the budget keeps it beside the stored result; on Linux it is
+// the same ctime the Lstat result holds.
+type probeObservation struct {
+	info     os.FileInfo
+	changeNS int64
+}
+
+// observeProbeState pairs an Lstat result of path with its change time. On
+// Windows that is a fresh handle read, so it is taken right after the Lstat.
+func observeProbeState(path string, info os.FileInfo) probeObservation {
+	if info == nil {
+		return probeObservation{changeNS: -1}
+	}
+	return probeObservation{info: info, changeNS: probeInodeFacts(path, info).ChangeNS}
+}
+
+// probeSameState reports whether two observations show the same inode in the
+// same state: size, modification time, mode and change time. An unknown change
+// time never counts as the same state.
+func probeSameState(a, b probeObservation) bool {
+	return a.info != nil && b.info != nil && os.SameFile(a.info, b.info) && a.info.Size() == b.info.Size() && a.info.ModTime().Equal(b.info.ModTime()) && a.info.Mode() == b.info.Mode() && a.changeNS >= 0 && a.changeNS == b.changeNS
 }
 
 // probeArtifactRefusal is an entry the accounting refuses: a name with no
@@ -53,7 +73,7 @@ func (r *probeArtifactRefusal) Error() string {
 // result. The first 16 bytes are read only when Lstat says regular file, and
 // the open neither follows a link nor blocks on a FIFO swapped in since.
 func newProbeArtifactRefusal(rule, message, path string, info os.FileInfo) *probeArtifactRefusal {
-	facts := probeInodeFacts(info)
+	facts := probeInodeFacts(path, info)
 	refusal := &probeArtifactRefusal{Rule: rule, Path: path, Size: info.Size(), Mode: info.Mode().String(), UID: facts.UID, MTime: info.ModTime().UTC().Format(time.RFC3339Nano), CTimeNS: facts.ChangeNS, Links: facts.Links, message: message}
 	mode := info.Mode()
 	switch {
@@ -265,7 +285,7 @@ func inventoryProbeArtifacts(budget *ProbeArtifactBudget, dirs, files []string, 
 			if !os.SameFile(budget.NativeSettings.Parent, inventory.visited[directory]) {
 				return fmt.Errorf("native settings staging parent differs")
 			}
-			if prior := budget.observed[path]; prior != nil && !os.SameFile(prior, verified) {
+			if prior := budget.observed[path]; prior.info != nil && !os.SameFile(prior.info, verified) {
 				return fmt.Errorf("native settings staging inode changed: %s", path)
 			}
 		}
@@ -334,10 +354,10 @@ func inventoryProbeArtifacts(budget *ProbeArtifactBudget, dirs, files []string, 
 			if _, snapshot := budget.SnapshotRoots[directory]; snapshot {
 				return inventory, fmt.Errorf("artifact snapshot root contains a directory")
 			}
-			if probeNameNeedsClaim(budget, path) && budget.stamps[path] == nil {
+			if probeNameNeedsClaim(budget, path) && budget.stamps[path].info == nil {
 				refuse("unclaimed-name", "artifact folder has no claim", path, info)
 			}
-			if _, seen := inventory.listed[path]; seen || queued[path] || !recurse && budget.stamps[path] != nil {
+			if _, seen := inventory.listed[path]; seen || queued[path] || !recurse && budget.stamps[path].info != nil {
 				continue
 			}
 			if uint64(len(inventory.listed)+len(queue)) >= directoryLimit {
@@ -503,7 +523,7 @@ type probeStaging struct {
 	budget    *ProbeArtifactBudget
 	claims    *probeOverlay[string, ProbeArtifactClaim]
 	active    *probeOverlay[string, bool]
-	observed  *probeOverlay[string, os.FileInfo]
+	observed  *probeOverlay[string, probeObservation]
 	held      *probeOverlay[string, uint64]
 	baselines *probeOverlay[string, map[string]os.FileInfo]
 	births    *probeOverlay[string, string]

@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // This boundary test can compile independently of Linux process/device fixtures,
@@ -193,12 +194,12 @@ func TestPlatformFiles(t *testing.T) {
 	writeErr := writeProbeArtifact(&budget, probeArtifactNormal, budgetPath, bytes.NewReader(payload), int64(len(payload)), digest, 0600)
 	claimID := "artifact:" + budgetPath
 	if syncErr == nil {
-		if writeErr != nil || budget.active[claimID] || budget.observed[budgetPath] == nil {
+		if writeErr != nil || budget.active[claimID] || budget.observed[budgetPath].info == nil {
 			t.Fatal("reserve/writer/durable commit failed", writeErr)
 		}
 		t.Log("PLATFORM_CAPABILITY budgeted_publication=committed")
 	} else {
-		if writeErr == nil || !budget.active[claimID] || budget.observed[budgetPath] != nil {
+		if writeErr == nil || !budget.active[claimID] || budget.observed[budgetPath].info != nil {
 			t.Fatal("unsupported durability did not hold reservation", writeErr)
 		}
 		t.Logf("PLATFORM_CAPABILITY budgeted_publication=held error=%v", writeErr)
@@ -209,5 +210,52 @@ func TestPlatformFiles(t *testing.T) {
 	}
 	if _, err := os.Lstat(failedPath); !os.IsNotExist(err) {
 		t.Fatal("failed budgeted writer left its owned failed file", err)
+	}
+	// The incremental audit relies on the change time moving on every change
+	// that can keep size and modification time: a same-size rewrite with the
+	// old time restored, a mode change, and a new folder entry.
+	statePath := filepath.Join(root, "change-time.bin")
+	if err := os.WriteFile(statePath, []byte("before"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	observe := func(path string) probeObservation {
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return observeProbeState(path, info)
+	}
+	for _, change := range []struct {
+		name, path string
+		apply      func() error
+	}{
+		{"same-size rewrite with restored mtime", statePath, func() error {
+			info, err := os.Lstat(statePath)
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(statePath, []byte("after!"), 0600); err != nil {
+				return err
+			}
+			return os.Chtimes(statePath, info.ModTime(), info.ModTime())
+		}},
+		{"mode change", statePath, func() error { return os.Chmod(statePath, 0400) }},
+		{"new folder entry", root, func() error { return os.WriteFile(filepath.Join(root, "change-time-entry.bin"), nil, 0600) }},
+	} {
+		before := observe(change.path)
+		if !probeSameState(before, observe(change.path)) {
+			t.Fatalf("%s: unchanged state differs", change.name)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if err := change.apply(); err != nil {
+			t.Fatal(change.name, err)
+		}
+		if after := observe(change.path); probeSameState(before, after) || after.changeNS == before.changeNS {
+			t.Fatalf("%s: change time did not move", change.name)
+		}
+		t.Logf("PLATFORM_CAPABILITY change_time_moves=%q", change.name)
+	}
+	if err := os.Chmod(statePath, 0600); err != nil {
+		t.Fatal("restore writable fixture", err)
 	}
 }

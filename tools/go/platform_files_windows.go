@@ -262,6 +262,36 @@ func probeAvailableStorage(directory *os.File) (uint64, error) {
 	return available, nil
 }
 
-// probeInodeFacts is empty on Windows: immutability and directory stamps there
-// compare size, modification time and mode only (long frame runs are Linux only).
-func probeInodeFacts(os.FileInfo) probeInode { return probeInode{} }
+// probeFileBasicInfo is FILE_BASIC_INFO; times count 100 ns from 1601.
+type probeFileBasicInfo struct {
+	CreationTime, LastAccessTime, LastWriteTime, ChangeTime int64
+	FileAttributes                                          uint32
+}
+
+// probeInodeFacts reads the link count and the NTFS change time (ns since the
+// Unix epoch) through a fresh no-follow handle on path, which must still be
+// info's file. The change time moves on every data, attribute and security
+// change, which os.FileInfo does not expose. Windows has no numeric owner, so
+// UID stays zero. Any failure leaves ChangeNS -1 (unknown), which
+// probeSameState never treats as unchanged.
+func probeInodeFacts(path string, info os.FileInfo) probeInode {
+	facts := probeInode{ChangeNS: -1}
+	name, err := windows.UTF16PtrFromString(path)
+	if info == nil || err != nil {
+		return facts
+	}
+	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return facts
+	}
+	file := os.NewFile(uintptr(handle), path)
+	defer file.Close()
+	opened, err := file.Stat()
+	var links windows.ByHandleFileInformation
+	var basic probeFileBasicInfo
+	if err != nil || !os.SameFile(info, opened) || windows.GetFileInformationByHandle(handle, &links) != nil || windows.GetFileInformationByHandleEx(handle, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&basic)), uint32(unsafe.Sizeof(basic))) != nil {
+		return facts
+	}
+	changed := windows.Filetime{LowDateTime: uint32(basic.ChangeTime), HighDateTime: uint32(basic.ChangeTime >> 32)}
+	return probeInode{Links: uint64(links.NumberOfLinks), ChangeNS: changed.Nanoseconds()}
+}

@@ -67,13 +67,13 @@ type ProbeArtifactClaim struct {
 	// bytes from AppendedFrom, and FullSHA256 is the writer's running hash of
 	// the whole file, which the audit checks.
 	AppendedFrom int64
-	AppendPrior  os.FileInfo
+	AppendPrior  probeObservation
 	FullSHA256   string
 }
 
 // probeAppendRecord is the last committed state of an append file.
 type probeAppendRecord struct {
-	info       os.FileInfo
+	state      probeObservation
 	fullSHA256 string
 }
 
@@ -94,7 +94,7 @@ type ProbeArtifactBudget struct {
 	NativeSettings                                     *ProbeNativeSettings
 	claims                                             map[string]ProbeArtifactClaim
 	active                                             map[string]bool
-	observed                                           map[string]os.FileInfo
+	observed                                           map[string]probeObservation
 	held                                               map[string]uint64
 	snapshotBaseline                                   map[string]map[string]os.FileInfo
 	snapshotBirth                                      map[string]string
@@ -115,7 +115,7 @@ type ProbeArtifactBudget struct {
 	nextStampCheck       time.Time
 	// stamps are the listed folders as last listed; pathClaims indexes claim
 	// IDs by the path they are charged to; totals is the running exposure.
-	stamps          map[string]os.FileInfo
+	stamps          map[string]probeObservation
 	pathClaims      map[string]map[string]bool
 	totals          probeExposureTotals
 	refused         map[string]*probeArtifactRefusal
@@ -287,13 +287,18 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				}
 			}
 		}
-		budget.stamps = inventory.listed
+		budget.stamps = map[string]probeObservation{}
+		for directory, info := range inventory.listed {
+			budget.stamps[directory] = observeProbeState(directory, info)
+		}
 		budget.audits++
 		budget.nextAudit = time.Now().Add(budget.AuditPeriod)
 		refusals = append(refusals, auditProbeAppendFiles(budget, current)...)
 		budget.longestAudit = max(budget.longestAudit, time.Since(started))
 	} else {
-		maps.Copy(budget.stamps, inventory.listed)
+		for directory, info := range inventory.listed {
+			budget.stamps[directory] = observeProbeState(directory, info)
+		}
 	}
 	for path, pin := range nativeFiles {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
@@ -344,8 +349,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	}
 	for path, info := range current {
 		grow(path)
-		prior := budget.observed[path]
-		if prior != nil && budget.refused[path] == nil {
+		prior, seen := budget.observed[path], observeProbeState(path, info)
+		if prior.info != nil && budget.refused[path] == nil {
 			// A path an active claim may still change is mutable until committed.
 			mutable := path == settingsPath || path == settingsTemp
 			if _, ok := budget.NativeFiles[path]; ok {
@@ -356,16 +361,16 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			}
 			switch {
 			case path == settingsPath:
-			case !os.SameFile(prior, info):
+			case !os.SameFile(prior.info, info):
 				refusals = append(refusals, newProbeArtifactRefusal("replaced-inode", "observed artifact inode changed", path, info))
-			case !mutable && !probeSameState(prior, info):
+			case !mutable && !probeSameState(prior, seen):
 				refusals = append(refusals, newProbeArtifactRefusal("changed-immutable", "unreserved immutable artifact changed", path, info))
 			}
 		}
 		// A semantically accepted settings replacement stays provisional until
 		// the action and final directory guards succeed.
 		if path != settingsPath {
-			s.observed.set(path, info)
+			s.observed.set(path, seen)
 		}
 	}
 	budget.recordRefusals(refusals)
@@ -490,9 +495,9 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			// pre-append facts are exactly the last committed state; any other
 			// append commit rehashes the whole file against the running hash.
 			from, expected := int64(0), claim.ExpectedSHA256
-			if claim.AppendPrior != nil {
+			if claim.AppendPrior.info != nil {
 				last, recorded := s.appended.get(claim.Path)
-				if recorded && probeSameState(last.info, claim.AppendPrior) && os.SameFile(claim.AppendPrior, info) && claim.AppendPrior.Size() == claim.AppendedFrom {
+				if recorded && probeSameState(last.state, claim.AppendPrior) && os.SameFile(claim.AppendPrior.info, info) && claim.AppendPrior.info.Size() == claim.AppendedFrom {
 					from = claim.AppendedFrom
 				} else {
 					expected = claim.FullSHA256
@@ -507,7 +512,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				return fmt.Errorf("artifact commit stable readback differs")
 			}
 			if claim.FullSHA256 != "" {
-				s.appended.set(claim.Path, probeAppendRecord{info: info, fullSHA256: claim.FullSHA256})
+				s.appended.set(claim.Path, probeAppendRecord{state: observeProbeState(claim.Path, info), fullSHA256: claim.FullSHA256})
 			}
 			claim.MaxFinalBytes = uint64(info.Size())
 			s.claims.set(claim.ID, claim)
@@ -625,7 +630,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			}
 		}
 		current[settingsPath] = info
-		s.observed.set(settingsPath, info)
+		s.observed.set(settingsPath, observeProbeState(settingsPath, info))
 		settingsHeld, _ := s.held.get(settingsPath)
 		s.held.set(settingsPath, max(settingsHeld, uint64(info.Size())))
 		if settingsTemp != "" {
@@ -637,7 +642,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if ownerErr != nil || links != 1 {
 				return fmt.Errorf("native settings staging ownership changed before acknowledgment")
 			}
-			s.observed.set(settingsTemp, info)
+			s.observed.set(settingsTemp, observeProbeState(settingsTemp, info))
 			tempHeld, _ := s.held.get(settingsTemp)
 			s.held.set(settingsTemp, max(tempHeld, uint64(info.Size())))
 		}
@@ -681,7 +686,7 @@ func initializeProbeBudget(budget *ProbeArtifactBudget) {
 		return
 	}
 	if budget.observed == nil {
-		budget.observed = map[string]os.FileInfo{}
+		budget.observed = map[string]probeObservation{}
 	}
 	if budget.claims == nil {
 		budget.claims = map[string]ProbeArtifactClaim{}
@@ -755,7 +760,7 @@ func scopeProbeInventory(budget *ProbeArtifactBudget, claims []ProbeArtifactClai
 		if directory == filepath.Dir(claim.Path) {
 			files = append(files, claim.Path)
 		}
-		if stamp := budget.stamps[directory]; err != nil || stamp == nil || !probeSameState(stamp, info) || directory != filepath.Dir(claim.Path) {
+		if stamp := budget.stamps[directory]; err != nil || stamp.info == nil || !probeSameState(stamp, observeProbeState(directory, info)) || directory != filepath.Dir(claim.Path) {
 			dirs = append(dirs, directory)
 		}
 	}
@@ -770,7 +775,7 @@ func auditProbeAppendFiles(budget *ProbeArtifactBudget, current map[string]os.Fi
 	var refusals []*probeArtifactRefusal
 	for path, record := range budget.appended {
 		info := current[path]
-		if budget.refused[path] != nil || !probeSameState(record.info, info) {
+		if budget.refused[path] != nil || !probeSameState(record.state, observeProbeState(path, info)) {
 			continue
 		}
 		if digest, _, err := hashProbeFile(path, 0, info); err != nil || digest != record.fullSHA256 {
@@ -851,7 +856,7 @@ func decideProbeAudit(budget *ProbeArtifactBudget, action ProbeArtifactAction, c
 		if slices.Contains(scoped, directory) {
 			continue
 		}
-		if info, err := os.Lstat(directory); err != nil || !probeSameState(stamp, info) {
+		if info, err := os.Lstat(directory); err != nil || !probeSameState(stamp, observeProbeState(directory, info)) {
 			budget.forcedAudits++
 			return true
 		}

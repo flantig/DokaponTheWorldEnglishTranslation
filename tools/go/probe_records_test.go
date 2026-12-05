@@ -172,12 +172,12 @@ func TestProbeRecords(t *testing.T) {
 			}
 		}
 		if fault != "" {
-			if err == nil || !reflect.DeepEqual(pins, budget.NativeFiles) || !reflect.DeepEqual(claims, budget.claims) || !reflect.DeepEqual(active, budget.active) || budget.held[live] != 12 || budget.observed[live] == nil {
+			if err == nil || !reflect.DeepEqual(pins, budget.NativeFiles) || !reflect.DeepEqual(claims, budget.claims) || !reflect.DeepEqual(active, budget.active) || budget.held[live] != 12 || budget.observed[live].info == nil {
 				t.Fatal("failed rotation changed old authority or exposure", fault, err)
 			}
 			continue
 		}
-		if err != nil || budget.NativeFiles[live] != nil || budget.observed[live] != nil || budget.held[live] != 0 || budget.held[archived] != 12 || budget.claims[archive.ID].MaxFinalBytes != 4 || budget.active[archive.ID] || !budget.active[source.ID] {
+		if err != nil || budget.NativeFiles[live] != nil || budget.observed[live].info != nil || budget.held[live] != 0 || budget.held[archived] != 12 || budget.claims[archive.ID].MaxFinalBytes != 4 || budget.active[archive.ID] || !budget.active[source.ID] {
 			t.Fatal("rotation did not preserve immutable size/hash and separate high-water", err)
 		}
 		if err := os.WriteFile(live, []byte("next\n"), 0600); err != nil {
@@ -261,7 +261,7 @@ func TestProbeRecords(t *testing.T) {
 				t.Fatal("settings overlap reservation", err)
 			}
 			policy.Armed = true
-			before := budget.observed[config]
+			before := budget.observed[config].info
 			normalized := "[UI]\r\nSettingsVersion = 1\r\nMainWindowGeometry = AQ==\r\n[UI]\r\nMainWindowState = Ag==\r\n[Hotkeys]\r\nResetVM = \r\n[EmuCore]\r\nPINESlot = 28094\r\n[Folders]\r\nMemoryCards = memcards\r\n[GameListTableView]\r\nHeaderState = Aw==\r\n"
 			switch fault {
 			case "settings-key":
@@ -280,7 +280,7 @@ func TestProbeRecords(t *testing.T) {
 				if err := os.Mkdir(temporary, 0700); err != nil {
 					t.Fatal(err)
 				}
-				if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err == nil || !os.SameFile(before, budget.observed[config]) {
+				if err := accountProbeArtifacts(&budget, probeArtifactReserve, nil); err == nil || !os.SameFile(before, budget.observed[config].info) {
 					t.Fatal("staging directory bypassed regular-file slot", err)
 				}
 				continue
@@ -388,15 +388,15 @@ func TestProbeRecords(t *testing.T) {
 				if fault == "settings-key" && budget.held[config+".DEF456"] != uint64(len("retained")) {
 					t.Fatal("semantic refusal erased measured staging exposure")
 				}
-				if !os.SameFile(before, budget.observed[config]) || !reflect.DeepEqual(claimsBefore, budget.claims) || !reflect.DeepEqual(activeBefore, budget.active) || !reflect.DeepEqual(nativeBefore, budget.NativeFiles) {
+				if !os.SameFile(before, budget.observed[config].info) || !reflect.DeepEqual(claimsBefore, budget.claims) || !reflect.DeepEqual(activeBefore, budget.active) || !reflect.DeepEqual(nativeBefore, budget.NativeFiles) {
 					t.Fatal(fault, "refusal published replacement authority")
 				}
 				continue
 			}
-			if os.SameFile(before, budget.observed[config]) || !os.SameFile(policy.Prepared.ExpectedInfo, before) || policy.Prepared.ExpectedSHA256 != fmt.Sprintf("%x", sha256.Sum256(initial)) || budget.claims[reservation.ID].MaxFinalBytes != 1<<20 {
+			if os.SameFile(before, budget.observed[config].info) || !os.SameFile(policy.Prepared.ExpectedInfo, before) || policy.Prepared.ExpectedSHA256 != fmt.Sprintf("%x", sha256.Sum256(initial)) || budget.claims[reservation.ID].MaxFinalBytes != 1<<20 {
 				t.Fatal("normalized replacement lost original proof or destination capacity")
 			}
-			if fault == "settings-ack-rename" && !os.SameFile(ackReplacement, budget.observed[config]) {
+			if fault == "settings-ack-rename" && !os.SameFile(ackReplacement, budget.observed[config].info) {
 				t.Fatal("final acknowledged replacement identity was not published")
 			}
 			if fault == "settings-temp" && budget.held[temporary] != uint64(len("partial save")) {
@@ -987,17 +987,17 @@ func TestProbeRecords(t *testing.T) {
 			if err := os.WriteFile(path, []byte("foreign\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := publishProbeEvent(root, &journal, first); err == nil || journal.log.size != 0 || journal.log.info != nil || len(journal.Events) != 0 {
+			if _, err := publishProbeEvent(root, &journal, first); err == nil || journal.log.size != 0 || journal.log.state.info != nil || len(journal.Events) != 0 {
 				t.Fatalf("preexisting journal was acknowledged: %+v %v", journal, err)
 			}
 			continue
 		}
 		published, err := publishProbeEvent(root, &journal, first)
-		if err != nil || published.Offset != 0 || !bytes.Equal(published.Data, stamped(first)) || len(journal.Events) != 1 || journal.log.info == nil {
+		if err != nil || published.Offset != 0 || !bytes.Equal(published.Data, stamped(first)) || len(journal.Events) != 1 || journal.log.state.info == nil {
 			t.Fatalf("initial journal acknowledgement: %+v %v", published, err)
 		}
 		before, beforeErr := os.ReadFile(path)
-		beforeInfo := journal.log.info
+		beforeInfo := journal.log.state.info
 		if beforeErr != nil {
 			t.Fatal(beforeErr)
 		}
@@ -1034,12 +1034,12 @@ func TestProbeRecords(t *testing.T) {
 		if fault == "valid" || fault == "budget-valid" || fault == "tagged" {
 			expected := append(bytes.Clone(before), stamped(second)...)
 			disk, _ := os.ReadFile(path)
-			if err != nil || published.Offset != int64(len(before)) || !bytes.Equal(disk, expected) || len(journal.Events) != 2 || !os.SameFile(beforeInfo, journal.log.info) {
+			if err != nil || published.Offset != int64(len(before)) || !bytes.Equal(disk, expected) || len(journal.Events) != 2 || !os.SameFile(beforeInfo, journal.log.state.info) {
 				t.Fatalf("append journal acknowledgement: %+v %v", published, err)
 			}
 		} else {
 			diskAfter, readErr := os.ReadFile(path)
-			if err == nil || readErr != nil || journal.log.size != int64(len(before)) || !bytes.Equal(diskBefore, diskAfter) || len(journal.Events) != 1 || !os.SameFile(beforeInfo, journal.log.info) {
+			if err == nil || readErr != nil || journal.log.size != int64(len(before)) || !bytes.Equal(diskBefore, diskAfter) || len(journal.Events) != 1 || !os.SameFile(beforeInfo, journal.log.state.info) {
 				t.Fatalf("journal %s advanced without acknowledgement: %v %v", fault, err, readErr)
 			}
 		}

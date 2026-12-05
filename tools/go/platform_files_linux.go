@@ -117,9 +117,10 @@ func probeAvailableStorage(directory *os.File) (uint64, error) {
 }
 
 // probeInodeFacts reads the owner, link count and inode change time (ns) from
-// an Lstat result. The change time moves on every write, chmod, link or
-// rename, so equal change times mean the inode is untouched.
-func probeInodeFacts(info os.FileInfo) probeInode {
+// an Lstat result; the path is unused on Linux. The change time moves on
+// every write, chmod, link or rename, so equal change times mean the inode is
+// untouched.
+func probeInodeFacts(_ string, info os.FileInfo) probeInode {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return probeInode{ChangeNS: -1}

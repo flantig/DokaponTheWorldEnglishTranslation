@@ -3862,7 +3862,7 @@ requests:
 						frameRun.Summary.Status, frameRun.Summary.Failure = "UNKNOWN", step.Reason
 						break actions
 					}
-					cardPin := artifactBudget.observed[cardPath]
+					cardPin := artifactBudget.observed[cardPath].info
 					if cardPin == nil {
 						step.Reason = "frame sampler lacks acknowledged private card"
 						break actions
@@ -5027,11 +5027,11 @@ requests:
 						path := filepath.Join(profile.Root, fmt.Sprintf("go-records-frame-epoch%d.json", epoch))
 						digest := fmt.Sprintf("%x", sha256.Sum256(admission))
 						initErr := writeProbeArtifact(artifactBudget, probeArtifactNormal, path, bytes.NewReader(admission), int64(len(admission)), digest, 0600)
-						if initErr == nil && frameRun.csv.info == nil {
+						if initErr == nil && frameRun.csv.state.info == nil {
 							header := []byte("frame,t,mode,story,week\n")
 							initErr = writeProbeArtifact(artifactBudget, probeArtifactNormal, filepath.Join(profile.Root, "frames.csv"), bytes.NewReader(header), int64(len(header)), fmt.Sprintf("%x", sha256.Sum256(header)), 0600)
 							if initErr == nil {
-								initErr = frameRun.csv.adopt(artifactBudget, nil, filepath.Join(profile.Root, "frames.csv"), header, artifactBudget.observed[filepath.Join(profile.Root, "frames.csv")])
+								initErr = frameRun.csv.adopt(artifactBudget, nil, filepath.Join(profile.Root, "frames.csv"), header, artifactBudget.observed[filepath.Join(profile.Root, "frames.csv")].info)
 							}
 						}
 						if initErr != nil {
@@ -5340,7 +5340,7 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 		}
 	}
 	if journal.log.file == nil {
-		if journal.log.info != nil || len(journal.Events) != 0 {
+		if journal.log.state.info != nil || len(journal.Events) != 0 {
 			return published, fmt.Errorf("owned event journal descriptor was released")
 		}
 		// This owner performs the single accounting commit for both create and
@@ -5372,11 +5372,11 @@ func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMe
 		claim = journal.log.appendClaim(claim, from, prior, log)
 	}
 	if runtime.GOOS == "windows" {
-		_, links, pinned, err := probeFileAuthority(logPath, journal.log.info, probePrivateFile)
+		_, links, pinned, err := probeFileAuthority(logPath, journal.log.state.info, probePrivateFile)
 		if err != nil || links != 1 {
 			return published, fmt.Errorf("event journal readback authority differs")
 		}
-		journal.log.info = pinned
+		journal.log.state.info = pinned
 		claim.ExpectedInfo = pinned
 	}
 	if journal.Budget != nil {
