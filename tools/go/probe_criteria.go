@@ -229,7 +229,12 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			return verdict, err
 		}
 		specSHA := fmt.Sprintf("%x", sha256.Sum256(raw))
-		verdict.Inputs = append(verdict.Inputs, ProbeVerdictInput{Root: root, Platform: spec.Platform, Purpose: spec.Purpose, SpecSHA256: specSHA, IndexSHA256: fmt.Sprintf("%x", sha256.Sum256(indexRaw))})
+		input := ProbeVerdictInput{Root: root, Platform: spec.Platform, Purpose: spec.Purpose, SpecSHA256: specSHA, IndexSHA256: fmt.Sprintf("%x", sha256.Sum256(indexRaw)), ReleaseImageSHA256: spec.ReleaseImageSHA256, HookImageSHA256: spec.HookImageSHA256}
+		// Both machines run the same game images (plan 5.3).
+		if len(verdict.Inputs) != 0 && (verdict.Inputs[0].ReleaseImageSHA256 != input.ReleaseImageSHA256 || verdict.Inputs[0].HookImageSHA256 != input.HookImageSHA256) {
+			return verdict, fmt.Errorf("the two campaign roots pin different game images")
+		}
+		verdict.Inputs = append(verdict.Inputs, input)
 		if spec.Purpose == "final" && !slices.Contains(criteria.Emulators, spec.ProgramSHA256) {
 			return verdict, fmt.Errorf("final campaign program %s is not a pinned emulator in the criteria map", spec.ProgramSHA256)
 		}

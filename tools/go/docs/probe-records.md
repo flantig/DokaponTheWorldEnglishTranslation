@@ -516,6 +516,7 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 - the index names a segment the spec lacks;
 - an entry was written for another spec (its `spec_sha256` is not the root's `sequence.pending.json`), so a rehearsal index cannot be relabelled final;
 - one root's entries were written by different controllers (executable hash and VCS revision), or the two roots were built from different or modified revisions (their executable hashes differ by platform);
+- the two roots pin different game images (release or hook image, plan 5.3);
 - a `final` root's controller has no clean VCS revision, or its `program_sha256` is not in the criteria map's `emulators` list (empty until the campaign freeze, so every final verdict refuses until then);
 - a journal holds an event kind, or an empty kind, missing from the map.
 

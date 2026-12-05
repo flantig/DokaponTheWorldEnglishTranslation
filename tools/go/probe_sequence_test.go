@@ -593,13 +593,14 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}
 	probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": []`), []byte(`"emulators": ["`+program+`"]`), 1)
 	// Two roots: Linux and Windows controllers differ in hash but must
-	// share one clean revision.
+	// share one clean revision, and both pin the same game images (plan 5.3).
 	windowsRoot := t.TempDir()
-	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig", TestBinary: &RegistryInput{Path: `C:\campaign\kit.test.exe`, Size: 1, SHA256: strings.Repeat("b", 64)}}}}
-	windowsRaw, _ := json.Marshal(windowsSpec)
+	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, HookImageSHA256: hook, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig", TestBinary: &RegistryInput{Path: `C:\campaign\kit.test.exe`, Size: 1, SHA256: strings.Repeat("b", 64)}}}}
 	for _, row := range []struct {
-		revision, reason string
-	}{{clean.Revision, ""}, {"fedcba98", "different or modified source revisions"}} {
+		revision, release, reason string
+	}{{clean.Revision, release, ""}, {"fedcba98", release, "different or modified source revisions"}, {clean.Revision, strings.Repeat("e", 64), "pin different game images"}} {
+		windowsSpec.ReleaseImageSHA256 = row.release
+		windowsRaw, _ := json.Marshal(windowsSpec)
 		windowsEntry := ProbeCampaignIndexEntry{Version: 1, Segment: ProbeSegmentTag{ID: "W-rig", Kind: "rig", Platform: "windows"}, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(windowsRaw)), Verdict: ProbeSegmentVerdict{Status: "UNKNOWN"}, Controller: ProbeCampaignController{SHA256: strings.Repeat("d", 64), Revision: row.revision}, Run: ProbeSegmentRun{FreeBytes: 50 << 30, Residual: []string{}}}
 		line, _ := json.Marshal(windowsEntry)
 		if os.WriteFile(filepath.Join(windowsRoot, "sequence.pending.json"), windowsRaw, 0600) != nil || os.WriteFile(filepath.Join(windowsRoot, "campaign-index.jsonl"), append(line, '\n'), 0600) != nil {

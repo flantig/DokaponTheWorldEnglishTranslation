@@ -189,6 +189,10 @@ type ProbeVerdictInput struct {
 	Purpose     string `json:"purpose"`
 	SpecSHA256  string `json:"spec_sha256"`
 	IndexSHA256 string `json:"index_sha256"`
+	// The game images the root's spec pins; two roots must pin the same
+	// (plan 5.3).
+	ReleaseImageSHA256 string `json:"release_image_sha256"`
+	HookImageSHA256    string `json:"hook_image_sha256,omitempty"`
 }
 
 // ProbeCriterionOutcome is one roadmap criterion and the segments it takes
