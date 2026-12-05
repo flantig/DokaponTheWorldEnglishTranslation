@@ -3439,7 +3439,7 @@ func TestProbeRecords(t *testing.T) {
 	if err != nil || len(multiReport.FrameComparisons) != 3 || *multiReport.FrameComparisons[0].MeanRGBDifference != 999 || *multiReport.FrameComparisons[1].MeanRGBDifference != 1 || *multiReport.FrameComparisons[2].MeanRGBDifference != 2 {
 		t.Fatal("multiple frame pairs/shared predecessor", err)
 	}
-	for _, fault := range []string{"absent-current", "absent-previous", "self", "forward", "duplicate-current", "too-many", "current-unavailable", "previous-unavailable", "first-current-unavailable", "gray16", "palette", "intermediate-budget", "cross-pid", "cross-session", "cross-epoch", "cross-build", "cross-provenance"} {
+	for _, fault := range []string{"absent-current", "absent-previous", "self", "forward", "duplicate-current", "too-many", "current-unavailable", "previous-unavailable", "first-current-unavailable", "gray16", "palette", "intermediate-budget", "cross-pid", "cross-session", "cross-epoch", "cross-epoch-restarted", "cross-build", "cross-provenance"} {
 		encoded, _ := json.Marshal(multi)
 		var bundle ProbeEvidenceBundle
 		if err := json.Unmarshal(encoded, &bundle); err != nil {
@@ -3467,6 +3467,11 @@ func TestProbeRecords(t *testing.T) {
 			bundle.Captures[1].Receipt.Session = "other"
 		case "cross-epoch":
 			bundle.Captures[1].Receipt.Epoch++
+		case "cross-epoch-restarted":
+			// A Linux PID is never reused across epochs, even with a new start
+			// time; only a Windows owner may show that.
+			bundle.Captures[1].Receipt.Epoch++
+			bundle.Captures[1].Receipt.Starttime++
 		case "cross-build":
 			bundle.Captures[1].Receipt.BuildSHA256 = strings.Repeat("f", 64)
 		case "cross-provenance":
