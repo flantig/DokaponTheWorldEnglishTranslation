@@ -594,18 +594,26 @@ func TestProbeCampaignScale(t *testing.T) {
 			Forced  int   `json:"forced_audits"`
 			Longest int64 `json:"longest_audit_ms"`
 		}
+		healthBytes, healthEvents := 0, 0
 		for line := range bytes.SplitSeq(journal, []byte{'\n'}) {
 			if bytes.Contains(line, []byte(`"go-frame-health"`)) {
 				_ = json.Unmarshal(line, &health)
+				healthBytes, healthEvents = healthBytes+len(line)+1, healthEvents+1
 			}
 		}
-		perHour := float64(len(journal)) / (times[len(times)-1] - times[0]) * 3600
-		t.Logf("frames=%d end=%s early_median_ms=%.1f late_median_ms=%.1f p99_ms=%.1f max_ms=%.1f stop_cleanup_ms=%d rss_hwm=%s audits=%d forced=%d longest_audit_ms=%d journal_bytes=%d journal_30h_bytes=%.0f failure=%q", len(times), result.EndReason, early, late, p99, longest, result.Timing.CleanupNS/1e6, highWater, health.Audits, health.Forced, health.Longest, len(journal), perHour*30, result.Frames.Failure)
+		// Owner decision: an offline run is far faster than native pace, so the
+		// journal is projected per frame, not per hour: the run's bytes per frame
+		// (health events excluded) times the 60,000-frame retained cap, plus one
+		// health event every 10 s for 30 h.
+		perFrame := float64(len(journal)-healthBytes) / float64(len(times))
+		perHealth := float64(healthBytes) / float64(max(healthEvents, 1))
+		projected := perFrame*60000 + perHealth*30*3600/10
+		t.Logf("frames=%d end=%s early_median_ms=%.1f late_median_ms=%.1f p99_ms=%.1f max_ms=%.1f stop_cleanup_ms=%d rss_hwm=%s audits=%d forced=%d longest_audit_ms=%d journal_bytes=%d journal_projected_bytes=%.0f (%.0f B/frame) failure=%q", len(times), result.EndReason, early, late, p99, longest, result.Timing.CleanupNS/1e6, highWater, health.Audits, health.Forced, health.Longest, len(journal), projected, perFrame, result.Frames.Failure)
 		// Forced audits come from new part folders (one per 200 frames) and epoch
 		// changes, not from each capture's own snapshot and part-folder churn.
 		forcedBound := len(times)/200 + 4
-		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= 200<<10 || health.Longest >= 2000 || health.Forced > forcedBound || perHour*30 > float64(128<<20) {
-			t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s, longest audit %d ms, forced audits %d (bound %d), journal %.0f B/30 h", early, late, highWater, health.Longest, health.Forced, forcedBound, perHour*30)
+		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= 200<<10 || health.Longest >= 2000 || health.Forced > forcedBound || projected > float64(128<<20) {
+			t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s, longest audit %d ms, forced audits %d (bound %d), journal %.0f B projected", early, late, highWater, health.Longest, health.Forced, forcedBound, projected)
 		}
 		return
 	}
