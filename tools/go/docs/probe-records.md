@@ -97,8 +97,16 @@ audit recounts the running exposure totals (a mismatch is fatal) and rehashes
 `events.jsonl` and `frames.csv` against their writers' running hashes. An
 in-place edit of an existing file is found at the next audit at the latest.
 On Linux the immutability check compares size, modification time, mode and
-inode change time; on Windows it compares size, modification time and mode
-only.
+inode change time. On Windows it compares the same facts read from one
+handle, with the NTFS change time (FileBasicInfo); a difference in the change
+time alone is rehashed against the committed whole-file hash, and a volume
+without change times refuses.
+
+A Windows process record carries `windows` (creation FILETIME, image facts,
+assurance) and its `starttime` is that creation FILETIME. A Linux record omits
+`windows`, so Linux records and profile facts hashes are byte-identical. A
+Windows profile carries `windows` (the pinned main-window class and BIOS
+companions) instead of `flatpak`.
 
 Every name under the run root needs a claim, except under `profile/` (the
 emulator's tree, where an exclusive owned file is admitted and charged) and

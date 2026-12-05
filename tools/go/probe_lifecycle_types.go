@@ -51,6 +51,7 @@ type ProbeLifecycleProfile struct {
 	PadBackend     string                   `json:"pad_backend,omitempty"`
 	PrivateX11     *ProbeX11Spec            `json:"private_x11,omitempty"`
 	Flatpak        *ProbeFlatpakLaunch      `json:"flatpak,omitempty"`
+	Windows        *ProbeWindowsLaunch      `json:"windows,omitempty"`
 	Program        RegistryInput            `json:"program"`
 	ProgramArgs    []string                 `json:"program_args"`
 	Inputs         map[string]RegistryInput `json:"inputs"`
@@ -86,6 +87,15 @@ type ProbeFlatpakLaunch struct {
 	ProjectRoot    string                   `json:"project_root"`
 	ISOAlias       string                   `json:"iso_alias,omitempty"`
 	RuntimeArgv0   string                   `json:"runtime_argv0"`
+	BIOSCompanions map[string]RegistryInput `json:"bios_companions,omitempty"`
+}
+
+// ProbeWindowsLaunch declares a native Windows PCSX2 run, exclusive with
+// Flatpak. The program is started directly; WindowClass is the pinned Qt class
+// of its main window, which STOP asks to close. One emulator runs per machine,
+// so there is no PINE slot: the stock port is used.
+type ProbeWindowsLaunch struct {
+	WindowClass    string                   `json:"window_class"`
 	BIOSCompanions map[string]RegistryInput `json:"bios_companions,omitempty"`
 }
 

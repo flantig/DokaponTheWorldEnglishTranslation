@@ -102,12 +102,16 @@ type ProbeProcessRecord struct {
 	ExecutableMtimeNS int64    `json:"executable_mtime_ns,omitempty"`
 	ExecutableCtimeNS int64    `json:"executable_ctime_ns,omitempty"`
 
-	// Persisted process evidence uses Linux start ticks. Native Windows identity stays in memory.
-	Windows *ProbeWindowsProcess `json:"-"`
+	// Starttime is the Linux start ticks or, for a Windows process, its
+	// creation FILETIME (100 ns units since 1601), which Windows records also
+	// carry in Windows. Windows is omitted for Linux processes, so their bytes
+	// are unchanged.
+	Windows *ProbeWindowsProcess `json:"windows,omitempty"`
 }
 
-// ProbeWindowsProcess keeps native creation FILETIME and image facts separate
-// from Linux start ticks. Starttime remains zero for this explicit identity form.
+// ProbeWindowsProcess keeps the native creation FILETIME and image facts of a
+// Windows process. A FILETIME is above 2^53: Go encodes and decodes it exactly,
+// but a reader that parses JSON numbers as doubles must not round it.
 type ProbeWindowsProcess struct {
 	CreationFILETIME uint64        `json:"creation_filetime"`
 	Image            RegistryInput `json:"image"`

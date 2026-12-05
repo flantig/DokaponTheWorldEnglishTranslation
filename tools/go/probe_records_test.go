@@ -1573,6 +1573,22 @@ func TestProbeRecords(t *testing.T) {
 	if err := json.Unmarshal(flatpakData, &flatpakFixture); err != nil {
 		t.Fatal(err)
 	}
+	// Golden bytes: the Windows launch and identity blocks are omitted for
+	// Linux, so a Linux profile keeps its facts hash and a Linux process
+	// record keeps its JSON. A Windows creation FILETIME (above 2^53) keeps
+	// every digit through JSON.
+	if got := probeLifecycleFactsSHA(flatpakFixture.Profile); got != "e45958f348c4de15dee2c969d67b8fa4f6ed80242306aaa1d34cf28a717f0ce2" {
+		t.Fatalf("Linux profile facts hash changed: %s", got)
+	}
+	linuxRecord, _ := json.Marshal(ProbeProcessRecord{PID: 421, Starttime: 9000, State: "S", Cmdline: []string{"pcsx2"}})
+	if string(linuxRecord) != `{"pid":421,"starttime":9000,"state":"S","cmdline":["pcsx2"]}` {
+		t.Fatalf("Linux process record bytes changed: %s", linuxRecord)
+	}
+	windowsRecord := ProbeProcessRecord{PID: 7, Starttime: 134090000000000123, Windows: &ProbeWindowsProcess{CreationFILETIME: 134090000000000123, Assurance: "handle"}}
+	var decodedRecord ProbeProcessRecord
+	if raw, err := json.Marshal(windowsRecord); err != nil || json.Unmarshal(raw, &decodedRecord) != nil || decodedRecord.Starttime != windowsRecord.Starttime || decodedRecord.Windows == nil || *decodedRecord.Windows != *windowsRecord.Windows {
+		t.Fatalf("Windows process identity does not round-trip: %+v", decodedRecord)
+	}
 	for _, row := range flatpakFixture.PlanCases {
 		profileBytes, _ := json.Marshal(flatpakFixture.Profile)
 		var profile ProbeLifecycleProfile
