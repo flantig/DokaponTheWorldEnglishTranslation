@@ -641,3 +641,17 @@ func observeProbeNativeResidue() ([]string, error) {
 	}
 	return residue, nil
 }
+
+// refuseProbeNativeOwner refuses a launch while the pinned PCSX2 build runs
+// or a candidate of it is uncertain, selected from /proc. A Windows block
+// never launches here (runProbeLifecycle refuses it first).
+func refuseProbeNativeOwner(profile ProbeLifecycleProfile) error {
+	if profile.Windows != nil {
+		return errProbeWindowsLaunch
+	}
+	before, uncertain, err := selectProbeProcesses(ProbeMemoryRuntime{}, nil, profile.Program.SHA256, nil, 0)
+	if err != nil || len(before) != 0 || len(uncertain) != 0 {
+		return errors.Join(fmt.Errorf("the pinned PCSX2 build is already running or uncertain"), err)
+	}
+	return nil
+}

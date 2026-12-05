@@ -5738,30 +5738,6 @@ func reportProbeArtifactRefusals(root string, journal *ProbeEventJournal, frameR
 	return len(pending), failure
 }
 
-// refuseProbeNativeOwner refuses a launch while another PCSX2 may own the
-// machine. Linux selects processes of the pinned build from /proc; Windows
-// has no global discovery by build, so any PCSX2 process or PINE listener
-// (observeProbeNativeResidue) refuses there.
-func refuseProbeNativeOwner(profile ProbeLifecycleProfile) error {
-	if profile.Windows != nil {
-		if runtime.GOOS != "windows" {
-			return errProbeWindowsLaunch
-		}
-		residue, err := observeProbeNativeResidue()
-		if err != nil || len(residue) != 0 {
-			return errors.Join(fmt.Errorf("another PCSX2 may own this machine: %v", residue), err)
-		}
-		return nil
-	}
-	before, uncertain, err := selectProbeProcesses(ProbeMemoryRuntime{}, nil, profile.Program.SHA256, nil, 0)
-	if err != nil || len(before) != 0 || len(uncertain) != 0 {
-		return errors.Join(fmt.Errorf("the pinned PCSX2 build is already running or uncertain"), err)
-	}
-	return nil
-}
-
-const probeForcedEndCardUnknown = "forced end leaves the postflush card unknown"
-
 // probeForcedEndUnknown lists what a Windows forced end leaves unproven.
 // PCSX2.ini and the playtime row may be cut mid-write. The card is proven
 // only while it still holds the last stable bytes: the previous postflush

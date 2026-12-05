@@ -462,3 +462,30 @@ func readProbeTCPTable(class uintptr) ([]probeTCPRow, error) {
 	}
 	return nil, fmt.Errorf("TCP table kept growing")
 }
+
+// refuseProbeNativeOwner refuses a launch while another PCSX2 may own the
+// machine. Windows has no global discovery by build, so any PCSX2 process or
+// PINE listener (observeProbeNativeResidue) refuses, and so does any process
+// whose image name is the pinned program's (case-insensitive), whatever it
+// is called.
+func refuseProbeNativeOwner(profile ProbeLifecycleProfile) error {
+	residue, err := observeProbeNativeResidue()
+	if err != nil {
+		return fmt.Errorf("another PCSX2 may own this machine: %w", err)
+	}
+	program := filepath.Base(profile.Program.Path)
+	entries, err := listProbeProcessImages()
+	if err != nil {
+		return fmt.Errorf("another PCSX2 may own this machine: %w", err)
+	}
+	for _, entry := range entries {
+		image := windows.UTF16ToString(entry.ExeFile[:])
+		if strings.EqualFold(image, program) && !strings.HasPrefix(strings.ToLower(image), "pcsx2") {
+			residue = append(residue, fmt.Sprintf("%s pid %d", image, entry.ProcessID))
+		}
+	}
+	if len(residue) != 0 {
+		return fmt.Errorf("another PCSX2 may own this machine: %v", residue)
+	}
+	return nil
+}

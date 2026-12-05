@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"syscall"
@@ -39,6 +40,12 @@ func TestWindowsProcessObservation(t *testing.T) {
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A running process named like the pinned program refuses too, whatever
+	// the case of its name: this test binary is one.
+	named := ProbeLifecycleProfile{Windows: &ProbeWindowsLaunch{}, Program: RegistryInput{Path: strings.ToUpper(executable)}}
+	if err := refuseProbeNativeOwner(named); err == nil || !strings.Contains(strings.ToLower(err.Error()), strings.ToLower(filepath.Base(executable))) {
+		t.Fatal("Windows launch guard missed the pinned program name", err)
 	}
 	data, err := os.ReadFile(executable)
 	if err != nil {
