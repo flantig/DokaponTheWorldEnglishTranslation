@@ -7193,6 +7193,80 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 			}
 		})
 	}
+	// A continuation is a later invocation on the same root (plan 1.3, R2):
+	// the completed steps replay, the unfinished failed step is UNKNOWN, and
+	// recover is admitted only from the read-only failure rebuilt from the
+	// durable receipts, with the last safe card from the replayed stop.
+	for _, row := range []struct {
+		name          string
+		first         []string
+		continuations [][]string // operations, nonce ordinal is position + 1
+		statuses      []string   // of the last continuation
+		reason        string     // of its recover step
+		ambiguous     string     // a pending effect receipt a crash left behind
+	}{
+		{name: "continuation recovers after a read-only failure", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED"}},
+		{name: "continuation without a failure is refused", first: []string{"initial", "stop"}, continuations: [][]string{{"initial", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "COMPLETED", "REFUSED", "REFUSED"}, reason: "recovery requires proved disposal after a read-only failure"},
+		{name: "continuation after an unfinished write is refused", first: []string{"initial", "watch", "stop"}, ambiguous: "2-cold-00-terminate.pending.json", continuations: [][]string{{"initial", "cold", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "recovery requires proved disposal after a read-only failure"},
+		{name: "a second failure is refused", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "recover", "watch", "stop", "recover", "stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "explicit Go recovery budget exhausted"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			candidate := profile
+			candidate.Root = privateProbeTestRoot(t)
+			run := func(operations []string) ProbeLifecycleReport {
+				candidate.Requests = nil
+				for index, operation := range operations {
+					candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+				}
+				input, _ := json.Marshal(candidate)
+				outcome, err := runProbeLifecycle(input, time.Now())
+				for _, step := range outcome.Steps {
+					if step.Owned != nil && !step.Replayed {
+						if _, observed := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); observed == nil {
+							reapProbeTestProcess(step.Owned.PID)
+						}
+					}
+				}
+				if err != nil {
+					t.Fatalf("%v: %v", operations, err)
+				}
+				return outcome
+			}
+			first := run(row.first)
+			if row.ambiguous != "" {
+				if err := os.WriteFile(filepath.Join(candidate.Root, "receipts", row.ambiguous), []byte("{}"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var outcome ProbeLifecycleReport
+			for _, operations := range row.continuations {
+				outcome = run(operations)
+			}
+			statuses := []string{}
+			for _, step := range outcome.Steps {
+				statuses = append(statuses, step.Status)
+			}
+			if !slices.Equal(statuses, row.statuses) {
+				for _, step := range outcome.Steps {
+					t.Log(step.Request.Nonce, step.Status, step.Reason, step.Replayed)
+				}
+				t.Fatalf("continuation statuses %v, want %v", statuses, row.statuses)
+			}
+			recover, stopped := outcome.Steps[len(outcome.Steps)-2], outcome.Steps[len(outcome.Steps)-3]
+			card, cardErr := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
+			if row.reason != "" {
+				// Refused with zero effects and the stopped card preserved.
+				if recover.Reason != row.reason || len(recover.Effects) != 0 || recover.Owned != nil || cardErr != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != stopped.CardAfter {
+					t.Fatalf("refused continuation recover: %+v %v", recover, cardErr)
+				}
+				return
+			}
+			launched := first.Steps[0]
+			if recover.Reason != "" || recover.RecoveryAttempts != 1 || recover.Epoch != stopped.Epoch+1 || recover.Owned == nil || launched.Owned == nil || recover.Owned.PID == launched.Owned.PID || recover.CardAfter != stopped.CardAfter || !outcome.Steps[0].Replayed || !stopped.Replayed {
+				t.Fatalf("continuation recover: %+v after %+v", recover, stopped)
+			}
+		})
+	}
 }
 
 func TestProbeRendererTransitionGatesOrdinaryCapture(t *testing.T) {

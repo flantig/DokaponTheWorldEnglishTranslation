@@ -1160,6 +1160,22 @@ requests:
 				if sampledReplay && saved.Frames != nil {
 					frameRun.Summary = *saved.Frames
 				}
+				// A continuation rebuilds the recovery state from durable receipts
+				// (plan 1.3, R2). A completed stop proved disposal and flushed the
+				// last safe card; a completed recover spent budget and cleared the
+				// failure. Any other replayed step after a stop names a process
+				// this invocation does not own, so only a stop is admitted then.
+				switch saved.Request.Operation {
+				case "stop":
+					phase, epoch, lastNonce, lastSafeCardSHA = "stopped", saved.Epoch, ordinal, saved.CardAfter
+				case "recover":
+					readFailure, recoveryAttempts, lastSafeCardSHA = false, saved.RecoveryAttempts, saved.CardAfter
+					phase = "unknown"
+				default:
+					if phase != "new" {
+						phase = "unknown"
+					}
+				}
 			}
 			report.Steps = append(report.Steps, step)
 			continue
@@ -1185,6 +1201,17 @@ requests:
 			}
 		}
 		if pending {
+			// An earlier invocation began this step and never completed it: the
+			// failure a continuation recovers from. Only a watch or frame read
+			// is read-only; any other unfinished effect leaves the card state
+			// ambiguous, so no recovery is admitted after it.
+			switch request.Operation {
+			case "watch", "observe-frame":
+				readFailure = true
+			case "stop":
+			default:
+				ambiguousFailure = true
+			}
 			step.Status, step.Reason = "UNKNOWN", "durable pending effect prevents replay"
 			report.Status = "INCOMPLETE"
 			report.Steps = append(report.Steps, step)
