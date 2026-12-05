@@ -315,8 +315,9 @@ var probeW0NativeTests = map[string]int{"TestProbeRecords": 1, "TestProbeArtifac
 // of the test binary it runs in, so the native run names its own binary.
 const probeW0BinaryLine = "test binary sha256="
 
-// probeScaleFramesLine is the frame count TestProbeCampaignScale logs.
-var probeScaleFramesLine = regexp.MustCompile(`frames=([0-9]+) `)
+// probeTestTimeoutPanic is how a test binary reports that it reached its
+// -test.timeout before it exits.
+const probeTestTimeoutPanic = "panic: test timed out after "
 
 // checkProbeWindowsRig is the Windows rig (W-0) rule beyond disk and
 // residue: the pinned preflight PASSed on Windows with every item of
@@ -328,7 +329,8 @@ var probeScaleFramesLine = regexp.MustCompile(`frames=([0-9]+) `)
 // test2json, observeProbeWindowsRig), and each run must end in PASS, run
 // only its required tests, pass each one with its subtests and skip none.
 // The native run must name the pinned binary (probeW0BinaryLine), and the
-// gate 2 scale test must have run the full probeSoakFrameCap frames. Missing
+// gate 2 scale test must have run the full probeSoakFrameCap frames. A run
+// stopped by its -test.timeout is UNKNOWN, since it proves nothing. Missing
 // evidence is UNKNOWN, contrary evidence FAIL.
 func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
 	if preflight := run.Preflight; preflight == nil {
@@ -369,13 +371,24 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 	if spec.TestBinary == nil || run.TestBinarySHA256 != spec.TestBinary.SHA256 {
 		verdict.add("FAIL", "the native test binary differs from the bundle pin")
 	}
+	binaryLine := probeW0BinaryLine + "(no pinned binary)"
+	if spec.TestBinary != nil {
+		binaryLine = probeW0BinaryLine + spec.TestBinary.SHA256
+	}
 	for _, stream := range []struct {
 		name     string
 		raw      []byte
 		required map[string]int
-	}{{"native tests", run.NativeTests, probeW0NativeTests}, {"scale test", run.ScaleTest, map[string]int{"TestProbeCampaignScale": 0}}} {
+		line     string // the run must log this
+	}{{"native tests", run.NativeTests, probeW0NativeTests, binaryLine}, {"scale test", run.ScaleTest, map[string]int{"TestProbeCampaignScale": 0}, fmt.Sprintf("frames=%d ", probeSoakFrameCap)}} {
 		if len(stream.raw) == 0 {
 			verdict.add("UNKNOWN", "the rig pinned no "+stream.name+" run")
+			continue
+		}
+		// A run stopped by its -test.timeout proves nothing either way.
+		if _, after, timedOut := strings.Cut(string(stream.raw), probeTestTimeoutPanic); timedOut {
+			timeout, _, _ := strings.Cut(after, "\n")
+			verdict.add("UNKNOWN", fmt.Sprintf("%s: the run timed out after %s", stream.name, strings.TrimSpace(timeout)))
 			continue
 		}
 		outcomes, passed := probeTestOutcomes(stream.raw)
@@ -397,14 +410,8 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 				verdict.add("FAIL", fmt.Sprintf("%s: %s ran, but only the required tests may", stream.name, name))
 			}
 		}
-	}
-	if len(run.NativeTests) != 0 && (spec.TestBinary == nil || !bytes.Contains(run.NativeTests, []byte(probeW0BinaryLine+spec.TestBinary.SHA256))) {
-		verdict.add("FAIL", "native tests: the run does not name the pinned test binary")
-	}
-	if len(run.ScaleTest) != 0 {
-		frames := probeScaleFramesLine.FindSubmatch(run.ScaleTest)
-		if frames == nil || string(frames[1]) != strconv.Itoa(probeSoakFrameCap) {
-			verdict.add("FAIL", fmt.Sprintf("scale test: the run did not log frames=%d", probeSoakFrameCap))
+		if !bytes.Contains(stream.raw, []byte(stream.line)) {
+			verdict.add("FAIL", fmt.Sprintf("%s: the run does not log %q", stream.name, strings.TrimSpace(stream.line)))
 		}
 	}
 }

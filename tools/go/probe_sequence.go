@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"debug/pe"
 	"encoding/json"
@@ -1000,24 +1001,37 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 	}
 	native := slices.Sorted(maps.Keys(probeW0NativeTests))
 	for _, output := range []struct {
-		name   string
-		input  **RegistryInput
-		stream *[]byte
-		args   []string
-		env    []string
+		name    string
+		input   **RegistryInput
+		stream  *[]byte
+		args    []string
+		env     []string
+		timeout time.Duration
 	}{
-		{segment.ID + ".native-tests.txt", &entry.NativeTests, &run.NativeTests, []string{"-test.run", "^(" + strings.Join(native, "|") + ")$", "-test.timeout", "30m"}, nil},
+		{segment.ID + ".native-tests.txt", &entry.NativeTests, &run.NativeTests, []string{"-test.run", "^(" + strings.Join(native, "|") + ")$"}, nil, probeW0NativeTimeout},
 		// The scale test's full gate: the soak cap, not the injection mode.
-		{segment.ID + ".scale-test.txt", &entry.ScaleTest, &run.ScaleTest, []string{"-test.run", "^TestProbeCampaignScale$", "-test.timeout", "0"}, []string{"DOKAPON_CAMPAIGN_SCALE_FRAMES=" + strconv.Itoa(probeSoakFrameCap)}},
+		{segment.ID + ".scale-test.txt", &entry.ScaleTest, &run.ScaleTest, []string{"-test.run", "^TestProbeCampaignScale$"}, []string{"DOKAPON_CAMPAIGN_SCALE_FRAMES=" + strconv.Itoa(probeSoakFrameCap)}, probeW0ScaleTimeout},
 	} {
-		command := exec.Command(binary.Path, append([]string{"-test.v=test2json", "-test.count", "1"}, output.args...)...)
+		// The binary panics at its own -test.timeout, and its output says so
+		// (checkProbeWindowsRig: UNKNOWN). The context is the backstop for a
+		// binary that does not end even then: the run is killed and is an
+		// error, so the rig is UNKNOWN and the campaign halts.
+		limit, cancel := context.WithTimeout(context.Background(), output.timeout+probeW0KillGrace)
+		args := append([]string{"-test.v=test2json", "-test.count", "1", "-test.timeout", output.timeout.String()}, output.args...)
+		command := exec.CommandContext(limit, binary.Path, args...)
 		command.Dir, command.Env = filepath.Dir(binary.Path), slices.Concat(environment, output.env)
 		var stream bytes.Buffer
 		command.Stdout, command.Stderr = &stream, &stream
 		// A failing test exits nonzero; the stream says which. Only a run
 		// that could not start or finish is an error here.
 		var exit *exec.ExitError
-		if err := command.Run(); err != nil && !errors.As(err, &exit) {
+		err := command.Run()
+		killed := limit.Err() != nil
+		cancel()
+		switch {
+		case killed:
+			return fmt.Errorf("native test binary run %s did not end within %s", output.name, output.timeout+probeW0KillGrace)
+		case err != nil && !errors.As(err, &exit):
 			return fmt.Errorf("native test binary run: %w", err)
 		}
 		pin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, output.name), stream.Bytes())
@@ -1028,6 +1042,16 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 	}
 	return nil
 }
+
+// The W-0 test run bounds: about three times the expected duration (gate 2
+// on Linux reached 32,000 frames in about 45 minutes, so 60,000 frames take
+// about 85 minutes; the native tests take minutes), and the extra time the
+// scheduler waits past a binary's own timeout before it kills it.
+const (
+	probeW0NativeTimeout = 30 * time.Minute
+	probeW0ScaleTimeout  = 4 * time.Hour
+	probeW0KillGrace     = 10 * time.Minute
+)
 
 // startProbeDisplay starts one private Xephyr exactly as the .05 packet step
 // 3 does: under `timeout --foreground` with the declared lease, file-size and

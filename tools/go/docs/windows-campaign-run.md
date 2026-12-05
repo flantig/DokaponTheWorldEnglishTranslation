@@ -105,7 +105,7 @@ The rig first checks the binary's hash and that it is a Windows program, then ru
 1. the eight W-0 native tests: TestProbeRecords, TestProbeArtifactIncremental, TestPlatformFiles, TestProbeLocalPadTransport, TestProbeVirtualPad, TestWindowsProcessObservation, TestWindowsPINEPeer and TestProbePreflight;
 2. the gate 2 scale test, TestProbeCampaignScale, with `DOKAPON_CAMPAIGN_SCALE_FRAMES=60000`, which the rig sets itself.
 
-It saves each output in the root (`<rig id>.native-tests.txt`, `<rig id>.scale-test.txt`) and pins it. W-0 passes only if each run ends in PASS, runs only those tests, passes every one with all its subtests, skips nothing, names the pinned binary's hash, and the scale test ran 60,000 frames. The scale test runs for hours, so the campaign spends its first hours there. Close other heavy programs before step 8.
+It saves each output in the root (`<rig id>.native-tests.txt`, `<rig id>.scale-test.txt`) and pins it. W-0 passes only if each run ends in PASS, runs only those tests, passes every one with all its subtests, skips nothing, names the pinned binary's hash, and the scale test ran 60,000 frames. The scale test runs for one to two hours (it is stopped at 4 hours, and the native tests at 30 minutes; a stopped run leaves W-0 UNKNOWN), so the campaign spends its first hours there. Close other heavy programs before step 8.
 
 ## 6. Run the preflight
 

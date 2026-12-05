@@ -438,7 +438,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Preflight.Checks = run.Preflight.Checks[:len(run.Preflight.Checks)-2]
 		}, status: "FAIL", reason: "the preflight lacks no real controller and no known consumer"},
 		{name: "another test binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.TestBinarySHA256 = strings.Repeat("c", 64) }, status: "FAIL", reason: "native test binary differs"},
-		{name: "a run that does not name the pinned binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.NativeTests, binary, strings.Repeat("c", 64)) }, status: "FAIL", reason: "native tests: the run does not name the pinned test binary"},
+		{name: "a run that does not name the pinned binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.NativeTests, binary, strings.Repeat("c", 64)) }, status: "FAIL", reason: `native tests: the run does not log "test binary sha256=bbbb`},
 		{name: "a failed native test stays failed after a later pass", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			run.NativeTests = append([]byte("\x16--- FAIL: TestWindowsPINEPeer (0.00s)\n"), run.NativeTests...)
 		}, status: "FAIL", reason: `native tests: TestWindowsPINEPeer did not pass ("fail")`},
@@ -461,7 +461,13 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a skipped scale test is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			replace(&run.ScaleTest, "--- PASS: TestProbeCampaignScale", "--- SKIP: TestProbeCampaignScale")
 		}, status: "FAIL", reason: `scale test: TestProbeCampaignScale did not pass ("skip")`},
-		{name: "a shorter scale run is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.ScaleTest, "frames=60000 ", "frames=600 ") }, status: "FAIL", reason: "scale test: the run did not log frames=60000"},
+		{name: "a shorter scale run is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.ScaleTest, "frames=60000 ", "frames=600 ") }, status: "FAIL", reason: `scale test: the run does not log "frames=60000"`},
+		{name: "a scale run stopped by its timeout is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			run.ScaleTest = []byte("\x16=== RUN   TestProbeCampaignScale\npanic: test timed out after 4h0m0s\n\trunning tests:\n\t\tTestProbeCampaignScale (4h0m0s)\n")
+		}, status: "UNKNOWN", reason: "scale test: the run timed out after 4h0m0s"},
+		{name: "a native run stopped by its timeout is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "\x16PASS\n", "panic: test timed out after 30m0s\n")
+		}, status: "UNKNOWN", reason: "native tests: the run timed out after 30m0s"},
 		{name: "a Windows rig without its test runs is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.NativeTests, run.ScaleTest = nil, nil }, status: "UNKNOWN", reason: "the rig pinned no native tests run"},
 	} {
 		if row.change != nil {
