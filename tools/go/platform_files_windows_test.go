@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -372,11 +374,50 @@ func exerciseProbeFileAccess(t *testing.T, root string) {
 	if err := os.WriteFile(filepath.Join(journaled, "frame.png"), nil, 0600); err == nil {
 		t.Fatal("a restricted snaps folder admitted a write")
 	}
-	if err := restore(); err != nil || len(journal.Events) != 2 {
-		t.Fatal("capture restriction restore", err, len(journal.Events))
+	states := func(folder string) []string {
+		raw, _ := os.ReadFile(filepath.Join(root, "events.jsonl"))
+		found := []string{}
+		for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {
+			var event struct{ Event, State, Folder string }
+			if json.Unmarshal(line, &event) == nil && event.Event == "go-capture-restriction" && event.Folder == folder {
+				found = append(found, event.State)
+			}
+		}
+		return found
+	}
+	if err := restore(); err != nil || !slices.Equal(states(journaled), []string{"open", "applied", "restored"}) {
+		t.Fatal("capture restriction restore", err, states(journaled))
 	}
 	if _, err := authority(journaled); err != nil {
 		t.Fatal("restored journaled folder", err)
+	}
+	// An owner-rights entry that denies changing the access list passes the
+	// authority check (it only narrows) but makes the restriction impossible:
+	// the journal records open and apply-failed, never restored.
+	unappliable := filepath.Join(root, "unappliable")
+	if err := os.Mkdir(unappliable, 0700); err != nil {
+		t.Fatal(err)
+	}
+	locked, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(D;OICI;WD;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + sid + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockedDACL, _, err := locked.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(unappliable, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, lockedDACL, nil); err != nil {
+		t.Fatal("owner-rights deny entry", err)
+	}
+	unappliableID, err := authority(unappliable)
+	if err != nil {
+		t.Fatal("owner-rights deny entry refused", err)
+	}
+	if restore, err := restrictProbeSnapshots(root, &journal, unappliable, "3-refuse-capture"); err == nil || restore != nil || !slices.Equal(states(unappliable), []string{"open", "apply-failed"}) {
+		t.Fatal("unappliable restriction", err, states(unappliable))
+	}
+	if probeCaptureRestricted(unappliableID) {
+		t.Fatal("a failed restriction left one open")
 	}
 }
 
