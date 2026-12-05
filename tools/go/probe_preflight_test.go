@@ -45,4 +45,20 @@ func TestProbePreflight(t *testing.T) {
 	}); background != (runtime.GOOS == "windows") {
 		t.Fatal("background pad input owner item", report.OwnerConfirm)
 	}
+	// A Windows report names exactly the items the W-0 rig requires. This
+	// profile is not admitted, so its source settings are not checked.
+	if runtime.GOOS == "windows" {
+		names := []string{}
+		for _, check := range slices.Concat(report.Checks, report.OwnerConfirm) {
+			names = append(names, check.Name)
+			if !slices.Contains(probePreflightWindowsChecks, check.Name) {
+				t.Error("Windows preflight item missing from the W-0 list", check.Name)
+			}
+		}
+		for _, name := range probePreflightWindowsChecks {
+			if !slices.Contains(names, name) && name != "source PCSX2.ini settings contract" {
+				t.Error("Windows preflight lacks", name)
+			}
+		}
+	}
 }

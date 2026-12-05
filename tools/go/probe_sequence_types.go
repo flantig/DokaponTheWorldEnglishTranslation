@@ -59,6 +59,9 @@ type ProbeSegmentSpec struct {
 	DependsOn []string               `json:"depends_on,omitempty"`
 	Expect    []ProbeStepExpect      `json:"expect,omitempty"`
 	Display   *ProbeSegmentDisplay   `json:"display,omitempty"`
+	// TestBinary pins the bundle's native test binary that a Windows rig
+	// (W-0) checks against the test run it pins.
+	TestBinary *RegistryInput `json:"test_binary,omitempty"`
 }
 
 // ProbeStepExpect is one step's expected status and reason prefix.
@@ -76,6 +79,9 @@ type ProbeSegmentRun struct {
 	Error         string                 `json:"error,omitempty"`
 	Fault         *ProbeFaultReport      `json:"-"`
 	Qualifier     *ProbeEvidenceReport   `json:"-"`
+	Preflight     *ProbePreflightReport  `json:"-"`
+	NativeTests   []byte                 `json:"-"` // go test -json stream
+	ScaleTest     []byte                 `json:"-"` // go test -json stream
 	SourcesBefore map[string]string      `json:"sources_before,omitempty"`
 	SourcesAfter  map[string]string      `json:"sources_after,omitempty"`
 	Residual      []string               `json:"residual"`
@@ -90,6 +96,8 @@ type ProbeSegmentRun struct {
 	// HaltBeforeRun marks a halt found before the segment ran (disk floor,
 	// display start, refused image): the segment is UNKNOWN, not FAIL.
 	HaltBeforeRun bool `json:"halt_before_run,omitempty"`
+	// TestBinarySHA256 is the native test binary hash the Windows rig read.
+	TestBinarySHA256 string `json:"test_binary_sha256,omitempty"`
 	// recordedRoot and localRoot rebase recorded paths when the verdict
 	// reads a campaign root copied from where it ran.
 	recordedRoot, localRoot string
@@ -118,6 +126,12 @@ type ProbeCampaignIndexEntry struct {
 	Receipts   []RegistryInput     `json:"receipts,omitempty"`
 	Fault      *RegistryInput      `json:"fault,omitempty"`
 	Qualifier  *RegistryInput      `json:"qualifier,omitempty"`
+	// Preflight, NativeTests and ScaleTest are the Windows rig's (W-0)
+	// preflight report and the owner's go test -json runs of the native
+	// tests and the gate 2 scale test (w0-tests.json, w0-scale.json).
+	Preflight   *RegistryInput `json:"preflight,omitempty"`
+	NativeTests *RegistryInput `json:"native_tests,omitempty"`
+	ScaleTest   *RegistryInput `json:"scale_test,omitempty"`
 	// Evidence pins the startup receipts and evidence bundles the checks read.
 	Evidence []RegistryInput `json:"evidence,omitempty"`
 	// Carry pins the card a passing story hands to the story after it.

@@ -398,10 +398,11 @@ func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCr
 }
 
 // loadProbeSegmentRun reloads one index entry where its root now is: every
-// pinned output must still match its hash; the profile, report, fault and
-// qualifier are decoded into the run; receipts and the journal must carry
-// the segment's tags (mis-tagged journal events are listed in the outcome), and what it finds goes into checked. A kind that writes
-// events without a pinned journal is UNKNOWN.
+// pinned output must still match its hash; the profile, report, fault,
+// qualifier and Windows rig evidence are loaded into the run; receipts and
+// the journal must carry the segment's tags (mis-tagged journal events are
+// listed in the outcome), and what it finds goes into checked. A kind that
+// writes events without a pinned journal is UNKNOWN.
 func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root string, entry ProbeCampaignIndexEntry, outcome *ProbeSegmentOutcome, checked *ProbeSegmentVerdict) (ProbeSegmentRun, error) {
 	run := entry.Run
 	run.recordedRoot, run.localRoot = spec.Root, root
@@ -418,7 +419,7 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 	for _, output := range []struct {
 		input  *RegistryInput
 		target any
-	}{{entry.Profile, &run.Profile}, {entry.Report, &run.Report}, {entry.Fault, &run.Fault}, {entry.Qualifier, &run.Qualifier}} {
+	}{{entry.Profile, &run.Profile}, {entry.Report, &run.Report}, {entry.Fault, &run.Fault}, {entry.Qualifier, &run.Qualifier}, {entry.Preflight, &run.Preflight}} {
 		if output.input == nil {
 			continue
 		}
@@ -429,6 +430,20 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 		if err := json.Unmarshal(raw, output.target); err != nil {
 			return run, fmt.Errorf("campaign index output %s: %w", output.input.Path, err)
 		}
+	}
+	// The Windows rig's go test -json streams are judged as they are.
+	for _, output := range []struct {
+		input  *RegistryInput
+		stream *[]byte
+	}{{entry.NativeTests, &run.NativeTests}, {entry.ScaleTest, &run.ScaleTest}} {
+		if output.input == nil {
+			continue
+		}
+		raw, err := pinned(output.input)
+		if err != nil {
+			return run, err
+		}
+		*output.stream = raw
 	}
 	pinnedEvidence := map[string]bool{}
 	for _, input := range entry.Evidence {

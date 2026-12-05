@@ -335,7 +335,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Blocked = "rig"
 		}},
 		{name: "a kind without an encoded check is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "no segment check for kind diagnostic-03"},
-		{name: "the Windows smoke is UNKNOWN until its rules are encoded", kind: "smoke", platform: "windows", status: "UNKNOWN", reason: "windows.02 to .04 are not encoded"},
+		{name: "the Windows smoke passes with a graceful STOP", kind: "smoke", platform: "windows", status: "PASS"},
+		{name: "a Windows smoke after a forced end is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "step 7-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
+		}},
 		{name: "a smoke frame off the session is FAIL", kind: "smoke", status: "FAIL", reason: "not linked to the session", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[1].Capture = nil
 		}},
@@ -355,16 +358,55 @@ func TestProbeCampaignChecks(t *testing.T) {
 			}
 		})
 	}
+	// The Windows rig (W-0) also needs its pinned preflight, the bundle's
+	// native test binary, and passing native and scale test runs.
+	binary := strings.Repeat("b", 64)
+	windowsRig := func() ProbeSegmentRun {
+		preflight := ProbePreflightReport{Platform: "windows", Status: "PASS"}
+		for _, name := range slices.Concat(probePreflightWindowsChecks, probePreflightViGEmChecks) {
+			if name == "PCSX2 reads the pad in the background" {
+				preflight.OwnerConfirm = append(preflight.OwnerConfirm, ProbePreflightCheck{Name: name, Status: "OWNER_CONFIRM"})
+			} else {
+				preflight.Checks = append(preflight.Checks, ProbePreflightCheck{Name: name, Status: "PASS"})
+			}
+		}
+		tests := []byte{}
+		for _, name := range probeW0NativeTests {
+			tests = fmt.Appendf(tests, "{\"Action\":\"run\",\"Test\":%q}\n{\"Action\":\"pass\",\"Test\":%q}\n", name, name)
+		}
+		return ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Preflight: &preflight, NativeTests: tests, ScaleTest: []byte("{\"Action\":\"pass\",\"Test\":\"TestProbeCampaignScale\"}\n"), TestBinarySHA256: binary}
+	}
 	for _, row := range []struct {
-		name   string
-		run    ProbeSegmentRun
-		status string
+		name, platform string
+		run            ProbeSegmentRun
+		change         func(*ProbeSegmentRun)
+		status, reason string
 	}{
-		{"rig passes above the floor", ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}}, "PASS"},
-		{"rig below the floor is FAIL", ProbeSegmentRun{FreeBytes: 39 << 30}, "FAIL"},
-		{"an unobserved rig is UNKNOWN", ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Error: "statfs failed"}, "UNKNOWN"},
+		{name: "rig passes above the floor", platform: "linux", run: ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}}, status: "PASS"},
+		{name: "rig below the floor is FAIL", platform: "linux", run: ProbeSegmentRun{FreeBytes: 39 << 30}, status: "FAIL"},
+		{name: "an unobserved rig is UNKNOWN", platform: "linux", run: ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Error: "statfs failed"}, status: "UNKNOWN"},
+		{name: "the Windows rig passes and lists the owner items", platform: "windows", run: windowsRig(), status: "PASS", reason: "the owner confirms in the W-0 record: PCSX2 reads the pad in the background"},
+		{name: "a Windows rig without a preflight is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.Preflight = nil }, status: "UNKNOWN", reason: "no preflight report"},
+		{name: "a failed preflight check is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			run.Preflight.Status, run.Preflight.Checks[8] = "FAIL", ProbePreflightCheck{Name: "on AC power", Status: "FAIL", Detail: "on battery"}
+		}, status: "FAIL", reason: `preflight check "on AC power" is FAIL: on battery`},
+		{name: "a preflight without the ViGEm checks is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			run.Preflight.Checks = run.Preflight.Checks[:len(run.Preflight.Checks)-2]
+		}, status: "FAIL", reason: "the preflight lacks no real controller and no known consumer"},
+		{name: "another test binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.TestBinarySHA256 = strings.Repeat("c", 64) }, status: "FAIL", reason: "native test binary differs"},
+		{name: "a failed native test is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			run.NativeTests = append(run.NativeTests, "{\"Action\":\"fail\",\"Test\":\"TestWindowsPINEPeer\"}\n"...)
+		}, status: "FAIL", reason: `native tests: TestWindowsPINEPeer did not pass ("fail")`},
+		{name: "a skipped scale test is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			run.ScaleTest = []byte("{\"Action\":\"skip\",\"Test\":\"TestProbeCampaignScale\"}\n")
+		}, status: "FAIL", reason: `scale test: TestProbeCampaignScale did not pass ("skip")`},
+		{name: "a Windows rig without its test runs is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.NativeTests, run.ScaleTest = nil, nil }, status: "UNKNOWN", reason: "no native tests run pinned (w0-tests.json)"},
 	} {
-		if verdict := checkProbeSegment("linux", ProbeSegmentSpec{Kind: "rig"}, row.run); verdict.Status != row.status {
+		if row.change != nil {
+			row.change(&row.run)
+		}
+		verdict := checkProbeSegment(row.platform, ProbeSegmentSpec{Kind: "rig", TestBinary: &RegistryInput{Path: `C:\Dokapon\kit\dokapon-go-tools.test.exe`, Size: 1, SHA256: binary}}, row.run)
+		if verdict.Status != row.status || row.reason != "" && !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
 			t.Fatalf("%s: %+v", row.name, verdict)
 		}
 	}
@@ -553,7 +595,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	// Two roots: Linux and Windows controllers differ in hash but must
 	// share one clean revision.
 	windowsRoot := t.TempDir()
-	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig"}}}
+	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig", TestBinary: &RegistryInput{Path: `C:\campaign\kit.test.exe`, Size: 1, SHA256: strings.Repeat("b", 64)}}}}
 	windowsRaw, _ := json.Marshal(windowsSpec)
 	for _, row := range []struct {
 		revision, reason string
@@ -634,6 +676,21 @@ func TestProbeCampaignChecks(t *testing.T) {
 			return withProfile(spec, 1, "lifecycle-a", func(profile *ProbeLifecycleProfile) {
 				profile.Requests = []ProbeLifecycleRequest{{Operation: "resume"}}
 			})
+		}},
+		{"a Windows rig, and only it, pins the native test binary", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = slices.Clone(spec.Segments)
+			spec.Segments[0].TestBinary = &RegistryInput{Path: "/kit/test", Size: 1, SHA256: strings.Repeat("b", 64)}
+			return spec
+		}},
+		{"a Windows rig, and only it, pins the native test binary", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Platform, spec.Root = "windows", `C:\campaign`
+			return spec
+		}},
+		{"is the Windows smoke (W-1) and must depend on the rig (W-0)", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Platform, spec.Root, spec.Segments = "windows", `C:\campaign`, slices.Clone(spec.Segments)
+			spec.Segments[0].TestBinary = &RegistryInput{Path: `C:\kit\test.exe`, Size: 1, SHA256: strings.Repeat("b", 64)}
+			spec.Segments[1].DependsOn = nil
+			return spec
 		}},
 		{"assembles exactly one bundle-s0", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			spec.Segments = append(slices.Clone(spec.Segments), ProbeSegmentSpec{ID: "L-05S0b", Kind: "bundle-s0b", DependsOn: []string{"rig"}})

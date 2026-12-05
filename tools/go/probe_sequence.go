@@ -297,11 +297,18 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 		}
 		kinds[segment.ID] = segment.Kind
 		resumed := strings.HasPrefix(segment.Kind, "lifecycle-")
+		windowsRig := segment.Kind == "rig" && spec.Platform == "windows"
 		switch {
 		case segment.Kind == "bundle-s0b" && !slices.Equal(dependencyKinds, []string{"bundle-s0"}):
 			return fmt.Errorf("campaign segment %s assembles exactly one bundle-s0 run", segment.ID)
 		case resumed && !slices.Contains(dependencyKinds, "bundle-s0b"):
 			return fmt.Errorf("campaign segment %s resumes from a bundle-s0b segment it must depend on", segment.ID)
+		case segment.Kind == "smoke" && spec.Platform == "windows" && !slices.Contains(dependencyKinds, "rig"):
+			return fmt.Errorf("campaign segment %s is the Windows smoke (W-1) and must depend on the rig (W-0)", segment.ID)
+		case windowsRig != (segment.TestBinary != nil):
+			return fmt.Errorf("campaign segment %s: a Windows rig, and only it, pins the native test binary", segment.ID)
+		case windowsRig && (segment.TestBinary.Path == "" || segment.TestBinary.Size < 1 || len(segment.TestBinary.SHA256) != 64):
+			return fmt.Errorf("campaign segment %s pins its native test binary by path, size and sha256", segment.ID)
 		}
 		if display != nil && (segment.Display == nil || segment.Display.Display != display.Display) {
 			closed[display.Display] = true
@@ -457,6 +464,9 @@ func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequen
 			free, err := probeCampaignFreeDisk(directory)
 			residue, residueErr := probeCampaignResidue(nil)
 			run.FreeBytes, run.Residual = free, residue
+			if spec.Platform == "windows" {
+				err = errors.Join(err, observeProbeWindowsRig(spec, position, directory, root, &entry))
+			}
 			if err = errors.Join(err, residueErr); err != nil {
 				run.Error = err.Error()
 			}
@@ -882,6 +892,59 @@ func assembleProbeBundle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, direc
 	entry.Qualifier = &qualifierPin
 	bundle = probeCampaignBundle{Resume: ProbeLifecycleResume{Root: folder, Receipt: receiptPin, Evidence: evidencePin}, Card: receipt.Artifacts["card"], Seed: seed}
 	return bundle, &qualified, nil
+}
+
+// observeProbeWindowsRig gathers the Windows rig's (W-0) evidence into the
+// index entry and its run: the preflight of the first later segment's
+// profile (published as <id>.preflight.json), the owner's go test -json runs
+// in the campaign root (w0-tests.json, w0-scale.json), pinned as they are,
+// and the hash of the native test binary the segment pins. It judges
+// nothing; checkProbeSegment does. A missing item is an error, so the rig
+// fails and the machine halts.
+func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.File, root os.FileInfo, entry *ProbeCampaignIndexEntry) error {
+	segment, run := spec.Segments[position], &entry.Run
+	var profile *ProbeLifecycleProfile
+	for _, later := range spec.Segments[position+1:] {
+		if later.Profile != nil {
+			profile = later.Profile
+			break
+		}
+	}
+	if profile == nil {
+		return fmt.Errorf("the Windows rig has no later lifecycle profile to preflight")
+	}
+	raw, _ := json.Marshal(profile)
+	preflight, err := preflightProbeRig(raw)
+	if err != nil {
+		return fmt.Errorf("preflight: %w", err)
+	}
+	preflightRaw, _ := json.Marshal(preflight)
+	pin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, segment.ID+".preflight.json"), preflightRaw)
+	if err != nil {
+		return err
+	}
+	entry.Preflight, run.Preflight = &pin, &preflight
+	for _, output := range []struct {
+		name   string
+		input  **RegistryInput
+		stream *[]byte
+	}{{"w0-tests.json", &entry.NativeTests, &run.NativeTests}, {"w0-scale.json", &entry.ScaleTest, &run.ScaleTest}} {
+		path := filepath.Join(spec.Root, output.name)
+		stream, err := readInput(path, 64<<20)
+		if err != nil {
+			return fmt.Errorf("the owner's %s is missing: %w", output.name, err)
+		}
+		*output.input = &RegistryInput{Path: path, Size: int64(len(stream)), SHA256: fmt.Sprintf("%x", sha256.Sum256(stream))}
+		*output.stream = stream
+	}
+	info, err := os.Stat(segment.TestBinary.Path)
+	if err != nil {
+		return fmt.Errorf("native test binary: %w", err)
+	}
+	if run.TestBinarySHA256, _, err = hashProbeFile(segment.TestBinary.Path, 0, info); err != nil {
+		return fmt.Errorf("native test binary: %w", err)
+	}
+	return nil
 }
 
 // startProbeDisplay starts one private Xephyr exactly as the .05 packet step

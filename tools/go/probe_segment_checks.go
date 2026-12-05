@@ -193,7 +193,7 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 			verdict.add("FAIL", fmt.Sprintf("residual emulator process or socket: %v", run.Residual))
 		}
 		if platform == "windows" {
-			verdict.add("UNKNOWN", "the Windows rig rules (preflight, kit, scale test) are not encoded")
+			checkProbeWindowsRig(spec, run, &verdict)
 		}
 		return verdict
 	case spec.Kind == "bundle-s0b":
@@ -300,6 +300,93 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 		verdict.add("UNKNOWN", "no segment check for kind "+spec.Kind)
 	}
 	return verdict
+}
+
+// probeW0NativeTests are the native Windows tests the W-0 test binary run
+// must pass (plan 3.2): no-replace rename (TestProbeRecords), change time
+// (TestProbeArtifactIncremental), the DACL checks and the capture
+// restriction (TestPlatformFiles), the pad transport and its refusals,
+// process observation and the PINE peer, and the preflight item list.
+var probeW0NativeTests = []string{"TestProbeRecords", "TestProbeArtifactIncremental", "TestPlatformFiles", "TestProbeLocalPadTransport", "TestProbeVirtualPad", "TestWindowsProcessObservation", "TestWindowsPINEPeer", "TestProbePreflight"}
+
+// checkProbeWindowsRig is the Windows rig (W-0) rule beyond disk and
+// residue: the pinned preflight PASSed on Windows with every item of
+// probePreflightWindowsChecks and probePreflightViGEmChecks (the Windows
+// campaign drives the ViGEm pad), each check PASS and each owner_confirm item
+// listed in the reasons for the W-0 record; the native test binary is the
+// one the segment pins; every probeW0NativeTests test passed and none
+// failed; and the gate 2 scale test passed, which it does only within its
+// bounds. Missing evidence is UNKNOWN, contrary evidence FAIL.
+func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
+	switch preflight := run.Preflight; {
+	case preflight == nil:
+		verdict.add("UNKNOWN", "the Windows rig left no preflight report")
+	default:
+		if preflight.Platform != "windows" || preflight.Status != "PASS" {
+			verdict.add("FAIL", fmt.Sprintf("the preflight is %s on %s, not PASS on windows", preflight.Status, preflight.Platform))
+		}
+		seen := map[string]bool{}
+		for _, check := range preflight.Checks {
+			seen[check.Name] = true
+			if check.Status != "PASS" {
+				verdict.add("FAIL", fmt.Sprintf("preflight check %q is %s: %s", check.Name, check.Status, check.Detail))
+			}
+		}
+		for _, item := range preflight.OwnerConfirm {
+			seen[item.Name] = true
+			if item.Status != "OWNER_CONFIRM" {
+				verdict.add("FAIL", fmt.Sprintf("owner_confirm item %q is %s", item.Name, item.Status))
+				continue
+			}
+			verdict.add("PASS", "the owner confirms in the W-0 record: "+item.Name)
+		}
+		for _, name := range slices.Concat(probePreflightWindowsChecks, probePreflightViGEmChecks) {
+			if !seen[name] {
+				verdict.add("FAIL", "the preflight lacks "+name)
+			}
+		}
+	}
+	if spec.TestBinary == nil || run.TestBinarySHA256 != spec.TestBinary.SHA256 {
+		verdict.add("FAIL", "the native test binary differs from the bundle pin")
+	}
+	for _, stream := range []struct {
+		name, file string
+		raw        []byte
+		required   []string
+	}{{"native tests", "w0-tests.json", run.NativeTests, probeW0NativeTests}, {"scale test", "w0-scale.json", run.ScaleTest, []string{"TestProbeCampaignScale"}}} {
+		if len(stream.raw) == 0 {
+			verdict.add("UNKNOWN", "no "+stream.name+" run pinned ("+stream.file+")")
+			continue
+		}
+		outcomes := probeTestOutcomes(stream.raw)
+		for _, name := range stream.required {
+			if outcomes[name] != "pass" {
+				verdict.add("FAIL", fmt.Sprintf("%s: %s did not pass (%q)", stream.name, name, outcomes[name]))
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(outcomes)) {
+			if outcomes[name] == "fail" && !slices.Contains(stream.required, name) {
+				verdict.add("FAIL", fmt.Sprintf("%s: %s failed", stream.name, name))
+			}
+		}
+	}
+}
+
+// probeTestOutcomes reads a go test -json stream and returns the last
+// action (pass, fail or skip) of each top-level test. Subtests and output
+// lines are ignored; a top-level test passes only when its subtests did.
+func probeTestOutcomes(stream []byte) map[string]string {
+	outcomes := map[string]string{}
+	for _, line := range bytes.Split(stream, []byte("\n")) {
+		var event struct{ Action, Test string }
+		if json.Unmarshal(line, &event) != nil || event.Test == "" || strings.Contains(event.Test, "/") {
+			continue
+		}
+		if event.Action == "pass" || event.Action == "fail" || event.Action == "skip" {
+			outcomes[event.Test] = event.Action
+		}
+	}
+	return outcomes
 }
 
 // checkLifecycleCommon is the .05 Part 5 "All" row, applied to every
@@ -503,8 +590,11 @@ func checkLifecycleC(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *
 
 // checkProbeSmoke is the .06 packet 5.1 rule (the request order is pinned):
 // every frame report is linked to the session and its epoch, warm and cold
-// run in different epochs, and the card is unchanged. The Windows smoke also
-// carries windows.02 to .04, whose rules are not encoded yet.
+// run in different epochs, and the card is unchanged. The Windows smoke (W-1)
+// also needs a graceful STOP: no step after a forced end. It runs only after
+// the Windows rig (W-0), whose native test run carries the refusals (foreign
+// target, second controller, known consumer, pad removal). The PINE tuple
+// match is not recorded per session: the connection refuses without it.
 func checkProbeSmoke(platform string, profile ProbeLifecycleProfile, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	epochs := map[string]int{}
 	for _, step := range report.Steps {
@@ -523,8 +613,13 @@ func checkProbeSmoke(platform string, profile ProbeLifecycleProfile, report Prob
 	if stop := report.Steps[len(report.Steps)-1]; stop.CardAfter != profile.Inputs["card"].SHA256 {
 		verdict.add("FAIL", "the smoke changed the card")
 	}
-	if platform == "windows" {
-		verdict.add("UNKNOWN", "the Windows smoke rules for windows.02 to .04 are not encoded")
+	if platform != "windows" {
+		return
+	}
+	for _, step := range report.Steps {
+		if len(step.ForcedEndUnknown) != 0 {
+			verdict.add("FAIL", "step "+step.Request.Nonce+" ended the emulator by force, so STOP was not graceful")
+		}
 	}
 }
 
