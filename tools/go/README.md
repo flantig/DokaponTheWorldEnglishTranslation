@@ -2245,3 +2245,9 @@ Behavior details:
   instead and the run continues.
 - The finale rule (story, mode and hold) is data in
   `profiles/probe/lifecycle-actions.json` (`campaign_finale`).
+- Reaching `frame_sampling.max_retained_frames` ends frame sampling cleanly
+  (`frames.sampling_ended`, one `go-frame-sampling-ended` event); the watch
+  goes on and the run can still pass. With fast capture the cap, not time,
+  ends sampling.
+- Long frame runs are Linux only. On Windows a profile with
+  `frame_sampling` above 4 h or above 6000 retained frames is refused.

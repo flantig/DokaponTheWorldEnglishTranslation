@@ -81,6 +81,10 @@ Three optional fields tune the cadence. Omitted, each keeps the earlier behavior
 | `min_change` | mean channel change that selects a retained frame | 0 to 255 | 2 |
 | `frames_per_part` | selected frames per `part-NNN/` folder, numbered by the global frame count | 0 to 65,536 | 0: frames in the root |
 
+Reaching `max_retained_frames` ends sampling cleanly (`sampling_ended`); the
+lifecycle continues. On Windows, `frame_sampling` above 4 h or 6000 retained
+frames is refused: long runs are Linux only.
+
 A watch with `go_policy.until_story` is a story campaign; see the
 [README](../README.md#story-campaign-runs).
 

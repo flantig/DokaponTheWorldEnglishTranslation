@@ -288,12 +288,14 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		interruptAfter  time.Duration // SIGTERM to this process once the run is under way
 		newgame         bool          // initial, newgame, watch, stop through the source front end
 		captureFailure  bool          // the first screenshot never lands in time
+		frameCap        uint64        // max_retained_frames; reaching it ends sampling cleanly
 		pineWindow      time.Duration
 		extra           string
 		captureErrors   uint64
 	}{
 		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
 		{name: "new game front end then watch", child: "watch-campaign-target", extra: "scenario-newgame", newgame: true, until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached"},
+		{name: "the retained-frame cap ends sampling and the campaign still passes", child: "watch-campaign-target", until: 3, frames: true, frameCap: 3, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
 		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1, endReason: "story_target_reached"},
 		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, samples: 2, pineWindow: 3 * time.Second, endReason: "pine_unreachable"},
@@ -326,6 +328,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if row.frames {
 				zero := 0.0
 				profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 90, MaxRetainedFrames: 4096, MaxManagedFiles: 4096, MaxManagedBytes: 512 << 20, MaxJournalBytes: 8 << 20, CaptureIntervalMS: 50, MinChange: &zero, FramesPerPart: 2}
+				if row.frameCap > 0 {
+					profile.Frames.MaxRetainedFrames = row.frameCap
+				}
 			}
 			operations := []string{"initial", "watch", "stop"}
 			if row.newgame {
@@ -423,6 +428,12 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(profile.Root, name)); err != nil {
 					t.Fatal("frame row names no JPEG", err)
 				}
+			}
+			if row.frameCap > 0 {
+				if uint64(len(rows)) != row.frameCap || frames.SamplingEnded != "retained-frame cap reached" || frames.Status != "COMPLETED" || frames.Failure != "" || !bytes.Contains(journal, []byte(`"event":"go-frame-sampling-ended"`)) {
+					t.Fatalf("frame cap did not end sampling cleanly: rows=%d %+v", len(rows), frames)
+				}
+				return
 			}
 			// The fixture repeats one image, so only a zero threshold keeps them
 			// all, and a 4s cadence could fit at most two into four 1s polls. The
@@ -575,5 +586,31 @@ func TestProbeCampaignExample(t *testing.T) {
 	values, _, _, err := parseProbeSettings(settings, "uinput", true)
 	if err != nil || values["EmuCore/GS.upscale_multiplier"] != "1" || values["EmuCore/GS.ScreenshotSize"] != "2" || values["EmuCore.PINESlot"] != strconv.Itoa(profile.Flatpak.PINESlot) || values["InputSources.SDL"] != "true" {
 		t.Fatalf("example settings: %v %v", values, err)
+	}
+}
+
+// TestProbeWindowsLongRunRefusal checks the owner's platform scope: Windows
+// refuses frame runs over 4 h or 6000 retained frames before any effect.
+func TestProbeWindowsLongRunRefusal(t *testing.T) {
+	original := probeHostOS
+	probeHostOS = "windows"
+	t.Cleanup(func() { probeHostOS = original })
+	for _, row := range []struct {
+		seconds, frames uint64
+		refused         bool
+	}{{4 * 3600, 6000, false}, {4*3600 + 1, 10, true}, {600, 6001, true}} {
+		profile, _ := probeLifecycleTestProfile(t, "offline-windows-scope", "watch-campaign-target")
+		profile.Root = privateProbeTestRoot(t)
+		profile.Frames = &ProbeFramePolicy{MaxRunSeconds: row.seconds, MaxRetainedFrames: row.frames, MaxManagedFiles: 4096, MaxManagedBytes: 512 << 20, MaxJournalBytes: 8 << 20}
+		profile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "2-stop"}}
+		input, _ := json.Marshal(profile)
+		_, err := runProbeLifecycle(input, time.Now())
+		refused := err != nil && strings.Contains(err.Error(), "Linux only")
+		if refused != row.refused {
+			t.Errorf("seconds=%d frames=%d: %v", row.seconds, row.frames, err)
+		}
+		if entries, _ := os.ReadDir(profile.Root); row.refused && len(entries) != 0 {
+			t.Errorf("refusal left effects: %v", entries)
+		}
 	}
 }

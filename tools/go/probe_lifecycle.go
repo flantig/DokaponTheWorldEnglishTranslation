@@ -221,6 +221,9 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2 || frames.CaptureIntervalMS < 0 || frames.CaptureIntervalMS > 60000 || frames.MinChange != nil && (*frames.MinChange < 0 || *frames.MinChange > 255) || frames.FramesPerPart > 1<<16) {
 		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
 	}
+	if frames := profile.Frames; frames != nil && probeHostOS == "windows" && (frames.MaxRunSeconds > probeWindowsMaxRunSeconds || frames.MaxRetainedFrames > probeWindowsMaxFrames) {
+		return report, fmt.Errorf("long frame runs are supported on Linux only; on Windows use at most 4 h and 6000 retained frames")
+	}
 	// The controller limit is the earlier of the frame-sampling duration and the
 	// outer wall deadline, in whole seconds from process start so a partial second
 	// only makes the cutoff earlier. A wall deadline that has already passed still

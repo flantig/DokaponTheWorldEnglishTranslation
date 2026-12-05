@@ -137,11 +137,12 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			failure = fmt.Errorf("frame sampler run-time budget exhausted")
 			break
 		}
-		if state.Finalizing && state.Summary.EpochCaptures == 0 {
+		if state.Finalizing && state.Summary.EpochCaptures == 0 && state.Summary.SamplingEnded == "" {
 			failure = fmt.Errorf("frame sampler lacks a successful capture in the final epoch")
 			break
 		}
-		if state.Ready || state.Finalizing {
+		// After a clean end of sampling no capture is due, so no gap can grow.
+		if (state.Ready || state.Finalizing) && state.Summary.SamplingEnded == "" {
 			anchor := state.EpochStarted
 			if state.LastSample.After(anchor) {
 				anchor = state.LastSample
@@ -169,7 +170,7 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		}
 		storageDue := !now.Before(state.NextStorage)
 		healthDue := !now.Before(state.NextHealth)
-		captureDue := state.Ready && !state.OrdinaryCaptureInhibited && !now.Before(state.NextAttempt)
+		captureDue := state.Ready && state.Summary.SamplingEnded == "" && !state.OrdinaryCaptureInhibited && !now.Before(state.NextAttempt)
 		if !storageDue && !healthDue && !captureDue {
 			break
 		}
@@ -203,7 +204,12 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			break
 		}
 		if state.Summary.SelectedCommits+state.Summary.CheckpointCommits >= state.Policy.MaxRetainedFrames {
-			failure = fmt.Errorf("frame sampler retained-frame budget exhausted")
+			// The cap ends sampling cleanly; the watch and the run go on.
+			state.Summary.SamplingEnded = "retained-frame cap reached"
+			event, _ := json.Marshal(map[string]any{"event": "go-frame-sampling-ended", "event_id": len(journal.Events) + 1, "time": now.UTC().Format("2006-01-02T15:04:05-0700"), "reason": state.Summary.SamplingEnded, "frames": state.Summary.SelectedCommits})
+			if _, err := publishProbeEvent(profile.Root, journal, event); err != nil {
+				failure = err
+			}
 			break
 		}
 		captureID := fmt.Sprintf("frame-e%d-a%d", state.Summary.Epoch, state.Summary.Attempts+1)

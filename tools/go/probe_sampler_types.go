@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"runtime"
 	"time"
 )
 
@@ -59,9 +60,12 @@ type ProbeFrameSummary struct {
 	PendingJPEG            string           `json:"pending_jpeg,omitempty"`
 	PendingJPEGSHA256      string           `json:"pending_jpeg_sha256,omitempty"`
 	PendingCSV             bool             `json:"pending_csv,omitempty"`
-	HealthEvents           uint64           `json:"health_events"`
-	Failure                string           `json:"failure,omitempty"`
-	Limits                 string           `json:"limits"`
+	// SamplingEnded records a clean end of sampling (the retained-frame cap);
+	// the lifecycle continues and the run can still pass.
+	SamplingEnded string `json:"sampling_ended,omitempty"`
+	HealthEvents  uint64 `json:"health_events"`
+	Failure       string `json:"failure,omitempty"`
+	Limits        string `json:"limits"`
 }
 
 // ProbeFrameRun belongs to one serialized lifecycle. A cold owned-ready epoch
@@ -93,3 +97,13 @@ type ProbeFrameRun struct {
 	NativeSlot               *ProbeArtifactClaim
 	FinalizerClaims          []ProbeArtifactClaim
 }
+
+// Long frame runs are Linux only: Windows keeps short runs (owner decision),
+// since the incremental accounting and its ctime checks are Linux-qualified.
+// probeHostOS is a variable only so tests can exercise the Windows refusal.
+var probeHostOS = runtime.GOOS
+
+const (
+	probeWindowsMaxRunSeconds = 4 * 3600
+	probeWindowsMaxFrames     = 6000
+)
