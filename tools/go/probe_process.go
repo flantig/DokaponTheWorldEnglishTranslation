@@ -58,6 +58,13 @@ func (e *probeExitedError) Error() string {
 
 func (e *probeExitedError) Unwrap() error { return os.ErrProcessDone }
 
+// probeTestForcedEnd exists only for tests and is nil in production. When it
+// returns true for an identity that STOP ended, terminateProbeProcesses
+// records a forced end, as a Windows STOP that had to end the emulator
+// through its handle does, so lifecycle tests on any platform reach the
+// forced-end rules with the fixture child.
+var probeTestForcedEnd func(ProbeProcessRecord) bool
+
 // terminateProbeProcesses owns process retirement for STOP and failure cleanup.
 // exitedBeforeStop means at least one candidate had already exited and can be
 // true alongside an error. Card writes require both native exit and launcher reap.
@@ -124,6 +131,9 @@ func terminateProbeProcesses(state *ProbeLifecycleProcesses, runtime ProbeMemory
 			}
 		}
 		exited, _, observations, err := stopProbeProcess(runtime, identity, build, syscall.SIGTERM, deadline, preForce)
+		if err == nil && probeTestForcedEnd != nil && probeTestForcedEnd(identity) {
+			state.ForcedEnd = true
+		}
 		exitedBeforeStop = exitedBeforeStop || exited
 		// A Windows STOP reports only why it skipped WM_CLOSE.
 		if identity.Windows != nil {

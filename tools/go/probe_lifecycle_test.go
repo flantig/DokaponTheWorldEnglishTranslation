@@ -7053,6 +7053,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		budget       uint64
 		elapsed      time.Duration
 		wall         time.Duration // outer wall deadline relative to controller start
+		forced       bool          // STOP records a forced end (probeTestForcedEnd)
 	}{
 		{name: "deadline-during-cold-terminate", operations: []string{"initial", "cold", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED"}, budget: 2},
 		{name: "deadline-during-stop", operations: []string{"initial", "stop"}, statuses: []string{"COMPLETED", "COMPLETED"}, budget: 2},
@@ -7064,6 +7065,9 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		{name: "wall-deadline-passed-at-entry", operations: []string{"initial", "stop"}, statuses: []string{"REFUSED", "REFUSED"}, wall: -time.Second},
 		{name: "wall-deadline-during-owned-startup", operations: []string{"initial", "watch", "stop"}, statuses: []string{"UNKNOWN", "REFUSED", "COMPLETED"}, wall: 31 * time.Second},
 		{name: "wall-deadline-replay", operations: []string{"initial", "stop"}, statuses: []string{"COMPLETED", "COMPLETED"}, wall: 31 * time.Second},
+		// Any forced end ends the run with an UNKNOWN step (owner rule: never wrong).
+		{name: "forced-stop", operations: []string{"initial", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN"}, wall: 31 * time.Second, forced: true},
+		{name: "forced-cold", operations: []string{"initial", "cold", "stop"}, statuses: []string{"COMPLETED", "UNKNOWN"}, wall: 31 * time.Second, forced: true},
 		{name: "non-stop-tail", operations: []string{"initial", "stop", "watch"}},
 		{name: "recover-without-stop", operations: []string{"initial", "recover"}},
 		{name: "recover-without-budget", operations: []string{"initial", "stop", "recover"}, noPolicy: true},
@@ -7103,6 +7107,10 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 			if row.noPolicy {
 				candidate.Policy = nil
 			}
+			if row.forced {
+				probeTestForcedEnd = func(ProbeProcessRecord) bool { return true }
+				t.Cleanup(func() { probeTestForcedEnd = nil })
+			}
 			for index, operation := range row.operations {
 				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 			}
@@ -7131,6 +7139,32 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 				}
 			}
 			last := outcome.Steps[len(outcome.Steps)-1]
+			if row.forced {
+				// The forced step is UNKNOWN, lists what it leaves unknown, and is
+				// the last step: a cold run never relaunches or stops again. The
+				// timing receipt is still published; a stop also publishes every
+				// effect receipt. The last safe card is internal and unused once
+				// the run has ended, so it is not observable here.
+				unknown := last.ForcedEndUnknown
+				if outcome.Status != "INCOMPLETE" || len(unknown) < 2 || !slices.Equal(unknown[:2], []string{"PCSX2.ini", probePlaytimeFile}) || !slices.Equal(outcome.ForcedEndUnknown, unknown) || last.Reason != "forced end leaves "+strings.Join(unknown, ", ")+" unknown" {
+					t.Fatalf("forced end step: %+v", outcome)
+				}
+				if _, err := os.Stat(filepath.Join(candidate.Root, "receipts", "controller-timing.json")); err != nil || outcome.DisposalTiming == nil {
+					t.Fatal("forced end lost its timing receipt", err)
+				}
+				effects, _ := filepath.Glob(filepath.Join(candidate.Root, "receipts", last.Request.Nonce+"-*.complete.json"))
+				switch row.name {
+				case "forced-stop":
+					if len(last.Effects) < 2 || last.Effects[0] != "terminate" || last.Effects[1] != "flush" || len(effects) != len(last.Effects) {
+						t.Fatalf("forced stop effects and receipts: %v %v", last.Effects, effects)
+					}
+				case "forced-cold":
+					if !slices.Equal(last.Effects, []string{"terminate"}) {
+						t.Fatalf("forced cold went past its flush: %v", last.Effects)
+					}
+				}
+				return
+			}
 			if row.wall != 0 {
 				timing := outcome.Timing
 				switch row.name {
