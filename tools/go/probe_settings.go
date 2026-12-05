@@ -2,10 +2,14 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -159,4 +163,120 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 		}
 	}
 	return before, nil
+}
+
+// checkProbeSourceSettings reads the source PCSX2.ini of an admitted profile
+// and checks it against the fixed settings contract: private folders, card
+// slots, control hotkeys, the pad backend's bindings and, for a native
+// PCSX2, PINE and the Windows pins (plan 5.2). It returns the settings to
+// stage, with UI.SettingsVersion=1 inserted when PCSX2 2.8.2 needs it, and
+// the parsed values. The lifecycle prepare effect and -probe-preflight both
+// call it, so the preflight judges the same contract the launch will.
+func (start probeLifecycleStart) checkProbeSourceSettings() (settings []byte, values map[string]string, err error) {
+	profile, padBackend, allowWarmReset, table := start.Profile, start.PadBackend, start.AllowWarmReset, start.Table
+	_, pineSlot, nativePCSX2 := profile.nativePCSX2()
+	settings, err = readInput(profile.Inputs["settings"].Path, 1<<20)
+	if err != nil {
+		return nil, nil, err
+	}
+	if nativePCSX2 && (int64(len(settings)) != profile.Inputs["settings"].Size || fmt.Sprintf("%x", sha256.Sum256(settings)) != profile.Inputs["settings"].SHA256) {
+		return nil, nil, errors.New("source settings changed before private preparation")
+	}
+	required := map[string]string{"Folders.Bios": "bios", "Folders.Snapshots": "snaps", "Folders.Savestates": "sstates", "Folders.MemoryCards": "memcards", "Folders.Logs": "logs", "Folders.Cheats": "cheats", "Folders.Patches": "patches", "Folders.UserResources": "resources", "Folders.Cache": "cache", "Folders.Textures": "textures", "Folders.InputProfiles": "inputprofiles", "Folders.Videos": "videos", "Folders.DebuggerLayouts": "debuggerlayouts", "Folders.DebuggerSettings": "debuggersettings", "Filenames.BIOS": filepath.Base(profile.Inputs["bios"].Path), "MemoryCards.Slot1_Enable": "true", "MemoryCards.Slot1_Filename": "probe-slot1.ps2", "MemoryCards.Slot2_Enable": "false", "Hotkeys.ResetVM": "SDL-0/RightStick", "Hotkeys.TogglePause": "SDL-0/LeftStick"}
+	if padBackend == "uinput" || padBackend == "vigem-x360" {
+		var layout ProbePadLayout
+		if err := json.Unmarshal(probePadLayout, &layout); err != nil {
+			return nil, nil, err
+		}
+		for _, button := range layout.Buttons {
+			required[button.SettingsKey] = button.SDLBinding
+		}
+		required["InputSources.SDL"] = "true"
+		required["Pad1.Type"] = "DualShock2"
+		required["Pad.MultitapPort1"] = "false"
+		required["Pad.MultitapPort2"] = "false"
+		for port := 2; port <= 8; port++ {
+			required[fmt.Sprintf("Pad%d.Type", port)] = "NotConnected"
+		}
+	}
+	if padBackend == "private-x11" {
+		var layout ProbePadLayout
+		if err := json.Unmarshal(probePadLayout, &layout); err != nil {
+			return nil, nil, err
+		}
+		for _, button := range layout.Buttons {
+			if button.KeyboardBinding != "" {
+				required[button.SettingsKey] = button.KeyboardBinding
+			}
+		}
+		required["Hotkeys.ResetVM"] = ""
+		if allowWarmReset {
+			required["Hotkeys.ResetVM"] = table.WarmKeyboardBinding
+		}
+		required["InputSources.SDL"], required["InputSources.Keyboard"], required["InputSources.Mouse"] = "false", "true", "false"
+		required["Pad1.Type"], required["Pad.MultitapPort1"], required["Pad.MultitapPort2"] = "DualShock2", "false", "false"
+		for port := 2; port <= 8; port++ {
+			required[fmt.Sprintf("Pad%d.Type", port)] = "NotConnected"
+		}
+	}
+	if nativePCSX2 {
+		required["EmuCore.EnablePINE"] = "true"
+		required["EmuCore.PINESlot"] = probePINEDefaultSlot
+		if pineSlot != 0 {
+			required["EmuCore.PINESlot"] = strconv.Itoa(pineSlot)
+		}
+		required["UI.StartFullscreen"] = "false"
+		required["UI.SetupWizardIncomplete"] = "false"
+		for _, port := range []int{1, 2} {
+			for _, slot := range []int{2, 3, 4} {
+				required[fmt.Sprintf("MemoryCards.Multitap%d_Slot%d_Enable", port, slot)] = "false"
+			}
+		}
+	}
+	// Native Windows pins: STOP closes the main window, so no confirm or
+	// save-state on shutdown; no update check, pause on focus loss or
+	// separate render window; only SDL reads the virtual pad; the Vulkan
+	// renderer (14) keeps the Linux cache file list. Key names and
+	// background input are confirmed in the Windows rehearsal.
+	if profile.Windows != nil {
+		for key, value := range map[string]string{"UI.ConfirmShutdown": "false", "EmuCore.SaveStateOnShutdown": "false", "AutoUpdater.CheckAtStartup": "false", "UI.PauseOnFocusLoss": "false", "UI.RenderToSeparateWindow": "false", "UI.HideMainWindowWhenRunning": "false", "InputSources.XInput": "false", "InputSources.DInput": "false", "EmuCore/GS.Renderer": "14"} {
+			required[key] = value
+		}
+	}
+	values, uiInsertAt, uiLineEnding, err := parseProbeSettings(settings, padBackend, nativePCSX2)
+	if err != nil {
+		return nil, nil, err
+	}
+	if nativePCSX2 {
+		version, present := values["UI.SettingsVersion"]
+		if present && version != "1" {
+			return nil, nil, errors.New("private settings version is unsupported")
+		}
+		if !present {
+			if uiInsertAt < 0 {
+				return nil, nil, errors.New("private settings UI section is unavailable")
+			}
+			// PCSX2 2.8.2 blocks on a reset/abort dialog without this key.
+			settings = slices.Concat(settings[:uiInsertAt], []byte("SettingsVersion=1"+uiLineEnding), settings[uiInsertAt:])
+			values["UI.SettingsVersion"] = "1"
+		}
+	}
+	for key, value := range required {
+		if values[key] != value {
+			return nil, nil, fmt.Errorf("private settings contract differs: %s", key)
+		}
+	}
+	for key, value := range values {
+		if padBackend == "uinput" || padBackend == "private-x11" || padBackend == "vigem-x360" {
+			folded := strings.ToLower(key)
+			_, canonical := required[key]
+			if !canonical && value != "" && (strings.HasPrefix(folded, "pad") || strings.HasPrefix(folded, "hotkeys.") || strings.HasPrefix(folded, "inputsources.") && value != "false" || strings.Contains(strings.ToLower(value), "sdl-") || padBackend == "private-x11" && strings.Contains(strings.ToLower(value), "keyboard/")) {
+				return nil, nil, fmt.Errorf("native settings have an extra input consumer: %s", key)
+			}
+		}
+		if key != "Hotkeys.ResetVM" && key != "Hotkeys.TogglePause" && (strings.Contains(value, "SDL-0/RightStick") || strings.Contains(value, "SDL-0/LeftStick")) {
+			return nil, nil, errors.New("private control hotkey overlaps game input")
+		}
+	}
+	return settings, values, nil
 }

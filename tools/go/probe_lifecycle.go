@@ -185,59 +185,92 @@ func (r probeLifecycleSourceReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
-// runProbeLifecycle owns one bounded direct-child session. Immutable pending
-// receipts are directory-synced before effects; incomplete effects never replay.
-// Native pad selection validates a fixed settings contract, without qualifying hardware.
-func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleReport, resultErr error) {
+// probeLifecycleTable is the embedded lifecycle action table
+// (probeLifecycleActions).
+type probeLifecycleTable struct {
+	Version      int
+	SourceSHA256 string `json:"source_sha256"`
+	Actions      map[string]struct {
+		From    []string
+		Effects []string
+		To      string
+	}
+	WarmCommand         string               `json:"warm_command"`
+	WarmKeyboardBinding string               `json:"warm_keyboard_binding"`
+	WarmSettleMS        int                  `json:"warm_settle_ms"`
+	WarmWidths          []uint64             `json:"warm_widths"`
+	PauseCommand        string               `json:"pause_command"`
+	PauseSettleMS       int                  `json:"pause_settle_ms"`
+	StatusPolls         int                  `json:"status_polls"`
+	StatusPollMS        int                  `json:"status_poll_ms"`
+	WatchSourceSHA256   string               `json:"watch_source_sha256"`
+	WatchReads          []ProbeMemoryRequest `json:"watch_reads"`
+	ProgressOrder       []string             `json:"progress_order"`
+	CampaignFinale      ProbeWatchFinale     `json:"campaign_finale"`
+}
+
+// probeLifecycleStart is a lifecycle profile admitted by
+// admitProbeLifecycleStart, with what its validation derived.
+type probeLifecycleStart struct {
+	Profile          ProbeLifecycleProfile
+	PadBackend       string
+	Codec            string
+	TerminalRecovery bool
+	LaunchProgram    RegistryInput
+	LaunchArgs       []string
+	NativeArgs       []string
+	Table            probeLifecycleTable
+	AllowWarmReset   bool
+}
+
+// admitProbeLifecycleStart is the start validation shared by
+// runProbeLifecycle and -probe-preflight: it decodes the profile strictly,
+// fills the default deadlines and checks every contract that needs no file
+// of the run root, including the launch plan and, off Windows, the refusal
+// of a Windows block. It reads no input file and writes nothing.
+func admitProbeLifecycleStart(raw []byte) (start probeLifecycleStart, err error) {
 	if len(raw) == 0 || len(raw) > 1<<20 {
-		return report, fmt.Errorf("lifecycle profile exceeds1MiB")
+		return start, fmt.Errorf("lifecycle profile exceeds1MiB")
 	}
 	if err := checkJSON(checkedJSON{raw: raw, allObjects: true, text: true, nonNull: true}); err != nil {
-		return report, err
+		return start, err
 	}
 	var profile ProbeLifecycleProfile
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&profile); err != nil {
-		return report, err
+		return start, err
 	}
 	if profile.Version != 1 || profile.SourceFormat != "go-owned-lifecycle-v1" || len(profile.Requests) < 1 || len(profile.Requests) > 32 || len(profile.Session) < 1 || len(profile.Session) > 128 || strings.TrimSpace(profile.Session) != profile.Session || len(profile.ProgramArgs) > 16 {
-		return report, fmt.Errorf("unsupported lifecycle version or bounded session/request contract")
+		return start, fmt.Errorf("unsupported lifecycle version or bounded session/request contract")
 	}
 	codec := probeLegacyJPEG
 	if frames := profile.Frames; frames != nil && frames.JPEGEncoder != nil {
 		if *frames.JPEGEncoder != probeLinuxJPEG {
-			return report, fmt.Errorf("unsupported retained JPEG encoder identity")
+			return start, fmt.Errorf("unsupported retained JPEG encoder identity")
 		}
 		codec = frames.JPEGEncoder.Preset
 	}
 	padBackend, err := probePadBackend(profile.PadBackend)
 	if err != nil {
-		return report, err
+		return start, err
 	}
 	if padBackend == "private-x11" && !probeX11Available {
-		return report, fmt.Errorf("private X11 input requires Linux and -tags nativex11 with the XCB SDK")
+		return start, fmt.Errorf("private X11 input requires Linux and -tags nativex11 with the XCB SDK")
 	}
 	// A Windows block runs only on Windows and is refused before any side
 	// effect. planProbeLaunch stays platform-free, so its records are judged
 	// anywhere.
 	if profile.Windows != nil && runtime.GOOS != "windows" {
-		return report, errProbeWindowsLaunch
+		return start, errProbeWindowsLaunch
 	}
-	// A campaign segment tags the journal before anything is launched or written.
-	journal := ProbeEventJournal{Events: []probeJournalEntry{}}
-	if segment := profile.Segment; segment != nil {
-		if segment.Platform != probeHostOS {
-			return report, fmt.Errorf("campaign segment platform differs from this host")
-		}
-		if err := journal.stamp(*segment); err != nil {
-			return report, err
-		}
+	if segment := profile.Segment; segment != nil && segment.Platform != probeHostOS {
+		return start, fmt.Errorf("campaign segment platform differs from this host")
 	}
 	// R3: only a refused-capture segment may restrict a capture.
 	for _, request := range profile.Requests {
 		if request.Operation == "refuse-capture" && (profile.Segment == nil || profile.Segment.Kind != "refused-capture") {
-			return report, fmt.Errorf("a capture restriction needs a refused-capture campaign segment")
+			return start, fmt.Errorf("a capture restriction needs a refused-capture campaign segment")
 		}
 	}
 	lastRequestIndex := len(profile.Requests) - 1
@@ -246,14 +279,83 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		lastRequestIndex > 0 && profile.Requests[lastRequestIndex-1].Operation == "stop" &&
 		profile.Policy != nil && profile.Policy.MaxRecoveries > 0
 	if profile.Requests[lastRequestIndex].Operation != "stop" && !terminalRecovery {
-		return report, fmt.Errorf("bounded lifecycle slice must end with an explicit stop request")
+		return start, fmt.Errorf("bounded lifecycle slice must end with an explicit stop request")
 	}
 	if frames := profile.Frames; frames != nil && (frames.MaxRunSeconds == 0 || frames.MaxRunSeconds > 7*24*3600 || frames.MaxRetainedFrames == 0 || frames.MaxRetainedFrames > 1<<20 || frames.MaxManagedFiles < 64 || frames.MaxManagedFiles > 1<<20 || frames.MaxManagedBytes < 128<<20 || frames.MaxManagedBytes > 1<<40 || frames.MaxJournalBytes < 1024 || frames.MaxJournalBytes > 1<<30 || frames.MaxJournalBytes > frames.MaxManagedBytes/2 || frames.CaptureIntervalMS < 0 || frames.CaptureIntervalMS > 60000 || frames.MinChange != nil && (*frames.MinChange < 0 || *frames.MinChange > 255) || frames.FramesPerPart > 1<<16) {
-		return report, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
+		return start, fmt.Errorf("invalid explicit frame sampling duration/resource limits")
 	}
 	if frames := profile.Frames; frames != nil && probeHostOS == "windows" && (frames.MaxRunSeconds > probeWindowsMaxRunSeconds || frames.MaxRetainedFrames > probeWindowsMaxFrames) {
-		return report, fmt.Errorf("frame runs on Windows are limited to %d h and %d retained frames", probeWindowsMaxRunSeconds/3600, probeWindowsMaxFrames)
+		return start, fmt.Errorf("frame runs on Windows are limited to %d h and %d retained frames", probeWindowsMaxRunSeconds/3600, probeWindowsMaxFrames)
 	}
+	if err := defaultProbeLifecycleDeadlines(&profile); err != nil {
+		return start, err
+	}
+	if len(profile.Inputs) != 4 {
+		return start, fmt.Errorf("lifecycle requires iso/settings/bios/card input roles")
+	}
+	if policy := profile.Policy; policy != nil {
+		// A long watch is bounded by the frame-sampling run time; 4096 polls
+		// stays the floor so earlier short profiles keep their limits.
+		maxPolls := 4096
+		if profile.Frames != nil && policy.PollMS > 0 {
+			maxPolls = max(maxPolls, int(profile.Frames.MaxRunSeconds*1000/uint64(policy.PollMS)))
+		}
+		if policy.PollMS < 1 || policy.PollMS > 60000 || policy.WarnRepeats < 1 || policy.TerminalRepeats < policy.WarnRepeats || policy.TerminalRepeats > 4096 || policy.MaxPolls < 1 || policy.MaxPolls > maxPolls || policy.MaxRecoveries < 0 || policy.MaxRecoveries > 16 || policy.MaxDistinctSkips < 1 || policy.MaxDistinctSkips > 32 || policy.UntilStory < 0 || policy.UntilStory > 0xffff {
+			return start, fmt.Errorf("invalid explicit bounded Go lifecycle policy")
+		}
+	}
+	for _, role := range []string{"iso", "settings", "bios", "card"} {
+		if profile.Inputs[role].Path == "" {
+			return start, fmt.Errorf("missing lifecycle input role %s", role)
+		}
+	}
+	launchProgram, launchArgs, nativeArgs, err := planProbeLaunch(profile)
+	if err != nil {
+		return start, err
+	}
+	if native := profile.Flatpak; native != nil {
+		project, err := filepath.EvalSymlinks(native.ProjectRoot)
+		if err != nil || project != native.ProjectRoot {
+			return start, fmt.Errorf("Flatpak project root is not canonical")
+		}
+	}
+	var table probeLifecycleTable
+	if err := json.Unmarshal(probeLifecycleActions, &table); err != nil {
+		return start, err
+	}
+	allowWarmReset := false
+	if padBackend == "private-x11" {
+		for _, request := range profile.Requests {
+			allowWarmReset = allowWarmReset || slices.Contains(table.Actions[request.Operation].Effects, "reset")
+		}
+		if allowWarmReset && table.WarmKeyboardBinding == "" {
+			return start, fmt.Errorf("requested warm reset has no keyboard recipe")
+		}
+	}
+	start.Profile, start.PadBackend, start.Codec, start.TerminalRecovery = profile, padBackend, codec, terminalRecovery
+	start.LaunchProgram, start.LaunchArgs, start.NativeArgs = launchProgram, launchArgs, nativeArgs
+	start.Table, start.AllowWarmReset = table, allowWarmReset
+	return start, nil
+}
+
+// runProbeLifecycle owns one bounded direct-child session. Immutable pending
+// receipts are directory-synced before effects; incomplete effects never replay.
+// Native pad selection validates a fixed settings contract, without qualifying hardware.
+func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleReport, resultErr error) {
+	start, err := admitProbeLifecycleStart(raw)
+	if err != nil {
+		return report, err
+	}
+	profile, padBackend, codec, terminalRecovery := start.Profile, start.PadBackend, start.Codec, start.TerminalRecovery
+	launchProgram, launchArgs, nativeArgs := start.LaunchProgram, start.LaunchArgs, start.NativeArgs
+	// A campaign segment tags the journal before anything is launched or written.
+	journal := ProbeEventJournal{Events: []probeJournalEntry{}}
+	if segment := profile.Segment; segment != nil {
+		if err := journal.stamp(*segment); err != nil {
+			return report, err
+		}
+	}
+	lastRequestIndex := len(profile.Requests) - 1
 	// The controller limit is the earlier of the frame-sampling duration and the
 	// outer wall deadline, in whole seconds from process start so a partial second
 	// only makes the cutoff earlier. A wall deadline that has already passed still
@@ -305,32 +407,6 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 			}
 		}()
 	}
-	if err := defaultProbeLifecycleDeadlines(&profile); err != nil {
-		return report, err
-	}
-	if len(profile.Inputs) != 4 {
-		return report, fmt.Errorf("lifecycle requires iso/settings/bios/card input roles")
-	}
-	if policy := profile.Policy; policy != nil {
-		// A long watch is bounded by the frame-sampling run time; 4096 polls
-		// stays the floor so earlier short profiles keep their limits.
-		maxPolls := 4096
-		if profile.Frames != nil && policy.PollMS > 0 {
-			maxPolls = max(maxPolls, int(profile.Frames.MaxRunSeconds*1000/uint64(policy.PollMS)))
-		}
-		if policy.PollMS < 1 || policy.PollMS > 60000 || policy.WarnRepeats < 1 || policy.TerminalRepeats < policy.WarnRepeats || policy.TerminalRepeats > 4096 || policy.MaxPolls < 1 || policy.MaxPolls > maxPolls || policy.MaxRecoveries < 0 || policy.MaxRecoveries > 16 || policy.MaxDistinctSkips < 1 || policy.MaxDistinctSkips > 32 || policy.UntilStory < 0 || policy.UntilStory > 0xffff {
-			return report, fmt.Errorf("invalid explicit bounded Go lifecycle policy")
-		}
-	}
-	for _, role := range []string{"iso", "settings", "bios", "card"} {
-		if profile.Inputs[role].Path == "" {
-			return report, fmt.Errorf("missing lifecycle input role %s", role)
-		}
-	}
-	launchProgram, launchArgs, nativeArgs, err := planProbeLaunch(profile)
-	if err != nil {
-		return report, err
-	}
 	// nativePCSX2 gates everything a real PCSX2 needs on either platform; the
 	// Flatpak-only launcher, portal and process-query steps keep profile.Flatpak.
 	biosCompanions, pineSlot, nativePCSX2 := profile.nativePCSX2()
@@ -338,12 +414,6 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	stopRuntime := ProbeMemoryRuntime{Root: profile.Root}
 	if profile.Windows != nil {
 		stopRuntime.WindowClass = profile.Windows.WindowClass
-	}
-	if native := profile.Flatpak; native != nil {
-		project, err := filepath.EvalSymlinks(native.ProjectRoot)
-		if err != nil || project != native.ProjectRoot {
-			return report, fmt.Errorf("Flatpak project root is not canonical")
-		}
 	}
 	rootInfo, err := os.Lstat(profile.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(profile.Root)
@@ -399,39 +469,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if err != nil || !os.SameFile(rootInfo, namedRoot) {
 		return report, fmt.Errorf("lifecycle root changed during receipt setup")
 	}
-	var table struct {
-		Version      int
-		SourceSHA256 string `json:"source_sha256"`
-		Actions      map[string]struct {
-			From    []string
-			Effects []string
-			To      string
-		}
-		WarmCommand         string               `json:"warm_command"`
-		WarmKeyboardBinding string               `json:"warm_keyboard_binding"`
-		WarmSettleMS        int                  `json:"warm_settle_ms"`
-		WarmWidths          []uint64             `json:"warm_widths"`
-		PauseCommand        string               `json:"pause_command"`
-		PauseSettleMS       int                  `json:"pause_settle_ms"`
-		StatusPolls         int                  `json:"status_polls"`
-		StatusPollMS        int                  `json:"status_poll_ms"`
-		WatchSourceSHA256   string               `json:"watch_source_sha256"`
-		WatchReads          []ProbeMemoryRequest `json:"watch_reads"`
-		ProgressOrder       []string             `json:"progress_order"`
-		CampaignFinale      ProbeWatchFinale     `json:"campaign_finale"`
-	}
-	if err := json.Unmarshal(probeLifecycleActions, &table); err != nil {
-		return report, err
-	}
-	allowWarmReset := false
-	if padBackend == "private-x11" {
-		for _, request := range profile.Requests {
-			allowWarmReset = allowWarmReset || slices.Contains(table.Actions[request.Operation].Effects, "reset")
-		}
-		if allowWarmReset && table.WarmKeyboardBinding == "" {
-			return report, fmt.Errorf("requested warm reset has no keyboard recipe")
-		}
-	}
+	table, allowWarmReset := start.Table, start.AllowWarmReset
 	var scenarioData struct {
 		Rows map[string]struct {
 			FileIndex      int    `json:"file_index"`
@@ -3690,118 +3728,10 @@ requests:
 					}
 				}
 			case "prepare":
-				settings, err := readInput(profile.Inputs["settings"].Path, 1<<20)
+				settings, values, err := start.checkProbeSourceSettings()
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
-				}
-				if nativePCSX2 && (int64(len(settings)) != profile.Inputs["settings"].Size || fmt.Sprintf("%x", sha256.Sum256(settings)) != profile.Inputs["settings"].SHA256) {
-					step.Reason = "source settings changed before private preparation"
-					break actions
-				}
-				required := map[string]string{"Folders.Bios": "bios", "Folders.Snapshots": "snaps", "Folders.Savestates": "sstates", "Folders.MemoryCards": "memcards", "Folders.Logs": "logs", "Folders.Cheats": "cheats", "Folders.Patches": "patches", "Folders.UserResources": "resources", "Folders.Cache": "cache", "Folders.Textures": "textures", "Folders.InputProfiles": "inputprofiles", "Folders.Videos": "videos", "Folders.DebuggerLayouts": "debuggerlayouts", "Folders.DebuggerSettings": "debuggersettings", "Filenames.BIOS": filepath.Base(profile.Inputs["bios"].Path), "MemoryCards.Slot1_Enable": "true", "MemoryCards.Slot1_Filename": "probe-slot1.ps2", "MemoryCards.Slot2_Enable": "false", "Hotkeys.ResetVM": "SDL-0/RightStick", "Hotkeys.TogglePause": "SDL-0/LeftStick"}
-				if padBackend == "uinput" || padBackend == "vigem-x360" {
-					var layout ProbePadLayout
-					if err := json.Unmarshal(probePadLayout, &layout); err != nil {
-						step.Reason = err.Error()
-						break actions
-					}
-					for _, button := range layout.Buttons {
-						required[button.SettingsKey] = button.SDLBinding
-					}
-					required["InputSources.SDL"] = "true"
-					required["Pad1.Type"] = "DualShock2"
-					required["Pad.MultitapPort1"] = "false"
-					required["Pad.MultitapPort2"] = "false"
-					for port := 2; port <= 8; port++ {
-						required[fmt.Sprintf("Pad%d.Type", port)] = "NotConnected"
-					}
-				}
-				if padBackend == "private-x11" {
-					var layout ProbePadLayout
-					if err := json.Unmarshal(probePadLayout, &layout); err != nil {
-						step.Reason = err.Error()
-						break actions
-					}
-					for _, button := range layout.Buttons {
-						if button.KeyboardBinding != "" {
-							required[button.SettingsKey] = button.KeyboardBinding
-						}
-					}
-					required["Hotkeys.ResetVM"] = ""
-					if allowWarmReset {
-						required["Hotkeys.ResetVM"] = table.WarmKeyboardBinding
-					}
-					required["InputSources.SDL"], required["InputSources.Keyboard"], required["InputSources.Mouse"] = "false", "true", "false"
-					required["Pad1.Type"], required["Pad.MultitapPort1"], required["Pad.MultitapPort2"] = "DualShock2", "false", "false"
-					for port := 2; port <= 8; port++ {
-						required[fmt.Sprintf("Pad%d.Type", port)] = "NotConnected"
-					}
-				}
-				if nativePCSX2 {
-					required["EmuCore.EnablePINE"] = "true"
-					required["EmuCore.PINESlot"] = probePINEDefaultSlot
-					if pineSlot != 0 {
-						required["EmuCore.PINESlot"] = strconv.Itoa(pineSlot)
-					}
-					required["UI.StartFullscreen"] = "false"
-					required["UI.SetupWizardIncomplete"] = "false"
-					for _, port := range []int{1, 2} {
-						for _, slot := range []int{2, 3, 4} {
-							required[fmt.Sprintf("MemoryCards.Multitap%d_Slot%d_Enable", port, slot)] = "false"
-						}
-					}
-				}
-				// Native Windows pins: STOP closes the main window, so no confirm or
-				// save-state on shutdown; no update check, pause on focus loss or
-				// separate render window; only SDL reads the virtual pad; the Vulkan
-				// renderer (14) keeps the Linux cache file list. Key names and
-				// background input are confirmed in the Windows rehearsal.
-				if profile.Windows != nil {
-					for key, value := range map[string]string{"UI.ConfirmShutdown": "false", "EmuCore.SaveStateOnShutdown": "false", "AutoUpdater.CheckAtStartup": "false", "UI.PauseOnFocusLoss": "false", "UI.RenderToSeparateWindow": "false", "UI.HideMainWindowWhenRunning": "false", "InputSources.XInput": "false", "InputSources.DInput": "false", "EmuCore/GS.Renderer": "14"} {
-						required[key] = value
-					}
-				}
-				values, uiInsertAt, uiLineEnding, err := parseProbeSettings(settings, padBackend, nativePCSX2)
-				if err != nil {
-					step.Reason = err.Error()
-					break actions
-				}
-				if nativePCSX2 {
-					version, present := values["UI.SettingsVersion"]
-					if present && version != "1" {
-						step.Reason = "private settings version is unsupported"
-						break actions
-					}
-					if !present {
-						if uiInsertAt < 0 {
-							step.Reason = "private settings UI section is unavailable"
-							break actions
-						}
-						// PCSX2 2.8.2 blocks on a reset/abort dialog without this key.
-						settings = slices.Concat(settings[:uiInsertAt], []byte("SettingsVersion=1"+uiLineEnding), settings[uiInsertAt:])
-						values["UI.SettingsVersion"] = "1"
-					}
-				}
-				for key, value := range required {
-					if values[key] != value {
-						step.Reason = "private settings contract differs: " + key
-						break actions
-					}
-				}
-				for key, value := range values {
-					if padBackend == "uinput" || padBackend == "private-x11" || padBackend == "vigem-x360" {
-						folded := strings.ToLower(key)
-						_, canonical := required[key]
-						if !canonical && value != "" && (strings.HasPrefix(folded, "pad") || strings.HasPrefix(folded, "hotkeys.") || strings.HasPrefix(folded, "inputsources.") && value != "false" || strings.Contains(strings.ToLower(value), "sdl-") || padBackend == "private-x11" && strings.Contains(strings.ToLower(value), "keyboard/")) {
-							step.Reason = "native settings have an extra input consumer: " + key
-							break actions
-						}
-					}
-					if key != "Hotkeys.ResetVM" && key != "Hotkeys.TogglePause" && (strings.Contains(value, "SDL-0/RightStick") || strings.Contains(value, "SDL-0/LeftStick")) {
-						step.Reason = "private control hotkey overlaps game input"
-						break actions
-					}
 				}
 				if nativePCSX2 {
 					entries, err := os.ReadDir(filepath.Dir(profile.Inputs["bios"].Path))
