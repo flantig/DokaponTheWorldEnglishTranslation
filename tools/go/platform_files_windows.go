@@ -33,7 +33,7 @@ func openProbeFileAt(parent *os.File, name string, flag int, mode os.FileMode) (
 		}
 		return os.NewFile(uintptr(handle), name), nil
 	}
-	if name == "." || name == ".." || !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsAny(name, `:/\`) || strings.TrimRight(name, ". ") != name {
+	if !probeChildName(name) {
 		return nil, fmt.Errorf("anchored file requires a parent and one child name")
 	}
 	if flag & ^(os.O_RDONLY|os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_EXCL|os.O_APPEND) != 0 {
@@ -98,22 +98,41 @@ func openProbeFileAt(parent *os.File, name string, flag int, mode os.FileMode) (
 	return file, nil
 }
 
-// removeProbeFileAt marks the exact anchored file handle for deletion on close.
-func removeProbeFileAt(parent *os.File, name string, expected os.FileInfo) error {
-	if parent == nil || name == "." || name == ".." || !filepath.IsLocal(name) || filepath.Base(name) != name || strings.ContainsAny(name, `:/\`) || strings.TrimRight(name, ". ") != name {
-		return fmt.Errorf("anchored removal requires a parent and one child name")
+// probeChildName admits one local basename that Windows cannot reinterpret as
+// a stream, a device path or a trailing-dot alias of another name.
+func probeChildName(name string) bool {
+	return name != "" && name != "." && name != ".." && filepath.IsLocal(name) && filepath.Base(name) == name && !strings.ContainsAny(name, `:/\`) && strings.TrimRight(name, ". ") == name
+}
+
+// openProbeChildForRemoval opens one existing regular child of the parent
+// HANDLE with DELETE access, never following a reparse point. Removal marks
+// it for deletion; the no-replace rename moves it.
+func openProbeChildForRemoval(parent *os.File, name string) (*os.File, error) {
+	if parent == nil || !probeChildName(name) {
+		return nil, fmt.Errorf("anchored removal requires a parent and one child name")
 	}
 	objectName, err := windows.NewNTUnicodeString(name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	attributes := windows.OBJECT_ATTRIBUTES{Length: uint32(unsafe.Sizeof(windows.OBJECT_ATTRIBUTES{})), RootDirectory: windows.Handle(parent.Fd()), ObjectName: objectName, Attributes: windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE}
 	var handle windows.Handle
 	err = windows.NtCreateFile(&handle, windows.DELETE|windows.FILE_READ_ATTRIBUTES|windows.FILE_WRITE_ATTRIBUTES|windows.SYNCHRONIZE, &attributes, &windows.IO_STATUS_BLOCK{}, nil, windows.FILE_ATTRIBUTE_NORMAL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN, windows.FILE_NON_DIRECTORY_FILE|windows.FILE_OPEN_REPARSE_POINT|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
 	if err != nil {
+		if status, ok := err.(windows.NTStatus); ok {
+			err = status.Errno()
+		}
+		return nil, &os.PathError{Op: "openat", Path: name, Err: err}
+	}
+	return os.NewFile(uintptr(handle), filepath.Join(parent.Name(), name)), nil
+}
+
+// removeProbeFileAt marks the exact anchored file handle for deletion on close.
+func removeProbeFileAt(parent *os.File, name string, expected os.FileInfo) error {
+	file, err := openProbeChildForRemoval(parent, name)
+	if err != nil {
 		return err
 	}
-	file := os.NewFile(uintptr(handle), filepath.Join(parent.Name(), name))
 	info, err := file.Stat()
 	if err != nil || expected == nil || !os.SameFile(expected, info) || !info.Mode().IsRegular() {
 		file.Close()
