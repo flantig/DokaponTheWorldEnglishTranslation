@@ -188,6 +188,50 @@ func TestProbeArtifactIncremental(t *testing.T) {
 			t.Fatalf("audit missed the edit: %+v", refused)
 		}
 	})
+	t.Run("a call's own folder churn forces no audit; another folder's does", func(t *testing.T) {
+		budget, root := setup(t)
+		part := filepath.Join(root, "part-001")
+		snapshot := filepath.Join(root, "snapshots")
+		for _, directory := range []string{part, snapshot} {
+			if err := os.Mkdir(directory, 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		info, _ := os.Lstat(part)
+		budget.Roots[part] = info
+		info, _ = os.Lstat(snapshot)
+		budget.SnapshotRoots[snapshot] = info
+		budget.nextAudit = time.Time{} // Stamp the new folders.
+		if err := accountProbeArtifacts(budget, probeArtifactReserve, nil); err != nil {
+			t.Fatal(err)
+		}
+		forced, audits := budget.forcedAudits, budget.audits
+		for index := range 5 {
+			// A capture's PNG is born and unlinked in the snapshot root, then its
+			// JPEG lands in the part folder.
+			png := filepath.Join(snapshot, "shot.png")
+			if err := os.WriteFile(png, []byte("png"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(png); err != nil {
+				t.Fatal(err)
+			}
+			budget.nextStampCheck = time.Time{}
+			if err := write(budget, probeArtifactNormal, filepath.Join(part, fmt.Sprintf("f%04d.jpg", index)), []byte("jpeg")); err != nil {
+				t.Fatal(index, err)
+			}
+		}
+		if budget.forcedAudits != forced || budget.audits != audits {
+			t.Fatalf("own churn forced audits: forced %d, audits %d", budget.forcedAudits-forced, budget.audits-audits)
+		}
+		if err := os.WriteFile(filepath.Join(root, "planted.bin"), []byte("x"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		budget.nextStampCheck = time.Time{}
+		if refused := tick(t, budget); refused == nil || refused.Rule != "unclaimed-name" || budget.forcedAudits != forced+1 {
+			t.Fatalf("a plant elsewhere did not force an audit: %+v, forced %d", refused, budget.forcedAudits-forced)
+		}
+	})
 	t.Run("the append owner refuses a changed file", func(t *testing.T) {
 		root := privateProbeTestRoot(t)
 		path := filepath.Join(root, "frames.csv")

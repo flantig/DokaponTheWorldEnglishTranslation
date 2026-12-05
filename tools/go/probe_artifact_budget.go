@@ -173,7 +173,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	nativeRetirement := false
 	rotationSource, rotationArchive := "", ""
 	var rotationHighWater uint64
-	full := decideProbeAudit(budget, action, claims)
+	requested, requestedClaims := action, claims // Rotation rewrites both below.
 	if action == probeArtifactRotate {
 		// The caller completed no-replace rename and parent sync after owned
 		// writer disposal. Commit independently hashes the immutable archive.
@@ -230,9 +230,11 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			settingsPath = settings.Prepared.Path
 		}
 	}
+	dirs, files := scopeProbeInventory(budget, claims, nativeFiles, settingsPath)
+	full := decideProbeAudit(budget, requested, requestedClaims, dirs)
 	started := time.Now()
-	var dirs, files []string
 	if full {
+		dirs, files = nil, nil
 		if sum := sumProbeExposure(budget); sum != budget.totals {
 			return fmt.Errorf("artifact exposure totals drifted: running %+v, recount %+v", budget.totals, sum)
 		}
@@ -242,8 +244,6 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		for root := range budget.SnapshotRoots {
 			dirs = append(dirs, root)
 		}
-	} else {
-		dirs, files = scopeProbeInventory(budget, claims, nativeFiles, settingsPath)
 	}
 	inventory, err := inventoryProbeArtifacts(budget, dirs, files, full, settingsPath)
 	current, visited, settingsTemp := inventory.current, inventory.visited, inventory.settingsTemp
@@ -829,8 +829,11 @@ func (budget *ProbeArtifactBudget) recordRefusals(refusals []*probeArtifactRefus
 // a scoped call: AuditPeriod zero, the first call, a passed deadline (the
 // lifecycle also zeroes it at an epoch change and at STOP start), rotation, a
 // stop-path native release, or a known folder whose stamp moved. The stamp
-// check runs at most every probeStampCheckPeriod, so per-frame calls share it.
-func decideProbeAudit(budget *ProbeArtifactBudget, action ProbeArtifactAction, claims []ProbeArtifactClaim) bool {
+// check runs at most every probeStampCheckPeriod and skips the folders this
+// call lists anyway (scoped: snapshot roots, the armed settings folder, a
+// claim folder that moved), since that listing refreshes their stamps. A
+// capture's own snapshot and part-folder changes therefore force no audit.
+func decideProbeAudit(budget *ProbeArtifactBudget, action ProbeArtifactAction, claims []ProbeArtifactClaim, scoped []string) bool {
 	now := time.Now()
 	if budget.AuditPeriod == 0 || budget.stamps == nil || action == probeArtifactRotate || !now.Before(budget.nextAudit) {
 		return true
@@ -845,6 +848,9 @@ func decideProbeAudit(budget *ProbeArtifactBudget, action ProbeArtifactAction, c
 	}
 	budget.nextStampCheck = now.Add(probeStampCheckPeriod)
 	for directory, stamp := range budget.stamps {
+		if slices.Contains(scoped, directory) {
+			continue
+		}
 		if info, err := os.Lstat(directory); err != nil || !probeSameState(stamp, info) {
 			budget.forcedAudits++
 			return true
