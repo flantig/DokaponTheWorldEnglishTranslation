@@ -116,12 +116,13 @@ func probeAvailableStorage(directory *os.File) (uint64, error) {
 	return disk.Bavail * uint64(disk.Bsize), nil
 }
 
-// probeChangeStamp is the inode change time in nanoseconds. It moves on every
-// write, chmod, link or rename, so equal stamps mean the inode is untouched.
-func probeChangeStamp(info os.FileInfo) int64 {
+// probeInodeFacts reads the owner, link count and inode change time (ns) from
+// an Lstat result. The change time moves on every write, chmod, link or
+// rename, so equal change times mean the inode is untouched.
+func probeInodeFacts(info os.FileInfo) probeInode {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return -1
+		return probeInode{ChangeNS: -1}
 	}
-	return stat.Ctim.Sec*1e9 + stat.Ctim.Nsec
+	return probeInode{UID: stat.Uid, Links: uint64(stat.Nlink), ChangeNS: stat.Ctim.Sec*1e9 + stat.Ctim.Nsec}
 }

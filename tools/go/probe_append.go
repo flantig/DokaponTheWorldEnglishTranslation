@@ -84,7 +84,7 @@ func (f *probeAppendFile) append(data []byte) (from int64, prior os.FileInfo, er
 	if heldErr != nil || namedErr != nil || !os.SameFile(held, named) || !os.SameFile(held, f.info) {
 		return 0, nil, fmt.Errorf("owned append file identity changed: %s", f.path)
 	}
-	if named.Size() != f.size || named.ModTime() != f.info.ModTime() || named.Mode() != f.info.Mode() || probeChangeStamp(named) != probeChangeStamp(f.info) {
+	if named.Size() != f.size || !probeSameState(named, f.info) {
 		return 0, nil, fmt.Errorf("owned append file changed since its last append: %s", f.path)
 	}
 	_, links, _, authorityErr := probeFileAuthority(f.path, named, probePrivateFile)

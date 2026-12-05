@@ -904,7 +904,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		if finalizerFiles >= profile.Frames.MaxManagedFiles || finalizerBytes >= profile.Frames.MaxManagedBytes {
 			return report, fmt.Errorf("frame budget cannot withhold admitted stop/finalization evidence")
 		}
-		artifactBudget = &ProbeArtifactBudget{MaxFiles: profile.Frames.MaxManagedFiles, MaxBytes: profile.Frames.MaxManagedBytes, FinalizerFiles: finalizerFiles, FinalizerBytes: finalizerBytes, Roots: map[string]os.FileInfo{profile.Root: rootInfo}, NativeFiles: map[string]os.FileInfo{}, SnapshotRoots: map[string]os.FileInfo{}}
+		artifactBudget = &ProbeArtifactBudget{MaxFiles: profile.Frames.MaxManagedFiles, MaxBytes: profile.Frames.MaxManagedBytes, FinalizerFiles: finalizerFiles, FinalizerBytes: finalizerBytes, Roots: map[string]os.FileInfo{profile.Root: rootInfo}, NativeFiles: map[string]os.FileInfo{}, SnapshotRoots: map[string]os.FileInfo{}, RunRoot: profile.Root, ProfileTree: profileDir, AuditPeriod: probeArtifactAuditPeriod, Baseline: map[string]bool{filepath.Join(profile.Root, "lifecycle.lock"): true}}
 		processes.Budget = artifactBudget
 		journal.Budget, journal.MaxBytes = artifactBudget, profile.Frames.MaxJournalBytes
 		frameRun = &ProbeFrameRun{Policy: *profile.Frames, Budget: artifactBudget, CardPath: cardPath, Summary: ProbeFrameSummary{Status: "ACTIVE", CodecQualification: codec, Policy: *profile.Frames, Limits: "Cooperative owned-artifact accounting; native growth is observed, not a kernel quota. Retained JPEG quality is 82 for ordinary frames and 75 for checkpoints. Codec identity alone does not establish independent Pillow parity. Frame integrity does not establish gameplay/native coverage."}}
@@ -3832,6 +3832,9 @@ requests:
 				}
 				if request.Operation == "cold" || request.Operation == "cold-load" || request.Operation == "recover" {
 					epoch++
+					if artifactBudget != nil {
+						artifactBudget.nextAudit = time.Time{} // A new epoch starts with an audit.
+					}
 				}
 				if artifactBudget != nil {
 					snapshots := filepath.Join(dataRoot, "snaps")
@@ -5101,6 +5104,10 @@ requests:
 				loadedFile1Card, _ = os.Lstat(cardPath)
 			}
 		}
+		if reported, err := reportProbeArtifactRefusals(profile.Root, &journal, frameRun); reported != 0 || err != nil {
+			report.Status = "INCOMPLETE"
+			runErr = errors.Join(runErr, err)
+		}
 		if frameRun != nil {
 			frames := frameRun.Summary
 			step.Frames = &frames
@@ -5151,6 +5158,10 @@ requests:
 				runErr = errors.Join(runErr, cleanupErr)
 			}
 		}
+	}
+	if reported, err := reportProbeArtifactRefusals(profile.Root, &journal, frameRun); reported != 0 || err != nil {
+		report.Status = "INCOMPLETE"
+		runErr = errors.Join(runErr, err)
 	}
 	if processes.Command != nil || processes.Native != nil || len(processes.Candidates) > 0 || len(processes.Unqualified) > 0 || runErr != nil {
 		report.Status = "INCOMPLETE"
@@ -5521,4 +5532,34 @@ func probeLifecycleFactsSHA(profile ProbeLifecycleProfile) string {
 	profile.Requests, profile.WallDeadline = nil, nil
 	raw, _ := json.Marshal(profile)
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
+// reportProbeArtifactRefusals journals each refusal the accounting recorded
+// since the last report as a go-artifact-refusal event, and ends frame
+// sampling with the first refusal's facts. The refused paths are already
+// admitted as charged, so this event and the stop records can still be
+// written. It returns how many refusals it reported.
+func reportProbeArtifactRefusals(root string, journal *ProbeEventJournal, frameRun *ProbeFrameRun) (int, error) {
+	if journal == nil || journal.Budget == nil {
+		return 0, nil
+	}
+	pending := journal.Budget.pendingRefusals
+	journal.Budget.pendingRefusals = nil
+	var failure error
+	for _, refusal := range pending {
+		facts, _ := json.Marshal(refusal)
+		if frameRun != nil && frameRun.Summary.Failure == "" {
+			frameRun.Summary.Status, frameRun.Summary.Failure = "UNKNOWN", "artifact refusal: "+string(facts)
+		}
+		event, _ := json.Marshal(struct {
+			Event   string `json:"event"`
+			EventID int    `json:"event_id"`
+			Time    string `json:"time"`
+			*probeArtifactRefusal
+		}{"go-artifact-refusal", len(journal.Events) + 1, time.Now().UTC().Format("2006-01-02T15:04:05-0700"), refusal})
+		if _, err := publishProbeEvent(root, journal, event); err != nil {
+			failure = errors.Join(failure, fmt.Errorf("artifact refusal event: %w", err))
+		}
+	}
+	return len(pending), failure
 }

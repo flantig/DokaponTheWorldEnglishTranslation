@@ -2251,3 +2251,7 @@ Behavior details:
   ends sampling.
 - Long frame runs are Linux only. On Windows a profile with
   `frame_sampling` above 4 h or above 6000 retained frames is refused.
+- A file under the run root that no writer claimed (outside `profile/` and
+  the snapshot folders), or one that breaks the file rules, ends frame
+  sampling with a `go-artifact-refusal` event; the run still finalizes. See
+  [probe records](docs/probe-records.md) for the audit schedule.

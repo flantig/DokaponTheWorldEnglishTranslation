@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // Two bounded process cmdlines can expand under JSON escaping. Stop records do
@@ -99,6 +100,27 @@ type ProbeArtifactBudget struct {
 	appended                                           map[string]probeAppendRecord
 	ordinaryExceeded                                   bool
 	finalizing                                         bool
+	// RunRoot is the folder where every name needs a claim, except under
+	// ProfileTree and the SnapshotRoots, where the emulator writes; empty turns
+	// that rule off. Baseline names what existed before the budget (the first
+	// walk adds everything it finds). AuditPeriod spaces the full walks; zero
+	// makes every call one.
+	RunRoot, ProfileTree string
+	Baseline             map[string]bool
+	AuditPeriod          time.Duration
+	nextAudit            time.Time
+	audits, forcedAudits int
+	longestAudit         time.Duration
+	// sampling is set while the frame sampler runs a tick; its frequent calls
+	// then leave the folder stamp check to the tick's own call.
+	sampling bool
+	// stamps are the listed folders as last listed; pathClaims indexes claim
+	// IDs by the path they are charged to; totals is the running exposure.
+	stamps          map[string]os.FileInfo
+	pathClaims      map[string]map[string]bool
+	totals          probeExposureTotals
+	refused         map[string]*probeArtifactRefusal
+	pendingRefusals []*probeArtifactRefusal
 }
 
 var probeArtifactFinalSettingsAckHook func()
@@ -113,6 +135,21 @@ var probeArtifactFinalSettingsAckHook func()
 // writer-provided identity/hash. Release instead requires the directory pin and
 // caller's completed unlink/directory-sync (or owned-writer-exit) acknowledgment,
 // with the baseline restored. Failed/uncertain actions retain reservations.
+//
+// Scope. A full walk (the audit) lists every root recursively. It runs when
+// AuditPeriod is zero, on the first call, when the period has passed, for
+// finalizer-only actions, rotation and stop-path native releases, and when a
+// sampler tick (a reserve with no claims) or any call made outside the
+// sampler finds a directory stamp changed.
+// Every other call is scoped: it lists the snapshot roots and the armed
+// settings folder, inspects the exact native files and claimed paths, and
+// lists a claim's folder only when that folder's stamp changed. A new name in
+// any known folder therefore forces an audit at the next tick; an in-place
+// edit of an existing file is found at the next audit at the latest. The
+// audit also recounts the running totals and rehashes the append files.
+//
+// Refusals. A shape refusal or an unclaimed name is charged, recorded as
+// refused (admitted from then on) and returned once as *probeArtifactRefusal.
 func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactAction, claims []ProbeArtifactClaim) error {
 	if budget == nil || budget.MaxFiles == 0 || budget.MaxBytes == 0 || budget.FinalizerFiles > budget.MaxFiles || budget.FinalizerBytes > budget.MaxBytes || len(budget.Roots) == 0 {
 		return fmt.Errorf("artifact budget requires owned roots and valid file/byte partitions")
@@ -122,17 +159,18 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	default:
 		return fmt.Errorf("unsupported artifact accounting action")
 	}
+	initializeProbeBudget(budget)
 	finalizerOnly := len(claims) != 0
 	for _, claim := range claims {
 		if claim.Class != probeArtifactFinalizer {
 			finalizerOnly = false
 		}
 	}
-	roots := maps.Clone(budget.Roots)
 	nativeFiles := maps.Clone(budget.NativeFiles)
 	nativeRetirement := false
 	rotationSource, rotationArchive := "", ""
 	var rotationHighWater uint64
+	full := budget.AuditPeriod == 0 || budget.stamps == nil || finalizerOnly || action == probeArtifactRotate || !time.Now().Before(budget.nextAudit)
 	if action == probeArtifactRotate {
 		// The caller completed no-replace rename and parent sync after owned
 		// writer disposal. Commit independently hashes the immutable archive.
@@ -170,29 +208,11 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		action, claims = probeArtifactCommit, claims[1:]
 	}
 	for root, pin := range budget.SnapshotRoots {
-		if prior, ok := roots[root]; ok && (pin == nil || prior == nil || !os.SameFile(prior, pin)) {
+		if prior, ok := budget.Roots[root]; ok && (pin == nil || prior == nil || !os.SameFile(prior, pin)) {
 			return fmt.Errorf("artifact snapshot root pin differs: %s", root)
 		}
-		roots[root] = pin
 	}
-	directoryLimit := min(budget.MaxFiles, uint64(1<<20))
-	queue := make([]string, 0, len(roots))
-	queued := map[string]bool{}
-	for root, pin := range roots {
-		info, err := os.Lstat(root)
-		resolved, resolveErr := filepath.EvalSymlinks(root)
-		if err != nil || resolveErr != nil || !filepath.IsAbs(root) || filepath.Clean(root) != root || filepath.Dir(root) == root || resolved != root || pin == nil || !info.IsDir() || !os.SameFile(pin, info) {
-			return fmt.Errorf("artifact root is not its pinned private0700 directory: %s", root)
-		}
-		if _, _, _, err := probeFileAuthority(root, info, probePrivateDirectory); err != nil {
-			return fmt.Errorf("artifact root is not owned by this user: %s", root)
-		}
-		queue = append(queue, root)
-		queued[root] = true
-	}
-	current := map[string]os.FileInfo{}
-	visited := map[string]os.FileInfo{}
-	settingsPath, settingsTemp := "", ""
+	settingsPath := ""
 	if settings := budget.NativeSettings; settings != nil {
 		if runtime.GOOS != "linux" {
 			return fmt.Errorf("native settings handoff requires Linux Flatpak")
@@ -207,136 +227,85 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			settingsPath = settings.Prepared.Path
 		}
 	}
-	directoryIDs := map[[2]uint64]string{}
-	for len(queue) != 0 {
-		directory := queue[0]
-		queue = queue[1:]
-		delete(queued, directory)
-		if uint64(len(visited)+len(queue)+1) > directoryLimit {
-			return fmt.Errorf("artifact directory inventory exceeds its proof limit")
+	for _, claim := range claims {
+		if _, snapshot := budget.SnapshotRoots[claim.Path]; action == probeArtifactRelease && claim.Class == probeArtifactNative && !snapshot {
+			full = true // Stop-path socket retirement.
 		}
-		if _, seen := visited[directory]; seen {
-			continue
-		}
-		info, err := os.Lstat(directory)
-		resolved, resolveErr := filepath.EvalSymlinks(directory)
-		if err != nil || resolveErr != nil || resolved != directory || !info.IsDir() {
-			return fmt.Errorf("artifact inventory directory changed: %s", directory)
-		}
-		identity, _, info, err := probeFileAuthority(directory, info, probeNoForeignWrites)
-		if err != nil {
-			return fmt.Errorf("artifact inventory directory owner differs: %s", directory)
-		}
-		if priorPath, alias := directoryIDs[identity]; alias && priorPath != directory {
-			return fmt.Errorf("artifact directory alias is not admitted: %s", directory)
-		}
-		directoryIDs[identity] = directory
-		visited[directory] = info
-		file, err := os.Open(directory)
-		if err != nil {
-			return err
-		}
-		opened, statErr := file.Stat()
-		var entries []os.DirEntry
-		var readErr error
-		for {
-			var batch []os.DirEntry
-			batch, readErr = file.ReadDir(256)
-			entries = append(entries, batch...)
-			if len(entries) > 1<<20 || readErr != nil {
+	}
+	if !full && (action == probeArtifactReserve && len(claims) == 0 || !budget.sampling) {
+		// The sampler tick, and every call outside the sampler (lifecycle steps
+		// are rare): any folder changed by someone else forces the audit.
+		for directory, stamp := range budget.stamps {
+			if info, err := os.Lstat(directory); err != nil || !probeSameState(stamp, info) {
+				full = true
+				budget.forcedAudits++
 				break
 			}
 		}
-		closeErr := file.Close()
-		if statErr != nil || !os.SameFile(info, opened) || readErr != nil && readErr != io.EOF || closeErr != nil || len(entries) > 1<<20 {
-			return fmt.Errorf("artifact inventory exceeds its bounded directory read: %s", directory)
+	}
+	started := time.Now()
+	var dirs, files []string
+	if full {
+		if sum := sumProbeExposure(budget); sum != budget.totals {
+			return fmt.Errorf("artifact exposure totals drifted: running %+v, recount %+v", budget.totals, sum)
 		}
-		for _, entry := range entries {
-			path := filepath.Join(directory, entry.Name())
-			info, err := os.Lstat(path)
-			if err != nil {
-				return fmt.Errorf("artifact inventory entry unavailable: %s", path)
-			}
-			settingsCandidate := settingsPath != "" && filepath.Dir(path) == filepath.Dir(settingsPath) && strings.HasPrefix(path, settingsPath+".")
-			if settingsCandidate && (!budget.NativeSettings.Armed || !info.Mode().IsRegular()) {
-				return fmt.Errorf("native settings staging file is not admitted: %s", path)
-			}
-			if _, native := budget.NativeFiles[path]; native {
-				if entry.Name() == probePlaytimeFile {
-					parent := budget.Roots[directory]
-					if !info.Mode().IsRegular() || info.Size() > probePlaytimeRowBytes || parent == nil || !os.SameFile(parent, visited[directory]) {
-						return fmt.Errorf("native playtime exceeds its single-row or private regular-file contract: %s", path)
-					}
+		for root := range budget.Roots {
+			dirs = append(dirs, root)
+		}
+		for root := range budget.SnapshotRoots {
+			dirs = append(dirs, root)
+		}
+	} else {
+		dirs, files = scopeProbeInventory(budget, claims, nativeFiles, settingsPath)
+	}
+	inventory, err := inventoryProbeArtifacts(budget, dirs, files, full, settingsPath)
+	current, visited, settingsTemp := inventory.current, inventory.visited, inventory.settingsTemp
+	// Measured exposure only grows. The settings files' growth is kept even when
+	// this call is refused below; a refused native save still used real bytes.
+	grow := func(s *probeStaging, path string) {
+		info := current[path]
+		if info == nil {
+			return
+		}
+		size := uint64(info.Size())
+		if info.Mode()&os.ModeSocket != 0 {
+			size = 0
+		}
+		if prior, ok := s.held.get(path); !ok || size > prior {
+			s.held.set(path, size)
+		}
+	}
+	settingsGrowth := stageProbeBudget(budget)
+	grow(settingsGrowth, settingsTemp)
+	grow(settingsGrowth, settingsPath)
+	settingsGrowth.merge()
+	if err != nil {
+		return err
+	}
+	if full {
+		if budget.stamps == nil && budget.RunRoot != "" {
+			// The first walk names what existed before the budget.
+			for _, seen := range []map[string]os.FileInfo{current, inventory.listed} {
+				for path := range seen {
+					budget.Baseline[path] = true
 				}
-				for _, name := range probeVulkanCacheFiles {
-					if entry.Name() == name {
-						parent := budget.Roots[directory]
-						_, _, _, privacyErr := probeFileAuthority(directory, parent, probePrivateDirectory)
-						if !info.Mode().IsRegular() || privacyErr != nil || !os.SameFile(parent, visited[directory]) {
-							return fmt.Errorf("native Vulkan cache is not its exclusive regular file and pinned parent: %s", path)
-						}
-					}
-				}
-			}
-			if info.IsDir() {
-				if _, snapshot := budget.SnapshotRoots[directory]; snapshot {
-					return fmt.Errorf("artifact snapshot root contains a directory")
-				}
-				if _, seen := visited[path]; !seen && !queued[path] {
-					if uint64(len(visited)+len(queue)) >= directoryLimit {
-						return fmt.Errorf("artifact directory inventory exceeds its proof limit")
-					}
-					queue = append(queue, path)
-					queued[path] = true
-				}
-				continue
-			}
-			_, native := budget.NativeFiles[path]
-			ownedSocket := native && info.Mode()&os.ModeSocket != 0
-			_, links, info, authorityErr := probeFileAuthority(path, info, probeNoForeignWrites)
-			if authorityErr != nil || links != 1 || !info.Mode().IsRegular() && !ownedSocket || info.Size() < 0 {
-				return fmt.Errorf("artifact is not an exclusive owned regular file: %s", path)
-			}
-			current[path] = info
-			if settingsCandidate {
-				suffix := strings.TrimPrefix(path, settingsPath+".")
-				if len(suffix) != 6 || strings.Trim(suffix, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() > 1<<20 || settingsTemp != "" {
-					return fmt.Errorf("native settings staging file exceeds its exact slot: %s", path)
-				}
-				settingsTemp = path
-				if !os.SameFile(budget.NativeSettings.Parent, visited[directory]) || info.Mode().Perm() != 0600 {
-					return fmt.Errorf("native settings staging parent differs")
-				}
-				if prior := budget.observed[path]; prior != nil && !os.SameFile(prior, info) {
-					return fmt.Errorf("native settings staging inode changed: %s", path)
-				}
-				// Measured native exposure survives a later semantic/action refusal;
-				// this discovery does not accept a new destination identity.
-				if budget.held == nil {
-					budget.held = map[string]uint64{}
-				}
-				if budget.observed == nil {
-					budget.observed = map[string]os.FileInfo{}
-				}
-				budget.held[path] = max(budget.held[path], uint64(info.Size()))
-				budget.observed[path] = info
-			}
-			if len(current) > 1<<20 {
-				return fmt.Errorf("artifact file inventory exceeds its proof limit")
 			}
 		}
+		budget.stamps = inventory.listed
+		budget.audits++
+		budget.nextAudit = time.Now().Add(budget.AuditPeriod)
+		if err := auditProbeAppendFiles(budget, current); err != nil {
+			return err
+		}
+		budget.longestAudit = max(budget.longestAudit, time.Since(started))
+	} else {
+		maps.Copy(budget.stamps, inventory.listed)
 	}
 	for path, pin := range nativeFiles {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return fmt.Errorf("native artifact requires a canonical exact path")
 		}
-		owned := false
-		for root := range roots {
-			if strings.HasPrefix(path, root+string(filepath.Separator)) {
-				owned = true
-			}
-		}
-		if !owned {
+		if !probeUnderRoots(budget, path) {
 			return fmt.Errorf("native artifact is outside owned roots: %s", path)
 		}
 		info := current[path]
@@ -360,8 +329,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		}
 		if pin == nil {
 			reserved := false
-			for id, claim := range budget.claims {
-				if budget.active[id] && claim.Path == path && claim.Class == probeArtifactNative {
+			for id := range budget.pathClaims[path] {
+				if claim := budget.claims[id]; budget.active[id] && claim.Path == path && claim.Class == probeArtifactNative {
 					reserved = true
 				}
 			}
@@ -373,96 +342,45 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		}
 	}
 	if settingsPath != "" {
-		if info := current[settingsPath]; info != nil {
-			if budget.held == nil {
-				budget.held = map[string]uint64{}
-			}
-			// A refused semantic replacement can still have consumed real bytes.
-			budget.held[settingsPath] = max(budget.held[settingsPath], uint64(info.Size()))
-		}
 		verified, err := validateProbeNativeSettings(budget.NativeSettings, current[settingsPath])
 		if err != nil {
 			return err
 		}
 		current[settingsPath] = verified
 	}
-	// Paths an active claim may still change, indexed once: a long frame run
-	// holds tens of thousands of committed claims and observed files.
-	reservedPaths := map[string]bool{}
-	for id, claim := range budget.claims {
-		if budget.active[id] {
-			reservedPaths[claim.Path] = true
-			if birth := budget.snapshotBirth[id]; birth != "" {
-				reservedPaths[birth] = true
+	refusals := inventory.refusals
+	discovery := stageProbeBudget(budget)
+	for path, info := range current {
+		grow(discovery, path)
+		prior := budget.observed[path]
+		if prior != nil && budget.refused[path] == nil {
+			// A path an active claim may still change is mutable until committed.
+			mutable := path == settingsPath || path == settingsTemp
+			if _, ok := budget.NativeFiles[path]; ok {
+				mutable = true
+			}
+			for id := range budget.pathClaims[path] {
+				mutable = mutable || budget.active[id]
+			}
+			switch {
+			case path == settingsPath:
+			case !os.SameFile(prior, info):
+				refusals = append(refusals, newProbeArtifactRefusal("replaced-inode", "observed artifact inode changed", path, info))
+			case !mutable && !probeSameState(prior, info):
+				refusals = append(refusals, newProbeArtifactRefusal("changed-immutable", "unreserved immutable artifact changed", path, info))
 			}
 		}
-	}
-	for path, prior := range budget.observed {
-		info := current[path]
-		if info == nil {
-			continue // Retain exposure until an explicit absence acknowledgment.
-		}
-		if path != settingsPath && !os.SameFile(prior, info) {
-			return fmt.Errorf("observed artifact inode changed: %s", path)
-		}
-		mutable := path == settingsPath || path == settingsTemp || reservedPaths[path]
-		if _, ok := budget.NativeFiles[path]; ok {
-			mutable = true
-		}
-		if !mutable && (prior.Size() != info.Size() || prior.ModTime() != info.ModTime() || prior.Mode() != info.Mode()) {
-			return fmt.Errorf("unreserved immutable artifact changed: %s", path)
+		// A semantically accepted settings replacement stays provisional until
+		// the action and final directory guards succeed.
+		if path != settingsPath {
+			discovery.observed.set(path, info)
 		}
 	}
-	staged := maps.Clone(budget.claims)
-	if staged == nil {
-		staged = map[string]ProbeArtifactClaim{}
-	}
-	active := maps.Clone(budget.active)
-	if active == nil {
-		active = map[string]bool{}
-	}
-	baselines := maps.Clone(budget.snapshotBaseline)
-	if baselines == nil {
-		baselines = map[string]map[string]os.FileInfo{}
-	}
-	births := maps.Clone(budget.snapshotBirth)
-	if births == nil {
-		births = map[string]string{}
-	}
-	observed := maps.Clone(budget.observed)
-	if observed == nil {
-		observed = map[string]os.FileInfo{}
-	}
-	held := maps.Clone(budget.held)
-	if held == nil {
-		held = map[string]uint64{}
-	}
-	appended := maps.Clone(budget.appended)
-	if appended == nil {
-		appended = map[string]probeAppendRecord{}
-	}
-	for path, info := range current {
-		observed[path] = info
-		size := uint64(info.Size())
-		if info.Mode()&os.ModeSocket != 0 {
-			size = 0
-		}
-		held[path] = max(held[path], size)
-	}
-	// Discovery can only increase retained exposure, including on later failures.
-	discovered := maps.Clone(observed)
-	if settingsPath != "" {
-		// A semantically accepted replacement is still provisional until the
-		// action and final directory guards succeed. Exposure may only grow.
-		if prior := budget.observed[settingsPath]; prior != nil {
-			discovered[settingsPath] = prior
-		} else {
-			delete(discovered, settingsPath)
-		}
-	}
-	budget.observed, budget.held = discovered, maps.Clone(held)
-	for id, baseline := range baselines {
-		claim := staged[id]
+	discovery.merge()
+	// Snapshot births are discovered before any action, and kept on refusal.
+	births := stageProbeBudget(budget)
+	for id, baseline := range budget.snapshotBaseline {
+		claim := budget.claims[id]
 		fresh := ""
 		for path, prior := range baseline {
 			info := current[path]
@@ -477,40 +395,54 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if _, old := baseline[path]; old {
 				continue
 			}
-			if fresh != "" || births[id] != "" && births[id] != path {
+			if fresh != "" || budget.snapshotBirth[id] != "" && budget.snapshotBirth[id] != path {
 				return fmt.Errorf("snapshot reservation observed more than one new file")
 			}
 			fresh = path
 		}
 		if fresh != "" {
-			births[id] = fresh
+			births.births.set(id, fresh)
 		}
 	}
-	// Preserve a discovered birth even when a caller supplies an invalid action.
-	budget.snapshotBirth = maps.Clone(births)
+	births.merge()
+	if len(refusals) != 0 {
+		for _, refusal := range refusals {
+			if budget.refused[refusal.Path] == nil {
+				budget.refused[refusal.Path] = refusal
+				budget.pendingRefusals = append(budget.pendingRefusals, refusal)
+			}
+		}
+		return refusals[0]
+	}
+	s := stageProbeBudget(budget)
 	seenIDs := map[string]bool{}
 	for _, claim := range claims {
 		if claim.ID == "" || seenIDs[claim.ID] || !filepath.IsAbs(claim.Path) || filepath.Clean(claim.Path) != claim.Path || claim.Class > probeArtifactNative || claim.MaxFinalBytes > budget.MaxBytes {
 			return fmt.Errorf("artifact claim requires a unique ID, canonical path and bounded class/size")
 		}
 		seenIDs[claim.ID] = true
-		owned := false
-		for root := range roots {
-			if strings.HasPrefix(claim.Path, root+string(filepath.Separator)) {
-				owned = true
-			}
-		}
 		_, snapshot := budget.SnapshotRoots[claim.Path]
-		if snapshot && claim.Class != probeArtifactNative || !owned && !snapshot {
+		if snapshot && claim.Class != probeArtifactNative || !probeUnderRoots(budget, claim.Path) && !snapshot {
 			return fmt.Errorf("artifact claim is outside its admitted owned namespace")
 		}
-		prior, exists := staged[claim.ID]
-		conversion := exists && baselines[claim.ID] != nil && action == probeArtifactCommit && filepath.Dir(claim.Path) == prior.Path && births[claim.ID] == claim.Path
+		prior, exists := s.claims.get(claim.ID)
+		baseline, _ := s.baselines.get(claim.ID)
+		birth, _ := s.births.get(claim.ID)
+		conversion := exists && baseline != nil && action == probeArtifactCommit && filepath.Dir(claim.Path) == prior.Path && birth == claim.Path
 		if exists && (prior.Class != claim.Class || prior.Path != claim.Path && !conversion) {
 			return fmt.Errorf("artifact claim ID changed its path or class")
 		}
-		for id, other := range staged {
-			if id != claim.ID && other.Path == claim.Path && (other.Class != claim.Class || snapshot) {
+		// Other claims on the same path: those charged there, and snapshot
+		// claims, which are charged to their births.
+		others := s.claimsAt(claim.Path, true)
+		for id := range budget.snapshotBaseline {
+			others = append(others, id)
+		}
+		for _, id := range s.baselines.touched() {
+			others = append(others, id)
+		}
+		for _, id := range others {
+			if other, ok := s.claims.get(id); ok && id != claim.ID && other.Path == claim.Path && (other.Class != claim.Class || snapshot) {
 				return fmt.Errorf("artifact path has conflicting classes or snapshot claims")
 			}
 		}
@@ -530,6 +462,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				parent = next
 			}
 		}
+		active, _ := s.active.get(claim.ID)
 		switch action {
 		case probeArtifactReserve:
 			if claim.Class == probeArtifactNative && !snapshot {
@@ -550,11 +483,12 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 						baseline[path] = info
 					}
 				}
-				baselines[claim.ID] = baseline
+				s.baselines.set(claim.ID, baseline)
 			}
-			staged[claim.ID], active[claim.ID] = claim, true
+			s.claims.set(claim.ID, claim)
+			s.active.set(claim.ID, true)
 		case probeArtifactCommit:
-			if !exists || !active[claim.ID] || snapshot || baselines[claim.ID] != nil && !conversion {
+			if !exists || !active || snapshot || baseline != nil && !conversion {
 				return fmt.Errorf("artifact commit requires its active exact-file reservation")
 			}
 			info := current[claim.Path]
@@ -576,10 +510,8 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			// append commit rehashes the whole file against the running hash.
 			from, expected := int64(0), claim.ExpectedSHA256
 			if claim.AppendPrior != nil {
-				last, recorded := budget.appended[claim.Path]
-				prior := claim.AppendPrior
-				ranged := recorded && os.SameFile(last.info, prior) && os.SameFile(prior, info) && last.info.Size() == prior.Size() && prior.Size() == claim.AppendedFrom && last.info.ModTime() == prior.ModTime() && probeChangeStamp(last.info) == probeChangeStamp(prior)
-				if ranged {
+				last, recorded := s.appended.get(claim.Path)
+				if recorded && probeSameState(last.info, claim.AppendPrior) && os.SameFile(claim.AppendPrior, info) && claim.AppendPrior.Size() == claim.AppendedFrom {
 					from = claim.AppendedFrom
 				} else {
 					expected = claim.FullSHA256
@@ -599,13 +531,14 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				return fmt.Errorf("artifact commit stable readback differs")
 			}
 			if claim.FullSHA256 != "" {
-				appended[claim.Path] = probeAppendRecord{info: info, fullSHA256: claim.FullSHA256}
+				s.appended.set(claim.Path, probeAppendRecord{info: info, fullSHA256: claim.FullSHA256})
 			}
 			claim.MaxFinalBytes = uint64(info.Size())
-			staged[claim.ID], active[claim.ID] = claim, false
-			held[claim.Path] = uint64(info.Size())
-			delete(baselines, claim.ID)
-			delete(births, claim.ID)
+			s.claims.set(claim.ID, claim)
+			s.active.set(claim.ID, false)
+			s.held.set(claim.Path, uint64(info.Size()))
+			s.baselines.remove(claim.ID)
+			s.births.remove(claim.ID)
 		case probeArtifactRelease:
 			if !exists {
 				return fmt.Errorf("artifact release requires its outstanding claim")
@@ -619,92 +552,68 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 				}
 				for path := range current {
 					if filepath.Dir(path) == claim.Path {
-						if _, baseline := baselines[claim.ID][path]; !baseline {
+						if _, old := baseline[path]; !old {
 							return fmt.Errorf("snapshot release has an unremoved new file")
 						}
 					}
 				}
-				delete(held, births[claim.ID])
-				delete(observed, births[claim.ID])
+				if birth != "" {
+					s.held.remove(birth)
+					s.observed.remove(birth)
+				}
 			} else {
 				if _, err := os.Lstat(claim.Path); !os.IsNotExist(err) {
 					return fmt.Errorf("artifact release cannot prove absence")
 				}
-				delete(held, claim.Path)
-				delete(observed, claim.Path)
+				s.held.remove(claim.Path)
+				s.observed.remove(claim.Path)
 			}
-			delete(staged, claim.ID)
-			delete(active, claim.ID)
-			delete(baselines, claim.ID)
-			delete(births, claim.ID)
+			s.claims.remove(claim.ID)
+			s.active.remove(claim.ID)
+			s.baselines.remove(claim.ID)
+			s.births.remove(claim.ID)
 		}
 	}
 	if rotationSource != "" {
-		held[rotationArchive] = max(held[rotationArchive], rotationHighWater)
-		delete(held, rotationSource)
-		delete(observed, rotationSource)
-		live := staged["native:"+rotationSource]
+		archiveHeld, _ := s.held.get(rotationArchive)
+		s.held.set(rotationArchive, max(archiveHeld, rotationHighWater))
+		s.held.remove(rotationSource)
+		s.observed.remove(rotationSource)
+		live, _ := s.claims.get("native:" + rotationSource)
 		live.ExpectedInfo, live.ExpectedSHA256 = nil, ""
-		staged[live.ID] = live
+		s.claims.set(live.ID, live)
 	}
-	exposure := maps.Clone(held)
-	classes := map[string]ProbeArtifactClass{}
-	var ordinaryFiles, ordinaryBytes, finalizerFiles, finalizerBytes uint64
-	ordinaryExceeded := budget.ordinaryExceeded
+	decision := s.totals()
+	if settingsTemp != "" {
+		// Its live exposure is charged to the one-MiB slot below instead.
+		share := s.exposure(map[string]bool{settingsTemp: true}, nil, true)
+		decision.OrdinaryFiles -= share.OrdinaryFiles
+		decision.OrdinaryBytes -= share.OrdinaryBytes
+	}
 	if settingsPath != "" {
 		// Reserve the maximum two-file save overlap before the writer starts.
 		// Destination capacity belongs to its existing exact-file reservation.
-		claim, present := staged[budget.NativeSettings.Prepared.ID]
-		if !present || !active[claim.ID] || claim.Path != settingsPath || claim.Class != probeArtifactNormal || claim.MaxFinalBytes != 1<<20 {
+		claim, present := s.claims.get(budget.NativeSettings.Prepared.ID)
+		if active, _ := s.active.get(claim.ID); !present || !active || claim.Path != settingsPath || claim.Class != probeArtifactNormal || claim.MaxFinalBytes != 1<<20 {
 			return fmt.Errorf("native settings lack their exact destination reservation")
 		}
 		if budget.MaxBytes-budget.FinalizerBytes < 1<<20 {
 			return fmt.Errorf("native settings temporary slot exceeds ordinary capacity")
 		}
-		ordinaryFiles, ordinaryBytes = 1, 1<<20
+		decision.OrdinaryFiles++
+		decision.OrdinaryBytes += 1 << 20
 	}
-	for id, claim := range staged {
-		path := claim.Path
-		if baselines[id] != nil {
-			path = births[id]
-			if path == "" {
-				ordinaryFiles++
-				if claim.MaxFinalBytes > budget.MaxBytes-budget.FinalizerBytes-ordinaryBytes {
-					return fmt.Errorf("artifact snapshot byte reservation exceeds ordinary capacity")
-				}
-				ordinaryBytes += claim.MaxFinalBytes
-				continue
-			}
-		}
-		exposure[path] = max(exposure[path], claim.MaxFinalBytes)
-		classes[path] = claim.Class
+	if decision.FinalizerBytes > budget.FinalizerBytes {
+		return fmt.Errorf("artifact finalizer byte capacity exceeded")
 	}
-	for path, size := range exposure {
-		if path == settingsTemp {
-			continue // Its live exposure is already charged to the one-MiB slot.
-		}
-		if classes[path] == probeArtifactFinalizer {
-			finalizerFiles++
-			if size > budget.FinalizerBytes-finalizerBytes {
-				return fmt.Errorf("artifact finalizer byte capacity exceeded")
-			}
-			finalizerBytes += size
-		} else {
-			ordinaryFiles++
-			if size > budget.MaxBytes-budget.FinalizerBytes-ordinaryBytes {
-				ordinaryExceeded = true
-				ordinaryBytes = budget.MaxBytes - budget.FinalizerBytes
-			} else {
-				ordinaryBytes += size
-			}
-		}
-	}
-	if finalizerFiles > budget.FinalizerFiles {
+	if decision.FinalizerFiles > budget.FinalizerFiles {
 		return fmt.Errorf("artifact finalizer file capacity exceeded")
 	}
-	ordinaryExceeded = ordinaryExceeded || ordinaryFiles > budget.MaxFiles-budget.FinalizerFiles
-	budget.ordinaryExceeded = ordinaryExceeded
-	if ordinaryExceeded && !finalizerOnly && !(nativeRetirement && budget.finalizing) {
+	// The sums are unclamped; ordinary overage stays latched for the run.
+	if decision.OrdinaryBytes > budget.MaxBytes-budget.FinalizerBytes || decision.OrdinaryFiles > budget.MaxFiles-budget.FinalizerFiles {
+		budget.ordinaryExceeded = true
+	}
+	if budget.ordinaryExceeded && !finalizerOnly && !(nativeRetirement && budget.finalizing) {
 		return fmt.Errorf("artifact ordinary capacity exceeded; only reserved finalization remains available")
 	}
 	for directory, prior := range visited {
@@ -714,7 +623,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			return fmt.Errorf("artifact directory authority changed during accounting: %s", directory)
 		}
 		access := probeNoForeignWrites
-		if _, privateRoot := roots[directory]; privateRoot {
+		if _, privateRoot := probeArtifactRoot(budget, directory); privateRoot {
 			access = probePrivateDirectory
 		}
 		if _, _, _, err := probeFileAuthority(directory, info, access); err != nil {
@@ -740,8 +649,9 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			}
 		}
 		current[settingsPath] = info
-		observed[settingsPath] = info
-		held[settingsPath] = max(held[settingsPath], uint64(info.Size()))
+		s.observed.set(settingsPath, info)
+		settingsHeld, _ := s.held.get(settingsPath)
+		s.held.set(settingsPath, max(settingsHeld, uint64(info.Size())))
 		if settingsTemp != "" {
 			info, err := os.Lstat(settingsTemp)
 			if err != nil || !os.SameFile(current[settingsTemp], info) || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() < 0 || info.Size() > 1<<20 {
@@ -751,8 +661,9 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			if ownerErr != nil || links != 1 {
 				return fmt.Errorf("native settings staging ownership changed before acknowledgment")
 			}
-			observed[settingsTemp] = info
-			held[settingsTemp] = max(held[settingsTemp], uint64(info.Size()))
+			s.observed.set(settingsTemp, info)
+			tempHeld, _ := s.held.get(settingsTemp)
+			s.held.set(settingsTemp, max(tempHeld, uint64(info.Size())))
 		}
 		parent, err := os.Lstat(filepath.Dir(settingsPath))
 		if err != nil || !os.SameFile(budget.NativeSettings.Parent, parent) || !parent.IsDir() || parent.Mode().Perm() != 0700 {
@@ -776,14 +687,123 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 			return fmt.Errorf("artifact rotation archive ownership changed before acknowledgment")
 		}
 	}
-	budget.claims, budget.active = staged, active
-	budget.appended = appended
-	budget.snapshotBaseline, budget.snapshotBirth = baselines, births
-	budget.observed, budget.held = observed, held
+	s.merge()
 	budget.NativeFiles = nativeFiles
 	for path, pin := range budget.NativeFiles {
 		if pin == nil && current[path] != nil {
 			budget.NativeFiles[path] = current[path]
+		}
+	}
+	return nil
+}
+
+// initializeProbeBudget allocates the budget maps on first use, so staged
+// writes can merge into them, and builds the path index and running totals
+// from whatever the maps already hold.
+func initializeProbeBudget(budget *ProbeArtifactBudget) {
+	if budget.pathClaims != nil {
+		return
+	}
+	if budget.observed == nil {
+		budget.observed = map[string]os.FileInfo{}
+	}
+	if budget.claims == nil {
+		budget.claims = map[string]ProbeArtifactClaim{}
+	}
+	if budget.active == nil {
+		budget.active = map[string]bool{}
+	}
+	if budget.held == nil {
+		budget.held = map[string]uint64{}
+	}
+	if budget.snapshotBaseline == nil {
+		budget.snapshotBaseline = map[string]map[string]os.FileInfo{}
+	}
+	if budget.snapshotBirth == nil {
+		budget.snapshotBirth = map[string]string{}
+	}
+	if budget.appended == nil {
+		budget.appended = map[string]probeAppendRecord{}
+	}
+	if budget.Baseline == nil {
+		budget.Baseline = map[string]bool{}
+	}
+	if budget.NativeFiles == nil {
+		budget.NativeFiles = map[string]os.FileInfo{}
+	}
+	budget.refused = map[string]*probeArtifactRefusal{}
+	budget.pathClaims = map[string]map[string]bool{}
+	for id, claim := range budget.claims {
+		path := claim.Path
+		if budget.snapshotBaseline[id] != nil {
+			if path = budget.snapshotBirth[id]; path == "" {
+				continue
+			}
+		}
+		if budget.pathClaims[path] == nil {
+			budget.pathClaims[path] = map[string]bool{}
+		}
+		budget.pathClaims[path][id] = true
+	}
+	budget.totals = sumProbeExposure(budget)
+}
+
+// scopeProbeInventory picks what a scoped call walks: the snapshot roots and
+// the armed settings folder are listed, exact native files and claimed paths
+// are inspected, and a claim's folder is listed only when it is new or its
+// stamp changed (or when the claim's own folder does not exist yet, its
+// nearest existing ancestor).
+func scopeProbeInventory(budget *ProbeArtifactBudget, claims []ProbeArtifactClaim, nativeFiles map[string]os.FileInfo, settingsPath string) (dirs, files []string) {
+	for root := range budget.SnapshotRoots {
+		dirs = append(dirs, root)
+	}
+	if settingsPath != "" {
+		dirs = append(dirs, filepath.Dir(settingsPath))
+	}
+	for path := range nativeFiles {
+		files = append(files, path)
+	}
+	for _, claim := range claims {
+		if _, snapshot := budget.SnapshotRoots[claim.Path]; snapshot || !filepath.IsAbs(claim.Path) || filepath.Clean(claim.Path) != claim.Path {
+			continue
+		}
+		directory := filepath.Dir(claim.Path)
+		info, err := os.Lstat(directory)
+		for err != nil && filepath.Dir(directory) != directory {
+			directory = filepath.Dir(directory)
+			info, err = os.Lstat(directory)
+		}
+		if _, root := probeArtifactRoot(budget, directory); !root && !probeUnderRoots(budget, directory) {
+			continue // The claim checks refuse it with their own reason.
+		}
+		if directory == filepath.Dir(claim.Path) {
+			files = append(files, claim.Path)
+		}
+		if stamp := budget.stamps[directory]; err != nil || stamp == nil || !probeSameState(stamp, info) || directory != filepath.Dir(claim.Path) {
+			dirs = append(dirs, directory)
+		}
+	}
+	return dirs, files
+}
+
+// auditProbeAppendFiles rehashes each append file whose state is still the
+// last committed one and compares it with the writer's running hash. A file
+// with an append in flight is checked by that append's own commit instead.
+func auditProbeAppendFiles(budget *ProbeArtifactBudget, current map[string]os.FileInfo) error {
+	for path, record := range budget.appended {
+		info := current[path]
+		if !probeSameState(record.info, info) {
+			continue
+		}
+		file, err := openProbeFileAt(nil, path, os.O_RDONLY, 0)
+		if err != nil {
+			return fmt.Errorf("artifact audit cannot read append file: %w", err)
+		}
+		hash := sha256.New()
+		count, readErr := io.Copy(hash, io.LimitReader(file, info.Size()))
+		_ = file.Close()
+		if readErr != nil || count != info.Size() || fmt.Sprintf("%x", hash.Sum(nil)) != record.fullSHA256 {
+			return newProbeArtifactRefusal("append-content-changed", "append file differs from its running hash", path, info)
 		}
 	}
 	return nil

@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -126,6 +127,10 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 	if profile.Frames == nil || state == nil || state.Started.IsZero() && !state.Finalizing {
 		return nil
 	}
+	if state.Budget != nil {
+		state.Budget.sampling = true
+		defer func() { state.Budget.sampling = false }()
+	}
 	var failure error
 	attempted := false
 	for {
@@ -192,7 +197,7 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			state.NextStorage = time.Now().Add(10 * time.Second)
 		}
 		if healthDue {
-			event, _ := json.Marshal(map[string]any{"event": "go-frame-health", "event_id": len(journal.Events) + 1, "time": time.Now().UTC().Format("2006-01-02T15:04:05-0700"), "elapsed_s": now.Sub(state.Started).Seconds(), "frames": state.Summary})
+			event, _ := json.Marshal(map[string]any{"event": "go-frame-health", "event_id": len(journal.Events) + 1, "time": time.Now().UTC().Format("2006-01-02T15:04:05-0700"), "elapsed_s": now.Sub(state.Started).Seconds(), "frames": state.Summary, "artifact_audits": state.Budget.audits, "forced_audits": state.Budget.forcedAudits, "longest_audit_ms": state.Budget.longestAudit.Milliseconds()})
 			if _, err := publishProbeEvent(profile.Root, journal, event); err != nil {
 				failure = err
 				break
@@ -334,6 +339,10 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			failure = err
 		}
 		break
+	}
+	// A refusal ends sampling with its facts; the lifecycle goes on to finalize.
+	if reported, err := reportProbeArtifactRefusals(profile.Root, journal, state); failure == nil && (reported != 0 || err != nil) {
+		failure = errors.Join(fmt.Errorf("frame sampler stopped: %s", state.Summary.Failure), err)
 	}
 	if attempted {
 		state.NextAttempt = time.Now().Add(state.Policy.captureInterval())

@@ -262,6 +262,6 @@ func probeAvailableStorage(directory *os.File) (uint64, error) {
 	return available, nil
 }
 
-// probeChangeStamp is not used on Windows: immutability there compares size,
-// modification time and mode only (long frame runs are Linux only).
-func probeChangeStamp(os.FileInfo) int64 { return 0 }
+// probeInodeFacts is empty on Windows: immutability and directory stamps there
+// compare size, modification time and mode only (long frame runs are Linux only).
+func probeInodeFacts(os.FileInfo) probeInode { return probeInode{} }

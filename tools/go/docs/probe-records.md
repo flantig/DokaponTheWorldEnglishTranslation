@@ -85,6 +85,32 @@ Reaching `max_retained_frames` ends sampling cleanly (`sampling_ended`); the
 lifecycle continues. On Windows, `frame_sampling` above 4 h or 6000 retained
 frames is refused: long runs are Linux only.
 
+Artifact accounting in a frame run is incremental. A full walk of the run root
+(the audit) runs every 10 s, at the start of an epoch, for finalizer-only and
+stop-path actions, and at the next sampler tick (or the next call made outside
+the sampler) after any known folder's modification or change time moves. The
+sampler's own calls in between check only the paths they name, the snapshot
+folders and the native files. A new `part-NNN/` folder
+(every 200 frames with the example profile) therefore forces one audit. The
+audit recounts the running exposure totals (a mismatch is fatal) and rehashes
+`events.jsonl` and `frames.csv` against their writers' running hashes. An
+in-place edit of an existing file is found at the next audit at the latest.
+On Linux the immutability check compares size, modification time, mode and
+inode change time; on Windows it compares size, modification time and mode
+only.
+
+Every name under the run root needs a claim, except under `profile/` (the
+emulator's tree, where an exclusive owned file is admitted and charged) and
+the snapshot folders. Files present before the budget, and `lifecycle.lock`,
+are the baseline. An unclaimed name, a hard link, a file another user can
+write, a non-regular file, a replaced inode or a changed immutable file is
+refused once: the run writes a `go-artifact-refusal` event (`rule`, `path`,
+`size`, `mode`, `uid`, `mtime`, `ctime_ns`, `nlink` and `detected`, the type
+read from the first 16 bytes of a regular file), puts the same facts in
+`frame_sampling.failure`, charges the file and still finalizes. Each
+`go-frame-health` event carries `artifact_audits`, `forced_audits` and
+`longest_audit_ms`.
+
 A watch with `go_policy.until_story` is a story campaign; see the
 [README](../README.md#story-campaign-runs).
 

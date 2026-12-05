@@ -370,9 +370,13 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			}
 			result, err := runProbeLifecycle(input, time.Now())
 			if err != nil || len(result.Steps) != len(operations) || result.EndReason != row.endReason {
-				t.Fatalf("campaign end %s: %+v %v", result.EndReason, result.Steps[len(result.Steps)-2], err)
+				t.Fatalf("campaign end %s: %+v frames=%+v %v", result.EndReason, result.Steps[len(result.Steps)-2], result.Frames, err)
 			}
 			watch, stop := result.Steps[len(result.Steps)-2], result.Steps[len(result.Steps)-1]
+			// A normal offline run never refuses one of its own files.
+			if events, err := os.ReadFile(filepath.Join(profile.Root, "events.jsonl")); row.frames && (err != nil || bytes.Contains(events, []byte(`"go-artifact-refusal"`))) {
+				t.Fatalf("offline run refused its own artifacts: %v\n%s", err, events)
+			}
 			if card, err := os.ReadFile(profile.Inputs["card"].Path); err != nil || string(card) != sourceCard || stop.Status != "COMPLETED" || stop.CardAfter == "" {
 				t.Fatalf("campaign disposal or source card: %+v %v", stop, err)
 			}
@@ -476,85 +480,184 @@ func TestProbeEndReason(t *testing.T) {
 	}
 }
 
-// TestProbeCampaignScale is plan gate 2, env-gated because a 50,000 frame run
-// takes tens of minutes. DOKAPON_CAMPAIGN_SCALE_POLL_MS sets the poll interval;
-// the stalled watch then lasts about 62 polls, so the interval sets the frame
-// count. It logs the mean gap between retained frames (controller overhead
-// per frame, since capture waits only 1 ms) for the first and last thousand
-// rows and the test process high-water RSS, and checks the gate thresholds
-// once the run retains 50,000 frames. With DOKAPON_CAMPAIGN_SCALE_INJECT set
-// to a poll number, the child plants an unexpected file in the root then, and
-// the run must refuse it.
+// TestProbeCampaignScale is gate 2 for long frame runs and is env gated.
+//
+// DOKAPON_CAMPAIGN_SCALE_FRAMES=N runs one sampled offline campaign until the
+// retained-frame cap N ends sampling (capture waits only 1 ms, so the frame
+// gaps are controller overhead). It checks that the median gap of the last
+// 1,000 frames is within 10 % of the first 1,000 and both are under 150 ms,
+// that the process RSS high-water stays under 200 MB, that no artifact audit
+// took 2 s, and logs the journal growth extrapolated to 30 h.
+//
+// DOKAPON_CAMPAIGN_SCALE_INJECT=all instead runs each tampering injection in
+// a short run (DOKAPON_CAMPAIGN_SCALE_FRAMES, default 600) and checks it is
+// refused no later than its listed point: the next sampler tick for a new or
+// changed name or an append-file change, the next audit for an in-place
+// change, and the stop's finalization for a file planted just before STOP.
 func TestProbeCampaignScale(t *testing.T) {
-	pollMS, err := strconv.Atoi(os.Getenv("DOKAPON_CAMPAIGN_SCALE_POLL_MS"))
-	if err != nil {
-		t.Skip("set DOKAPON_CAMPAIGN_SCALE_POLL_MS to run the frame scale gate")
-	}
-	args := []string{"watch-campaign-target", "campaign-scale"}
+	frames, framesErr := strconv.Atoi(os.Getenv("DOKAPON_CAMPAIGN_SCALE_FRAMES"))
 	inject := os.Getenv("DOKAPON_CAMPAIGN_SCALE_INJECT")
-	if inject != "" {
-		args = append(args, "inject-unexpected-at="+inject)
+	if framesErr != nil && inject == "" {
+		t.Skip("set DOKAPON_CAMPAIGN_SCALE_FRAMES or DOKAPON_CAMPAIGN_SCALE_INJECT=all to run the frame scale gate")
 	}
-	profile, _ := probeLifecycleTestProfile(t, "offline-campaign-scale", args...)
-	profile.Root = privateProbeTestRoot(t)
-	policy := *profile.Policy
-	policy.PollMS, policy.MaxPolls, policy.UntilStory = pollMS, 100, 99
-	policy.WarnRepeats, policy.TerminalRepeats = 10, 60
-	profile.Policy = &policy
-	zero := 0.0
-	profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 6 * 3600, MaxRetainedFrames: 1 << 20, MaxManagedFiles: 1 << 20, MaxManagedBytes: 64 << 30, MaxJournalBytes: 128 << 20, CaptureIntervalMS: 1, MinChange: &zero, FramesPerPart: 200}
-	for index, operation := range []string{"initial", "watch", "stop"} {
-		profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+	if framesErr != nil {
+		frames = 600
 	}
-	input, _ := json.Marshal(profile)
-	result, err := runProbeLifecycle(input, time.Now())
-	if err != nil || len(result.Steps) != 3 || result.Frames == nil {
-		t.Fatalf("scale run: %+v %v", result, err)
-	}
-	watch := result.Steps[1]
-	if inject != "" {
-		if !strings.Contains(watch.Reason+result.Frames.Failure, "unexpected") && !strings.Contains(watch.Reason+result.Frames.Failure, "unowned") {
-			t.Fatalf("injected file not refused: watch=%q frames=%q", watch.Reason, result.Frames.Failure)
+	// run drives one campaign. At injectAt retained frames it calls tamper
+	// once; at the cap it lets the fixture reach the story target.
+	run := func(t *testing.T, injectAt int, tamper func(root string)) (ProbeLifecycleReport, string, []float64, int) {
+		profile, _ := probeLifecycleTestProfile(t, "offline-campaign-scale", "watch-campaign-target", "campaign-scale")
+		profile.Root = privateProbeTestRoot(t)
+		policy := *profile.Policy
+		policy.PollMS, policy.MaxPolls, policy.UntilStory = 20000, 4096, 99
+		policy.WarnRepeats, policy.TerminalRepeats = 10, 4096
+		profile.Policy = &policy
+		zero := 0.0
+		profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 6 * 3600, MaxRetainedFrames: uint64(frames), MaxManagedFiles: 1 << 20, MaxManagedBytes: 64 << 30, MaxJournalBytes: 128 << 20, CaptureIntervalMS: 1, MinChange: &zero, FramesPerPart: 200}
+		for index, operation := range []string{"initial", "watch", "stop"} {
+			profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 		}
-		t.Logf("injected file refused: watch=%q frames=%q", watch.Reason, result.Frames.Failure)
+		input, _ := json.Marshal(profile)
+		finished, watched := make(chan struct{}), make(chan int, 1)
+		go func() {
+			tampered := -1
+			defer func() { watched <- tampered }()
+			for {
+				select {
+				case <-finished:
+					return
+				case <-time.After(200 * time.Millisecond):
+				}
+				csv, _ := os.ReadFile(filepath.Join(profile.Root, "frames.csv"))
+				rows := bytes.Count(csv, []byte{'\n'}) - 1
+				if tamper != nil && tampered < 0 && rows >= injectAt {
+					tamper(profile.Root)
+					tampered = rows
+				}
+				if rows >= frames {
+					_ = os.WriteFile(probeFixtureSidePath(profile.Root, "scale-done"), nil, 0600)
+				}
+			}
+		}()
+		result, err := runProbeLifecycle(input, time.Now())
+		close(finished)
+		tamperedAt := <-watched
+		if len(result.Steps) != 3 || result.Frames == nil || tamper == nil && err != nil {
+			t.Fatalf("scale run: %+v %v", result, err)
+		}
+		csv, _ := os.ReadFile(filepath.Join(profile.Root, "frames.csv"))
+		var times []float64
+		for _, line := range strings.Split(strings.TrimSuffix(string(csv), "\n"), "\n")[1:] {
+			fields := strings.Split(line, ",")
+			value, err := strconv.ParseFloat(fields[1], 64)
+			if err != nil {
+				t.Fatal("frame time", line)
+			}
+			times = append(times, value)
+		}
+		return result, profile.Root, times, tamperedAt
+	}
+	if inject == "" {
+		result, root, times, _ := run(t, 0, nil)
+		if len(times) < 2002 {
+			t.Fatalf("too few frames for the gate: %d (failure %q)", len(times), result.Frames.Failure)
+		}
+		median := func(part []float64) float64 {
+			gaps := make([]float64, 0, len(part)-1)
+			for index := 1; index < len(part); index++ {
+				gaps = append(gaps, (part[index]-part[index-1])*1000)
+			}
+			slices.Sort(gaps)
+			return gaps[len(gaps)/2]
+		}
+		early, late := median(times[:1001]), median(times[len(times)-1001:])
+		status, _ := os.ReadFile("/proc/self/status")
+		highWater := ""
+		for line := range strings.SplitSeq(string(status), "\n") {
+			if strings.HasPrefix(line, "VmHWM:") {
+				highWater = strings.TrimSpace(strings.TrimPrefix(line, "VmHWM:"))
+			}
+		}
+		kilobytes, _ := strconv.Atoi(strings.TrimSuffix(highWater, " kB"))
+		journal, _ := os.ReadFile(filepath.Join(root, "events.jsonl"))
+		var health struct {
+			Audits  int   `json:"artifact_audits"`
+			Forced  int   `json:"forced_audits"`
+			Longest int64 `json:"longest_audit_ms"`
+		}
+		for line := range bytes.SplitSeq(journal, []byte{'\n'}) {
+			if bytes.Contains(line, []byte(`"go-frame-health"`)) {
+				_ = json.Unmarshal(line, &health)
+			}
+		}
+		perHour := float64(len(journal)) / (times[len(times)-1] - times[0]) * 3600
+		t.Logf("frames=%d end=%s early_median_ms=%.1f late_median_ms=%.1f rss_hwm=%s audits=%d forced=%d longest_audit_ms=%d journal_bytes=%d journal_30h_bytes=%.0f failure=%q", len(times), result.EndReason, early, late, highWater, health.Audits, health.Forced, health.Longest, len(journal), perHour*30, result.Frames.Failure)
+		if result.Frames.Failure != "" || result.Frames.SamplingEnded == "" || early >= 150 || late >= 150 || late > early*1.1 || kilobytes >= 200<<10 || health.Longest >= 2000 || perHour*30 > float64(128<<20) {
+			t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s, longest audit %d ms, journal %.0f B/30 h", early, late, highWater, health.Longest, perHour*30)
+		}
 		return
 	}
-	csv, err := os.ReadFile(filepath.Join(profile.Root, "frames.csv"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	rows := strings.Split(strings.TrimSuffix(string(csv), "\n"), "\n")[1:]
-	times := make([]float64, 0, len(rows))
-	for _, line := range rows {
-		fields := strings.Split(line, ",")
-		value, err := strconv.ParseFloat(fields[1], 64)
-		if err != nil {
-			t.Fatal("frame time", line)
+	firstJPEG := func(root string) string {
+		matches, _ := filepath.Glob(filepath.Join(root, "part-001", "*.jpg"))
+		if len(matches) == 0 {
+			t.Error("no JPEG to tamper with")
+			return filepath.Join(root, "part-001", "missing.jpg")
 		}
-		times = append(times, value)
+		return matches[0]
 	}
-	window := min(1000, len(times)/2)
-	meanGap := func(part []float64) float64 {
-		return (part[len(part)-1] - part[0]) / float64(len(part)-1) * 1000
-	}
-	if window < 2 {
-		t.Fatalf("too few frames: %d", len(times))
-	}
-	early, late := meanGap(times[:window]), meanGap(times[len(times)-window:])
-	status, _ := os.ReadFile("/proc/self/status")
-	highWater := ""
-	for line := range strings.SplitSeq(string(status), "\n") {
-		if strings.HasPrefix(line, "VmHWM:") {
-			highWater = strings.TrimSpace(strings.TrimPrefix(line, "VmHWM:"))
-		}
-	}
-	for _, step := range result.Steps {
-		t.Logf("step %s status=%s exited=%v reason=%q", step.Request.Operation, step.Status, step.ExitedBeforeStop, step.Reason)
-	}
-	t.Logf("frames=%d outcome=%s end=%s early_gap_ms=%.1f late_gap_ms=%.1f rss_hwm=%s failure=%q", len(times), watch.WatchOutcome, result.EndReason, early, late, highWater, result.Frames.Failure)
-	kilobytes, _ := strconv.Atoi(strings.TrimSuffix(highWater, " kB"))
-	if len(times) >= 50000 && (early >= 150 || late >= 150 || kilobytes >= 200<<10) {
-		t.Fatalf("gate 2 thresholds missed: early %.1f ms, late %.1f ms, rss %s", early, late, highWater)
+	audit := probeArtifactAuditPeriod.Seconds() + 3
+	for _, row := range []struct {
+		name, expect string
+		atCap        bool
+		// Frame time (s) allowed after the tamper; 0 means the next tick.
+		within float64
+		tamper func(root string)
+	}{
+		{name: "plant after an audit", expect: "unexpected.bin", tamper: func(root string) { _ = os.WriteFile(filepath.Join(root, "unexpected.bin"), []byte("x"), 0600) }},
+		{name: "plant before STOP", expect: "late.bin", atCap: true, tamper: func(root string) { _ = os.WriteFile(filepath.Join(root, "late.bin"), []byte("{}"), 0600) }},
+		{name: "hard link", expect: "linked.jpg", tamper: func(root string) { _ = os.Link(firstJPEG(root), filepath.Join(root, "part-001", "linked.jpg")) }},
+		{name: "0666", expect: "part-001", within: audit, tamper: func(root string) { _ = os.Chmod(firstJPEG(root), 0666) }},
+		{name: "symlink", expect: "link", tamper: func(root string) { _ = os.Symlink("/etc/hostname", filepath.Join(root, "link")) }},
+		{name: "same-size JPEG edit", expect: "part-001", within: audit, tamper: func(root string) {
+			if file, err := os.OpenFile(firstJPEG(root), os.O_WRONLY, 0); err == nil {
+				_, _ = file.WriteAt([]byte{0}, 100)
+				_ = file.Close()
+			}
+		}},
+		{name: "truncate then regrow the CSV", expect: "frames.csv", tamper: func(root string) {
+			path := filepath.Join(root, "frames.csv")
+			if data, err := os.ReadFile(path); err == nil {
+				_ = os.Truncate(path, 0)
+				_ = os.WriteFile(path, data, 0600)
+			}
+		}},
+		{name: "journal byte rewrite", expect: "events.jsonl", tamper: func(root string) {
+			if file, err := os.OpenFile(filepath.Join(root, "events.jsonl"), os.O_WRONLY, 0); err == nil {
+				_, _ = file.WriteAt([]byte{' '}, 1)
+				_ = file.Close()
+			}
+		}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			injectAt := frames / 2
+			if row.atCap {
+				injectAt = frames
+			}
+			result, root, times, tamperedAt := run(t, injectAt, row.tamper)
+			journal, _ := os.ReadFile(filepath.Join(root, "events.jsonl"))
+			refused := bytes.Contains(journal, []byte(`"go-artifact-refusal"`)) && bytes.Contains(journal, []byte(row.expect))
+			if tamperedAt < 0 || !strings.Contains(result.Frames.Failure, row.expect) && !refused {
+				t.Fatalf("tamper at %d frames not refused: failure %q", tamperedAt, result.Frames.Failure)
+			}
+			// No later than the listed point: frames retained after the tamper.
+			if !row.atCap && tamperedAt < len(times) {
+				after := times[len(times)-1] - times[max(0, tamperedAt-1)]
+				if row.within == 0 && len(times) > tamperedAt+3 || row.within > 0 && after > row.within {
+					t.Fatalf("refused too late: tamper at %d, %d frames retained, %.1f s after", tamperedAt, len(times), after)
+				}
+			}
+			t.Logf("tamper at %d of %d frames refused: %q", tamperedAt, len(times), result.Frames.Failure)
+		})
 	}
 }
 

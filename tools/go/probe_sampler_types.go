@@ -105,3 +105,7 @@ const (
 	probeWindowsMaxRunSeconds = 4 * 3600
 	probeWindowsMaxFrames     = 6000
 )
+
+// probeArtifactAuditPeriod spaces the full artifact walks of a frame run;
+// scoped accounting serves the calls in between.
+const probeArtifactAuditPeriod = 10 * time.Second

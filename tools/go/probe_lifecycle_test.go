@@ -71,7 +71,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 		defer child.Process.Release()
 		witness, _ := json.Marshal(map[string]any{"launcher_pid": os.Getpid(), "native_pid": child.Process.Pid, "native_args": child.Args})
-		if err := os.WriteFile(filepath.Join(root, "launcher-native.json"), witness, 0600); err != nil {
+		if err := os.WriteFile(probeFixtureSidePath(root, "launcher-native.json"), witness, 0600); err != nil {
 			t.Fatal(err)
 		}
 		deadline := time.Now().Add(30 * time.Second)
@@ -127,7 +127,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 		childEvidence["launcher_pid"] = parentPID
 	}
 	evidence, _ := json.Marshal(childEvidence)
-	if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("child-evidence-%d.json", os.Getpid())), evidence, 0600); err != nil {
+	if err := os.WriteFile(probeFixtureSidePath(root, fmt.Sprintf("child-evidence-%d.json", os.Getpid())), evidence, 0600); err != nil {
 		t.Fatal(err)
 	}
 	mode := uint16(608)
@@ -146,12 +146,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 	// A campaign after a new game leaves the scenario script at the first
 	// watch control read that follows the boot handoff.
 	bootHandedOff, campaignWatching := false, false
-	injectAt := -1 // Campaign poll after which an unexpected file appears in the root.
-	for _, argument := range os.Args {
-		if value, found := strings.CutPrefix(argument, "inject-unexpected-at="); found {
-			injectAt, _ = strconv.Atoi(value)
-		}
-	}
+	// The scale gate reaches the story target once its side file says so.
+	campaignScale := slices.Contains(os.Args, "campaign-scale")
 	preReadRefusal := slices.Contains(os.Args, "capture-pre-read-refusal")
 	exitMarker := ""
 	for _, argument := range os.Args {
@@ -248,7 +244,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 	if paired || acquisitionRetry {
 		expires = time.Now().Add(600 * time.Second)
 	}
-	if slices.Contains(os.Args, "campaign-scale") {
+	if campaignScale {
 		expires = time.Now().Add(6 * time.Hour) // The env-gated frame scale gate.
 	}
 	scenarioStage, boardCursor, tabCursor, fileCursor, eventOffset := 0, 0, 0, 0, 0
@@ -343,9 +339,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 				expectedFile = 0
 			}
 		}
-		prior, _ := os.ReadFile(filepath.Join(root, "scenario-inputs.json"))
+		prior, _ := os.ReadFile(probeFixtureSidePath(root, "scenario-inputs.json"))
 		_ = json.Unmarshal(prior, &scenarioTrace)
-		priorWrites, _ := os.ReadFile(filepath.Join(root, "scenario-write-count.txt"))
+		priorWrites, _ := os.ReadFile(probeFixtureSidePath(root, "scenario-write-count.txt"))
 		scenarioWrites, _ = strconv.Atoi(string(priorWrites))
 	}
 	seenReset, renderedGuides := 0, 0
@@ -383,7 +379,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 			}
 			for offset := 0; offset+24 <= len(events); offset += 24 {
 				if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 317 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
-					path := filepath.Join(root, "controlled-ordinary-extent")
+					// Native growth lands in the emulator tree, as with the real emulator.
+					path := filepath.Join(root, "profile", "controlled-ordinary-extent")
 					if err := os.WriteFile(path, nil, 0600); err != nil {
 						t.Fatal(err)
 					}
@@ -640,11 +637,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 					event := events[eventOffset:]
 					kind, code, value := binary.LittleEndian.Uint16(event[16:]), binary.LittleEndian.Uint16(event[18:]), int32(binary.LittleEndian.Uint32(event[20:]))
 					if directAfterLoad && (choiceVariant == "target-wrong-file" && scenarioStage == 3 || unconfirmedCompletion && scenarioStage == 5) && (kind == 1 || kind == 3) && value != 0 {
-						_ = os.WriteFile(filepath.Join(root, "wrong-dialog-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
+						_ = os.WriteFile(probeFixtureSidePath(root, "wrong-dialog-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
 					}
 					forbidFileInput := filePhaseTransition && (fileMenuSamples < 5 || choiceVariant != "card-checking-file-phase") || messageFileRows && (fileMenuSamples < 4 || choiceVariant != "card-checking-message-rows")
 					if forbidFileInput && saveCheckingAcknowledged && scenarioStage == 2 && (kind == 1 || kind == 3) && value != 0 {
-						_ = os.WriteFile(filepath.Join(root, "early-file-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
+						_ = os.WriteFile(probeFixtureSidePath(root, "early-file-input.txt"), []byte(strconv.Itoa(int(code))), 0600)
 						t.Fatal("pad input before two fresh phase-0 File samples", fileMenuSamples, code)
 					}
 					name := ""
@@ -661,11 +658,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 							tabCursor += delta
 						case 2, 6, 9:
 							if choiceVariant == "occupancy-drift" && scenarioStage == 2 {
-								_ = os.WriteFile(filepath.Join(root, "occupancy-navigation.txt"), []byte(name), 0600)
+								_ = os.WriteFile(probeFixtureSidePath(root, "occupancy-navigation.txt"), []byte(name), 0600)
 							}
 							if createFile2 && scenarioStage == 2 && saveCheckingAcknowledged {
 								createDowns++
-								_ = os.WriteFile(filepath.Join(root, "create-downs.txt"), []byte(strconv.Itoa(createDowns)), 0600)
+								_ = os.WriteFile(probeFixtureSidePath(root, "create-downs.txt"), []byte(strconv.Itoa(createDowns)), 0600)
 								if fileMenuSamples < 3 || createDowns != 1 || name != "DOWN" {
 									t.Fatal("unexpected File2 navigation", fileMenuSamples, createDowns, name)
 								}
@@ -679,7 +676,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						case 3, 21, 23:
 							yesNoCursor = uint32(int(yesNoCursor) + delta)
 							if scenarioStage == 3 && choiceVariant == "target-lost-after-up" && name == "UP" {
-								_ = os.WriteFile(filepath.Join(root, "target-no-up.txt"), []byte(name), 0600)
+								_ = os.WriteFile(probeFixtureSidePath(root, "target-no-up.txt"), []byte(name), 0600)
 								scenarioStage = 5
 							}
 						}
@@ -717,11 +714,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 						case 305:
 							name = "CIRCLE"
 							if choiceVariant == "target-flags-false" && scenarioStage == 2 {
-								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
+								_ = os.WriteFile(probeFixtureSidePath(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
 								t.Fatal("unproved File2 confirmation reached stage2")
 							}
 							if savedResume && (scenarioStage == 2 && !directAfterLoad && (saveCheckingAcknowledged || slices.Contains(os.Args, "saved-select-dialog")) || scenarioStage == 10 && (slices.Contains(os.Args, "saved-wrong-file") || slices.Contains(os.Args, "saved-save-prompt") || slices.Contains(os.Args, "saved-creating")) || scenarioStage == 9 && introSamples > 0 && slices.Contains(os.Args, "saved-premature")) {
-								_ = os.WriteFile(filepath.Join(root, "saved-forbidden-confirm.txt"), []byte(strconv.Itoa(scenarioStage)), 0600)
+								_ = os.WriteFile(probeFixtureSidePath(root, "saved-forbidden-confirm.txt"), []byte(strconv.Itoa(scenarioStage)), 0600)
 								t.Fatal("forbidden saved-route confirmation", scenarioStage)
 							}
 							switch scenarioStage {
@@ -743,19 +740,19 @@ func TestProbeLifecycleChild(t *testing.T) {
 							case 2:
 								if (savedResume || cardSaveChecking) && !saveCheckingAcknowledged {
 									saveCheckingAcknowledged = true
-									_ = os.WriteFile(filepath.Join(root, "save-checking-ack.txt"), []byte("CIRCLE"), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "save-checking-ack.txt"), []byte("CIRCLE"), 0600)
 									break
 								}
 								if choiceVariant == "card-checking-repeat" {
-									_ = os.WriteFile(filepath.Join(root, "save-checking-second-circle.txt"), []byte("CIRCLE"), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "save-checking-second-circle.txt"), []byte("CIRCLE"), 0600)
 									t.Fatal("repeated save Checking received a second CIRCLE")
 								}
 								if directAfterLoad {
-									_ = os.WriteFile(filepath.Join(root, "selected-save-slot.txt"), []byte(strconv.Itoa(fileCursor)), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "selected-save-slot.txt"), []byte(strconv.Itoa(fileCursor)), 0600)
 								}
 								if fileCursor == expectedFile {
 									fileSelectionAttempts++
-									_ = os.WriteFile(filepath.Join(root, "file-selection-attempts.txt"), []byte(strconv.Itoa(fileSelectionAttempts)), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "file-selection-attempts.txt"), []byte(strconv.Itoa(fileSelectionAttempts)), 0600)
 									if choiceVariant == "retry-bound" || (choiceVariant == "delayed-selection" || choiceVariant == "shifted-cursor") && fileSelectionAttempts <= 2 {
 										if choiceVariant == "shifted-cursor" {
 											fileCursor = 0
@@ -785,7 +782,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 								// On an empty row the selection CIRCLE saves with no question (X178r, X178s, X178t).
 								fallthrough
 							case 3:
-								_ = os.WriteFile(filepath.Join(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
+								_ = os.WriteFile(probeFixtureSidePath(root, "destructive-confirmation-circle.txt"), []byte("CIRCLE"), 0600)
 								if choiceVariant == "header-yes-widget-no" && yesNoCursor != 0 {
 									t.Fatal("card confirmation ignored visible No cursor")
 								}
@@ -852,7 +849,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 									}
 									startupAcknowledged = true
 									ack, _ := json.Marshal(map[string]int{"ui_reads": startupReads, "press_offset": eventOffset})
-									_ = os.WriteFile(filepath.Join(root, "startup-card-ack.json"), ack, 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "startup-card-ack.json"), ack, 0600)
 									break
 								}
 								if newGame && titleCursor == 0 {
@@ -874,21 +871,21 @@ func TestProbeLifecycleChild(t *testing.T) {
 								}
 							case 9:
 								if savedResume && introSamples == 1 && titleFirstCheckingRepeat {
-									_ = os.WriteFile(filepath.Join(root, "saved-title-first-repeat-circle.txt"), []byte("unexpected"), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "saved-title-first-repeat-circle.txt"), []byte("unexpected"), 0600)
 									introSamples++
 									break
 								}
 								if savedResume && introSamples == 3 && postCheckingTitle {
-									countData, _ := os.ReadFile(filepath.Join(root, "saved-post-checking-title-circle.txt"))
+									countData, _ := os.ReadFile(probeFixtureSidePath(root, "saved-post-checking-title-circle.txt"))
 									count, _ := strconv.Atoi(string(countData))
-									_ = os.WriteFile(filepath.Join(root, "saved-post-checking-title-circle.txt"), []byte(strconv.Itoa(count+1)), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "saved-post-checking-title-circle.txt"), []byte(strconv.Itoa(count+1)), 0600)
 									introSamples++
 									break
 								}
 								if savedResume && introSamples == 4 && postCheckingTitle {
-									countData, _ := os.ReadFile(filepath.Join(root, "saved-post-title-checking-circle.txt"))
+									countData, _ := os.ReadFile(probeFixtureSidePath(root, "saved-post-title-checking-circle.txt"))
 									count, _ := strconv.Atoi(string(countData))
-									_ = os.WriteFile(filepath.Join(root, "saved-post-title-checking-circle.txt"), []byte(strconv.Itoa(count+1)), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "saved-post-title-checking-circle.txt"), []byte(strconv.Itoa(count+1)), 0600)
 									introSamples++
 									break
 								}
@@ -897,13 +894,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 								}
 								if savedResume && introSamples == 0 {
 									introSamples++
-									_ = os.WriteFile(filepath.Join(root, "saved-checking-ack.txt"), []byte("Checking before preview, no file selected"), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "saved-checking-ack.txt"), []byte("Checking before preview, no file selected"), 0600)
 									break
 								}
 								if fileCursor == expectedFile {
 									if choiceVariant == "delayed-selection" {
 										fileLoadAttempts++
-										_ = os.WriteFile(filepath.Join(root, "file-load-attempts.txt"), []byte(strconv.Itoa(fileLoadAttempts)), 0600)
+										_ = os.WriteFile(probeFixtureSidePath(root, "file-load-attempts.txt"), []byte(strconv.Itoa(fileLoadAttempts)), 0600)
 										if fileLoadAttempts <= 2 {
 											break
 										}
@@ -927,7 +924,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 								loadedRecords = bytes.Clone(card[offset+20 : offset+2052])
 								if savedResume {
 									introSamples = 0
-									_ = os.WriteFile(filepath.Join(root, "saved-loaded-slot.txt"), []byte(strconv.Itoa(fileCursor)), 0600)
+									_ = os.WriteFile(probeFixtureSidePath(root, "saved-loaded-slot.txt"), []byte(strconv.Itoa(fileCursor)), 0600)
 								}
 								scenarioControl = loadedRecords[activeActor*508+241]
 								scenarioStage = 12
@@ -960,7 +957,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 									t.Fatal("ack cannot initialize tutorial flag")
 								}
 								preparationAcks++
-								_ = os.WriteFile(filepath.Join(root, "preparation-acks.txt"), []byte(strconv.Itoa(preparationAcks)), 0600)
+								_ = os.WriteFile(probeFixtureSidePath(root, "preparation-acks.txt"), []byte(strconv.Itoa(preparationAcks)), 0600)
 								scenarioStage = 12
 							case 26:
 								scenarioStage = 27
@@ -973,7 +970,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 					if quietFileObserved && savedResume && scenarioStage == 9 && slices.Contains(os.Args, "saved-quiet-file-message") && name != "" {
-						_ = os.WriteFile(filepath.Join(root, "saved-quiet-file-input.txt"), []byte(name), 0600)
+						_ = os.WriteFile(probeFixtureSidePath(root, "saved-quiet-file-input.txt"), []byte(name), 0600)
 						t.Fatal("input while File1 is message-owned", name)
 					}
 					if name != "" {
@@ -982,7 +979,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 				if !slices.Contains(os.Args, "frame-no-trace") {
 					trace, _ := json.Marshal(scenarioTrace)
-					_ = os.WriteFile(filepath.Join(root, "scenario-inputs.json"), trace, 0600)
+					_ = os.WriteFile(probeFixtureSidePath(root, "scenario-inputs.json"), trace, 0600)
 				}
 				if savedResume && scenarioStage == 9 && introSamples > 0 && introSamples < 4 && len(payload) == 5 && payload[0] == 0 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
 					if introSamples == 3 && slices.Contains(os.Args, "saved-quiet-file-message") {
@@ -1009,9 +1006,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 							t.Fatal("preview before coherent file header", currentLoad, introSamples)
 						}
 					}
-					trace, _ := os.ReadFile(filepath.Join(root, "saved-handoff-observations.txt"))
+					trace, _ := os.ReadFile(probeFixtureSidePath(root, "saved-handoff-observations.txt"))
 					trace = append(trace, []byte(fmt.Sprintf("%d:%d\n", currentLoad, introSamples))...)
-					_ = os.WriteFile(filepath.Join(root, "saved-handoff-observations.txt"), trace, 0600)
+					_ = os.WriteFile(probeFixtureSidePath(root, "saved-handoff-observations.txt"), trace, 0600)
 				}
 				if savedResume && scenarioStage == 9 && introSamples == 4 && len(payload) == 5 && payload[0] == 0 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 && slices.Contains(os.Args, "saved-quiet-file-message") {
 					quietFileObserved = false
@@ -1056,7 +1053,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						if err == nil {
 							_ = connection.SetDeadline(time.Now().Add(2 * time.Second))
 							command, _ := io.ReadAll(io.LimitReader(connection, 257))
-							_ = os.WriteFile(filepath.Join(root, "unknown-ack-command.txt"), command, 0600)
+							_ = os.WriteFile(probeFixtureSidePath(root, "unknown-ack-command.txt"), command, 0600)
 							_, _ = io.WriteString(connection, "unknown\n")
 							_ = connection.Close()
 						}
@@ -1783,12 +1780,12 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						if widget == 2 && (introSamples == 0 || introSamples == 1 && titleFirstCheckingRepeat || introSamples == 2 || introSamples == 4 && postCheckingTitle || introSamples == 5 && postCheckingRepeat) {
 							memory[base+0x58] = byte(len(text) + 1) // one skipped pointer, as the actual Go warning
-							_ = os.WriteFile(filepath.Join(root, "saved-checking-shape.txt"), []byte("source220 sole widget2 pointer warning"), 0600)
+							_ = os.WriteFile(probeFixtureSidePath(root, "saved-checking-shape.txt"), []byte("source220 sole widget2 pointer warning"), 0600)
 						}
 					}
 					if savedResume && scenarioStage == 9 && introSamples == 0 && widget == 0 && slices.Contains(os.Args, "saved-partial-checking") {
 						memory[base+0x58] = byte(len(text) + 1)
-						_ = os.WriteFile(filepath.Join(root, "saved-checking-shape.txt"), []byte("partial Checking sole widget0 pointer warning"), 0600)
+						_ = os.WriteFile(probeFixtureSidePath(root, "saved-checking-shape.txt"), []byte("partial Checking sole widget0 pointer warning"), 0600)
 					}
 					if savedResume && scenarioStage == 9 && introSamples == 2 && emptyCheckingSamples >= 4 && widget == 0 && slices.Contains(os.Args, "saved-skeleton-checking") {
 						memory[base], memory[base+4] = 21, 14
@@ -1937,12 +1934,12 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if humanHandoff {
 						writeName = "human-handoff-write.bin"
 					}
-					_ = os.WriteFile(filepath.Join(root, writeName), append(header, payload...), 0600)
+					_ = os.WriteFile(probeFixtureSidePath(root, writeName), append(header, payload...), 0600)
 					scenarioControl = payload[5]
 					if humanHandoff {
 						acquisitionPauses = 0
 						humanHandoffWrites++
-						_ = os.WriteFile(filepath.Join(root, "human-handoff-write-count.txt"), []byte(strconv.Itoa(humanHandoffWrites)), 0600)
+						_ = os.WriteFile(probeFixtureSidePath(root, "human-handoff-write-count.txt"), []byte(strconv.Itoa(humanHandoffWrites)), 0600)
 					}
 					if len(loadedRecords) == 2032 {
 						loadedRecords[activeActor*508+241] = payload[5]
@@ -1957,7 +1954,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					scenarioWrites++
 					if !slices.Contains(os.Args, "frame-no-trace") {
-						_ = os.WriteFile(filepath.Join(root, "scenario-write-count.txt"), []byte(strconv.Itoa(scenarioWrites)), 0600)
+						_ = os.WriteFile(probeFixtureSidePath(root, "scenario-write-count.txt"), []byte(strconv.Itoa(scenarioWrites)), 0600)
 					}
 					if slices.Contains(os.Args, "lost-ack") {
 						_ = connection.Close()
@@ -2064,15 +2061,15 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if watchCampaign == "target" {
 						story = uint16(min(3, max(1, watchSample)))
 					}
+					if _, err := os.Lstat(probeFixtureSidePath(root, "scale-done")); campaignScale && err == nil {
+						story = 99
+					}
 					reply = []byte{7, 0, 0, 0, 0, 0, 0}
 					binary.LittleEndian.PutUint16(reply[5:], story)
 				case watchCampaign != "" && campaignPlayer >= 0 && len(payload) == 5 && payload[0] == 0:
 					reply = []byte{6, 0, 0, 0, 0, campaignControls[campaignPlayer]}
 					if campaignPlayer == 3 {
 						watchSample++
-						if watchSample == injectAt {
-							_ = os.WriteFile(filepath.Join(root, "unexpected.bin"), []byte("x"), 0600)
-						}
 						switch {
 						case watchCampaign == "target" && watchSample == 2:
 							campaignControls[1] = 0
@@ -2692,7 +2689,7 @@ func TestProbeLifecycle(t *testing.T) {
 		if result.Steps[1].Status != "COMPLETED" {
 			t.Fatal("startup did not reach later supported newgame state", variant, result.Steps[1])
 		}
-		ackRaw, err := os.ReadFile(filepath.Join(candidate.Root, "startup-card-ack.json"))
+		ackRaw, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "startup-card-ack.json"))
 		var ack map[string]int
 		if err != nil || json.Unmarshal(ackRaw, &ack) != nil || ack["ui_reads"] < 2 || (variant == "unready" || variant == "empty") && ack["ui_reads"] < 3 {
 			t.Fatal("startup acknowledgement preceded ready reread", variant, string(ackRaw), err)
@@ -2816,14 +2813,14 @@ func TestProbeLifecycle(t *testing.T) {
 			input, _ := json.Marshal(candidate)
 			result, err := runProbeLifecycle(input, time.Now())
 			if variant == "handoff-wrong-peer" || variant == "handoff-wrong-current" || variant == "handoff-wrong-area" {
-				_, writeErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
+				_, writeErr := os.Lstat(probeFixtureSidePath(candidate.Root, "human-handoff-write.bin"))
 				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "held board handoff owner changed" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) {
 					t.Fatal("non-A27 peer controls must refuse without a write and retain stop", result, err, writeErr)
 				}
 				continue
 			}
 			if variant == "unsupported-move" {
-				_, writeErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
+				_, writeErr := os.Lstat(probeFixtureSidePath(candidate.Root, "scenario-write.bin"))
 				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "source board/Move/task context is not eligible" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) || len(result.Steps[1].Skips) != 0 {
 					t.Fatal("stable unsupported Move must refuse without retry/write and retain stop", result, err, writeErr)
 				}
@@ -2831,7 +2828,7 @@ func TestProbeLifecycle(t *testing.T) {
 				continue
 			}
 			if variant == "unexplained-byte" {
-				_, writeErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
+				_, writeErr := os.Lstat(probeFixtureSidePath(candidate.Root, "scenario-write.bin"))
 				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "source widget/player owner changed before takeover" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) {
 					t.Fatal("unexplained non-control drift must refuse before the first native write", result, err, writeErr)
 				}
@@ -2867,7 +2864,7 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Logf("controlled child stderr tail (at most8192 bytes, read error=%v): %s", logErr, tail)
 				t.Fatalf("bounded held acquisition: %+v %v", result, err)
 			}
-			handoffWrites, handoffErr := os.ReadFile(filepath.Join(candidate.Root, "human-handoff-write-count.txt"))
+			handoffWrites, handoffErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "human-handoff-write-count.txt"))
 			if handoffErr != nil || string(handoffWrites) != "1" {
 				t.Fatal("forced acquisition retry repeated the human handoff Write8", string(handoffWrites), handoffErr)
 			}
@@ -3111,7 +3108,7 @@ func TestProbeLifecycle(t *testing.T) {
 					if !os.IsNotExist(readErr) {
 						t.Fatal("unknown acknowledgement was retried", string(attempts), readErr)
 					}
-					command, err := os.ReadFile(filepath.Join(candidate.Root, "unknown-ack-command.txt"))
+					command, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "unknown-ack-command.txt"))
 					expectedCommand := "tap CIRCLE 0.1"
 					if err != nil || string(command) != expectedCommand {
 						t.Fatal("uncertain selection did not reach the controlled peer once", string(command), err)
@@ -3120,7 +3117,7 @@ func TestProbeLifecycle(t *testing.T) {
 					t.Fatal("selection retry count", string(attempts), readErr)
 				}
 				if row.Load {
-					attempts, err := os.ReadFile(filepath.Join(candidate.Root, "file-selection-attempts.txt"))
+					attempts, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "file-selection-attempts.txt"))
 					if err != nil || string(attempts) != "3" {
 						t.Fatal("first transaction did not require its two acknowledged retries", string(attempts), err)
 					}
@@ -4070,15 +4067,15 @@ func TestProbeLifecycle(t *testing.T) {
 					var load struct {
 						Slot *int `json:"native_file_index"`
 					}
-					loaded, loadErr := os.ReadFile(filepath.Join(candidate.Root, "saved-loaded-slot.txt"))
-					selected, selectErr := os.ReadFile(filepath.Join(candidate.Root, "selected-save-slot.txt"))
+					loaded, loadErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-loaded-slot.txt"))
+					selected, selectErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "selected-save-slot.txt"))
 					if strings.HasSuffix(variant, "-malformed-list") || strings.HasSuffix(variant, "-occupancy-drift") {
 						scenario, stop := outcome.Steps[2], outcome.Steps[3]
 						if err != nil || json.Unmarshal(loadReceipt, &load) != nil || load.Slot == nil || *load.Slot != 0 || string(loaded) != "0" || !os.IsNotExist(selectErr) || scenario.Status != "UNKNOWN" || scenario.Reason != "source file menu owner changed" || scenario.Capture != nil || scenario.Checkpoint != nil || stop.CardAfter != cardSHA {
 							t.Fatal("ambiguous or changed list crossed File2 selection", loaded, selected, scenario.Status, scenario.Reason)
 						}
 						if strings.HasSuffix(variant, "-occupancy-drift") {
-							navigation, err := os.ReadFile(filepath.Join(candidate.Root, "occupancy-navigation.txt"))
+							navigation, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "occupancy-navigation.txt"))
 							if err != nil || string(navigation) != "DOWN" {
 								t.Fatal("fixture never changed from empty to occupied after DOWN", err)
 							}
@@ -4088,7 +4085,7 @@ func TestProbeLifecycle(t *testing.T) {
 					if creation {
 						scenario, stop := outcome.Steps[2], outcome.Steps[3]
 						picksRow := variant == "direct-human-loaded-file2-create" || strings.HasSuffix(variant, "-missing-row")
-						down, downErr := os.ReadFile(filepath.Join(candidate.Root, "create-downs.txt"))
+						down, downErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "create-downs.txt"))
 						private, privateErr := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2"))
 						source, sourceErr := os.ReadFile(candidate.Inputs["card"].Path)
 						if err != nil || json.Unmarshal(loadReceipt, &load) != nil || load.Slot == nil || *load.Slot != 0 || loadErr != nil || string(loaded) != "0" || downErr != nil || string(down) != "1" || picksRow && (selectErr != nil || string(selected) != "1") || !picksRow && !os.IsNotExist(selectErr) {
@@ -4155,12 +4152,12 @@ func TestProbeLifecycle(t *testing.T) {
 						t.Fatalf("File1 load then File2 selection: loaded=%q selected=%q errors=%v/%v/%v scenario=%s", loaded, selected, err, loadErr, selectErr, outcome.Steps[2].Reason)
 					}
 					if variant != "direct-human-loaded-file2" && !creation {
-						_, err := os.Lstat(filepath.Join(candidate.Root, "wrong-dialog-input.txt"))
+						_, err := os.Lstat(probeFixtureSidePath(candidate.Root, "wrong-dialog-input.txt"))
 						if !os.IsNotExist(err) || outcome.Steps[3].CardAfter != cardSHA || outcome.Steps[2].Capture != nil || outcome.Steps[2].Checkpoint != nil {
 							t.Fatal("unconfirmed Save received input, changed the private card or earned capture credit", err)
 						}
 						if variant == "direct-human-loaded-file2-lost-after-up" {
-							up, err := os.ReadFile(filepath.Join(candidate.Root, "target-no-up.txt"))
+							up, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "target-no-up.txt"))
 							if err != nil || string(up) != "UP" {
 								t.Fatal("File2 dialog did not disappear after the No cursor moved", err)
 							}
@@ -4180,12 +4177,12 @@ func TestProbeLifecycle(t *testing.T) {
 						}
 					}
 				}
-				_, handoffErr := os.Lstat(filepath.Join(candidate.Root, "human-handoff-write.bin"))
-				_, takeoverErr := os.Lstat(filepath.Join(candidate.Root, "scenario-write.bin"))
+				_, handoffErr := os.Lstat(probeFixtureSidePath(candidate.Root, "human-handoff-write.bin"))
+				_, takeoverErr := os.Lstat(probeFixtureSidePath(candidate.Root, "scenario-write.bin"))
 				scenario := outcome.Steps[len(outcome.Steps)-2]
 				if strings.HasPrefix(variant, "direct-human-save-dialog-target-") || directAfterLoad && !creation && variant != "direct-human-loaded-file2" {
-					_, confirmationErr := os.Lstat(filepath.Join(candidate.Root, "destructive-confirmation-circle.txt"))
-					_, selectionErr := os.Lstat(filepath.Join(candidate.Root, "file-selection-attempts.txt"))
+					_, confirmationErr := os.Lstat(probeFixtureSidePath(candidate.Root, "destructive-confirmation-circle.txt"))
+					_, selectionErr := os.Lstat(probeFixtureSidePath(candidate.Root, "file-selection-attempts.txt"))
 					stopped := outcome.Steps[len(outcome.Steps)-1]
 					reason := "source card mutation prompt target is unproved"
 					if variant == "direct-human-save-dialog-target-wrong-menu-text" {
@@ -4215,9 +4212,9 @@ func TestProbeLifecycle(t *testing.T) {
 					return
 				}
 				if strings.HasPrefix(variant, "direct-human-save-dialog-card-checking") {
-					ack, ackErr := os.ReadFile(filepath.Join(candidate.Root, "save-checking-ack.txt"))
-					_, secondErr := os.Lstat(filepath.Join(candidate.Root, "save-checking-second-circle.txt"))
-					attempts, attemptsErr := os.ReadFile(filepath.Join(candidate.Root, "file-selection-attempts.txt"))
+					ack, ackErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "save-checking-ack.txt"))
+					_, secondErr := os.Lstat(probeFixtureSidePath(candidate.Root, "save-checking-second-circle.txt"))
+					attempts, attemptsErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "file-selection-attempts.txt"))
 					expectedStatus, expectedReason, expectedAck, expectedAttempts := "COMPLETED", "", "CIRCLE", "1"
 					if variant == "direct-human-save-dialog-card-checking-repeat" || variant == "direct-human-save-dialog-card-checking-file-phase-static" {
 						expectedStatus, expectedReason, expectedAttempts = "INCOMPLETE", "source scenario deadline expired", ""
@@ -4258,7 +4255,7 @@ func TestProbeLifecycle(t *testing.T) {
 								t.Fatalf("X174 handoff sample %d mismatch in %s: %v, scenario reason %q", sample, name, err, scenario.Reason)
 							}
 						}
-						if code, err := os.ReadFile(filepath.Join(candidate.Root, "early-file-input.txt")); !os.IsNotExist(err) {
+						if code, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "early-file-input.txt")); !os.IsNotExist(err) {
 							t.Fatal("input before stable quiet File rows", string(code), err)
 						}
 						if expectedStatus == "INCOMPLETE" && (scenario.Capture != nil || scenario.Checkpoint != nil || slices.Contains(scenario.Effects, "card-save")) {
@@ -4281,7 +4278,7 @@ func TestProbeLifecycle(t *testing.T) {
 								t.Fatalf("expected File menu phase %d in %s: %v", phase, name, err)
 							}
 						}
-						if code, err := os.ReadFile(filepath.Join(candidate.Root, "early-file-input.txt")); !os.IsNotExist(err) {
+						if code, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "early-file-input.txt")); !os.IsNotExist(err) {
 							t.Fatal("pad input during passive File menu wait", string(code), err)
 						}
 						if expectedStatus == "INCOMPLETE" && (scenario.Status != "UNKNOWN" || scenario.Checkpoint != nil || slices.Contains(scenario.Effects, "card-save")) {
@@ -4307,7 +4304,7 @@ func TestProbeLifecycle(t *testing.T) {
 					}
 					return
 				}
-				confirmation, confirmationErr := os.ReadFile(filepath.Join(candidate.Root, "destructive-confirmation-circle.txt"))
+				confirmation, confirmationErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "destructive-confirmation-circle.txt"))
 				if runErr != nil || outcome.Status != "COMPLETED" || scenario.Request.Operation != "scenario" || scenario.Status != "COMPLETED" || scenario.Checkpoint == nil || scenario.Checkpoint.Status != "UNKNOWN" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || string(confirmation) != "CIRCLE" || confirmationErr != nil || !os.IsNotExist(handoffErr) || !os.IsNotExist(takeoverErr) || !slices.Equal(scenario.Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "admit-human", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"}) {
 					full, _ := json.Marshal(outcome)
 					t.Fatalf("direct human Save did not preserve its zero-write provenance and stop: %s %v", full, runErr)
@@ -4327,7 +4324,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if variant == "boot-post-checking-title-mixed" {
 					expectedReason, expectedCircles = "unrecognized startup card prompt", 3
 				}
-				postTitleCheckingCircles, circleErr := os.ReadFile(filepath.Join(candidate.Root, "saved-post-title-checking-circle.txt"))
+				postTitleCheckingCircles, circleErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-post-title-checking-circle.txt"))
 				expectedPostTitle := ""
 				if variant == "boot-post-checking-title-repeat" {
 					expectedPostTitle = "1"
@@ -4347,8 +4344,8 @@ func TestProbeLifecycle(t *testing.T) {
 						confirmations++
 					}
 				}
-				_, checkingErr := os.Stat(filepath.Join(candidate.Root, "saved-checking-ack.txt"))
-				_, repeatErr := os.Stat(filepath.Join(candidate.Root, "saved-title-first-repeat-circle.txt"))
+				_, checkingErr := os.Stat(probeFixtureSidePath(candidate.Root, "saved-checking-ack.txt"))
+				_, repeatErr := os.Stat(probeFixtureSidePath(candidate.Root, "saved-title-first-repeat-circle.txt"))
 				if runErr != nil || outcome.Status != "INCOMPLETE" || failure.Request.Operation != "load-saved" || failure.Status != "UNKNOWN" || failure.Reason != "unrecognized startup card prompt" || eventErr != nil || checkingErr != nil || !os.IsNotExist(repeatErr) || confirmations != 2 || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" {
 					t.Fatalf("title-first Checking repeat consumed stale continuation: outcome=%s failure=%s reason=%q CIRCLE=%d initial-checking=%v repeat-circle=%v stop=%s event=%v run=%v", outcome.Status, failure.Status, failure.Reason, confirmations, checkingErr, repeatErr, outcome.Steps[len(outcome.Steps)-1].Status, eventErr, runErr)
 				}
@@ -4358,8 +4355,8 @@ func TestProbeLifecycle(t *testing.T) {
 				if runErr != nil || outcome.Status != "COMPLETED" || len(outcome.Steps) != len(candidate.Requests) || outcome.Steps[3].Status != "COMPLETED" || outcome.Steps[4].UI == nil {
 					t.Fatalf("post-Checking title did not complete saved lifecycle: outcome=%s load=%s reason=%q stop=%s run=%v", outcome.Status, outcome.Steps[3].Status, outcome.Steps[3].Reason, outcome.Steps[len(outcome.Steps)-1].Status, runErr)
 				}
-				titleCircles, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-post-checking-title-circle.txt"))
-				postTitleCheckingCircles, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-post-title-checking-circle.txt"))
+				titleCircles, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-post-checking-title-circle.txt"))
+				postTitleCheckingCircles, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-post-title-checking-circle.txt"))
 				file1 := false
 				for _, widget := range outcome.Steps[4].UI.Widgets {
 					file1 = file1 || widget.Text == "File1File2" && widget.Selection != nil && *widget.Selection == 0
@@ -4370,8 +4367,8 @@ func TestProbeLifecycle(t *testing.T) {
 				return
 			}
 			if variant == "boot-quiet-file-message" {
-				trace, traceErr := os.ReadFile(filepath.Join(candidate.Root, "saved-handoff-observations.txt"))
-				_, quietInput := os.Lstat(filepath.Join(candidate.Root, "saved-quiet-file-input.txt"))
+				trace, traceErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-handoff-observations.txt"))
+				_, quietInput := os.Lstat(probeFixtureSidePath(candidate.Root, "saved-quiet-file-input.txt"))
 				if runErr != nil || outcome.Status != "COMPLETED" || len(outcome.Steps) != len(candidate.Requests) || outcome.Steps[3].Status != "COMPLETED" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" || traceErr != nil || !bytes.Contains(trace, []byte(":4\n")) || !os.IsNotExist(quietInput) {
 					t.Fatalf("message-owned File1 transition did not reach existing saved lifecycle: status=%s load=%s reason=%q ui=%v stop=%s trace=%q run=%v", outcome.Status, outcome.Steps[3].Status, outcome.Steps[3].Reason, outcome.Steps[3].UI, outcome.Steps[len(outcome.Steps)-1].Status, trace, runErr)
 				}
@@ -4379,10 +4376,10 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if variant == "boot-quiet-file-message-stale" {
 				failure := outcome.Steps[len(outcome.Steps)-2]
-				trace, traceErr := os.ReadFile(filepath.Join(candidate.Root, "saved-handoff-observations.txt"))
-				_, forbidden := os.Lstat(filepath.Join(candidate.Root, "saved-forbidden-confirm.txt"))
-				_, quietInput := os.Lstat(filepath.Join(candidate.Root, "saved-quiet-file-input.txt"))
-				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
+				trace, traceErr := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-handoff-observations.txt"))
+				_, forbidden := os.Lstat(probeFixtureSidePath(candidate.Root, "saved-forbidden-confirm.txt"))
+				_, quietInput := os.Lstat(probeFixtureSidePath(candidate.Root, "saved-quiet-file-input.txt"))
+				written, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "scenario-write-count.txt"))
 				if runErr != nil || outcome.Status != "INCOMPLETE" || failure.Request.Operation != "load-saved" || failure.Status != "UNKNOWN" || failure.Reason != "source File menu transition timed out" || failure.UI == nil || failure.UI.Headers["mode"] != 0x260 || failure.UI.Headers["file_widget"] != 0xffffffff || failure.UI.Headers["message_widget"] != 2 || len(failure.UI.Widgets) != 3 || failure.UI.Widgets[2].Text != "File111/144:00" || failure.UI.Widgets[2].Selection == nil || *failure.UI.Widgets[2].Selection != 0 || traceErr != nil || !bytes.Contains(trace, []byte(":3\n")) || !os.IsNotExist(forbidden) || !os.IsNotExist(quietInput) || len(written) != 0 && string(written) != "0" || outcome.Steps[len(outcome.Steps)-1].Status != "COMPLETED" {
 					t.Fatalf("static message-owned File1 emitted input or escaped its bound: status=%s failure=%s reason=%q ui=%v trace=%q stop=%s run=%v", outcome.Status, failure.Status, failure.Reason, failure.UI, trace, outcome.Steps[len(outcome.Steps)-1].Status, runErr)
 				}
@@ -4410,7 +4407,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if strings.HasPrefix(variant, "boot-") && variant != "boot-populated-load-transition" {
 				failure := outcome.Steps[len(outcome.Steps)-2]
-				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
+				written, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "scenario-write-count.txt"))
 				expectedReason := map[string]string{"boot-post-checking-title-near": "unrecognized startup card prompt", "boot-skeleton-checking-source": "unrecognized startup card prompt", "boot-empty-checking-story": "unrecognized startup card prompt", "boot-partial-checking-source": "unrecognized startup card prompt", "boot-handoff-text": "unrecognized startup card prompt", "boot-handoff-choice": "unrecognized startup card prompt", "boot-handoff-file-warning": "unrecognized startup card prompt", "boot-preview-dialog": "source file menu unavailable", "boot-preview-foreign": "source file menu unavailable", "boot-load-transition-widget": "source card UI unavailable or timed out", "boot-transition-choice": "source file menu unavailable", "boot-transition-ready": "source file menu unavailable", "boot-checking-text": "unrecognized startup card prompt", "boot-checking-extra": "unrecognized startup card prompt", "boot-wrong-file": "Load refuses nonmatching or mutating card prompt", "boot-save-prompt": "Load refuses a mutating card prompt", "boot-creating": "Load refuses a mutating card prompt", "boot-premature": "source file menu unavailable", "boot-early-board": "saved Load lacks its acknowledged file selection and confirmation", "boot-fingerprint": "loaded source fingerprint or complete preview dwell differs", "boot-navigation-stale": "saved file navigation lacks its fresh restored human payload", "boot-select-dialog": "saved file navigation refuses card dialogs"}[variant]
 				if variant == "boot-title-skeleton-source" || variant == "boot-title-empty-story" {
 					expectedReason = "unrecognized startup card prompt"
@@ -4419,7 +4416,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if variant == "boot-navigation-stale" || variant == "boot-select-dialog" {
 					expectedOperation = "select-saved-file"
 				}
-				_, forbidden := os.Lstat(filepath.Join(candidate.Root, "saved-forbidden-confirm.txt"))
+				_, forbidden := os.Lstat(probeFixtureSidePath(candidate.Root, "saved-forbidden-confirm.txt"))
 				events, eventErr := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
 				confirmations := 0
 				starts := 0
@@ -4607,14 +4604,14 @@ func TestProbeLifecycle(t *testing.T) {
 				if outcome.Steps[5].Owned.PID != outcome.Steps[3].Owned.PID || outcome.Steps[5].Epoch != outcome.Steps[3].Epoch || outcome.Steps[7].Owned.PID == outcome.Steps[5].Owned.PID || outcome.Steps[7].Epoch != outcome.Steps[5].Epoch+1 || outcome.Steps[10].CardAfter != cardSHA {
 					t.Fatal("saved lifecycle reset/relaunch/stop identity differs", outcome)
 				}
-				written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
-				checking, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-checking-ack.txt"))
-				handoff, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-handoff-observations.txt"))
+				written, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "scenario-write-count.txt"))
+				checking, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-checking-ack.txt"))
+				handoff, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-handoff-observations.txt"))
 				if string(handoff) != "4:1\n4:2\n4:2\n4:2\n4:2\n4:2\n4:3\n4:3\n4:3\n4:4\n7:1\n7:2\n7:2\n7:2\n7:2\n7:2\n7:3\n7:3\n7:3\n7:4\n9:1\n9:2\n9:2\n9:2\n9:2\n9:2\n9:3\n9:3\n9:3\n9:4\n" {
 					t.Fatal("each load must reread repeated Checking and mixed header before coherent File", string(handoff))
 				}
-				shape, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-checking-shape.txt"))
-				loaded, _ := os.ReadFile(filepath.Join(candidate.Root, "saved-loaded-slot.txt"))
+				shape, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-checking-shape.txt"))
+				loaded, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "saved-loaded-slot.txt"))
 				if len(checking) == 0 || len(shape) == 0 || string(written) != "1" || string(loaded) != "0" || outcome.Steps[9].UI == nil || *outcome.Steps[9].UI.Saved.Players[0].Control != 3 {
 					t.Fatal("saved resume did not use declared File1 and one guarded COM restore", string(written), string(loaded), outcome.Steps[9])
 				}
@@ -5003,11 +5000,11 @@ func TestProbeLifecycle(t *testing.T) {
 			deadline := time.Now().Add(5 * time.Second)
 			for time.Now().Before(deadline) {
 				launcherIdentity, err = observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_launcher"}, launcher.Process.Pid, nil, profile.Program.SHA256)
-				data, readErr := os.ReadFile(filepath.Join(fixtureRoot, "launcher-native.json"))
+				data, readErr := os.ReadFile(probeFixtureSidePath(fixtureRoot, "launcher-native.json"))
 				if err == nil && slices.Equal(launcherIdentity.Cmdline, launcher.Args) && readErr == nil && json.Unmarshal(data, &witness) == nil && witness.NativePID > 0 {
 					candidates, uncertain, selectionErr = selectProbeProcesses(ProbeMemoryRuntime{Provenance: "owned_flatpak", Root: fixtureRoot}, []int{witness.NativePID}, profile.Program.SHA256, witness.NativeArgs, launcherIdentity.Starttime)
 					if selectionErr == nil && len(candidates) == 1 && len(uncertain) == 0 && candidates[0].PINESocket == filepath.Join(xdg, "pcsx2.sock") {
-						childData, readErr := os.ReadFile(filepath.Join(fixtureRoot, fmt.Sprintf("child-evidence-%d.json", witness.NativePID)))
+						childData, readErr := os.ReadFile(probeFixtureSidePath(fixtureRoot, fmt.Sprintf("child-evidence-%d.json", witness.NativePID)))
 						socket, socketErr := os.Lstat(candidates[0].PINESocket)
 						if readErr == nil && json.Valid(childData) && socketErr == nil && socket.Mode()&os.ModeSocket != 0 {
 							ready = true
@@ -5042,7 +5039,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if _, err := terminateProbeProcesses(&synthetic, ProbeMemoryRuntime{Provenance: "synthetic_flatpak", Root: fixtureRoot}, profile.Program.SHA256, time.Second, nil); err == nil || synthetic.CleanupAttempts != 0 {
 				t.Fatal("synthetic facts reached signaling", err)
 			}
-			childData, err := os.ReadFile(filepath.Join(fixtureRoot, fmt.Sprintf("child-evidence-%d.json", native.PID)))
+			childData, err := os.ReadFile(probeFixtureSidePath(fixtureRoot, fmt.Sprintf("child-evidence-%d.json", native.PID)))
 			var nativeWitness struct {
 				PID         int
 				Argv        []string
@@ -5250,7 +5247,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 		}
 		for _, owned := range []*ProbeProcessRecord{first.Owned, cold.Owned} {
-			data, err := os.ReadFile(filepath.Join(root, fmt.Sprintf("child-evidence-%d.json", owned.PID)))
+			data, err := os.ReadFile(probeFixtureSidePath(root, fmt.Sprintf("child-evidence-%d.json", owned.PID)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -5719,12 +5716,12 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Errorf("UI shared budget did not consume its submitted failed phase: remaining=%d err=%v", remainingReads, err)
 		}
 		var inputOrder []string
-		inputTrace, _ := os.ReadFile(filepath.Join(scenarioProfile.Root, "scenario-inputs.json"))
+		inputTrace, _ := os.ReadFile(probeFixtureSidePath(scenarioProfile.Root, "scenario-inputs.json"))
 		_ = json.Unmarshal(inputTrace, &inputOrder)
 		if !reflect.DeepEqual(inputOrder, scenarioFixture.InputOrder) {
 			t.Errorf("source input order: %v", inputOrder)
 		}
-		written, _ := os.ReadFile(filepath.Join(scenarioProfile.Root, "scenario-write-count.txt"))
+		written, _ := os.ReadFile(probeFixtureSidePath(scenarioProfile.Root, "scenario-write-count.txt"))
 		guides := 0
 		for _, input := range inputOrder {
 			if input == "GUIDE" {
@@ -5734,7 +5731,7 @@ func TestProbeLifecycle(t *testing.T) {
 		if string(written) != "1" || guides != 1 {
 			t.Errorf("restore repeated its write or GUIDE: writes=%q inputs=%v", written, inputOrder)
 		}
-		writePacket, _ := os.ReadFile(filepath.Join(scenarioProfile.Root, "scenario-write.bin"))
+		writePacket, _ := os.ReadFile(probeFixtureSidePath(scenarioProfile.Root, "scenario-write.bin"))
 		if hex.EncodeToString(writePacket) != "0a00000004c1bf560000" {
 			t.Errorf("named Write8 packet: %x", writePacket)
 		}
@@ -6317,7 +6314,7 @@ func TestProbeLifecycle(t *testing.T) {
 					t.Fatal("witness did not expire pre-acquisition budget")
 				}
 			}
-			written, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-write-count.txt"))
+			written, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "scenario-write-count.txt"))
 			count := 0
 			if len(written) > 0 {
 				count, _ = strconv.Atoi(string(written))
@@ -6327,7 +6324,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if slices.Contains([]string{"owner-race", "restore-header-race", "restore-read-error", "move-after-resume"}, refusal.ID) {
 				var inputs []string
-				trace, _ := os.ReadFile(filepath.Join(candidate.Root, "scenario-inputs.json"))
+				trace, _ := os.ReadFile(probeFixtureSidePath(candidate.Root, "scenario-inputs.json"))
 				_ = json.Unmarshal(trace, &inputs)
 				if slices.Contains(inputs, "GUIDE") {
 					t.Errorf("%s emitted GUIDE during terminal restore refusal: inputs=%v", refusal.ID, inputs)
@@ -6749,7 +6746,7 @@ func TestProbeLifecycle(t *testing.T) {
 					continue
 				}
 				if cohort == "newgame" {
-					acks, _ := os.ReadFile(filepath.Join(pairedProfile.Root, "preparation-acks.txt"))
+					acks, _ := os.ReadFile(probeFixtureSidePath(pairedProfile.Root, "preparation-acks.txt"))
 					if string(acks) != "1" {
 						t.Fatal("preparation must acknowledge exactly once")
 					}
@@ -6824,7 +6821,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if prefixErr != nil || len(prefixResult.Steps) != 4 || prefixResult.Status != "INCOMPLETE" || prefixResult.Steps[2].Status != "UNKNOWN" || prefixResult.Steps[2].Reason != "owned event prefix or identity changed" || !reflect.DeepEqual(prefixResult.Steps[2].Effects, []string{"quiescent"}) || prefixResult.Steps[3].Status != "COMPLETED" {
 					t.Fatalf("tampered prefix refusal: %+v %v", prefixResult, prefixErr)
 				}
-				traceRaw, _ := os.ReadFile(filepath.Join(prefixProfile.Root, "scenario-inputs.json"))
+				traceRaw, _ := os.ReadFile(probeFixtureSidePath(prefixProfile.Root, "scenario-inputs.json"))
 				var prefixTrace []string
 				_ = json.Unmarshal(traceRaw, &prefixTrace)
 				if slices.Contains(prefixTrace, "R3") {
@@ -7241,4 +7238,13 @@ func TestProbeRestoreContextTransition(t *testing.T) {
 			}
 		})
 	}
+}
+
+// probeFixtureSidePath is where the fixture child leaves its test side-channel
+// files: a sibling folder of the run root, because every name under the run
+// root needs a claim (the real emulator writes only in its profile tree).
+func probeFixtureSidePath(root, name string) string {
+	side := root + "-fixture"
+	_ = os.MkdirAll(side, 0700)
+	return filepath.Join(side, name)
 }
