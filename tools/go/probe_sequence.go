@@ -182,7 +182,7 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		result, runErr := runProbeLifecycle(profileRaw, started)
 		row := ProbeSequenceRun{Recipe: recipes[index], Profile: profileOutput, InitialCardSHA256: carry.SHA256, Lifecycle: result}
 		report.Runs = append(report.Runs, row)
-		story, card, reason := checkProbeStory(profile, recipes[index], result, runErr)
+		story, card, reason := checkProbeStory(profile, recipes[index], result, runErr, true)
 		if reason != "" {
 			report.Reason = reason
 			return report, nil
@@ -677,10 +677,12 @@ func runProbeCampaignLifecycle(spec ProbeSequenceSpec, segment ProbeSegmentSpec,
 			entry.Receipts = append(entry.Receipts, *pinned)
 		}
 	}
-	// The startup receipts and evidence bundles the checks read are pinned too.
+	// The startup and cleanup receipts and the evidence bundles the checks
+	// read are pinned too.
 	evidence, _ := filepath.Glob(filepath.Join(profile.Root, "startup-epoch-*.json"))
+	cleanups, _ := filepath.Glob(filepath.Join(profile.Root, "cleanup-epoch-*.json"))
 	storage, _ := filepath.Glob(filepath.Join(profile.Root, "storage-*.evidence.json"))
-	evidence = append(evidence, storage...)
+	evidence = slices.Concat(evidence, cleanups, storage)
 	for _, step := range result.Steps {
 		if step.Evidence != nil && !slices.Contains(evidence, step.Evidence.Path) {
 			evidence = append(evidence, step.Evidence.Path)

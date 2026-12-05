@@ -501,7 +501,7 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 | `lifecycle-a`, `-d`, `-b`, `-c` | the .05 packet Part 5 rows; C compares the fault's `exit_confirmed_at` with the `at` time recorded inside stop's first pending receipt |
 | `bundle-s0` | the Part 2 S0 recipe, no frame sampling, no recovery budget |
 | `bundle-s0b` | the bundle qualifier reports `QUALIFIED_SAVED_FACTS` and the next interval |
-| `story` | `checkProbeStory`: every step COMPLETED, the finish checkpoint passes and replays, the recorded exits contain the stopped process, and the private card (one link) equals stop's hash |
+| `story` | `checkProbeStory`: every step COMPLETED, the finish checkpoint passes and replays, the last cleanup receipt of the stop's epoch records the native exit and the reaped launcher (the scheduler and the story sequence also observe the stopped process itself), and the private card (one link) equals stop's hash |
 | `smoke` | .06 packet 5.1: every frame report linked to the session and its epoch, warm and cold in different epochs, the card unchanged; on Windows UNKNOWN until the windows.02 to .04 rules are encoded |
 | `cohort` | .06 packet 5.2: the run names its storage row, the storage read passes its single row and replays to the same session-bound report, only the image row takes a frame, the card unchanged |
 | `soak` | port packet gate 4 rules 1 to 4 and 6, no recover step; always UNKNOWN until the owner sets the rule 5 bounds for the 60,000-frame cap |
@@ -524,10 +524,11 @@ Otherwise each segment is re-checked from its pinned outputs. Its status is the 
 - a carried story card is not the pinned carry of the story before it, equal to that story's stopped card;
 - a skipped segment names a dependency that passed, or a run segment's dependency did not pass;
 - a step, receipt or journal line lacks the segment's tags (mis-tagged event ids are listed).
+- a startup or cleanup receipt in the run root is not pinned in the index entry.
 
 A kind that writes events without a pinned journal is UNKNOWN.
 
-Criteria: a criterion FAILs when a final segment serving it failed. It PASSes only when every serving segment passed and the passing final segments meet its `required` evidence in the criteria map: counts per kind, one passing story per recipe, one passing cohort per storage row, and a soak that reached either the 30 h or the 60,000-frame cap. Otherwise it is UNKNOWN with the first missing item. A `rehearsal` root's segments are marked `non_credit` and serve no criterion.
+Criteria: a criterion FAILs when a final segment serving it failed. It PASSes only when every serving segment passed and the passing final segments meet its `required` evidence in the criteria map: counts per kind (a bundle assembly or rig counts without a lifecycle report), one passing story per recipe, one passing cohort per storage row, and a soak that reached either the 30 h or the 60,000-frame cap. Otherwise it is UNKNOWN with the first missing item. A `rehearsal` root's segments are marked `non_credit` and serve no criterion.
 
 The verdict JSON carries an overall `status` (the worst criterion status) and, per root, the sha256 of `sequence.pending.json` and `campaign-index.jsonl` as read.
 

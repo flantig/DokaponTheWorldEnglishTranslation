@@ -412,6 +412,20 @@ func TestProbeCampaignChecks(t *testing.T) {
 	if err != nil || report.Criteria[2].ID != "probe_orchestration_evidence.06" || report.Criteria[2].Status != "FAIL" || !slices.Equal(report.Segments[1].FailingEvents, []int{2}) {
 		t.Fatalf("mis-tagged event: %+v %v", report, err)
 	}
+	// A cleanup or startup receipt the checks would read but the index did
+	// not pin fails the segment.
+	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture", "go-frame-retained"))
+	write(spec, rigEntry, smokeEntry)
+	if os.MkdirAll(smokeRun.Profile.Root, 0700) != nil || os.WriteFile(filepath.Join(smokeRun.Profile.Root, "cleanup-epoch-1-1.json"), []byte("{}"), 0600) != nil {
+		t.Fatal("receipt fixture")
+	}
+	report, err = verdictProbeCriteria([]string{root})
+	if err != nil || report.Segments[1].Status != "FAIL" || !slices.Contains(report.Segments[1].Reasons, "receipt cleanup-epoch-1-1.json is not pinned in the index") {
+		t.Fatalf("unpinned receipt: %+v %v", report.Segments, err)
+	}
+	if err := os.RemoveAll(smokeRun.Profile.Root); err != nil {
+		t.Fatal(err)
+	}
 	// Refusals: an unmapped event kind, an output off its hash, an unknown
 	// index segment and a spec pinning another criteria map.
 	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture", "unmapped-kind"))
@@ -682,6 +696,60 @@ func TestProbeCampaignChecks(t *testing.T) {
 		if missing := missingProbeEvidence(row.required, row.passed); missing != row.missing {
 			t.Fatalf("required %+v: %q, want %q", row.required, missing, row.missing)
 		}
+	}
+	// A Flatpak story: the report's exits hold only the reaped launcher, never
+	// the native emulator, so the stop's cleanup receipt is the exit proof.
+	// The last attempt of the stop's epoch decides; past it the check goes on
+	// to the story evidence, which this row does not provide.
+	storyRoot := t.TempDir()
+	storyProfile := ProbeLifecycleProfile{Root: storyRoot, Requests: make([]ProbeLifecycleRequest, 2)}
+	storyReport := ProbeLifecycleReport{Status: "COMPLETED", Exits: []ProbeExitStatus{{Process: "launcher", PID: 41}}, Steps: []ProbeLifecycleStep{
+		{Status: "COMPLETED", Request: ProbeLifecycleRequest{Operation: "finish"}, Evidence: &RegistryInput{Path: filepath.Join(storyRoot, "absent.json")}, Checkpoint: &ProbeEvidenceReport{Status: "PASS"}},
+		{Status: "COMPLETED", Request: ProbeLifecycleRequest{Operation: "stop"}, Epoch: 2, CardAfter: "card", Owned: &ProbeProcessRecord{PID: 4242}},
+	}}
+	for _, row := range []struct {
+		name, body, reason string
+	}{
+		{"", "", "no cleanup receipt for the stop's epoch"},
+		{"cleanup-epoch-1-1.json", `{"native_exited":true,"launcher_reaped":true}`, "no cleanup receipt for the stop's epoch"},
+		{"cleanup-epoch-2-1.json", `{"native_exited":false,"launcher_reaped":true}`, "owned process exit is unconfirmed after stop"},
+		{"cleanup-epoch-2-2.json", `{"native_exited":true,"launcher_reaped":true}`, "final story evidence hash differs"},
+		{"cleanup-epoch-2-3.json", `{"native_exited":true,"launcher_reaped":false}`, "owned process exit is unconfirmed after stop"},
+	} {
+		if row.name != "" {
+			if err := os.WriteFile(filepath.Join(storyRoot, row.name), []byte(row.body), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, _, reason := checkProbeStory(storyProfile, "first-create", storyReport, nil, false); reason != row.reason {
+			t.Fatalf("story exit after %q: %q, want %q", row.name, reason, row.reason)
+		}
+	}
+
+	// The .05 map requirement is met by a bundle assembly with no lifecycle
+	// profile or report, and windows.01 by a rig and a soak.
+	mapped, err := loadProbeCriteria()
+	if err != nil {
+		t.Fatal(err)
+	}
+	requiredFor := func(id string) []ProbeCriterionRequirement {
+		for _, criterion := range mapped.Criteria {
+			if criterion.ID == id {
+				return criterion.Required
+			}
+		}
+		t.Fatal("criterion missing from the map: " + id)
+		return nil
+	}
+	five := []probeCreditedSegment{credit("bundle-s0", nil), {kind: "bundle-s0b"}, credit("lifecycle-a", nil), credit("lifecycle-d", nil), credit("lifecycle-b", nil), credit("lifecycle-c", nil)}
+	if missing := missingProbeEvidence(requiredFor("probe_orchestration_evidence.05"), five); missing != "" {
+		t.Fatalf(".05 with every segment passing: %q", missing)
+	}
+	if missing := missingProbeEvidence(requiredFor("probe_orchestration_evidence.05"), five[:5]); missing != "needs 1 passing lifecycle-c segments, has 0" {
+		t.Fatalf(".05 without C: %q", missing)
+	}
+	if missing := missingProbeEvidence(requiredFor("probe_orchestration_evidence.windows.01"), []probeCreditedSegment{{kind: "rig"}, soak(108000, 0)}); missing != "" {
+		t.Fatalf("windows.01 with a rig and a soak: %q", missing)
 	}
 
 	// The display seam: a display that does not start halts the campaign

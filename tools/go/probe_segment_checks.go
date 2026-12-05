@@ -16,13 +16,15 @@ import (
 	"strings"
 )
 
-// checkProbeStory is the story segment check, shared by the sequence runner
-// and the criteria verdict. The source lifecycle completed every request, its
-// finish checkpoint passes and independently replays, the owned process exit
-// is confirmed after stop, and the private postflush card equals the stop
-// step's hash. It returns the finish step and those card bytes for the carry,
-// or the reason the story does not qualify.
-func checkProbeStory(profile ProbeLifecycleProfile, recipe string, result ProbeLifecycleReport, runErr error) (story *ProbeLifecycleStep, card []byte, reason string) {
+// checkProbeStory is the story segment check, shared by the sequence runner,
+// the campaign scheduler and the criteria verdict. The source lifecycle
+// completed every request, its finish checkpoint passes and independently
+// replays, the stop's cleanup receipt proves the native exit and the launcher
+// reaped, and the private postflush card equals the stop step's hash. live
+// adds an observation of the stopped process itself; only the machine that
+// ran the story can make it. It returns the finish step and those card bytes
+// for the carry, or the reason the story does not qualify.
+func checkProbeStory(profile ProbeLifecycleProfile, recipe string, result ProbeLifecycleReport, runErr error, live bool) (story *ProbeLifecycleStep, card []byte, reason string) {
 	if runErr != nil || result.Status != "COMPLETED" || len(result.Steps) != len(profile.Requests) {
 		return nil, nil, "source lifecycle failed or incomplete"
 	}
@@ -39,9 +41,16 @@ func checkProbeStory(profile ProbeLifecycleProfile, recipe string, result ProbeL
 	if story == nil || story.Evidence == nil || story.Checkpoint == nil || story.Checkpoint.Status != "PASS" || stop.Request.Operation != "stop" || stop.CardAfter == "" || stop.Owned == nil {
 		return nil, nil, "sequence lacks actual terminal/checkpoint/stopped-card evidence"
 	}
-	// The recorded exit, not the live host: the verdict may run elsewhere.
-	if !slices.ContainsFunc(result.Exits, func(exit ProbeExitStatus) bool { return exit.PID == stop.Owned.PID }) {
-		return nil, nil, "owned process exit is unconfirmed after stop"
+	// The report's exits name only processes the controller reaped, and on
+	// the Flatpak path the native emulator is not its child, so the durable
+	// cleanup receipt of the stop's epoch is the recorded proof.
+	if reason := confirmProbeStopExit(profile.Root, stop); reason != "" {
+		return nil, nil, reason
+	}
+	if live {
+		if _, err := observeProbeProcess(ProbeMemoryRuntime{}, stop.Owned.PID, stop.Owned, profile.Program.SHA256); !errors.Is(err, os.ErrProcessDone) {
+			return nil, nil, "owned process exit is unconfirmed after stop"
+		}
 	}
 	evidenceRaw, err := readInput(story.Evidence.Path, 4<<20)
 	if err != nil || int64(len(evidenceRaw)) != story.Evidence.Size || fmt.Sprintf("%x", sha256.Sum256(evidenceRaw)) != story.Evidence.SHA256 {
@@ -59,6 +68,35 @@ func checkProbeStory(profile ProbeLifecycleProfile, recipe string, result ProbeL
 		return nil, nil, err.Error()
 	}
 	return story, card, ""
+}
+
+// confirmProbeStopExit reads the stop's cleanup receipts
+// (cleanup-epoch-<epoch>-<attempt>.json, written by the lifecycle at every
+// disposal) and requires the last attempt of the stop's epoch to record both
+// the native exit and the reaped launcher.
+func confirmProbeStopExit(root string, stop ProbeLifecycleStep) string {
+	paths, _ := filepath.Glob(filepath.Join(root, fmt.Sprintf("cleanup-epoch-%d-*.json", stop.Epoch)))
+	last, attempt := "", -1
+	for _, path := range paths {
+		var epoch, value int
+		if _, err := fmt.Sscanf(filepath.Base(path), "cleanup-epoch-%d-%d.json", &epoch, &value); err == nil && epoch == stop.Epoch && value > attempt {
+			last, attempt = path, value
+		}
+	}
+	if last == "" {
+		return "no cleanup receipt for the stop's epoch"
+	}
+	var facts struct {
+		NativeExited   bool `json:"native_exited"`
+		LauncherReaped bool `json:"launcher_reaped"`
+	}
+	if raw, err := readInput(last, 1<<20); err != nil || json.Unmarshal(raw, &facts) != nil {
+		return "cleanup receipt unreadable: " + filepath.Base(last)
+	}
+	if !facts.NativeExited || !facts.LauncherReaped {
+		return "owned process exit is unconfirmed after stop"
+	}
+	return ""
 }
 
 // probeSegmentOperations pins the request order of the segment kinds whose
@@ -248,7 +286,8 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 			}
 			movedReport := report
 			movedReport.Steps = steps
-			if _, _, reason := checkProbeStory(local, profile.Scenario.Recipe, movedReport, nil); reason != "" {
+			// Only the scheduler, judging where the story ran, sets no roots.
+			if _, _, reason := checkProbeStory(local, profile.Scenario.Recipe, movedReport, nil, run.recordedRoot == ""); reason != "" {
 				verdict.add("FAIL", reason)
 			}
 		}

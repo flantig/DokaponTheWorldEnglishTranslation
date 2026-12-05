@@ -331,11 +331,17 @@ func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCr
 		count := 0
 		seen := map[string]bool{}
 		for _, segment := range passed {
-			if segment.kind != requirement.Kind || segment.run.Profile == nil || segment.run.Report == nil {
+			if segment.kind != requirement.Kind {
 				continue
 			}
+			// Only the length rule reads the report and only recipes and cohorts
+			// read the profile: a bundle assembly or a rig has neither and
+			// still counts.
 			profile, report := segment.run.Profile, segment.run.Report
 			if requirement.MinSeconds != 0 || requirement.MinFrames != 0 {
+				if report == nil {
+					continue
+				}
 				elapsed := report.Timing != nil && report.Timing.ElapsedNS >= requirement.MinSeconds*int64(time.Second)
 				framed := report.Frames != nil && report.Frames.SelectedCommits+report.Frames.CheckpointCommits >= requirement.MinFrames
 				if !elapsed && !framed {
@@ -343,10 +349,10 @@ func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCr
 				}
 			}
 			count++
-			if profile.Scenario != nil {
+			if profile != nil && profile.Scenario != nil {
 				seen[profile.Scenario.Recipe] = true
 			}
-			if profile.Storage != nil {
+			if profile != nil && profile.Storage != nil {
 				seen[profile.Storage.ID] = true
 			}
 		}
@@ -395,9 +401,23 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 			return run, fmt.Errorf("campaign index output %s: %w", output.input.Path, err)
 		}
 	}
-	for _, input := range slices.Concat(entry.Evidence, []RegistryInput{}) {
+	pinnedEvidence := map[string]bool{}
+	for _, input := range entry.Evidence {
 		if _, err := pinned(&input); err != nil {
 			return run, err
+		}
+		pinnedEvidence[run.localPath(input.Path)] = true
+	}
+	// The checks read every startup and cleanup receipt in the run root, so
+	// each must be one the index pinned.
+	if run.Profile != nil {
+		local := run.localPath(run.Profile.Root)
+		startups, _ := filepath.Glob(filepath.Join(local, "startup-epoch-*.json"))
+		cleanups, _ := filepath.Glob(filepath.Join(local, "cleanup-epoch-*.json"))
+		for _, path := range slices.Concat(startups, cleanups) {
+			if !pinnedEvidence[path] {
+				checked.add("FAIL", "receipt "+filepath.Base(path)+" is not pinned in the index")
+			}
 		}
 	}
 	if entry.Carry != nil {
