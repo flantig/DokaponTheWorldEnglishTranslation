@@ -88,7 +88,10 @@ func probeFileAuthority(path string, info os.FileInfo, access probeFileAccess) (
 	// Card admission and event append validate content and modes at their call sites.
 	if access != probeLinkCount {
 		foreignWrite := access != probeOwnerAndLinks && info.Mode().Perm()&0022 != 0
-		if stat.Uid != owner || foreignWrite || access == probePrivateDirectory && info.Mode().Perm() != 0700 {
+		// The one folder a refused capture holds restricted keeps its authority
+		// only while that restriction is open (plan 1.7a lost-root rule).
+		restricted := info.Mode().Perm() == probeRestrictedDirectoryMode && probeCaptureRestricted([2]uint64{uint64(stat.Dev), stat.Ino})
+		if stat.Uid != owner || foreignWrite || access == probePrivateDirectory && info.Mode().Perm() != 0700 && !restricted {
 			return identity, 0, nil, fmt.Errorf("file owner or private access differs: %s", path)
 		}
 	}
@@ -139,4 +142,18 @@ func probeInodeFacts(_ string, info os.FileInfo) probeInode {
 		return probeInode{ChangeNS: -1}
 	}
 	return probeInode{UID: stat.Uid, Links: uint64(stat.Nlink), ChangeNS: stat.Ctim.Sec*1e9 + stat.Ctim.Nsec}
+}
+
+// probeRestrictedDirectoryMode is the snaps folder mode during a refused
+// capture: the owner keeps read and search, nobody may create a file.
+const probeRestrictedDirectoryMode os.FileMode = 0500
+
+// restrictProbeDirectory and restoreProbeDirectory change a held folder's
+// mode through its descriptor, never its path, for a refused capture.
+func restrictProbeDirectory(directory *os.File) error {
+	return syscall.Fchmod(int(directory.Fd()), uint32(probeRestrictedDirectoryMode))
+}
+
+func restoreProbeDirectory(directory *os.File) error {
+	return syscall.Fchmod(int(directory.Fd()), 0700)
 }

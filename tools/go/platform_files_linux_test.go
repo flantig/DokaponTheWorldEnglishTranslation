@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 	"testing"
 )
@@ -37,6 +39,41 @@ func exerciseProbeFileAccess(t *testing.T, root string) {
 	}
 	if err := os.Chmod(root, 0700); err != nil {
 		t.Fatal(err)
+	}
+	// A capture restriction (plan 1.7a) makes the snaps folder read-only
+	// (0500), which the private-folder check accepts only while that
+	// restriction is open; restore makes it private again.
+	snaps := filepath.Join(root, "snaps")
+	if err := os.Mkdir(snaps, 0700); err != nil {
+		t.Fatal(err)
+	}
+	journal := ProbeEventJournal{}
+	restore, err := restrictProbeSnapshots(root, &journal, snaps, "2-refuse-capture")
+	if err != nil {
+		t.Fatal("capture restriction", err)
+	}
+	info, err = os.Lstat(snaps)
+	if _, _, _, authorityErr := probeFileAuthority(snaps, info, probePrivateDirectory); err != nil || info.Mode().Perm() != probeRestrictedDirectoryMode || authorityErr != nil {
+		t.Fatal("restricted snaps folder", info, err, authorityErr)
+	}
+	if err := os.WriteFile(filepath.Join(snaps, "frame.png"), nil, 0600); !errors.Is(err, os.ErrPermission) {
+		t.Fatal("a restricted snaps folder admitted a write", err)
+	}
+	if err := restore(); err != nil {
+		t.Fatal("capture restriction restore", err)
+	}
+	if info, err = os.Lstat(snaps); err != nil || info.Mode().Perm() != 0700 {
+		t.Fatal("restored snaps folder", info, err)
+	}
+	if err := os.Chmod(snaps, probeRestrictedDirectoryMode); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = os.Lstat(snaps)
+	if _, _, _, err := probeFileAuthority(snaps, info, probePrivateDirectory); err == nil {
+		t.Fatal("a read-only snaps folder was accepted with no restriction open")
+	}
+	if len(journal.Events) != 2 {
+		t.Fatal("restriction events", len(journal.Events))
 	}
 }
 

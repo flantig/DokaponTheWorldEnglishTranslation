@@ -516,6 +516,23 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			}
 		})
 	}
+	// Only a refused-capture segment may restrict a capture (plan 1.7a);
+	// the restriction itself is a TestProbeLifecycle ordinary-capture row.
+	t.Run("a capture restriction outside its segment is refused at load", func(t *testing.T) {
+		profile, _ := probeLifecycleTestProfile(t, "offline-refused-capture", "watch-campaign-target")
+		profile.Root = privateProbeTestRoot(t)
+		for index, operation := range []string{"initial", "refuse-capture", "stop"} {
+			profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+		}
+		profile.Segment = &ProbeSegmentTag{ID: "L-06s", Kind: "smoke", Platform: probeHostOS}
+		input, _ := json.Marshal(profile)
+		if _, err := runProbeLifecycle(input, time.Now()); err == nil || err.Error() != "a capture restriction needs a refused-capture campaign segment" {
+			t.Fatalf("capture restriction outside its segment: %v", err)
+		}
+		if entries, _ := os.ReadDir(profile.Root); len(entries) != 0 {
+			t.Fatalf("refused profile wrote into the run root: %v", entries)
+		}
+	})
 }
 
 func TestProbeEndReason(t *testing.T) {

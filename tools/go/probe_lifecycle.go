@@ -228,6 +228,12 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 			return report, err
 		}
 	}
+	// R3: only a refused-capture segment may restrict a capture.
+	for _, request := range profile.Requests {
+		if request.Operation == "refuse-capture" && (profile.Segment == nil || profile.Segment.Kind != "refused-capture") {
+			return report, fmt.Errorf("a capture restriction needs a refused-capture campaign segment")
+		}
+	}
 	lastRequestIndex := len(profile.Requests) - 1
 	// Terminal recovery records a refusal; an unspent budget cannot launch without a later stop.
 	terminalRecovery := profile.Requests[lastRequestIndex].Operation == "recover" &&
@@ -984,7 +990,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	}
 	var checkpointDue, postClearSince time.Time
 	var createdCardBefore string
-	noncePattern := regexp.MustCompile(`^([1-9][0-9]*)-(initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame)$`)
+	noncePattern := regexp.MustCompile(`^([1-9][0-9]*)-(initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame|refuse-capture)$`)
 requests:
 	for requestIndex, request := range profile.Requests {
 		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts, Segment: profile.Segment, Criteria: journal.Criteria}
@@ -1226,6 +1232,8 @@ requests:
 		actionName := request.Operation
 		if request.Operation == "scenario" && profile.Scenario != nil && profile.Scenario.Route == "direct-human-save" {
 			actionName = "scenario-direct-human"
+		} else if request.Operation == "refuse-capture" {
+			actionName = "observe-frame" // The same frame effects, inside a capture restriction.
 		}
 		action, ok := table.Actions[actionName]
 		if !ok || !slices.Contains(action.From, phase) {
@@ -3484,10 +3492,24 @@ requests:
 				}
 				captureRaw, _ := json.Marshal(captureProfile)
 				runtimeRaw, _ := json.Marshal(captureRuntime)
+				var restore func() error
+				if request.Operation == "refuse-capture" {
+					var restrictErr error
+					if restore, restrictErr = restrictProbeSnapshots(profile.Root, &journal, filepath.Join(dataRoot, "snaps"), request.Nonce); restrictErr != nil {
+						step.Reason = "capture restriction refused: " + restrictErr.Error()
+						break actions
+					}
+				}
 				receipt, err := captureProbeEvidence(captureRaw, runtimeRaw, nil, artifactBudget, workTiming)
+				if restore != nil {
+					if restoreErr := restore(); restoreErr != nil {
+						step.Reason = "capture restriction restore failed, the snaps folder is a lost root: " + restoreErr.Error()
+						break actions
+					}
+				}
 				step.Capture = &receipt
 				if ordinary {
-					if receipt.Version != 1 || receipt.CaptureID != captureID || receipt.EventID != len(journal.Events) || receipt.Checkpoint != 0 || receipt.LogOffset != int64(logOffset) || receipt.LogSHA256 != captureProfile.LogSHA256 {
+					if receipt.Version != 1 || receipt.CaptureID != captureID || receipt.EventID != captureProfile.EventID || receipt.Checkpoint != 0 || receipt.LogOffset != int64(logOffset) || receipt.LogSHA256 != captureProfile.LogSHA256 {
 						step.Reason = fmt.Sprintf("ordinary capture lacks its bound receipt: %v", err)
 						break actions
 					}

@@ -487,7 +487,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 								imageBytes = contrasting.Bytes()
 							}
 						}
-						if err := os.WriteFile(path, imageBytes, 0600); err != nil {
+						if err := os.WriteFile(path, imageBytes, 0600); errors.Is(err, os.ErrPermission) {
+							continue // A refused capture: the snaps folder is read-only.
+						} else if err != nil {
 							t.Fatal(err)
 						}
 						if guideCount == 1 && slices.Contains(os.Args, "frame-csv-conflict") {
@@ -5790,13 +5792,14 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Error("original PNG identity/preservation")
 		}
 		for _, row := range []struct {
-			Name, Fault         string
-			Interleave, Recover bool
+			Name, Fault                 string
+			Interleave, Recover, Refuse bool
 		}{
 			{Name: "ordinary first directory"},
 			{Name: "ordinary before and after save", Interleave: true},
 			{Name: "ordinary stable selector mismatch", Fault: "frame-selector-drift"},
 			{Name: "ordinary unavailable then explicit recovery", Fault: "frame-no-image", Recover: true},
+			{Name: "refused capture (plan 1.7a)", Refuse: true},
 		} {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
@@ -5814,6 +5817,10 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.Policy = &ProbeLifecyclePolicy{PollMS: 1, WarnRepeats: 1, TerminalRepeats: 2, MaxPolls: 1, MaxRecoveries: 1, MaxDistinctSkips: 1}
 				operations = []string{"initial", "observe-frame", "stop", "recover", "stop"}
 			}
+			if row.Refuse {
+				candidate.Segment = &ProbeSegmentTag{ID: "L-RC", Kind: "refused-capture", Platform: "linux"}
+				operations = []string{"initial", "refuse-capture", "stop"}
+			}
 			candidate.Requests = nil
 			for i, operation := range operations {
 				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: candidate.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", i+1, operation)})
@@ -5821,7 +5828,7 @@ func TestProbeLifecycle(t *testing.T) {
 			input, _ := json.Marshal(candidate)
 			result, err := runProbeLifecycle(input, time.Now())
 			wantStatus := "COMPLETED"
-			if row.Fault != "" {
+			if row.Fault != "" || row.Refuse {
 				wantStatus = "INCOMPLETE"
 			}
 			if err != nil || result.Status != wantStatus || len(result.Steps) != len(operations) {
@@ -5840,6 +5847,23 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			ordinaryCount := 0
 			for i, step := range result.Steps {
+				if step.Request.Operation == "refuse-capture" {
+					// The capture was not taken, the snaps folder is private
+					// again, and both restriction states are journaled.
+					snaps := filepath.Join(candidate.Root, "profile", "PCSX2", "snaps")
+					info, statErr := os.Lstat(snaps)
+					states := []string{}
+					for _, raw := range journalRows {
+						var event struct{ Event, State, Folder, Nonce string }
+						if json.Unmarshal(raw, &event) == nil && event.Event == "go-capture-restriction" && event.Folder == snaps && event.Nonce == step.Request.Nonce {
+							states = append(states, event.State)
+						}
+					}
+					if step.Status != "UNKNOWN" || !strings.HasPrefix(step.Reason, "ordinary frame is unavailable:") || step.Capture == nil || step.Capture.Status == "CAPTURED" || statErr != nil || info.Mode().Perm() != 0700 || !slices.Equal(states, []string{"open", "restored"}) {
+						t.Fatal(row.Name, "refused capture outcome", step, step.Capture, info, statErr, states)
+					}
+					continue
+				}
 				if step.Request.Operation != "observe-frame" {
 					if step.Status != "COMPLETED" {
 						t.Fatal(row.Name, "nonframe action failed", step)

@@ -37,6 +37,7 @@
   },
   "events": {
     "linux/go-artifact-refusal": [],
+    "linux/go-capture-restriction": [],
     "linux/go-checkpoint-jpeg": [],
     "linux/go-frame-capture": [],
     "linux/go-frame-capture-failure": [],
@@ -59,6 +60,7 @@
     "linux/tutorial-preparation-image": [],
     "linux/tutorial-preparation-start": [],
     "windows/go-artifact-refusal": [],
+    "windows/go-capture-restriction": [],
     "windows/go-checkpoint-jpeg": [],
     "windows/go-frame-capture": [],
     "windows/go-frame-capture-failure": [],
