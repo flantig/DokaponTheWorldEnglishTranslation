@@ -2176,7 +2176,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 							if err := listener.Close(); err != nil {
 								t.Fatal("controlled crash listener", err)
 							}
-							if err := syscall.Kill(os.Getpid(), syscall.SIGKILL); err != nil {
+							if err := signalProbeTestSelf(true); err != nil {
 								t.Fatal("controlled crash signal", err)
 							}
 							return
@@ -4079,9 +4079,7 @@ func TestProbeLifecycle(t *testing.T) {
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
-						_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-						var status syscall.WaitStatus
-						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+						reapProbeTestProcess(step.Owned.PID)
 					}
 				}
 			}
@@ -4717,9 +4715,7 @@ func TestProbeLifecycle(t *testing.T) {
 			for _, step := range steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, profile.Program.SHA256); err == nil {
-						_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-						var status syscall.WaitStatus
-						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+						reapProbeTestProcess(step.Owned.PID)
 					}
 				}
 			}
@@ -5231,9 +5227,7 @@ func TestProbeLifecycle(t *testing.T) {
 		for _, step := range append(slices.Clone(report.Steps), failedReport.Steps...) {
 			if step.Owned != nil {
 				if _, observeErr := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, profile.Program.SHA256); observeErr == nil {
-					_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-					var status syscall.WaitStatus
-					_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+					reapProbeTestProcess(step.Owned.PID)
 				}
 			}
 		}
@@ -5572,9 +5566,7 @@ func TestProbeLifecycle(t *testing.T) {
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
-						_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-						var status syscall.WaitStatus
-						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+						reapProbeTestProcess(step.Owned.PID)
 					}
 				}
 			}
@@ -5699,9 +5691,7 @@ func TestProbeLifecycle(t *testing.T) {
 		for _, step := range scenarioResult.Steps {
 			if step.Owned != nil {
 				if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, profile.Program.SHA256); err == nil {
-					_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-					var status syscall.WaitStatus
-					_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+					reapProbeTestProcess(step.Owned.PID)
 				}
 			}
 		}
@@ -6259,11 +6249,11 @@ func TestProbeLifecycle(t *testing.T) {
 					if err != nil {
 						t.Fatal(row.Name, "completed replay root identity", err)
 					}
-					rootStat, ok := rootInfo.Sys().(*syscall.Stat_t)
+					rootID, ok := probeTestFileIdentity(candidate.Root, rootInfo)
 					if !ok {
 						t.Fatal(row.Name, "completed replay root identity unavailable")
 					}
-					inventories[pass][candidate.Root] = fmt.Sprintf("%d:%d:%o:%d", rootStat.Dev, rootStat.Ino, rootInfo.Mode(), rootInfo.ModTime().UnixNano())
+					inventories[pass][candidate.Root] = fmt.Sprintf("%s:%o:%d", rootID, rootInfo.Mode(), rootInfo.ModTime().UnixNano())
 					pending := []string{candidate.Root}
 					for len(pending) > 0 {
 						directory := pending[0]
@@ -6278,11 +6268,11 @@ func TestProbeLifecycle(t *testing.T) {
 							if err != nil || len(inventories[pass]) >= 4096 {
 								t.Fatal(row.Name, "completed replay bounded artifact inventory", err)
 							}
-							stat, ok := info.Sys().(*syscall.Stat_t)
+							fileID, ok := probeTestFileIdentity(path, info)
 							if !ok {
 								t.Fatal(row.Name, "completed replay artifact identity unavailable")
 							}
-							pin := fmt.Sprintf("%d:%d:%o:%d", stat.Dev, stat.Ino, info.Mode(), info.ModTime().UnixNano())
+							pin := fmt.Sprintf("%s:%o:%d", fileID, info.Mode(), info.ModTime().UnixNano())
 							if info.IsDir() {
 								pending = append(pending, path)
 							} else {
@@ -6354,9 +6344,7 @@ func TestProbeLifecycle(t *testing.T) {
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); err == nil {
-						_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-						var status syscall.WaitStatus
-						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+						reapProbeTestProcess(step.Owned.PID)
 					}
 				}
 			}
@@ -6544,7 +6532,7 @@ func TestProbeLifecycle(t *testing.T) {
 						// Three known epochs, at most4096 bytes each, survive TempDir cleanup.
 						for epoch := 0; epoch <= 2; epoch++ {
 							path := filepath.Join(records[index].Profile.Root, fmt.Sprintf("child-epoch-%d.log", epoch))
-							file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+							file, err := openProbeTestLog(path)
 							if err != nil {
 								t.Logf("%s open_error=%v", path, err)
 								continue
@@ -6606,9 +6594,7 @@ func TestProbeLifecycle(t *testing.T) {
 				for _, step := range pairedResult.Steps {
 					if step.Owned != nil {
 						if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, pairedProfile.Program.SHA256); err == nil {
-							_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-							var status syscall.WaitStatus
-							_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+							reapProbeTestProcess(step.Owned.PID)
 						}
 					}
 				}
@@ -6877,9 +6863,7 @@ func TestProbeLifecycle(t *testing.T) {
 				for _, step := range prefixResult.Steps {
 					if step.Owned != nil {
 						if _, err := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, prefixProfile.Program.SHA256); err == nil {
-							_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-							var status syscall.WaitStatus
-							_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+							reapProbeTestProcess(step.Owned.PID)
 						}
 					}
 				}
@@ -7061,9 +7045,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 			for _, step := range outcome.Steps {
 				if step.Owned != nil {
 					if _, observed := observeProbeProcess(ProbeMemoryRuntime{}, step.Owned.PID, step.Owned, candidate.Program.SHA256); observed == nil {
-						_ = syscall.Kill(step.Owned.PID, syscall.SIGTERM)
-						var status syscall.WaitStatus
-						_, _ = syscall.Wait4(step.Owned.PID, &status, 0, nil)
+						reapProbeTestProcess(step.Owned.PID)
 					}
 				}
 			}

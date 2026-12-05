@@ -366,7 +366,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			}
 			if row.interruptAfter > 0 {
 				// The controller installs its handler first, so this never kills the test.
-				time.AfterFunc(row.interruptAfter, func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) })
+				time.AfterFunc(row.interruptAfter, func() { _ = signalProbeTestSelf(false) })
 			}
 			result, err := runProbeLifecycle(input, time.Now())
 			if err != nil || len(result.Steps) != len(operations) || result.EndReason != row.endReason {

@@ -2533,7 +2533,7 @@ func TestProbeRecords(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := syscall.Flock(int(heldLock.Fd()), syscall.LOCK_EX); err != nil {
+				if err := lockProbeFile(heldLock, true); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -2550,7 +2550,7 @@ func TestProbeRecords(t *testing.T) {
 			defer close(peerResult)
 			if heldLock != nil {
 				time.Sleep(650 * time.Millisecond)
-				_ = syscall.Flock(int(heldLock.Fd()), syscall.LOCK_UN)
+				_ = lockProbeFile(heldLock, false)
 			}
 			rounds := 1
 			if test.Capture {

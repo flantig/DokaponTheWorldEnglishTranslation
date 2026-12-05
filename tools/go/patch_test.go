@@ -26,7 +26,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -21378,10 +21377,7 @@ func TestMisalignedTargetAndWriterBoundary(t *testing.T) {
 			t.Fatalf("%s storage admission/minimum: %d %v", fault, free, err)
 		}
 		if valid {
-			var disk syscall.Statfs_t
-			if statErr := syscall.Statfs(path, &disk); statErr != nil || disk.Bsize <= 0 || disk.Blocks > ^uint64(0)/uint64(disk.Bsize) || free > disk.Blocks*uint64(disk.Bsize) || free%uint64(disk.Bsize) != 0 {
-				t.Fatalf("%s storage facts are not available bytes within capacity: %d %v", fault, free, statErr)
-			}
+			checkProbeStorageCapacity(t, fault, path, free)
 		}
 		after, statErr := os.Lstat(root)
 		entriesAfter, readErr := os.ReadDir(root)

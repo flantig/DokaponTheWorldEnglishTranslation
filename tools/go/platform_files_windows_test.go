@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -222,4 +223,70 @@ func exerciseProbeFileAccess(t *testing.T, root string) {
 	if _, _, _, err := probeFileAuthority(child, childInfo, probeNoForeignWrites); err == nil {
 		t.Fatal("replaced directory matched the observed pin")
 	}
+}
+
+// checkProbeStorageCapacity fails unless free fits within the volume holding
+// path (Windows reports bytes, not filesystem blocks).
+func checkProbeStorageCapacity(t *testing.T, label, path string, free uint64) {
+	t.Helper()
+	name, err := windows.UTF16PtrFromString(path)
+	var total uint64
+	if err == nil {
+		err = windows.GetDiskFreeSpaceEx(name, nil, &total, nil)
+	}
+	if err != nil || free > total {
+		t.Fatalf("%s storage facts are not available bytes within capacity: %d %v", label, free, err)
+	}
+}
+
+// reapProbeTestProcess ends a still-owned test child and waits for it.
+func reapProbeTestProcess(pid int) {
+	if process, err := os.FindProcess(pid); err == nil {
+		_ = process.Kill()
+		_, _ = process.Wait()
+	}
+}
+
+// signalProbeTestSelf ends this process for a controlled crash. Windows has no
+// SIGTERM to deliver to oneself, so an interruption is reported unsupported.
+func signalProbeTestSelf(kill bool) error {
+	if !kill {
+		return errors.New("self interruption is not supported on Windows")
+	}
+	self, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		return err
+	}
+	return self.Kill()
+}
+
+// probeTestFileIdentity names a file by volume serial and file index, read
+// through a handle that does not follow a final reparse point.
+func probeTestFileIdentity(path string, _ os.FileInfo) (string, bool) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", false
+	}
+	handle, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return "", false
+	}
+	defer windows.CloseHandle(handle)
+	var facts windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(handle, &facts) != nil {
+		return "", false
+	}
+	return fmt.Sprintf("%d:%d", facts.VolumeSerialNumber, uint64(facts.FileIndexHigh)<<32|uint64(facts.FileIndexLow)), true
+}
+
+// openProbeTestLog opens a fixture log, refusing a link in its final name.
+func openProbeTestLog(path string) (*os.File, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return os.Open(path)
 }
