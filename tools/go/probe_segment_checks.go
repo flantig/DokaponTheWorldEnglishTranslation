@@ -291,7 +291,7 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 	case "refused-capture":
 		checkRefusedCapture(platform, run, report, &verdict)
 	case "smoke":
-		checkProbeSmoke(platform, profile, report, &verdict)
+		checkProbeSmoke(platform, run, report, &verdict)
 	case "cohort":
 		checkProbeCohort(run, report, &verdict)
 	case "soak":
@@ -659,11 +659,14 @@ func checkLifecycleC(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *
 // checkProbeSmoke is the .06 packet 5.1 rule (the request order is pinned):
 // every frame report is linked to the session and its epoch, warm and cold
 // run in different epochs, and the card is unchanged. The Windows smoke (W-1)
-// also needs a graceful STOP: no step after a forced end. It runs only after
-// the Windows rig (W-0), whose native test run carries the refusals (foreign
-// target, second controller, known consumer, pad removal). The PINE tuple
-// match is not recorded per session: the connection refuses without it.
-func checkProbeSmoke(platform string, profile ProbeLifecycleProfile, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+// also needs a graceful STOP: no step and no cleanup after a forced end. It
+// runs only after the Windows rig (W-0), whose native test run carries the
+// refusals (foreign target, second controller, known consumer, pad removal),
+// and it carries that rig's preflight, which must have checked the very
+// profile the smoke ran. The PINE tuple match is not recorded per session:
+// the connection refuses without it.
+func checkProbeSmoke(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	profile := *run.Profile
 	epochs := map[string]int{}
 	for _, step := range report.Steps {
 		switch step.Request.Operation {
@@ -688,6 +691,16 @@ func checkProbeSmoke(platform string, profile ProbeLifecycleProfile, report Prob
 		if len(step.ForcedEndUnknown) != 0 {
 			verdict.add("FAIL", "step "+step.Request.Nonce+" ended the emulator by force, so STOP was not graceful")
 		}
+	}
+	if len(report.ForcedEndUnknown) != 0 {
+		verdict.add("FAIL", "the run ended the emulator by force, cleanup included, so STOP was not graceful")
+	}
+	profileRaw, _ := json.Marshal(profile)
+	switch {
+	case run.Preflight == nil:
+		verdict.add("UNKNOWN", "the Windows smoke carries no rig preflight")
+	case run.Preflight.ProfileSHA256 != fmt.Sprintf("%x", sha256.Sum256(profileRaw)):
+		verdict.add("FAIL", "the rig preflight checked another profile than the one the smoke ran")
 	}
 }
 

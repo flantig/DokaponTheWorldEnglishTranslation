@@ -339,6 +339,15 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a Windows smoke after a forced end is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "step 7-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[6].ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
 		}},
+		{name: "a Windows smoke whose cleanup ended by force is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "the run ended the emulator by force, cleanup included", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.ForcedEndUnknown = []string{probePlaytimeFile}
+		}},
+		{name: "a Windows smoke without its rig preflight is UNKNOWN", kind: "smoke", platform: "windows", status: "UNKNOWN", reason: "carries no rig preflight", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Preflight = nil
+		}},
+		{name: "a Windows smoke on another profile than its preflight is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "the rig preflight checked another profile", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Profile.Session += "-other"
+		}},
 		{name: "a smoke frame off the session is FAIL", kind: "smoke", status: "FAIL", reason: "not linked to the session", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[1].Capture = nil
 		}},
@@ -348,6 +357,21 @@ func TestProbeCampaignChecks(t *testing.T) {
 			spec, run := segment(t, row.kind)
 			if row.platform == "" {
 				row.platform = "linux"
+			}
+			// A Windows smoke carries its rig's preflight of this profile. The
+			// verdict judges the profile reloaded from its pinned bytes, which
+			// must hash the same once marshalled again.
+			if row.platform == "windows" && row.kind == "smoke" {
+				raw, _ := json.Marshal(*run.Profile)
+				run.Preflight = &ProbePreflightReport{ProfileSHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}
+				var reloaded ProbeLifecycleProfile
+				if err := json.Unmarshal(raw, &reloaded); err != nil {
+					t.Fatal(err)
+				}
+				if again, _ := json.Marshal(reloaded); !bytes.Equal(again, raw) {
+					t.Fatal("a reloaded profile marshals to other bytes")
+				}
+				run.Profile = &reloaded
 			}
 			if row.change != nil {
 				row.change(&spec, &run)

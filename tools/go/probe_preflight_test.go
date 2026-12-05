@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"runtime"
 	"slices"
@@ -32,7 +33,7 @@ func TestProbePreflight(t *testing.T) {
 	root := privateProbeTestRoot(t)
 	raw, _ := json.Marshal(ProbeLifecycleProfile{Root: root})
 	report, err := preflightProbeRig(raw)
-	if err != nil || report.Root != root || len(report.Checks) < 3 {
+	if err != nil || report.Root != root || report.ProfileSHA256 != fmt.Sprintf("%x", sha256.Sum256(raw)) || len(report.Checks) < 3 {
 		t.Fatal("preflight report", report, err)
 	}
 	statuses := map[string]string{}

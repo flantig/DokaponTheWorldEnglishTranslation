@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -11,7 +12,7 @@ import (
 // ProbePreflightReport is the read-only rig check before a campaign run. It
 // changes no setting: every check reports PASS, FAIL or UNOBSERVED (could not
 // be read), with what it saw. OwnerConfirm lists what the owner confirms by
-// hand in the W-0 record (status OWNER_CONFIRM: for example background pad
+// hand in owner-confirm.json (status OWNER_CONFIRM: for example background pad
 // input, or the Defender exclusion that needs administrator rights to read);
 // those items never lower Status.
 type ProbePreflightReport struct {
@@ -21,6 +22,9 @@ type ProbePreflightReport struct {
 	Status       string                `json:"status"`
 	Checks       []ProbePreflightCheck `json:"checks"`
 	OwnerConfirm []ProbePreflightCheck `json:"owner_confirm"`
+	// ProfileSHA256 is the sha256 of the profile bytes the preflight
+	// checked; the Windows smoke (W-1) must run that very profile.
+	ProfileSHA256 string `json:"profile_sha256"`
 }
 
 type ProbePreflightCheck struct {
@@ -56,7 +60,7 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 	if !filepath.IsAbs(profile.Root) || filepath.Clean(profile.Root) != profile.Root {
 		return report, fmt.Errorf("preflight requires the profile's absolute run root")
 	}
-	report.Root = profile.Root
+	report.Root, report.ProfileSHA256 = profile.Root, fmt.Sprintf("%x", sha256.Sum256(raw))
 	add := func(name string, err error, detail string) {
 		check := ProbePreflightCheck{Name: name, Status: "PASS", Detail: detail}
 		if err != nil {
