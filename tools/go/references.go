@@ -990,10 +990,7 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 			}
 		}
 		// shortcut: preserve the historical candidate heuristic; replace with proven dataflow before using matches as patch authority.
-		var highs [32]struct {
-			high, vma uint64
-			remaining int
-		}
+		var highs probeLUIChains
 		for at := start; at+4 <= end; at += 4 {
 			var word, op, rs, rt uint32
 			if flowSpec != nil {
@@ -1003,35 +1000,9 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 				word = binary.LittleEndian.Uint32(data[at:])
 				op, rs, rt = word>>26, word>>21&31, word>>16&31
 			}
-			imm := word & 0xffff
-			fresh := uint32(32)
-			switch op {
-			case 0x0f:
-				highs[rt].high, highs[rt].vma, highs[rt].remaining = uint64(imm), at+delta, 64
-				fresh = rt
-			case 0x09, 0x0d:
-				base := highs[rs]
-				highs[rs].remaining = 0
-				if base.remaining > 0 {
-					target := uint32(base.high<<16) + uint32(int32(int16(imm)))
-					if op == 0x0d {
-						target = uint32(base.high<<16) | imm
-					}
-					if wanted[target] {
-						upper := binary.LittleEndian.Uint32(data[base.vma-delta:])
-						chains[target] = append(chains[target], ReferenceCandidate{ReferenceSite: ReferenceSite{LUIVMA: fmt.Sprintf("0x%x", base.vma), ADDIUVMA: fmt.Sprintf("0x%x", at+delta), Register: mipsRegisters[rt]}, Word: fmt.Sprintf("0x%08x", upper), LowerWord: fmt.Sprintf("0x%08x", word), Target: fmt.Sprintf("0x%x", target)})
-					}
-					highs[rt].high, highs[rt].vma, highs[rt].remaining = base.high, base.vma, 64
-					fresh = rt
-				}
-			}
-			for r := range highs {
-				if uint32(r) != fresh && highs[r].remaining > 0 {
-					highs[r].remaining--
-					if op != 0x0f && op != 0x01 && op != 0x02 && op != 0x03 && rt == uint32(r) {
-						highs[r].remaining = 0
-					}
-				}
+			if target, luiVMA, built := highs.step(at+delta, word, op, rs, rt); built && wanted[target] {
+				upper := binary.LittleEndian.Uint32(data[luiVMA-delta:])
+				chains[target] = append(chains[target], ReferenceCandidate{ReferenceSite: ReferenceSite{LUIVMA: fmt.Sprintf("0x%x", luiVMA), ADDIUVMA: fmt.Sprintf("0x%x", at+delta), Register: mipsRegisters[rt]}, Word: fmt.Sprintf("0x%08x", upper), LowerWord: fmt.Sprintf("0x%08x", word), Target: fmt.Sprintf("0x%x", target)})
 			}
 		}
 		for i := range rows {
@@ -1523,4 +1494,48 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 		report.Summaries[name] = summary
 	}
 	return report, nil
+}
+
+// probeLUIChains follows lui-built upper halves into a later addiu or ori
+// that reads the same register: the historical candidate heuristic shared
+// by the reference report and the zone battery. A pending half lives 64
+// words and dies when another word writes its register. J-type and REGIMM
+// words have no destination in bits 20..16, so they never kill one, and a
+// half set by the current word is not aged in the same step.
+type probeLUIChains [32]struct {
+	high      uint32
+	vma       uint64
+	remaining int
+}
+
+// step feeds the word at vma and returns the address an addiu or ori
+// completed, with the VMA of its lui.
+func (chains *probeLUIChains) step(vma uint64, word, op, rs, rt uint32) (target uint32, luiVMA uint64, built bool) {
+	imm := word & 0xffff
+	fresh := uint32(32)
+	switch op {
+	case 0x0f:
+		chains[rt].high, chains[rt].vma, chains[rt].remaining = imm, vma, 64
+		fresh = rt
+	case 0x09, 0x0d:
+		base := chains[rs]
+		chains[rs].remaining = 0
+		if base.remaining > 0 {
+			target, luiVMA, built = base.high<<16+uint32(int32(int16(imm))), base.vma, true
+			if op == 0x0d {
+				target = base.high<<16 | imm
+			}
+			chains[rt].high, chains[rt].vma, chains[rt].remaining = base.high, base.vma, 64
+			fresh = rt
+		}
+	}
+	for r := range chains {
+		if uint32(r) != fresh && chains[r].remaining > 0 {
+			chains[r].remaining--
+			if op != 0x0f && op != 0x01 && op != 0x02 && op != 0x03 && rt == uint32(r) {
+				chains[r].remaining = 0
+			}
+		}
+	}
+	return target, luiVMA, built
 }

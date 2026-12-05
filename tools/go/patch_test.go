@@ -4419,7 +4419,12 @@ func TestCLIDryRunAndApply(t *testing.T) {
 				{"srl-reserved-rs", 0x00284d02, nil, nil, true},
 				{"sub-not-admitted", 0x00c84022, nil, nil, true},
 				{"dsubu-not-admitted", 0x00c8402f, nil, nil, true},
-				{"sra-not-admitted", 0x00084d03, nil, nil, true},
+				{"sra-sa20", 0x00084d03, []uint32{8}, []uint32{9}, false},
+				{"andi", 0x310900ff, []uint32{8}, []uint32{9}, false},
+				{"xori", 0x39090001, []uint32{8}, []uint32{9}, false},
+				{"mtc1", 0x44884000, []uint32{8}, []uint32{}, false},
+				{"mfc1", 0x44094000, []uint32{}, []uint32{9}, false},
+				{"mtc1-reserved-low-bits", 0x44884001, nil, nil, true},
 				{"srlv-not-admitted", 0x01084806, nil, nil, true},
 			} {
 				body := slices.Clone(carrier)

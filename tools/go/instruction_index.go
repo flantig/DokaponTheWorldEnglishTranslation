@@ -173,10 +173,11 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 						}
 						effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: role, Bank: form.ValueBank, Index: &rt})
 					}
-				case op == 0x0d || op == 0x0f && rs == 0:
-					if op == 0x0d {
+				case op >= 0x0c && op <= 0x0e || op == 0x0f && rs == 0:
+					// ANDI, ORI and XORI read rs; only ORI with a zero immediate copies it.
+					if op != 0x0f {
 						effects.GPRReads = append(effects.GPRReads, rs)
-						if word&0xffff == 0 {
+						if op == 0x0d && word&0xffff == 0 {
 							row.transfer = &instructionTransfer{kind: "copy", source: rs, destination: rt}
 						}
 					}
@@ -186,8 +187,8 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 					// SRL/SUBU produce a word32 result sign-extended into low64 bits; non-word
 					// inputs make it undefined. Roles alone prove neither values nor128-bit ABI.
 					switch {
-					case (fn == 0 || fn == 2) && rs == 0:
-						// SRL has word-value restrictions and never proves an origin copy, even at sa0.
+					case (fn == 0 || fn == 2 || fn == 3) && rs == 0:
+						// SRL and SRA have word-value restrictions and never proves an origin copy, even at sa0.
 						if fn == 0 && sa == 0 {
 							row.transfer = &instructionTransfer{kind: "copy", source: rt, destination: rd}
 						}
@@ -297,16 +298,20 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 				case (op == 0x10 || op == 0x11 || op == 0x12) && rs == 8 && rt < 4:
 					row.Control = &InstructionControl{Kind: "conditional_branch", Likely: rt&2 != 0}
 					effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: "condition", Bank: fmt.Sprintf("COP%d", op-0x10)})
-				case op == 0x12 && (rs == 1 || rs == 5) && word&0x7ff == 0:
-					role := "read"
-					if rs == 1 {
+				case (op == 0x12 && (rs == 1 || rs == 5) || op == 0x11 && (rs == 0 || rs == 4)) && word&0x7ff == 0:
+					// QMFC2/QMTC2 and MFC1/MTC1: bit 2 of rs selects the move into the coprocessor.
+					role, bank := "read", "COP2_vector"
+					if op == 0x11 {
+						bank = "FPR"
+					}
+					if rs&4 == 0 {
 						effects.GPRMayWrite = append(effects.GPRMayWrite, rt)
 						effects.GPRMustWrite = append(effects.GPRMustWrite, rt)
 					} else {
 						role = "write"
 						effects.GPRReads = append(effects.GPRReads, rt)
 					}
-					effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: role, Bank: "COP2_vector", Index: &rd})
+					effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: role, Bank: bank, Index: &rd})
 				default:
 					known = false
 				}
