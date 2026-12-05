@@ -110,7 +110,7 @@ func TestProbeCriterionFrame(t *testing.T) {
 		{"time goes back", "windows", []soakFrame{{"0.00", content}, {"20.00", content}, {"10.00", content}}, "", "the frames.csv time column goes back at part-001/f0003.jpg"},
 		{"linux frames", "linux", []soakFrame{{"0.00", content}, {"10.00", black}}, "", ""},
 		{"linux png frame", "linux", []soakFrame{{"0.00", content}, {"10.00", pngFrame.Bytes()}}, "", "a frame is not a 640x480 JPEG: part-001/f0002.jpg"},
-		{"linux missing frame", "linux", []soakFrame{{"0.00", content}, {"10.00", nil}}, "", "a listed frame is missing: part-001/f0002.jpg"},
+		{"linux missing frame", "linux", []soakFrame{{"0.00", content}, {"10.00", nil}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg"},
 	} {
 		root := t.TempDir()
 		if err := os.Mkdir(filepath.Join(root, "part-001"), 0700); err != nil {

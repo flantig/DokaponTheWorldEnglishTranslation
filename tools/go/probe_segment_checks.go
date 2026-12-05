@@ -764,6 +764,8 @@ const (
 	probeSoakFrameFloor     = 43000
 	probeSoakMeanGapSeconds = 2.5
 	probeSoakLateDrift      = 0.10
+	// probeSoakFrameBytes bounds one retained frame file.
+	probeSoakFrameBytes = 16 << 20
 )
 
 // checkProbeSoakPace is gate 4 rule 5 over the frame times after the COM
@@ -852,15 +854,27 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 		}
 		parts[filepath.Dir(name)]++
 		path := filepath.Join(root, filepath.FromSlash(name))
+		// Like readInput, a frame must be a bounded regular file, and here
+		// not a link either: the name is taken from the run's own CSV.
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > probeSoakFrameBytes {
+			verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
+			return
+		}
 		if platform != "windows" {
 			// Only the header is read: a full soak holds gigabytes of frames.
 			file, err := os.Open(path)
 			if err != nil {
-				verdict.add("FAIL", "a listed frame is missing: "+name)
+				verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
 				return
 			}
+			opened, statErr := file.Stat()
 			config, format, err := image.DecodeConfig(file)
 			file.Close()
+			if statErr != nil || !os.SameFile(info, opened) {
+				verdict.add("FAIL", "a listed frame changed while it was read: "+name)
+				return
+			}
 			if err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
 				verdict.add("FAIL", "a frame is not a 640x480 JPEG: "+name)
 				return
@@ -881,9 +895,9 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 			lastContent = seconds
 		}
 		previous = seconds
-		frame, err := readInput(path, 16<<20)
+		frame, err := readInput(path, probeSoakFrameBytes)
 		if err != nil {
-			verdict.add("FAIL", "a listed frame is missing: "+name)
+			verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
 			return
 		}
 		_, _, err = checkProbeCriterionFrame(frame)
