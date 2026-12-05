@@ -8,7 +8,7 @@ type ProbeSequenceSpec struct {
 	SourceFormat string                  `json:"source_format"`
 	Root         string                  `json:"root"`
 	Seed         uint64                  `json:"seed"`
-	Profiles     []ProbeLifecycleProfile `json:"profiles"`
+	Profiles     []ProbeLifecycleProfile `json:"profiles,omitempty"` // version 1 only
 	// Version 2 (go-probe-sequence-v2) runs campaign segments instead of
 	// the three story profiles, on one platform, against a pinned criteria map.
 	Platform       string             `json:"platform,omitempty"`
@@ -16,6 +16,11 @@ type ProbeSequenceSpec struct {
 	Segments       []ProbeSegmentSpec `json:"segments,omitempty"`
 	// R1: only diagnostic-03 segments may pin the hook image; every other
 	// lifecycle segment pins the release image, rechecked before it runs.
+	// Purpose is "final" for credit or "rehearsal"; the verdict gives a
+	// rehearsal root no credit.
+	Purpose string `json:"purpose,omitempty"`
+	// ProgramSHA256 pins the emulator every lifecycle segment runs.
+	ProgramSHA256      string `json:"program_sha256,omitempty"`
 	ReleaseImageSHA256 string `json:"release_image_sha256,omitempty"`
 	HookImageSHA256    string `json:"hook_image_sha256,omitempty"`
 	// Guarded files (for example the global emulator settings) must keep
@@ -82,6 +87,12 @@ type ProbeSegmentRun struct {
 	// segment (residue, changed source, refused image, display teardown).
 	Halt      string `json:"halt,omitempty"`
 	FreeBytes uint64 `json:"free_bytes,omitempty"`
+	// HaltBeforeRun marks a halt found before the segment ran (disk floor,
+	// display start, refused image): the segment is UNKNOWN, not FAIL.
+	HaltBeforeRun bool `json:"halt_before_run,omitempty"`
+	// recordedRoot and localRoot rebase recorded paths when the verdict
+	// reads a campaign root copied from where it ran.
+	recordedRoot, localRoot string
 }
 
 // ProbeSegmentVerdict is one segment's outcome. FAIL beats UNKNOWN beats PASS.
@@ -104,18 +115,38 @@ type ProbeCampaignIndexEntry struct {
 	Receipts  []RegistryInput     `json:"receipts,omitempty"`
 	Fault     *RegistryInput      `json:"fault,omitempty"`
 	Qualifier *RegistryInput      `json:"qualifier,omitempty"`
-	Run       ProbeSegmentRun     `json:"run"`
+	// Evidence pins the startup receipts and evidence bundles the checks read.
+	Evidence []RegistryInput `json:"evidence,omitempty"`
+	// Carry pins the card a passing story hands to the story after it.
+	Carry *RegistryInput `json:"carry,omitempty"`
+	// Controller names the binary that ran the segment; the verdict requires
+	// one controller across every entry of both roots.
+	Controller ProbeCampaignController `json:"controller"`
+	Run        ProbeSegmentRun         `json:"run"`
+}
+
+// ProbeCampaignController is the running controller: its executable hash and
+// the source revision it was built from ("" when the build carries none).
+type ProbeCampaignController struct {
+	SHA256   string `json:"sha256"`
+	Revision string `json:"revision"`
+	Modified bool   `json:"modified,omitempty"`
 }
 
 // ProbeCriteriaVerdict is the -probe-criteria-verdict report over one
 // campaign root per platform.
 type ProbeCriteriaVerdict struct {
-	Version        int                     `json:"version"`
-	CriteriaSHA256 string                  `json:"criteria_sha256"`
-	Roots          []string                `json:"roots"`
-	Segments       []ProbeSegmentOutcome   `json:"segments"`
-	Criteria       []ProbeCriterionOutcome `json:"criteria"`
-	Limits         string                  `json:"limits"`
+	Version        int      `json:"version"`
+	CriteriaSHA256 string   `json:"criteria_sha256"`
+	Roots          []string `json:"roots"`
+	// Status is the worst criterion status: PASS only when every criterion
+	// passes.
+	Status string `json:"status"`
+	// Inputs pins each root's spec and index by hash.
+	Inputs   []ProbeVerdictInput     `json:"inputs"`
+	Segments []ProbeSegmentOutcome   `json:"segments"`
+	Criteria []ProbeCriterionOutcome `json:"criteria"`
+	Limits   string                  `json:"limits"`
 }
 
 // ProbeSegmentOutcome is one spec segment as the verdict re-checked it.
@@ -128,6 +159,19 @@ type ProbeSegmentOutcome struct {
 	Reasons       []string        `json:"reasons,omitempty"`
 	FailingEvents []int           `json:"failing_events,omitempty"`
 	Recoveries    []string        `json:"recoveries,omitempty"`
+	// NonCredit marks a rehearsal root's segment, which serves no criterion.
+	NonCredit bool `json:"non_credit,omitempty"`
+}
+
+// ProbeVerdictInput is one campaign root the verdict read: its platform and
+// purpose and the sha256 of its sequence.pending.json and
+// campaign-index.jsonl as read.
+type ProbeVerdictInput struct {
+	Root        string `json:"root"`
+	Platform    string `json:"platform"`
+	Purpose     string `json:"purpose"`
+	SpecSHA256  string `json:"spec_sha256"`
+	IndexSHA256 string `json:"index_sha256"`
 }
 
 // ProbeCriterionOutcome is one roadmap criterion and the segments it takes

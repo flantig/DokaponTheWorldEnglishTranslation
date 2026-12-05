@@ -45,7 +45,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 				return launchProgram, nil, nil, fmt.Errorf("private X11 resource identity is invalid")
 			}
 		}
-		if x.Authority.Size > 65536 || !slices.Equal(x.Server.Cmdline, []string{x.ServerProgram.Path, x.Display, "-screen", "1024x768", "-auth", x.Authority.Path, "-nolisten", "tcp", "-no-host-grab", "-noreset"}) {
+		if x.Authority.Size > 65536 || !slices.Equal(x.Server.Cmdline, probeXephyrArgv(x.ServerProgram.Path, x.Display, x.Authority.Path)) {
 			return launchProgram, nil, nil, fmt.Errorf("private Xephyr command differs from its fixed authenticated contract")
 		}
 		if profile.Resume != nil && (profile.Seed == nil || len(profile.Requests) == 0 || profile.Requests[0].Operation != "resume") {
@@ -1358,7 +1358,8 @@ requests:
 				}
 			}
 			repeatEffect := false
-			pendingRow = ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "pending", Segment: profile.Segment, Criteria: journal.Criteria}
+			pendingAt := time.Now().UTC()
+			pendingRow = ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "pending", Segment: profile.Segment, Criteria: journal.Criteria, At: &pendingAt}
 			if checkingAcknowledged && effect == "select-file" {
 				started := time.Now()
 				pendingRow.Details, _ = json.Marshal(map[string]any{"ui_acquisition": map[string]any{
@@ -5771,4 +5772,10 @@ func probeForcedEndUnknown(card, lastSafe, source string) []string {
 		unknown = append(unknown, "card")
 	}
 	return unknown
+}
+
+// probeXephyrArgv is the one private Xephyr command: the campaign scheduler
+// starts it and the launch planner admits only a server running exactly it.
+func probeXephyrArgv(program, display, authority string) []string {
+	return []string{program, display, "-screen", "1024x768", "-auth", authority, "-nolisten", "tcp", "-no-host-grab", "-noreset"}
 }

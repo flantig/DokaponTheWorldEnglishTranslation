@@ -6,11 +6,13 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // probeCriteriaData maps campaign segment kinds and journal event kinds to the
@@ -26,11 +28,24 @@ var probeCriteriaData []byte
 type ProbeCriteriaMap struct {
 	Version  int `json:"version"`
 	Criteria []struct {
-		ID       string `json:"id"`
-		Platform string `json:"platform"`
+		ID       string                      `json:"id"`
+		Platform string                      `json:"platform"`
+		Required []ProbeCriterionRequirement `json:"required"`
 	} `json:"criteria"`
 	Kinds  map[string][]string `json:"kinds"`
 	Events map[string][]string `json:"events"`
+}
+
+// ProbeCriterionRequirement is evidence a criterion needs from passing final
+// segments of one kind: a count, or one per story recipe or cohort storage
+// row, and for the soak the run cap it must have reached (either bound).
+type ProbeCriterionRequirement struct {
+	Kind       string   `json:"kind"`
+	Count      int      `json:"count,omitempty"`
+	Recipes    []string `json:"recipes,omitempty"`
+	Cohorts    []string `json:"cohorts,omitempty"`
+	MinSeconds int64    `json:"min_seconds,omitempty"`
+	MinFrames  uint64   `json:"min_frames,omitempty"`
 }
 
 // ProbeSegmentTag names the campaign segment a lifecycle run belongs to. The
@@ -65,6 +80,16 @@ func loadProbeCriteria() (ProbeCriteriaMap, error) {
 			return criteria, fmt.Errorf("criteria map criterion %q is repeated or has no platform", criterion.ID)
 		}
 		platformOf[criterion.ID] = criterion.Platform
+	}
+	for _, criterion := range criteria.Criteria {
+		if len(criterion.Required) == 0 {
+			return criteria, fmt.Errorf("criteria map criterion %s requires no evidence", criterion.ID)
+		}
+		for _, required := range criterion.Required {
+			if !slices.Contains(criteria.Kinds[criterion.Platform+"/"+required.Kind], criterion.ID) || required.Count < 1 && len(required.Recipes) == 0 && len(required.Cohorts) == 0 {
+				return criteria, fmt.Errorf("criteria map criterion %s requires %s evidence that kind does not give", criterion.ID, required.Kind)
+			}
+		}
 	}
 	for _, table := range []map[string][]string{criteria.Kinds, criteria.Events} {
 		for key, ids := range table {
@@ -139,16 +164,23 @@ func (journal *ProbeEventJournal) stamp(segment ProbeSegmentTag) error {
 }
 
 // verdictProbeCriteria is -probe-criteria-verdict over one campaign root per
-// platform. It refuses (fails closed) when a spec pins another criteria map,
-// an index output no longer matches its hash, an index line names a segment
-// the spec lacks, or a journal holds an event kind missing from the map.
-// Otherwise every segment is re-checked from its pinned outputs with the
-// same checkProbeSegment the scheduler used, every journal line and step
-// must carry its segment's tags, and each criterion is FAIL if a segment it
-// takes evidence from failed, UNKNOWN if one did not run or ended UNKNOWN (or
-// none exists on the given roots), and PASS otherwise.
+// platform, judged where the roots now are: every recorded path is read
+// relative to its root, and nothing depends on the live host. It fails
+// closed (error) when a spec does not load, pins another criteria map, an
+// index output no longer matches its hash, the index names a segment the
+// spec lacks, the entries were written by different controllers, or a
+// journal holds an event kind missing from the map. Otherwise each segment
+// is re-checked from its pinned outputs with the same checkProbeSegment the
+// scheduler used; its status is the worse of that and the recorded one.
+// The run-time profile must be the spec's with only the scheduler's fields
+// filled in, a story's card must be the carry of the story before it, a
+// skipped segment must name a dependency that did not pass, and every step,
+// receipt and journal line must carry the segment's tags. A criterion FAILs
+// when a final segment serving it failed, and PASSes only when the passing
+// final segments meet its required evidence; otherwise it is UNKNOWN. A
+// rehearsal root gives no credit.
 func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
-	verdict := ProbeCriteriaVerdict{Version: 1, CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), Roots: roots, Segments: []ProbeSegmentOutcome{}, Criteria: []ProbeCriterionOutcome{}, Limits: "Recorded campaign evidence only: the verdict re-checks pinned outputs and tags; it does not rerun any segment or observe live processes beyond the story check's exit confirmation."}
+	verdict := ProbeCriteriaVerdict{Version: 1, CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), Roots: roots, Inputs: []ProbeVerdictInput{}, Segments: []ProbeSegmentOutcome{}, Criteria: []ProbeCriterionOutcome{}, Limits: "Recorded campaign evidence only: the verdict re-checks pinned outputs and tags where the roots now are; it does not rerun any segment or observe live processes."}
 	criteria, err := loadProbeCriteria()
 	if err != nil {
 		return verdict, err
@@ -156,15 +188,10 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 	if len(roots) < 1 || len(roots) > 2 {
 		return verdict, fmt.Errorf("criteria verdict takes one or two campaign roots")
 	}
-	pinned := func(input *RegistryInput) ([]byte, error) {
-		raw, err := readInput(input.Path, 64<<20)
-		if err != nil || int64(len(raw)) != input.Size || fmt.Sprintf("%x", sha256.Sum256(raw)) != input.SHA256 {
-			return nil, fmt.Errorf("campaign index output differs from its hash: %s", input.Path)
-		}
-		return raw, nil
-	}
-	segmentsOf := map[string][]ProbeSegmentOutcome{}
+	servedBy := map[string][]ProbeSegmentOutcome{}  // final segments per criterion
+	credited := map[string][]probeCreditedSegment{} // passing final segments per platform
 	platforms := map[string]bool{}
+	var controller *ProbeCampaignController
 	for _, root := range roots {
 		raw, err := readInput(filepath.Join(root, "sequence.pending.json"), 4<<20)
 		if err != nil {
@@ -179,14 +206,15 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		if err := checkProbeCampaignSpec(spec); err != nil {
 			return verdict, err
 		}
-		if spec.Root != root || platforms[spec.Platform] {
-			return verdict, fmt.Errorf("criteria verdict takes one campaign root per platform, named by its own spec")
+		if platforms[spec.Platform] {
+			return verdict, fmt.Errorf("criteria verdict takes one campaign root per platform")
 		}
 		platforms[spec.Platform] = true
 		indexRaw, err := readInput(filepath.Join(root, "campaign-index.jsonl"), 16<<20)
 		if err != nil && !os.IsNotExist(err) {
 			return verdict, err
 		}
+		verdict.Inputs = append(verdict.Inputs, ProbeVerdictInput{Root: root, Platform: spec.Platform, Purpose: spec.Purpose, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), IndexSHA256: fmt.Sprintf("%x", sha256.Sum256(indexRaw))})
 		entries := map[string]ProbeCampaignIndexEntry{}
 		for line := range bytes.SplitSeq(bytes.TrimSuffix(indexRaw, []byte{'\n'}), []byte{'\n'}) {
 			if len(line) == 0 {
@@ -201,86 +229,59 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			if _, repeated := entries[entry.Segment.ID]; repeated || entry.Version != 1 || entry.Segment.Platform != spec.Platform {
 				return verdict, fmt.Errorf("campaign index repeats segment %s or names another platform", entry.Segment.ID)
 			}
+			if controller == nil {
+				controller = &entry.Controller
+			} else if entry.Controller != *controller {
+				return verdict, fmt.Errorf("campaign index segment %s was run by another controller", entry.Segment.ID)
+			}
 			entries[entry.Segment.ID] = entry
 		}
 		known := map[string]bool{}
+		judged := map[string]ProbeSegmentOutcome{}
+		loaded := map[string]ProbeSegmentRun{}
 		for _, segment := range spec.Segments {
 			known[segment.ID] = true
 			tag := ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}
-			outcome := ProbeSegmentOutcome{Root: root, Segment: tag, Status: "UNKNOWN", Reasons: []string{"segment did not run"}}
-			entry, ran := entries[segment.ID]
-			if ran {
+			outcome := ProbeSegmentOutcome{Root: root, Segment: tag, Status: "UNKNOWN", Reasons: []string{"segment did not run"}, NonCredit: spec.Purpose != "final"}
+			if entry, ran := entries[segment.ID]; ran {
 				if entry.Segment != tag {
 					return verdict, fmt.Errorf("campaign index segment %s differs from the spec", segment.ID)
 				}
-				run := entry.Run
-				for _, output := range []struct {
-					input  *RegistryInput
-					target any
-				}{{entry.Profile, &run.Profile}, {entry.Report, &run.Report}, {entry.Fault, &run.Fault}, {entry.Qualifier, &run.Qualifier}} {
-					if output.input == nil {
-						continue
-					}
-					raw, err := pinned(output.input)
-					if err != nil {
-						return verdict, err
-					}
-					if err := json.Unmarshal(raw, output.target); err != nil {
-						return verdict, fmt.Errorf("campaign index output %s: %w", output.input.Path, err)
-					}
+				outcome.Reasons = nil
+				checked := ProbeSegmentVerdict{Status: "PASS"}
+				run, err := loadProbeSegmentRun(criteria, spec, root, entry, &outcome, &checked)
+				if err != nil {
+					return verdict, err
 				}
-				for index := range entry.Receipts {
-					if _, err := pinned(&entry.Receipts[index]); err != nil {
-						return verdict, err
-					}
+				loaded[segment.ID] = run
+				recomputed := checkProbeSegment(spec.Platform, segment, run)
+				checked.add(recomputed.Status, "")
+				checked.Reasons = append(checked.Reasons, recomputed.Reasons...)
+				for _, reason := range bindProbeSegmentRun(spec, segment, tag, run, entries, loaded, judged) {
+					checked.add("FAIL", reason)
 				}
-				checked := checkProbeSegment(segment, run)
-				outcome.Status, outcome.Reasons = checked.Status, checked.Reasons
-				want, _, _ := criteria.union(tag, "")
-				if run.Report != nil {
-					for _, step := range run.Report.Steps {
-						if step.Segment == nil || *step.Segment != tag || !slices.Equal(step.Criteria, want) {
-							outcome.Status = "FAIL"
-							outcome.Reasons = append(outcome.Reasons, "step "+step.Request.Nonce+" is not tagged with its segment")
-						}
-						if step.Request.Operation == "recover" && step.Status == "COMPLETED" {
-							outcome.Recoveries = append(outcome.Recoveries, step.Request.Nonce)
-						}
-					}
+				// The worse of the recomputed and the recorded status, with
+				// every reason once, sorted so the output is deterministic.
+				switch entry.Verdict.Status {
+				case "PASS", "UNKNOWN", "FAIL":
+					checked.add(entry.Verdict.Status, "")
+				default:
+					checked.add("FAIL", "the index records no segment status")
 				}
-				if entry.Journal != nil {
-					journal, err := pinned(entry.Journal)
-					if err != nil {
-						return verdict, err
-					}
-					for line := range bytes.SplitSeq(bytes.TrimSuffix(journal, []byte{'\n'}), []byte{'\n'}) {
-						var event struct {
-							Event    string           `json:"event"`
-							EventID  int              `json:"event_id"`
-							Segment  *ProbeSegmentTag `json:"segment"`
-							Criteria []string         `json:"criteria"`
-						}
-						if err := json.Unmarshal(line, &event); err != nil {
-							return verdict, fmt.Errorf("segment %s journal line: %w", segment.ID, err)
-						}
-						ids, mapped, _ := criteria.union(tag, event.Event)
-						if !mapped {
-							return verdict, fmt.Errorf("segment %s journal event kind %q is missing from the criteria map", segment.ID, event.Event)
-						}
-						if event.Segment == nil || *event.Segment != tag || !slices.Equal(ids, event.Criteria) {
-							outcome.FailingEvents = append(outcome.FailingEvents, event.EventID)
-						}
-					}
-					if len(outcome.FailingEvents) != 0 {
-						outcome.Status = "FAIL"
-						outcome.Reasons = append(outcome.Reasons, "journal events are not tagged with the segment's criteria")
-					}
-				}
+				outcome.Status = checked.Status
+				outcome.Reasons = slices.Compact(slices.Sorted(slices.Values(slices.Concat(checked.Reasons, entry.Verdict.Reasons))))
 			}
+			judged[segment.ID] = outcome
 			verdict.Segments = append(verdict.Segments, outcome)
+			if outcome.NonCredit {
+				continue
+			}
 			ids, _, _ := criteria.union(tag, "")
 			for _, id := range ids {
-				segmentsOf[id] = append(segmentsOf[id], outcome)
+				servedBy[id] = append(servedBy[id], outcome)
+			}
+			if outcome.Status == "PASS" {
+				credited[spec.Platform] = append(credited[spec.Platform], probeCreditedSegment{segment.Kind, loaded[segment.ID]})
 			}
 		}
 		for id := range entries {
@@ -289,21 +290,245 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			}
 		}
 	}
+	verdict.Status = "PASS"
 	for _, criterion := range criteria.Criteria {
 		outcome := ProbeCriterionOutcome{ID: criterion.ID, Status: "PASS", Segments: []string{}}
-		for _, segment := range segmentsOf[criterion.ID] {
+		for _, segment := range servedBy[criterion.ID] {
 			outcome.Segments = append(outcome.Segments, segment.Segment.ID)
 			switch {
 			case segment.Status == "FAIL":
-				outcome.Status = "FAIL"
+				outcome.Status, outcome.Reason = "FAIL", "segment "+segment.Segment.ID+" failed"
 			case segment.Status != "PASS" && outcome.Status == "PASS":
-				outcome.Status = "UNKNOWN"
+				outcome.Status, outcome.Reason = "UNKNOWN", "segment "+segment.Segment.ID+" did not pass"
 			}
 		}
-		if len(outcome.Segments) == 0 {
-			outcome.Status, outcome.Reason = "UNKNOWN", "no campaign segment on these roots gives evidence for it"
+		if outcome.Status == "PASS" {
+			if missing := missingProbeEvidence(criterion.Required, credited[criterion.Platform]); missing != "" {
+				outcome.Status, outcome.Reason = "UNKNOWN", missing
+			}
+		}
+		switch {
+		case outcome.Status == "FAIL":
+			verdict.Status = "FAIL"
+		case outcome.Status == "UNKNOWN" && verdict.Status == "PASS":
+			verdict.Status = "UNKNOWN"
 		}
 		verdict.Criteria = append(verdict.Criteria, outcome)
 	}
 	return verdict, nil
+}
+
+// probeCreditedSegment is a passing final segment as the requirements read it.
+type probeCreditedSegment struct {
+	kind string
+	run  ProbeSegmentRun
+}
+
+// missingProbeEvidence names the first requirement the passing final
+// segments do not meet, or returns "" when all are met.
+func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCreditedSegment) string {
+	for _, requirement := range required {
+		count := 0
+		seen := map[string]bool{}
+		for _, segment := range passed {
+			if segment.kind != requirement.Kind || segment.run.Profile == nil || segment.run.Report == nil {
+				continue
+			}
+			profile, report := segment.run.Profile, segment.run.Report
+			if requirement.MinSeconds != 0 || requirement.MinFrames != 0 {
+				elapsed := report.Timing != nil && report.Timing.ElapsedNS >= requirement.MinSeconds*int64(time.Second)
+				framed := report.Frames != nil && report.Frames.SelectedCommits+report.Frames.CheckpointCommits >= requirement.MinFrames
+				if !elapsed && !framed {
+					continue
+				}
+			}
+			count++
+			if profile.Scenario != nil {
+				seen[profile.Scenario.Recipe] = true
+			}
+			if profile.Storage != nil {
+				seen[profile.Storage.ID] = true
+			}
+		}
+		if count < requirement.Count {
+			return fmt.Sprintf("needs %d passing %s segments, has %d", requirement.Count, requirement.Kind, count)
+		}
+		for _, name := range slices.Concat(requirement.Recipes, requirement.Cohorts) {
+			if !seen[name] {
+				return fmt.Sprintf("needs a passing %s segment for %s", requirement.Kind, name)
+			}
+		}
+	}
+	return ""
+}
+
+// loadProbeSegmentRun reloads one index entry where its root now is: every
+// pinned output must still match its hash; the profile, report, fault and
+// qualifier are decoded into the run; receipts and the journal must carry
+// the segment's tags (mis-tagged journal events are listed in the outcome), and what it finds goes into checked. A kind that writes
+// events without a pinned journal is UNKNOWN.
+func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root string, entry ProbeCampaignIndexEntry, outcome *ProbeSegmentOutcome, checked *ProbeSegmentVerdict) (ProbeSegmentRun, error) {
+	run := entry.Run
+	run.recordedRoot, run.localRoot = spec.Root, root
+	tag := entry.Segment
+	want, _, _ := criteria.union(tag, "")
+	pinned := func(input *RegistryInput) ([]byte, error) {
+		path := run.localPath(input.Path)
+		raw, err := readInput(path, 64<<20)
+		if err != nil || int64(len(raw)) != input.Size || fmt.Sprintf("%x", sha256.Sum256(raw)) != input.SHA256 {
+			return nil, fmt.Errorf("campaign index output differs from its hash: %s", path)
+		}
+		return raw, nil
+	}
+	for _, output := range []struct {
+		input  *RegistryInput
+		target any
+	}{{entry.Profile, &run.Profile}, {entry.Report, &run.Report}, {entry.Fault, &run.Fault}, {entry.Qualifier, &run.Qualifier}} {
+		if output.input == nil {
+			continue
+		}
+		raw, err := pinned(output.input)
+		if err != nil {
+			return run, err
+		}
+		if err := json.Unmarshal(raw, output.target); err != nil {
+			return run, fmt.Errorf("campaign index output %s: %w", output.input.Path, err)
+		}
+	}
+	for _, input := range slices.Concat(entry.Evidence, []RegistryInput{}) {
+		if _, err := pinned(&input); err != nil {
+			return run, err
+		}
+	}
+	if entry.Carry != nil {
+		if _, err := pinned(entry.Carry); err != nil {
+			return run, err
+		}
+	}
+	for _, receipt := range entry.Receipts {
+		raw, err := pinned(&receipt)
+		if err != nil {
+			return run, err
+		}
+		if !strings.HasSuffix(receipt.Path, ".pending.json") && !strings.HasSuffix(receipt.Path, ".complete.json") {
+			continue
+		}
+		var tagged struct {
+			Segment  *ProbeSegmentTag `json:"segment"`
+			Criteria []string         `json:"criteria"`
+		}
+		if json.Unmarshal(raw, &tagged) != nil || tagged.Segment == nil || *tagged.Segment != tag || !slices.Equal(tagged.Criteria, want) {
+			checked.add("FAIL", "receipt "+filepath.Base(run.localPath(receipt.Path))+" is not tagged with its segment")
+		}
+	}
+	if run.Report != nil {
+		for _, step := range run.Report.Steps {
+			if step.Segment == nil || *step.Segment != tag || !slices.Equal(step.Criteria, want) {
+				checked.add("FAIL", "step "+step.Request.Nonce+" is not tagged with its segment")
+			}
+			if step.Request.Operation == "recover" && step.Status == "COMPLETED" {
+				outcome.Recoveries = append(outcome.Recoveries, step.Request.Nonce)
+			}
+		}
+	}
+	if entry.Journal == nil {
+		if run.Report != nil && probeSegmentJournaled[tag.Kind] {
+			checked.add("UNKNOWN", "the segment left no event journal")
+		}
+		return run, nil
+	}
+	journal, err := pinned(entry.Journal)
+	if err != nil {
+		return run, err
+	}
+	for line := range bytes.SplitSeq(bytes.TrimSuffix(journal, []byte{'\n'}), []byte{'\n'}) {
+		var event struct {
+			Event    string           `json:"event"`
+			EventID  int              `json:"event_id"`
+			Segment  *ProbeSegmentTag `json:"segment"`
+			Criteria []string         `json:"criteria"`
+		}
+		if err := json.Unmarshal(line, &event); err != nil {
+			return run, fmt.Errorf("segment %s journal line: %w", tag.ID, err)
+		}
+		ids, mapped, _ := criteria.union(tag, event.Event)
+		if event.Event == "" || !mapped {
+			return run, fmt.Errorf("segment %s journal event kind %q is missing from the criteria map", tag.ID, event.Event)
+		}
+		if event.Segment == nil || *event.Segment != tag || !slices.Equal(ids, event.Criteria) {
+			outcome.FailingEvents = append(outcome.FailingEvents, event.EventID)
+		}
+	}
+	if len(outcome.FailingEvents) != 0 {
+		checked.add("FAIL", "journal events are not tagged with the segment's criteria")
+	}
+	return run, nil
+}
+
+// probeSegmentJournaled names the kinds whose runs always write events.jsonl.
+var probeSegmentJournaled = map[string]bool{"bundle-s0": true, "story": true, "soak": true, "smoke": true, "cohort": true, "refused-capture": true}
+
+// bindProbeSegmentRun returns why a reloaded run does not belong to its spec
+// segment: the run-time profile must equal the declared one except the
+// fields the scheduler fills in (the segment tag, the carried or bundle
+// card, the saved resume and seed, the private display), pin the release
+// image (the hook image for diagnostic-03); a story carrying from a story
+// must start from that story's recorded carry, equal to its stop card; and a
+// skipped segment must name a dependency that did not pass, while a segment
+// that ran needs every dependency to have passed.
+func bindProbeSegmentRun(spec ProbeSequenceSpec, segment ProbeSegmentSpec, tag ProbeSegmentTag, run ProbeSegmentRun, entries map[string]ProbeCampaignIndexEntry, loaded map[string]ProbeSegmentRun, judged map[string]ProbeSegmentOutcome) []string {
+	reasons := []string{}
+	if run.Blocked != "" {
+		if !slices.Contains(segment.DependsOn, run.Blocked) || judged[run.Blocked].Status == "PASS" {
+			reasons = append(reasons, "skipped for a dependency that passed or is not its own")
+		}
+		return reasons
+	}
+	for _, dependency := range segment.DependsOn {
+		if judged[dependency].Status != "PASS" {
+			reasons = append(reasons, "ran although dependency "+dependency+" did not pass")
+		}
+	}
+	if run.Profile == nil || segment.Profile == nil {
+		return reasons
+	}
+	declared, actual := *segment.Profile, *run.Profile
+	if actual.Segment == nil || *actual.Segment != tag {
+		reasons = append(reasons, "the run-time profile names another segment")
+	}
+	image := spec.ReleaseImageSHA256
+	if segment.Kind == "diagnostic-03" {
+		image = spec.HookImageSHA256
+	}
+	if actual.Inputs["iso"].SHA256 != image {
+		reasons = append(reasons, "the run-time profile does not pin the campaign image")
+	}
+	card := actual.Inputs["card"]
+	for _, profile := range []*ProbeLifecycleProfile{&declared, &actual} {
+		profile.Segment, profile.Resume, profile.Seed, profile.PrivateX11 = nil, nil, nil, nil
+		profile.Inputs = maps.Clone(profile.Inputs)
+		delete(profile.Inputs, "card")
+	}
+	declaredRaw, _ := json.Marshal(declared)
+	actualRaw, _ := json.Marshal(actual)
+	if !bytes.Equal(declaredRaw, actualRaw) {
+		reasons = append(reasons, "the run-time profile differs from the spec segment")
+	}
+	if segment.Kind == "story" && segment.Profile.Inputs["card"] == (RegistryInput{}) {
+		carried := false
+		for _, dependency := range segment.DependsOn {
+			carry, source := entries[dependency].Carry, loaded[dependency]
+			if carry == nil || source.Report == nil || len(source.Report.Steps) == 0 {
+				continue
+			}
+			stop := source.Report.Steps[len(source.Report.Steps)-1]
+			carried = carried || card.SHA256 == carry.SHA256 && card.Size == carry.Size && carry.SHA256 == stop.CardAfter
+		}
+		if !carried {
+			reasons = append(reasons, "the story card is not the carry of the story before it")
+		}
+	} else if !strings.HasPrefix(segment.Kind, "lifecycle-") && card != segment.Profile.Inputs["card"] {
+		reasons = append(reasons, "the run-time card differs from the spec segment")
+	}
+	return reasons
 }

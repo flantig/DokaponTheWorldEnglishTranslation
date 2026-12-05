@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -36,7 +39,8 @@ func checkProbeStory(profile ProbeLifecycleProfile, recipe string, result ProbeL
 	if story == nil || story.Evidence == nil || story.Checkpoint == nil || story.Checkpoint.Status != "PASS" || stop.Request.Operation != "stop" || stop.CardAfter == "" || stop.Owned == nil {
 		return nil, nil, "sequence lacks actual terminal/checkpoint/stopped-card evidence"
 	}
-	if _, err := observeProbeProcess(ProbeMemoryRuntime{}, stop.Owned.PID, stop.Owned, profile.Program.SHA256); !errors.Is(err, os.ErrProcessDone) {
+	// The recorded exit, not the live host: the verdict may run elsewhere.
+	if !slices.ContainsFunc(result.Exits, func(exit ProbeExitStatus) bool { return exit.PID == stop.Owned.PID }) {
 		return nil, nil, "owned process exit is unconfirmed after stop"
 	}
 	evidenceRaw, err := readInput(story.Evidence.Path, 4<<20)
@@ -51,39 +55,44 @@ func checkProbeStory(profile ProbeLifecycleProfile, recipe string, result ProbeL
 	if err != nil || qualified.Status != "PASS" || !reflect.DeepEqual(qualified, *story.Checkpoint) {
 		return nil, nil, "final source report does not independently qualify"
 	}
-	cardPath := filepath.Join(profile.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2")
-	info, err := os.Lstat(cardPath)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, nil, "postflush card unavailable"
-	}
-	_, links, _, authorityErr := probeFileAuthority(cardPath, info, probeLinkCount)
-	if authorityErr != nil || links != 1 {
-		return nil, nil, "postflush card is aliased"
-	}
-	card, err = readInput(cardPath, 64<<20)
-	if err != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != stop.CardAfter {
-		return nil, nil, "actual postflush card hash differs"
+	if card, err = readProbePrivateCard(profile, stop.CardAfter); err != nil {
+		return nil, nil, err.Error()
 	}
 	return story, card, ""
 }
 
 // probeSegmentOperations pins the request order of the segment kinds whose
-// recipe is fixed: the .05 packet Part 4 scenarios and the Part 2 S0 recipe.
-var probeSegmentOperations = map[string][]string{
-	"lifecycle-a": {"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"},
-	"lifecycle-d": {"resume", "cold", "pause", "unpause", "unpause", "stop"},
-	"lifecycle-b": {"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"},
-	"lifecycle-c": {"resume", "watch", "stop", "recover", "stop"},
-	"bundle-s0":   {"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"},
+// recipe is fixed: the .05 packet Part 4 scenarios, the Part 2 S0 recipe and
+// the .06 packet 5.1 smoke. A cohort run is the text form or, for the image
+// row, the form with one frame (5.2).
+var probeSegmentOperations = map[string][][]string{
+	"lifecycle-a": {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
+	"lifecycle-d": {{"resume", "cold", "pause", "unpause", "unpause", "stop"}},
+	"lifecycle-b": {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},
+	"lifecycle-c": {{"resume", "watch", "stop", "recover", "stop"}},
+	"bundle-s0":   {{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"}},
+	"smoke":       {{"initial", "observe-frame", "warm", "observe-frame", "cold", "observe-frame", "stop"}},
+	"cohort":      {{"initial", "observe-storage", "stop"}, {"initial", "observe-storage", "observe-frame", "stop"}},
 }
+
+// probeSegmentExpect is the canonical per-step outcome of the .05 scenarios
+// (Part 5): a status and a reason prefix. A spec may repeat it but never
+// change it. C's watch ends on whichever process-exit reason the probe sees
+// first, so its reason is left to checkLifecycleC, which requires it is not
+// the stall.
+var probeSegmentExpect = map[string][]ProbeStepExpect{
+	"lifecycle-d": {{Status: "COMPLETED"}, {Status: "REFUSED", Reason: "lifecycle request session differs"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "replayed or reordered lifecycle nonce"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
+	"lifecycle-b": {{Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "explicit Go recovery budget exhausted"}},
+	"lifecycle-c": {{Status: "COMPLETED"}, {Status: "UNKNOWN"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
+}
+
+// probeSegmentDeclaredExpect names the kinds whose spec declares the expect
+// itself: the refused capture's fatal stop (plan 1.7a). Every other kind
+// takes the canonical table, or every step COMPLETED.
+var probeSegmentDeclaredExpect = map[string]bool{"refused-capture": true}
 
 // probeSegmentLimitSeconds is the .05 Part 5 bound on the controller limit.
 var probeSegmentLimitSeconds = map[string]uint64{"lifecycle-a": 400, "lifecycle-b": 400, "lifecycle-c": 400, "lifecycle-d": 400}
-
-// probeSegmentUnknownOnMismatch names the operations whose unexpected outcome
-// leaves the segment UNKNOWN instead of FAIL. .05 Part 5: a B watch that ends
-// OBSERVED or a failed load-saved makes B INCOMPLETE, never retried.
-var probeSegmentUnknownOnMismatch = map[string][]string{"lifecycle-b": {"watch", "load-saved"}}
 
 // probeCampaignFreeBytes is the rig check's disk floor (plan N10).
 const probeCampaignFreeBytes = 40 << 30
@@ -93,27 +102,52 @@ func (verdict *ProbeSegmentVerdict) add(status, reason string) {
 	if status == "FAIL" || verdict.Status == "PASS" {
 		verdict.Status = status
 	}
-	verdict.Reasons = append(verdict.Reasons, reason)
+	if reason != "" {
+		verdict.Reasons = append(verdict.Reasons, reason)
+	}
+}
+
+// expectProbeSegment returns the per-step expect a segment is judged by: the
+// canonical table, the spec's own for a declaring kind, or every step
+// COMPLETED.
+func expectProbeSegment(spec ProbeSegmentSpec, requests int) []ProbeStepExpect {
+	if canonical := probeSegmentExpect[spec.Kind]; canonical != nil {
+		return canonical
+	}
+	if probeSegmentDeclaredExpect[spec.Kind] && len(spec.Expect) == requests {
+		return spec.Expect
+	}
+	expect := make([]ProbeStepExpect, requests)
+	for index := range expect {
+		expect[index].Status = "COMPLETED"
+	}
+	return expect
 }
 
 // checkProbeSegment is the one segment check the scheduler and the criteria
-// verdict both call. Each step is compared with its expect entry (plan N1):
-// an unexpected UNKNOWN, or a step that never ran, makes the segment
-// UNKNOWN; any other mismatch makes it FAIL; FAIL beats UNKNOWN. A required
-// UNKNOWN (B's stalled watch, C's exit watch) is expected and passes. The
-// common checks always run; the kind's own checks run only on a clean step
-// comparison, so a refused step is not reported twice.
-func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentVerdict {
+// verdict both call. Each step is compared with its expect (plan N1): a step
+// that never ran, or an UNKNOWN where another status was expected, makes the
+// segment UNKNOWN; any other mismatch, including a wrong reason on an
+// expected status, makes it FAIL; FAIL beats UNKNOWN. In B, a watch that
+// ends OBSERVED or a load-saved that ends UNKNOWN leaves B UNKNOWN (.05 Part
+// 5), and every later mismatch is its consequence, also UNKNOWN. The common
+// checks always run; the kind's own checks run once every step ran. A kind
+// without an encoded check gives UNKNOWN: no check, no credit.
+func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentVerdict {
 	verdict := ProbeSegmentVerdict{Status: "PASS"}
 	if run.Blocked != "" {
 		verdict.add("UNKNOWN", "dependency "+run.Blocked+" did not pass")
 		return verdict
 	}
 	if run.Halt != "" {
-		verdict.add("FAIL", "the campaign halted here: "+run.Halt)
+		status := "FAIL"
+		if run.HaltBeforeRun {
+			status = "UNKNOWN"
+		}
+		verdict.add(status, "the campaign halted here: "+run.Halt)
 	}
-	switch spec.Kind {
-	case "rig":
+	switch {
+	case spec.Kind == "rig":
 		if run.Error != "" {
 			verdict.add("UNKNOWN", "rig observation: "+run.Error)
 		}
@@ -123,8 +157,11 @@ func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentV
 		if len(run.Residual) != 0 {
 			verdict.add("FAIL", fmt.Sprintf("residual emulator process or socket: %v", run.Residual))
 		}
+		if platform == "windows" {
+			verdict.add("UNKNOWN", "the Windows rig rules (preflight, kit, scale test) are not encoded")
+		}
 		return verdict
-	case "bundle-s0b":
+	case spec.Kind == "bundle-s0b":
 		switch qualified := run.Qualifier; {
 		case run.Error != "":
 			verdict.add("FAIL", "bundle assembly: "+run.Error)
@@ -134,8 +171,7 @@ func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentV
 			verdict.add("FAIL", "bundle qualifier did not report QUALIFIED_SAVED_FACTS")
 		}
 		return verdict
-	}
-	if run.Report == nil || run.Profile == nil {
+	case run.Report == nil || run.Profile == nil:
 		verdict.add("UNKNOWN", "segment left no lifecycle report")
 		return verdict
 	}
@@ -144,25 +180,36 @@ func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentV
 	for _, request := range profile.Requests {
 		operations = append(operations, request.Operation)
 	}
-	if fixed := probeSegmentOperations[spec.Kind]; fixed != nil && !slices.Equal(operations, fixed) {
+	if fixed := probeSegmentOperations[spec.Kind]; fixed != nil && !slices.ContainsFunc(fixed, func(recipe []string) bool { return slices.Equal(operations, recipe) }) {
 		verdict.add("FAIL", "request order differs from the segment recipe")
 		return verdict
 	}
+	expect := expectProbeSegment(spec, len(operations))
+	if len(expect) != len(operations) {
+		verdict.add("FAIL", "the expect does not cover every request")
+		return verdict
+	}
+	consequence := false // B is UNKNOWN once its watch or load did not hold
 	for index, operation := range operations {
-		want := ProbeStepExpect{Status: "COMPLETED"}
-		if len(spec.Expect) != 0 {
-			want = spec.Expect[index]
-		}
+		want := expect[index]
 		if index >= len(report.Steps) {
 			verdict.add("UNKNOWN", fmt.Sprintf("step %d %s did not run", index+1, operation))
 			continue
 		}
 		step := report.Steps[index]
-		if step.Status == want.Status && strings.HasPrefix(step.Reason, want.Reason) {
+		observed := spec.Kind == "lifecycle-b" && operation == "watch" && step.Status == "COMPLETED" && step.WatchOutcome == "OBSERVED"
+		loadFailed := spec.Kind == "lifecycle-b" && operation == "load-saved" && step.Status == "UNKNOWN"
+		matched := step.Status == want.Status && strings.HasPrefix(step.Reason, want.Reason)
+		switch {
+		case matched && !observed:
+			continue
+		case observed || loadFailed:
+			consequence = true
+			verdict.add("UNKNOWN", fmt.Sprintf("step %d %s leaves B incomplete: %s %q", index+1, operation, step.Status, step.Reason))
 			continue
 		}
 		status := "FAIL"
-		if step.Status == "UNKNOWN" || slices.Contains(probeSegmentUnknownOnMismatch[spec.Kind], operation) {
+		if consequence || step.Status == "UNKNOWN" && want.Status != "UNKNOWN" {
 			status = "UNKNOWN"
 		}
 		verdict.add(status, fmt.Sprintf("step %d %s is %s %q, expected %s %q", index+1, operation, step.Status, step.Reason, want.Status, want.Reason))
@@ -170,9 +217,8 @@ func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentV
 	if len(report.Steps) > len(operations) {
 		verdict.add("FAIL", "lifecycle reported more steps than requests")
 	}
-	clean := verdict.Status == "PASS"
 	checkLifecycleCommon(spec.Kind, run, &verdict)
-	if !clean || verdict.Status != "PASS" {
+	if len(report.Steps) != len(operations) || consequence {
 		return verdict
 	}
 	switch spec.Kind {
@@ -181,27 +227,41 @@ func checkProbeSegment(spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentV
 	case "lifecycle-d":
 		checkLifecycleD(report, &verdict)
 	case "lifecycle-b":
-		checkLifecycleB(profile, report, &verdict)
+		checkLifecycleB(run, report, &verdict)
 	case "lifecycle-c":
-		checkLifecycleC(profile, report, run, &verdict)
+		checkLifecycleC(run, report, &verdict)
 	case "bundle-s0":
 		checkBundleS0(profile, &verdict)
 	case "story":
-		var runErr error
-		if run.Error != "" {
-			runErr = errors.New(run.Error)
-		}
 		if profile.Scenario == nil {
 			verdict.add("FAIL", "story segment has no recipe")
-		} else if _, _, reason := checkProbeStory(profile, profile.Scenario.Recipe, report, runErr); reason != "" {
-			verdict.add("FAIL", reason)
+		} else {
+			// The story reads its evidence and card where the root now is.
+			local, steps := profile, slices.Clone(report.Steps)
+			local.Root = run.localPath(profile.Root)
+			for index := range steps {
+				if evidence := steps[index].Evidence; evidence != nil {
+					moved := *evidence
+					moved.Path = run.localPath(evidence.Path)
+					steps[index].Evidence = &moved
+				}
+			}
+			movedReport := report
+			movedReport.Steps = steps
+			if _, _, reason := checkProbeStory(local, profile.Scenario.Recipe, movedReport, nil); reason != "" {
+				verdict.add("FAIL", reason)
+			}
 		}
+	case "refused-capture":
+		checkRefusedCapture(run, report, &verdict)
 	case "smoke":
-		checkProbeSmoke(profile, report, &verdict)
+		checkProbeSmoke(platform, profile, report, &verdict)
 	case "cohort":
-		checkProbeCohort(profile, report, &verdict)
+		checkProbeCohort(run, report, &verdict)
 	case "soak":
-		checkProbeSoak(report, &verdict)
+		checkProbeSoak(run, report, &verdict)
+	default:
+		verdict.add("UNKNOWN", "no segment check for kind "+spec.Kind)
 	}
 	return verdict
 }
@@ -249,7 +309,7 @@ func checkLifecycleCommon(kind string, run ProbeSegmentRun, verdict *ProbeSegmen
 	if profile.Flatpak == nil {
 		return // Only the Flatpak launch writes startup receipts.
 	}
-	receipts, _ := filepath.Glob(filepath.Join(profile.Root, "startup-epoch-*.json"))
+	receipts, _ := filepath.Glob(filepath.Join(run.localPath(profile.Root), "startup-epoch-*.json"))
 	if len(receipts) == 0 {
 		verdict.add("UNKNOWN", "no startup receipt")
 	}
@@ -315,11 +375,32 @@ func checkLifecycleD(report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) 
 	}
 }
 
-// checkLifecycleB is .05 Part 5 row B: both watches stall after the policy's
-// terminal repeats with no skips, the first recover relaunches at epoch +1
-// with one attempt, and the final recover is refused with no effect receipts.
-func checkLifecycleB(profile ProbeLifecycleProfile, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
-	steps := report.Steps
+// checkBundleS0 is the S0 bundle row: the Part 2 recipe (checked by the
+// operation table) without frame sampling or a recovery budget.
+func checkBundleS0(profile ProbeLifecycleProfile, verdict *ProbeSegmentVerdict) {
+	if profile.Frames != nil || profile.Policy != nil && profile.Policy.MaxRecoveries != 0 {
+		verdict.add("FAIL", "the bundle run carries frame sampling or a recovery budget")
+	}
+}
+
+// localPath maps a path recorded under the campaign root to where the root
+// is now, so a root copied back from another machine (a Windows root judged
+// on Linux) is read in place. Paths outside the recorded root stay as they
+// are; the scheduler sets no roots, so it reads every path unchanged.
+func (run ProbeSegmentRun) localPath(path string) string {
+	if run.recordedRoot == "" || !strings.HasPrefix(path, run.recordedRoot) {
+		return path
+	}
+	rest := strings.TrimLeft(strings.ReplaceAll(path[len(run.recordedRoot):], `\`, "/"), "/")
+	return filepath.Join(run.localRoot, filepath.FromSlash(rest))
+}
+
+// checkLifecycleB is .05 Part 5 row B: both watches stall cleanly at the
+// terminal repeats with no skips, the first recover relaunches once at epoch
+// +1 with a new process, and the refused final recover left no effects or
+// effect receipts.
+func checkLifecycleB(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	profile, steps := *run.Profile, report.Steps
 	for _, watch := range []ProbeLifecycleStep{steps[2], steps[6]} {
 		if watch.WatchOutcome != "STALLED" || profile.Policy == nil || watch.Repeated != profile.Policy.TerminalRepeats || len(watch.Skips) != 0 {
 			verdict.add("FAIL", "a watch did not stall cleanly at the terminal repeats")
@@ -329,58 +410,57 @@ func checkLifecycleB(profile ProbeLifecycleProfile, report ProbeLifecycleReport,
 	if relaunch.RecoveryAttempts != 1 || relaunch.Epoch != steps[0].Epoch+1 || relaunch.Owned == nil || steps[0].Owned == nil || relaunch.Owned.PID == steps[0].Owned.PID && relaunch.Owned.Starttime == steps[0].Owned.Starttime {
 		verdict.add("FAIL", "recover did not relaunch once at epoch +1")
 	}
-	leftovers, _ := filepath.Glob(filepath.Join(profile.Root, "receipts", final.Request.Nonce+"-*"))
+	leftovers, _ := filepath.Glob(filepath.Join(run.localPath(profile.Root), "receipts", final.Request.Nonce+"-*"))
 	if len(final.Effects) != 0 || len(leftovers) != 0 {
 		verdict.add("FAIL", "the refused recover left effects or effect receipts")
 	}
 }
 
 // checkLifecycleC is .05 Part 5 row C: the scheduler's fault killed the exact
-// startup identity with SIGKILL, confirmed before stop began; the watch ended
-// on the exit rather than a stall; stop saw the exit; recover relaunched once
-// at epoch +1 from a card backup equal to the stopped card.
-func checkLifecycleC(profile ProbeLifecycleProfile, report ProbeLifecycleReport, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
-	steps := report.Steps
+// startup identity with SIGKILL, its exit confirmed before stop wrote its
+// first pending receipt (the time inside that receipt, not a file time); the
+// watch ended on a process-exit reason rather than the stall; stop saw the
+// exit; recover relaunched once at epoch +1 from a card backup equal to the
+// stopped card.
+func checkLifecycleC(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	profile, steps := *run.Profile, report.Steps
 	watch, stop, relaunch := steps[1], steps[2], steps[3]
+	if watch.WatchOutcome == "STALLED" || watch.Reason == "" {
+		verdict.add("FAIL", "the watch did not end on the process exit")
+	}
+	if !stop.ExitedBeforeStop {
+		verdict.add("FAIL", "stop did not see the exit")
+	}
 	fault := run.Fault
 	if fault == nil {
 		verdict.add("UNKNOWN", strings.TrimSuffix("the fault report is missing: "+run.FaultError, ": "))
 		return
 	}
 	var startup ProbeStartupFacts
-	raw, err := readInput(filepath.Join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", fault.Epoch)), 1<<20)
+	raw, err := readInput(filepath.Join(run.localPath(profile.Root), fmt.Sprintf("startup-epoch-%d.json", fault.Epoch)), 1<<20)
 	if err != nil || json.Unmarshal(raw, &startup) != nil {
 		verdict.add("UNKNOWN", "the faulted epoch has no startup receipt")
 	} else if fault.Signal != "SIGKILL" || fault.Native.PID != startup.Native.PID || fault.Native.Starttime != startup.Native.Starttime || fault.CardSHA256Before == "" || fault.Session != profile.Session {
 		verdict.add("FAIL", "the fault did not kill the exact startup identity")
 	}
-	stopPending, err := os.Lstat(filepath.Join(profile.Root, "receipts", stop.Request.Nonce+"-00-terminate.pending.json"))
-	if fault.ExitConfirmedAt == nil || err != nil || !fault.ExitConfirmedAt.Before(stopPending.ModTime()) {
+	var pending ProbeLifecycleEffect
+	raw, err = readInput(filepath.Join(run.localPath(profile.Root), "receipts", stop.Request.Nonce+"-00-terminate.pending.json"), 1<<20)
+	switch {
+	case err != nil || json.Unmarshal(raw, &pending) != nil || pending.At == nil:
+		verdict.add("UNKNOWN", "stop's first receipt records no start time")
+	case fault.ExitConfirmedAt == nil || !fault.ExitConfirmedAt.Before(*pending.At):
 		verdict.add("FAIL", "the fault exit was not confirmed before stop began")
-	}
-	if watch.WatchOutcome == "STALLED" {
-		verdict.add("FAIL", "the watch stalled instead of seeing the exit")
-	}
-	if !stop.ExitedBeforeStop {
-		verdict.add("FAIL", "stop did not see the exit")
 	}
 	if relaunch.RecoveryAttempts != 1 || relaunch.Epoch != fault.Epoch+1 || relaunch.CardAfter == "" || relaunch.CardAfter != stop.CardAfter {
 		verdict.add("FAIL", "recover did not relaunch once at epoch +1 from the stopped card")
 	}
 }
 
-// checkBundleS0 is the S0 bundle row: the Part 2 recipe (checked by the
-// operation table) without frame sampling or a recovery budget.
-func checkBundleS0(profile ProbeLifecycleProfile, verdict *ProbeSegmentVerdict) {
-	if profile.Frames != nil || profile.Policy != nil && profile.Policy.MaxRecoveries != 0 {
-		verdict.add("FAIL", "the bundle run carries frame sampling or a recovery budget")
-	}
-}
-
-// checkProbeSmoke is the .06 packet 5.1 rule: every observe-frame step has a
-// capture linked to the session, warm and cold epochs differ, and stop leaves
-// the source card unchanged (no save in the smoke).
-func checkProbeSmoke(profile ProbeLifecycleProfile, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+// checkProbeSmoke is the .06 packet 5.1 rule (the request order is pinned):
+// every frame report is linked to the session and its epoch, warm and cold
+// run in different epochs, and the card is unchanged. The Windows smoke also
+// carries windows.02 to .04, whose rules are not encoded yet.
+func checkProbeSmoke(platform string, profile ProbeLifecycleProfile, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	epochs := map[string]int{}
 	for _, step := range report.Steps {
 		switch step.Request.Operation {
@@ -398,13 +478,23 @@ func checkProbeSmoke(profile ProbeLifecycleProfile, report ProbeLifecycleReport,
 	if stop := report.Steps[len(report.Steps)-1]; stop.CardAfter != profile.Inputs["card"].SHA256 {
 		verdict.add("FAIL", "the smoke changed the card")
 	}
+	if platform == "windows" {
+		verdict.add("UNKNOWN", "the Windows smoke rules for windows.02 to .04 are not encoded")
+	}
 }
 
-// checkProbeCohort is the .06 packet 5.2 rule (owner D6): the storage step's
-// checkpoint passes with its single row, the saved bundle is bound to the
-// session and ISO and replays to the same report, any frame step has a
-// session-linked capture, and the card is unchanged.
-func checkProbeCohort(profile ProbeLifecycleProfile, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+// checkProbeCohort is the .06 packet 5.2 rule (owner D6): the run names its
+// storage row, the storage step's checkpoint passes with its single row, the
+// saved bundle is bound to the session and ISO and replays to the same
+// report, the image row (with a PNG) also takes a session-linked frame, and
+// the card is unchanged.
+func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	profile := *run.Profile
+	if profile.Storage == nil {
+		verdict.add("FAIL", "the cohort run names no storage row")
+		return
+	}
+	framed := false
 	for _, step := range report.Steps {
 		switch step.Request.Operation {
 		case "observe-storage":
@@ -412,30 +502,163 @@ func checkProbeCohort(profile ProbeLifecycleProfile, report ProbeLifecycleReport
 				verdict.add("FAIL", "the storage read did not pass its single row")
 				continue
 			}
-			raw, err := readInput(filepath.Join(profile.Root, "storage-"+step.Request.Nonce+".evidence.json"), 4<<20)
+			raw, err := readInput(filepath.Join(run.localPath(profile.Root), "storage-"+step.Request.Nonce+".evidence.json"), 4<<20)
 			replayed, replayErr := reportProbeEvidence(raw)
 			if err != nil || replayErr != nil || replayed.Session != profile.Session || replayed.ISOSHA256 != profile.Inputs["iso"].SHA256 || !reflect.DeepEqual(replayed, *step.Checkpoint) {
 				verdict.add("FAIL", "the storage evidence does not replay to the same session-bound report")
 			}
 		case "observe-frame":
+			framed = true
 			if step.Capture == nil || step.Capture.Session != profile.Session {
 				verdict.add("FAIL", "a frame report is not linked to the session")
 			}
 		}
+	}
+	if (profile.Storage.PNG != nil) != framed {
+		verdict.add("FAIL", "only the image row takes a frame, and it must")
 	}
 	if stop := report.Steps[len(report.Steps)-1]; stop.CardAfter != profile.Inputs["card"].SHA256 {
 		verdict.add("FAIL", "the cohort run changed the card")
 	}
 }
 
-// checkProbeSoak is the port packet gate 4 rule 1: the run ends on the story
-// target and its watch reached TARGET or FINALE.
-func checkProbeSoak(report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+// probeSoakFrameRow is the port packet rule 3 frames.csv row.
+var probeSoakFrameRow = regexp.MustCompile(`^part-[0-9]{3}/f[0-9]{4,}\.jpg,[0-9]+\.[0-9]{1,2},0x[0-9a-f]+,[0-9]+,[0-9]+$`)
+
+// checkProbeSoak is the port packet gate 4 pass rules 1 to 6 for the soak:
+// (1) the run ends on the story target with TARGET or FINALE; (2) the new
+// game reached the board; (3) every frames.csv row has the fixed form and
+// every full part holds the policy's frames per part; (4) every frame is a
+// 640x480 JPEG; (6) the emulator log has no fault line. The campaign allows
+// no recovery in the soak (coordinator, 2026-12-05). Rule 5's gap, drift and
+// frame-count bounds were set for 43,000 to 52,000 frames, before the owner's
+// 60,000-frame cap, so until the owner fixes them the soak is UNKNOWN.
+func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	profile := *run.Profile
+	root := run.localPath(profile.Root)
 	reached := false
 	for _, step := range report.Steps {
 		reached = reached || step.WatchOutcome == "TARGET" || step.WatchOutcome == "FINALE"
+		if step.Request.Operation == "recover" {
+			verdict.add("FAIL", "the soak used a recovery, which the campaign does not allow")
+		}
 	}
 	if report.EndReason != "story_target_reached" || !reached {
 		verdict.add("FAIL", "the soak did not end on the story target")
 	}
+	if len(report.Steps) < 2 || report.Steps[1].Request.Operation != "newgame" {
+		verdict.add("FAIL", "the soak did not start a new game to the board")
+	}
+	if profile.Frames == nil || profile.Frames.FramesPerPart == 0 {
+		verdict.add("FAIL", "the soak samples no frames in fixed parts")
+		return
+	}
+	rows, err := readInput(filepath.Join(root, "frames.csv"), 64<<20)
+	if err != nil {
+		verdict.add("UNKNOWN", "frames.csv is unreadable")
+		return
+	}
+	lines := strings.Split(strings.TrimSuffix(string(rows), "\n"), "\n")
+	parts := map[string]int{}
+	for _, line := range lines[1:] {
+		if !probeSoakFrameRow.MatchString(line) {
+			verdict.add("FAIL", "a frames.csv row has the wrong form")
+			return
+		}
+		name, _, _ := strings.Cut(line, ",")
+		parts[filepath.Dir(name)]++
+		frame, err := os.Open(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			verdict.add("FAIL", "a listed frame is missing: "+name)
+			return
+		}
+		config, format, err := image.DecodeConfig(frame)
+		_ = frame.Close()
+		if err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
+			verdict.add("FAIL", "a frame is not a 640x480 JPEG: "+name)
+			return
+		}
+	}
+	names := slices.Sorted(maps.Keys(parts))
+	for index, name := range names {
+		if index < len(names)-1 && parts[name] != int(profile.Frames.FramesPerPart) {
+			verdict.add("FAIL", "a full frame part does not hold the frames per part: "+name)
+		}
+	}
+	log, err := readInput(filepath.Join(root, "profile", "PCSX2", "logs", "emulog.txt"), 256<<20)
+	switch {
+	case err != nil:
+		verdict.add("UNKNOWN", "the emulator log is unreadable")
+	case regexp.MustCompile(`TLB Miss|R5900|unmapped`).Match(log):
+		verdict.add("FAIL", "the emulator log has a fault line")
+	}
+	verdict.add("UNKNOWN", "gate 4 rule 5 (gap, drift and frame-count bounds) awaits the owner's bounds for the 60,000-frame cap")
+}
+
+// checkRefusedCapture is the plan 1.7a rule beyond the declared expect: every
+// refuse-capture step has its open event and a later restore event in the
+// journal, no restore failed, its capture was not taken, the restored snaps
+// folder is private again, and the card is unchanged.
+func checkRefusedCapture(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	profile := *run.Profile
+	journal, err := readInput(filepath.Join(run.localPath(profile.Root), "events.jsonl"), 64<<20)
+	if err != nil {
+		verdict.add("UNKNOWN", "the journal is unreadable")
+		return
+	}
+	states := map[string][]string{}
+	folders := map[string]bool{}
+	for line := range strings.SplitSeq(strings.TrimSuffix(string(journal), "\n"), "\n") {
+		var event struct {
+			Event, State, Folder, Nonce string
+		}
+		if json.Unmarshal([]byte(line), &event) == nil && event.Event == "go-capture-restriction" {
+			states[event.Nonce] = append(states[event.Nonce], event.State)
+			folders[event.Folder] = true
+		}
+	}
+	for _, step := range report.Steps {
+		if step.Request.Operation != "refuse-capture" {
+			continue
+		}
+		if !slices.Equal(states[step.Request.Nonce], []string{"open", "restored"}) {
+			verdict.add("FAIL", "refused capture "+step.Request.Nonce+" lacks its open and restore events")
+		}
+		if step.Capture != nil && step.Capture.Status == "CAPTURED" {
+			verdict.add("FAIL", "refused capture "+step.Request.Nonce+" took a frame")
+		}
+	}
+	for folder := range folders {
+		local := run.localPath(folder)
+		info, err := os.Lstat(local)
+		if err == nil {
+			_, _, _, err = probeFileAuthority(local, info, probePrivateDirectory)
+		}
+		if err != nil || !strings.HasPrefix(folder, profile.Root) {
+			verdict.add("FAIL", "the restricted snaps folder is not private again")
+		}
+	}
+	if stop := report.Steps[len(report.Steps)-1]; stop.CardAfter != profile.Inputs["card"].SHA256 {
+		verdict.add("FAIL", "the refused capture changed the card")
+	}
+}
+
+// readProbePrivateCard reads a run's private memory card after STOP: a
+// regular file with one link whose bytes hash to want. The story check, the
+// story carry and the S0b assembly share it.
+func readProbePrivateCard(profile ProbeLifecycleProfile, want string) ([]byte, error) {
+	cardPath := filepath.Join(profile.Root, "profile", "PCSX2", "memcards", "probe-slot1.ps2")
+	info, err := os.Lstat(cardPath)
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("postflush card unavailable")
+	}
+	_, links, _, authorityErr := probeFileAuthority(cardPath, info, probeLinkCount)
+	if authorityErr != nil || links != 1 {
+		return nil, errors.New("postflush card is aliased")
+	}
+	card, err := readInput(cardPath, 64<<20)
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != want {
+		return nil, errors.New("actual postflush card hash differs")
+	}
+	return card, nil
 }

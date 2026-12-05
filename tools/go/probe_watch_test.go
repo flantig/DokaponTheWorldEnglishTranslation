@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -509,6 +510,132 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		}
 		if entries, _ := os.ReadDir(profile.Root); len(entries) != 0 {
 			t.Fatalf("refused profile wrote into the run root: %v", entries)
+		}
+	})
+	// The offline rehearsal (plan 3.5): a v2 campaign drives fixture soak
+	// segments through the scheduler. A full soak (UNKNOWN until the owner
+	// sets the rule 5 bounds), a soak without frame sampling (FAIL), a
+	// dependent of that soak (skipped, UNKNOWN), an independent soak that
+	// leaves residue (FAIL, halts) and one segment the halt never reaches.
+	// The criteria verdict re-checks the same outcomes and, the root being a
+	// rehearsal, credits nothing.
+	t.Run("a v2 campaign continues past failures, skips dependents and halts on residue", func(t *testing.T) {
+		root := privateProbeTestRoot(t)
+		// Segment L-SOAK3 leaves one stray emulator behind.
+		probeCampaignFreeDisk = func(*os.File) (uint64, error) { return 50 << 30, nil }
+		probeCampaignResidue = func(profile *ProbeLifecycleProfile) ([]string, error) {
+			if profile != nil && profile.Session == "L-SOAK3" {
+				return []string{"PCSX2 process pid 1"}, nil
+			}
+			return []string{}, nil
+		}
+		t.Cleanup(func() {
+			probeCampaignFreeDisk, probeCampaignResidue = probeAvailableStorage, observeProbeCampaignResidue
+		})
+		spec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: root, Platform: probeHostOS, Purpose: "rehearsal", CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData))}
+		spec.Segments = append(spec.Segments, ProbeSegmentSpec{ID: "rig", Kind: "rig"})
+		for _, segment := range []struct {
+			id        string
+			dependsOn []string
+			frames    bool
+		}{
+			{"L-SOAK1", []string{"rig"}, true},
+			{"L-SOAK2", []string{"rig"}, false},
+			{"L-SOAK2-after", []string{"L-SOAK2"}, true},
+			{"L-SOAK3", []string{"rig"}, true},
+			{"L-SOAK4", []string{"rig"}, true},
+		} {
+			profile, _ := probeLifecycleTestProfile(t, segment.id, "watch-campaign-target", "scenario-newgame")
+			profile.Root = filepath.Join(root, segment.id)
+			if err := os.Mkdir(profile.Root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			policy := *profile.Policy
+			policy.PollMS, policy.MaxPolls, policy.UntilStory = 1000, 50, 3
+			policy.WarnRepeats, policy.TerminalRepeats = 10, 60
+			profile.Policy = &policy
+			if segment.frames {
+				zero := 0.0
+				profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 90, MaxRetainedFrames: 4096, MaxManagedFiles: 4096, MaxManagedBytes: 512 << 20, MaxJournalBytes: 8 << 20, CaptureIntervalMS: 50, MinChange: &zero, FramesPerPart: 2}
+			}
+			for index, operation := range []string{"initial", "newgame", "watch", "stop"} {
+				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+			}
+			spec.ReleaseImageSHA256, spec.ProgramSHA256 = profile.Inputs["iso"].SHA256, profile.Program.SHA256
+			spec.Segments = append(spec.Segments, ProbeSegmentSpec{ID: segment.id, Kind: "soak", Profile: &profile, DependsOn: segment.dependsOn})
+		}
+		raw, _ := json.Marshal(spec)
+		report, err := runProbeSequence(raw)
+		statuses := map[string]string{}
+		reasons := map[string][]string{}
+		for _, outcome := range report.Segments {
+			statuses[outcome.Segment.ID], reasons[outcome.Segment.ID] = outcome.Status, outcome.Reasons
+		}
+		want := map[string]string{"rig": "PASS", "L-SOAK1": "UNKNOWN", "L-SOAK2": "FAIL", "L-SOAK2-after": "UNKNOWN", "L-SOAK3": "FAIL"}
+		if err != nil || report.Status != "HALTED" || !strings.Contains(report.Reason, "L-SOAK3") || len(statuses) != len(want) || fmt.Sprint(statuses) != fmt.Sprint(want) {
+			t.Fatalf("campaign outcome %s %q: %v %v %v", report.Status, report.Reason, statuses, reasons, err)
+		}
+		// The full soak is UNKNOWN only for what is not yet encoded or not
+		// recorded offline: rule 5 and the emulator log.
+		for _, reason := range reasons["L-SOAK1"] {
+			if !strings.HasPrefix(reason, "gate 4 rule 5") && reason != "the emulator log is unreadable" {
+				t.Fatalf("full soak reason %q", reason)
+			}
+		}
+		if entries, _ := os.ReadDir(filepath.Join(root, "L-SOAK2-after")); len(entries) != 0 {
+			t.Fatal("a skipped dependent ran")
+		}
+		if entries, _ := os.ReadDir(filepath.Join(root, "L-SOAK4")); len(entries) != 0 {
+			t.Fatal("a segment ran after the halt")
+		}
+		// Each run-time profile is the declared one plus its segment tag, and
+		// the index pins it with the controller that ran it.
+		index, err := os.ReadFile(filepath.Join(root, "campaign-index.jsonl"))
+		lines := bytes.Split(bytes.TrimSuffix(index, []byte{'\n'}), []byte{'\n'})
+		if err != nil || len(lines) != len(want) {
+			t.Fatalf("campaign index: %d lines %v", len(lines), err)
+		}
+		var first ProbeCampaignIndexEntry
+		if json.Unmarshal(lines[1], &first) != nil || first.Profile == nil || first.Report == nil || first.Journal == nil || len(first.Receipts) == 0 || first.Controller.SHA256 == "" {
+			t.Fatalf("first soak index entry: %s", lines[1])
+		}
+		profileRaw, _ := os.ReadFile(first.Profile.Path)
+		declared := *spec.Segments[1].Profile
+		declared.Segment = &first.Segment
+		declaredRaw, _ := json.Marshal(declared)
+		if fmt.Sprintf("%x", sha256.Sum256(profileRaw)) != first.Profile.SHA256 || !bytes.Equal(profileRaw, declaredRaw) {
+			t.Fatalf("run-time profile differs from the declared one:\n%s", profileRaw)
+		}
+		// The verdict re-checks the same outcomes from a copy of the root, so
+		// no recorded absolute path is read; L-SOAK4 never ran.
+		moved := filepath.Join(t.TempDir(), "copied-root")
+		if err := os.CopyFS(moved, os.DirFS(root)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(moved, 0700); err != nil {
+			t.Fatal(err)
+		}
+		verdict, err := verdictProbeCriteria([]string{moved})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, outcome := range verdict.Segments {
+			expected, ran := want[outcome.Segment.ID]
+			if !ran {
+				expected = "UNKNOWN"
+			}
+			if outcome.Status != expected || !outcome.NonCredit {
+				t.Fatalf("verdict for %s is %s %v (non-credit %v), scheduler said %s", outcome.Segment.ID, outcome.Status, outcome.Reasons, outcome.NonCredit, expected)
+			}
+		}
+		specRaw, _ := os.ReadFile(filepath.Join(root, "sequence.pending.json"))
+		if verdict.Status != "UNKNOWN" || len(verdict.Inputs) != 1 || verdict.Inputs[0].Purpose != "rehearsal" || verdict.Inputs[0].SpecSHA256 != fmt.Sprintf("%x", sha256.Sum256(specRaw)) || verdict.Inputs[0].IndexSHA256 != fmt.Sprintf("%x", sha256.Sum256(index)) {
+			t.Fatalf("verdict inputs %s %+v", verdict.Status, verdict.Inputs)
+		}
+		for _, criterion := range verdict.Criteria {
+			if criterion.Status != "UNKNOWN" {
+				t.Fatalf("a rehearsal credited %+v", criterion)
+			}
 		}
 	})
 }

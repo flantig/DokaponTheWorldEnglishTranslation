@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -93,16 +94,16 @@ func TestSequenceWithoutPad(t *testing.T) {
 func TestProbeCampaignChecks(t *testing.T) {
 	process := func(pid int) *ProbeProcessRecord { return &ProbeProcessRecord{PID: pid, Starttime: uint64(pid) * 10} }
 	pad := fmt.Sprintf("%x", sha256.Sum256(probePadLayout))
-	release, hook := strings.Repeat("1", 64), strings.Repeat("2", 64)
+	release, hook, program := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
 	// segment builds a passing run of one kind: every step COMPLETED on
 	// process 100 at epoch 1, then the kind's own expectations applied.
 	segment := func(t *testing.T, kind string) (ProbeSegmentSpec, ProbeSegmentRun) {
 		root := t.TempDir()
-		profile := ProbeLifecycleProfile{Root: root, Session: "campaign", Program: RegistryInput{SHA256: "p"}, Inputs: map[string]RegistryInput{"iso": {SHA256: release}, "card": {SHA256: "c"}}, Policy: &ProbeLifecyclePolicy{TerminalRepeats: 10, MaxRecoveries: 1}}
-		report := ProbeLifecycleReport{Status: "COMPLETED", SourceSHA256: map[string]string{"iso": release, "card": "c", "program": "p"}, PadLayoutSHA256: pad, Timing: &ProbeLifecycleTiming{LimitSeconds: 400}}
-		operations := probeSegmentOperations[kind]
-		if operations == nil {
-			operations = []string{"initial", "observe-frame", "warm", "observe-frame", "cold", "observe-frame", "stop"}
+		profile := ProbeLifecycleProfile{Root: root, Session: "campaign", Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: release}, "card": {SHA256: "c"}}, Policy: &ProbeLifecyclePolicy{TerminalRepeats: 10, MaxRecoveries: 1}}
+		report := ProbeLifecycleReport{Status: "COMPLETED", SourceSHA256: map[string]string{"iso": release, "card": "c", "program": program}, PadLayoutSHA256: pad, Timing: &ProbeLifecycleTiming{LimitSeconds: 400}}
+		operations := probeSegmentOperations["smoke"][0]
+		if recipes := probeSegmentOperations[kind]; recipes != nil {
+			operations = recipes[0]
 		}
 		for index, operation := range operations {
 			request := ProbeLifecycleRequest{Session: "campaign", Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)}
@@ -143,8 +144,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 			relaunched(3)
 			steps[3].RecoveryAttempts = 1
 			startup, _ := json.Marshal(ProbeStartupFacts{Epoch: 1, Native: *process(100)})
+			began := time.Now()
+			stopBegan, _ := json.Marshal(ProbeLifecycleEffect{Nonce: "3-stop", Action: "terminate", Phase: "pending", At: &began})
 			receipts := filepath.Join(root, "receipts")
-			if os.WriteFile(filepath.Join(root, "startup-epoch-1.json"), startup, 0600) != nil || os.Mkdir(receipts, 0700) != nil || os.WriteFile(filepath.Join(receipts, "3-stop-00-terminate.pending.json"), []byte("{}"), 0600) != nil {
+			if os.WriteFile(filepath.Join(root, "startup-epoch-1.json"), startup, 0600) != nil || os.Mkdir(receipts, 0700) != nil || os.WriteFile(filepath.Join(receipts, "3-stop-00-terminate.pending.json"), stopBegan, 0600) != nil {
 				t.Fatal("fault fixture")
 			}
 		case "bundle-s0":
@@ -171,6 +174,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}
 	for _, row := range []struct {
 		name, kind, status, reason string
+		platform                   string // "linux" when empty
 		change                     func(*ProbeSegmentSpec, *ProbeSegmentRun)
 	}{
 		{name: "A passes", kind: "lifecycle-a", status: "PASS"},
@@ -194,7 +198,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "FAIL beats UNKNOWN", kind: "lifecycle-a", status: "FAIL", reason: "step 6 warm is REFUSED", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].Status, run.Report.Steps[5].Status = "UNKNOWN", "REFUSED"
 		}},
-		{name: "an OBSERVED B watch is UNKNOWN, never FAIL", kind: "lifecycle-b", status: "UNKNOWN", reason: "step 3 watch is COMPLETED", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "an OBSERVED B watch is UNKNOWN, never FAIL", kind: "lifecycle-b", status: "UNKNOWN", reason: "step 3 watch leaves B incomplete", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[2].Status, run.Report.Steps[2].Reason, run.Report.Steps[2].WatchOutcome = "COMPLETED", "", "OBSERVED"
 		}},
 		{name: "a refused D request with effects is FAIL", kind: "lifecycle-d", status: "FAIL", reason: "a refused request had effects", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
@@ -267,13 +271,41 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a segment without a report is UNKNOWN", kind: "smoke", status: "UNKNOWN", reason: "no lifecycle report", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report = nil
 		}},
+		{name: "a wrong reason on an expected UNKNOWN is FAIL", kind: "lifecycle-b", status: "FAIL", reason: "step 3 watch is UNKNOWN", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[2].Reason = "controller work cutoff"
+		}},
+		{name: "after a failed B load every later mismatch is its UNKNOWN consequence", kind: "lifecycle-b", status: "UNKNOWN", reason: "step 2 load-saved leaves B incomplete", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[1].Status = "UNKNOWN"
+			run.Report.Steps[4].Status = "REFUSED"
+		}},
+		{name: "a refused B load is FAIL, not a consequence", kind: "lifecycle-b", status: "FAIL", reason: "step 2 load-saved is REFUSED", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[1].Status = "REFUSED"
+		}},
+		{name: "a halt before the run is UNKNOWN", kind: "smoke", status: "UNKNOWN", reason: "halted here: display start", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Halt, run.HaltBeforeRun = "display start: no server", true
+		}},
+		{name: "a halt the segment caused is FAIL", kind: "smoke", status: "FAIL", reason: "halted here: the game image", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Halt = "the game image changed"
+		}},
+		{name: "a blocked segment is UNKNOWN", kind: "smoke", status: "UNKNOWN", reason: "dependency rig did not pass", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Blocked = "rig"
+		}},
+		{name: "a kind without an encoded check is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "no segment check for kind diagnostic-03"},
+		{name: "the Windows smoke is UNKNOWN until its rules are encoded", kind: "smoke", platform: "windows", status: "UNKNOWN", reason: "windows.02 to .04 are not encoded"},
+		{name: "a smoke frame off the session is FAIL", kind: "smoke", status: "FAIL", reason: "not linked to the session", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[1].Capture = nil
+		}},
+		{name: "a cohort without its storage row is FAIL", kind: "cohort", status: "FAIL", reason: "names no storage row"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			spec, run := segment(t, row.kind)
+			if row.platform == "" {
+				row.platform = "linux"
+			}
 			if row.change != nil {
 				row.change(&spec, &run)
 			}
-			verdict := checkProbeSegment(spec, run)
+			verdict := checkProbeSegment(row.platform, spec, run)
 			if verdict.Status != row.status || row.reason != "" && !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
 				t.Fatalf("got %s %q, want %s containing %q", verdict.Status, verdict.Reasons, row.status, row.reason)
 			}
@@ -286,8 +318,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}{
 		{"rig passes above the floor", ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}}, "PASS"},
 		{"rig below the floor is FAIL", ProbeSegmentRun{FreeBytes: 39 << 30}, "FAIL"},
+		{"an unobserved rig is UNKNOWN", ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Error: "statfs failed"}, "UNKNOWN"},
 	} {
-		if verdict := checkProbeSegment(ProbeSegmentSpec{Kind: "rig"}, row.run); verdict.Status != row.status {
+		if verdict := checkProbeSegment("linux", ProbeSegmentSpec{Kind: "rig"}, row.run); verdict.Status != row.status {
 			t.Fatalf("%s: %+v", row.name, verdict)
 		}
 	}
@@ -296,7 +329,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		qualifier *ProbeEvidenceReport
 		status    string
 	}{{&ProbeEvidenceReport{ResumeStatus: "QUALIFIED_SAVED_FACTS", ResumeNextInterval: &next}, "PASS"}, {&ProbeEvidenceReport{ResumeStatus: "UNQUALIFIED"}, "FAIL"}, {nil, "UNKNOWN"}} {
-		if verdict := checkProbeSegment(ProbeSegmentSpec{Kind: "bundle-s0b"}, ProbeSegmentRun{Qualifier: row.qualifier}); verdict.Status != row.status {
+		if verdict := checkProbeSegment("linux", ProbeSegmentSpec{Kind: "bundle-s0b"}, ProbeSegmentRun{Qualifier: row.qualifier}); verdict.Status != row.status {
 			t.Fatalf("S0b %v: %+v", row.qualifier, verdict)
 		}
 	}
@@ -315,14 +348,14 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}
 		return &RegistryInput{Path: path, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
 	}
-	journal := func(tag ProbeSegmentTag, kinds ...string) []byte {
+	journal := func(tag ProbeSegmentTag, first int, kinds ...string) []byte {
 		lines := []byte{}
 		probeJournal := ProbeEventJournal{}
 		if err := probeJournal.stamp(tag); err != nil {
 			t.Fatal(err)
 		}
 		for index, kind := range kinds {
-			event, _ := json.Marshal(map[string]any{"event": kind, "event_id": index + 1})
+			event, _ := json.Marshal(map[string]any{"event": kind, "event_id": first + index})
 			splice, mapped := probeJournal.tags[kind]
 			if !mapped {
 				splice = probeJournal.tags[""]
@@ -341,9 +374,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 	taggedProfile.Segment = &smokeTag
 	profileRaw, _ := json.Marshal(taggedProfile)
 	reportRaw, _ := json.Marshal(smokeRun.Report)
-	smokeEntry := ProbeCampaignIndexEntry{Version: 1, Segment: smokeTag, Verdict: ProbeSegmentVerdict{Status: "PASS"}, Profile: writePinned("L-06s.profile.json", profileRaw), Report: writePinned("L-06s.stdout.json", reportRaw), Journal: writePinned("L-06s.events.jsonl", journal(smokeTag, "go-frame-capture", "go-frame-retained")), Run: smokeRun}
-	bundleProfile := ProbeLifecycleProfile{Root: filepath.Join(root, "L-05S0"), Inputs: map[string]RegistryInput{"iso": {SHA256: release}}, Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "stop"}}}
-	spec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: root, Platform: "linux", CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, HookImageSHA256: hook, Segments: []ProbeSegmentSpec{
+	smokeEntry := ProbeCampaignIndexEntry{Version: 1, Segment: smokeTag, Verdict: ProbeSegmentVerdict{Status: "PASS"}, Profile: writePinned("L-06s.profile.json", profileRaw), Report: writePinned("L-06s.stdout.json", reportRaw), Journal: writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture", "go-frame-retained")), Run: smokeRun}
+	bundleProfile := ProbeLifecycleProfile{Root: filepath.Join(root, "L-05S0"), Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: release}}, Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "stop"}}}
+	spec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: root, Platform: "linux", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, HookImageSHA256: hook, Segments: []ProbeSegmentSpec{
 		{ID: "rig", Kind: "rig"},
 		smokeSpec,
 		{ID: "L-05S0", Kind: "bundle-s0", Profile: &bundleProfile, DependsOn: []string{"rig"}},
@@ -366,32 +399,63 @@ func TestProbeCampaignChecks(t *testing.T) {
 	for _, criterion := range report.Criteria {
 		statusOf[criterion.ID] = criterion.Status
 	}
-	if err != nil || statusOf["probe_orchestration_evidence.06"] != "PASS" || statusOf["probe_orchestration_evidence.05"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.03"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.windows.08"] != "UNKNOWN" || len(report.Criteria) != 11 {
+	if err != nil || statusOf["probe_orchestration_evidence.06"] != "UNKNOWN" || report.Criteria[2].Reason != "needs a passing cohort segment for 0x457e10" || report.Status != "UNKNOWN" || report.Segments[1].Status != "PASS" || statusOf["probe_orchestration_evidence.05"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.03"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.windows.08"] != "UNKNOWN" || len(report.Criteria) != 11 {
 		t.Fatalf("campaign verdict: %+v %v", report, err)
 	}
-	// A mis-tagged event fails its segment and names the event.
+	// A mis-tagged event fails its segment and names the event (id 2, the
+	// second event; ids continue across the two journal halves).
 	wrongTag := smokeTag
 	wrongTag.ID = "L-06c"
-	smokeEntry.Journal = writePinned("L-06s.events.jsonl", append(journal(smokeTag, "go-frame-capture"), journal(wrongTag, "go-frame-retained")[0:]...))
+	smokeEntry.Journal = writePinned("L-06s.events.jsonl", append(journal(smokeTag, 1, "go-frame-capture"), journal(wrongTag, 2, "go-frame-retained")...))
 	write(spec, rigEntry, smokeEntry)
 	report, err = verdictProbeCriteria([]string{root})
-	if err != nil || report.Criteria[2].ID != "probe_orchestration_evidence.06" || report.Criteria[2].Status != "FAIL" || !slices.Equal(report.Segments[1].FailingEvents, []int{1}) {
+	if err != nil || report.Criteria[2].ID != "probe_orchestration_evidence.06" || report.Criteria[2].Status != "FAIL" || !slices.Equal(report.Segments[1].FailingEvents, []int{2}) {
 		t.Fatalf("mis-tagged event: %+v %v", report, err)
 	}
 	// Refusals: an unmapped event kind, an output off its hash, an unknown
 	// index segment and a spec pinning another criteria map.
-	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, "go-frame-capture", "unmapped-kind"))
+	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture", "unmapped-kind"))
 	write(spec, rigEntry, smokeEntry)
 	if _, err := verdictProbeCriteria([]string{root}); err == nil || !strings.Contains(err.Error(), `"unmapped-kind" is missing from the criteria map`) {
 		t.Fatalf("unmapped event kind admitted: %v", err)
 	}
-	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, "go-frame-capture"))
+	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture"))
 	if err := os.WriteFile(smokeEntry.Report.Path, []byte("{}"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	write(spec, rigEntry, smokeEntry)
 	if _, err := verdictProbeCriteria([]string{root}); err == nil || !strings.Contains(err.Error(), "differs from its hash") {
 		t.Fatalf("changed output admitted: %v", err)
+	}
+	// A run-time profile that differs from the spec segment beyond the
+	// scheduler's fields fails its segment; a recorded FAIL is never
+	// upgraded; entries from two controllers are refused.
+	smokeEntry.Report = writePinned("L-06s.stdout.json", reportRaw)
+	changedProfile := taggedProfile
+	changedProfile.QuietMS++
+	changedRaw, _ := json.Marshal(changedProfile)
+	changed := smokeEntry
+	changed.Profile = writePinned("L-06s.changed.json", changedRaw)
+	recordedFail := smokeEntry
+	recordedFail.Verdict = ProbeSegmentVerdict{Status: "FAIL", Reasons: []string{"recorded failure"}}
+	otherController := smokeEntry
+	otherController.Controller.SHA256 = "other"
+	for _, row := range []struct {
+		entry          ProbeCampaignIndexEntry
+		status, reason string
+	}{
+		{changed, "FAIL", "the run-time profile differs from the spec segment"},
+		{recordedFail, "FAIL", "recorded failure"},
+		{otherController, "", "run by another controller"},
+	} {
+		write(spec, rigEntry, row.entry)
+		report, err := verdictProbeCriteria([]string{root})
+		switch {
+		case row.status == "" && (err == nil || !strings.Contains(err.Error(), row.reason)):
+			t.Fatalf("verdict admitted %q: %v", row.reason, err)
+		case row.status != "" && (err != nil || report.Segments[1].Status != row.status || !slices.Contains(report.Segments[1].Reasons, row.reason)):
+			t.Fatalf("verdict row %q: %+v %v", row.reason, report.Segments, err)
+		}
 	}
 	stray := rigEntry
 	stray.Segment.ID = "stray"
@@ -438,7 +502,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			spec.Segments[1].Profile = &taggedProfile
 			return spec
 		}},
-		{"expects 1 steps", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+		{"takes no expect", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			spec.Segments = slices.Clone(spec.Segments)
 			spec.Segments[2].Expect = []ProbeStepExpect{{Status: "COMPLETED"}}
 			return spec
@@ -499,4 +563,307 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("spec refusal %q: %v", change.reason, err)
 		}
 	}
+	story := func(id, card string, dependsOn ...string) ProbeSegmentSpec {
+		profile := untaggedProfile
+		profile.Root = filepath.Join(root, id)
+		profile.Inputs = map[string]RegistryInput{"iso": {SHA256: release}}
+		if card != "" {
+			profile.Inputs["card"] = RegistryInput{SHA256: card}
+		}
+		profile.Scenario = &ProbeScenarioSpec{Recipe: "first-create"}
+		return ProbeSegmentSpec{ID: id, Kind: "story", Profile: &profile, DependsOn: dependsOn}
+	}
+	for _, change := range []struct {
+		reason string
+		spec   func(ProbeSequenceSpec) ProbeSequenceSpec
+	}{
+		{"requires version 2, a platform, a purpose", func(spec ProbeSequenceSpec) ProbeSequenceSpec { spec.Purpose = "practice"; return spec }},
+		{"needs the emulator program hash", func(spec ProbeSequenceSpec) ProbeSequenceSpec { spec.ProgramSHA256 = ""; return spec }},
+		{"does not pin the campaign emulator", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Program.SHA256 = release })
+		}},
+		{"declares 1 expected steps for 7 requests", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec = withProfile(spec, 1, "refused-capture", nil)
+			spec.Segments[1].Expect = []ProbeStepExpect{{Status: "COMPLETED"}}
+			return spec
+		}},
+		{"expects REFUSED without a reason", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec = withProfile(spec, 1, "refused-capture", nil)
+			spec.Segments[1].Expect = make([]ProbeStepExpect, 7)
+			for index := range spec.Segments[1].Expect {
+				spec.Segments[1].Expect[index].Status = "COMPLETED"
+			}
+			spec.Segments[1].Expect[6].Status = "REFUSED"
+			return spec
+		}},
+		{"restricts a capture", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) {
+				profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "refuse-capture"})
+			})
+		}},
+		{"carries its card from the story it depends on and names none", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06a", "c", "rig"), story("L-06b", "c", "L-06a"))
+			return spec
+		}},
+	} {
+		if err := checkProbeCampaignSpec(change.spec(spec)); err == nil || !strings.Contains(err.Error(), change.reason) {
+			t.Fatalf("spec refusal %q: %v", change.reason, err)
+		}
+	}
+	carried := spec
+	carried.Segments = append(slices.Clone(spec.Segments), story("L-06a", "c", "rig"), story("L-06b", "", "L-06a"))
+	if err := checkProbeCampaignSpec(carried); err != nil {
+		t.Fatalf("a carried story refused: %v", err)
+	}
+
+	// The story carry binding: the second story must start from the first
+	// story's pinned carry, which equals that story's stopped card.
+	first, second := carried.Segments[3], carried.Segments[4]
+	stopped := ProbeLifecycleReport{Steps: []ProbeLifecycleStep{{Request: ProbeLifecycleRequest{Operation: "stop"}, CardAfter: "d"}}}
+	entries := map[string]ProbeCampaignIndexEntry{first.ID: {Carry: &RegistryInput{SHA256: "d", Size: 8}}}
+	loaded := map[string]ProbeSegmentRun{first.ID: {Report: &stopped}}
+	judged := map[string]ProbeSegmentOutcome{first.ID: {Status: "PASS"}}
+	secondTag := ProbeSegmentTag{ID: second.ID, Kind: "story", Platform: "linux"}
+	for _, row := range []struct {
+		card   RegistryInput
+		carry  string
+		reason string
+	}{
+		{RegistryInput{SHA256: "d", Size: 8}, "d", ""},
+		{RegistryInput{SHA256: "e", Size: 8}, "d", "the story card is not the carry of the story before it"},
+		{RegistryInput{SHA256: "e", Size: 8}, "e", "the story card is not the carry of the story before it"},
+	} {
+		entries[first.ID] = ProbeCampaignIndexEntry{Carry: &RegistryInput{SHA256: row.carry, Size: 8}}
+		runtime := *second.Profile
+		runtime.Inputs = maps.Clone(runtime.Inputs)
+		runtime.Inputs["card"], runtime.Segment = row.card, &secondTag
+		reasons := bindProbeSegmentRun(carried, second, secondTag, ProbeSegmentRun{Profile: &runtime}, entries, loaded, judged)
+		if row.reason == "" && len(reasons) != 0 || row.reason != "" && !slices.Contains(reasons, row.reason) {
+			t.Fatalf("story carry %+v: %v", row, reasons)
+		}
+	}
+	if reasons := bindProbeSegmentRun(carried, second, secondTag, ProbeSegmentRun{Blocked: first.ID}, entries, loaded, judged); !slices.Contains(reasons, "skipped for a dependency that passed or is not its own") {
+		t.Fatalf("a skip past a passing dependency admitted: %v", reasons)
+	}
+
+	// Required evidence: counts, recipes, cohorts and the soak's run cap.
+	credit := func(kind string, change func(*ProbeLifecycleProfile, *ProbeLifecycleReport)) probeCreditedSegment {
+		profile, report := ProbeLifecycleProfile{}, ProbeLifecycleReport{}
+		if change != nil {
+			change(&profile, &report)
+		}
+		return probeCreditedSegment{kind, ProbeSegmentRun{Profile: &profile, Report: &report}}
+	}
+	recipe := func(name string) probeCreditedSegment {
+		return credit("story", func(profile *ProbeLifecycleProfile, _ *ProbeLifecycleReport) {
+			profile.Scenario = &ProbeScenarioSpec{Recipe: name}
+		})
+	}
+	soak := func(seconds int64, frames uint64) probeCreditedSegment {
+		return credit("soak", func(_ *ProbeLifecycleProfile, report *ProbeLifecycleReport) {
+			report.Timing, report.Frames = &ProbeLifecycleTiming{ElapsedNS: seconds * int64(time.Second)}, &ProbeFrameSummary{SelectedCommits: frames}
+		})
+	}
+	stories := []ProbeCriterionRequirement{{Kind: "story", Recipes: []string{"first-create", "new-game-overwrite"}}}
+	soakCap := []ProbeCriterionRequirement{{Kind: "soak", Count: 1, MinSeconds: 108000, MinFrames: 60000}}
+	for _, row := range []struct {
+		required []ProbeCriterionRequirement
+		passed   []probeCreditedSegment
+		missing  string
+	}{
+		{[]ProbeCriterionRequirement{{Kind: "smoke", Count: 1}}, []probeCreditedSegment{credit("smoke", nil)}, ""},
+		{[]ProbeCriterionRequirement{{Kind: "smoke", Count: 1}}, []probeCreditedSegment{credit("cohort", nil)}, "needs 1 passing smoke segments, has 0"},
+		{stories, []probeCreditedSegment{recipe("first-create"), recipe("new-game-overwrite")}, ""},
+		{stories, []probeCreditedSegment{recipe("first-create"), recipe("first-create")}, "needs a passing story segment for new-game-overwrite"},
+		{soakCap, []probeCreditedSegment{soak(108000, 1)}, ""},
+		{soakCap, []probeCreditedSegment{soak(1, 60000)}, ""},
+		{soakCap, []probeCreditedSegment{soak(107999, 59999)}, "needs 1 passing soak segments, has 0"},
+	} {
+		if missing := missingProbeEvidence(row.required, row.passed); missing != row.missing {
+			t.Fatalf("required %+v: %q, want %q", row.required, missing, row.missing)
+		}
+	}
+
+	// The display seam: a display that does not start halts the campaign
+	// before its segment runs, so that segment is UNKNOWN, not FAIL.
+	t.Run("a display start failure halts before the segment runs", func(t *testing.T) {
+		if probeHostOS != "linux" {
+			t.Skip("the private display is Linux only")
+		}
+		campaign := privateProbeTestRoot(t)
+		probeCampaignFreeDisk = func(*os.File) (uint64, error) { return 50 << 30, nil }
+		probeCampaignResidue = func(*ProbeLifecycleProfile) ([]string, error) { return []string{}, nil }
+		probeStartDisplay = func(ProbeSegmentDisplay) (ProbeX11Spec, func() error, error) {
+			return ProbeX11Spec{}, nil, errors.New("no server")
+		}
+		t.Cleanup(func() {
+			probeCampaignFreeDisk, probeCampaignResidue, probeStartDisplay = probeAvailableStorage, observeProbeCampaignResidue, startProbeDisplay
+		})
+		profile := untaggedProfile
+		profile.Root, profile.PadBackend = filepath.Join(campaign, "L-05S0"), "private-x11"
+		profile.Requests = slices.Clone(profile.Requests)
+		profile.ProgramArgs = []string{}
+		if err := os.Mkdir(profile.Root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		bundle := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: campaign, Platform: "linux", Purpose: "rehearsal", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, Segments: []ProbeSegmentSpec{
+			{ID: "rig", Kind: "rig"},
+			{ID: "L-05S0", Kind: "bundle-s0", Profile: &profile, DependsOn: []string{"rig"}, Display: &ProbeSegmentDisplay{Display: ":42", LeaseSeconds: 14400}},
+		}}
+		raw, _ := json.Marshal(bundle)
+		report, err := runProbeSequence(raw)
+		if err != nil || report.Status != "HALTED" || len(report.Segments) != 2 || report.Segments[1].Status != "UNKNOWN" || !strings.Contains(strings.Join(report.Segments[1].Reasons, ";"), "display start: no server") {
+			t.Fatalf("display start failure: %+v %v", report, err)
+		}
+	})
+
+	// The C fault trigger (plan H8) through the probeCampaignFault seam: it
+	// waits for a parsed watch-progress receipt of this watch, session and
+	// segment, ignores one that does not match, then faults the newest
+	// startup epoch once and pins the report; a lifecycle that ends first
+	// gets no fault.
+	t.Run("the C fault waits for a verified watch-progress receipt", func(t *testing.T) {
+		campaign := privateProbeTestRoot(t)
+		directory, err := openProbeDirectory(campaign, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer directory.Close()
+		rootInfo, _ := os.Lstat(campaign)
+		tag := ProbeSegmentTag{ID: "L-05C", Kind: "lifecycle-c", Platform: "linux"}
+		profile := ProbeLifecycleProfile{Root: filepath.Join(campaign, "L-05C"), Session: "native05-c", Segment: &tag}
+		for index, operation := range []string{"resume", "watch", "stop", "recover", "stop"} {
+			profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("2400%d-%s", index+1, operation)})
+		}
+		receipts := filepath.Join(profile.Root, "receipts")
+		if err := os.MkdirAll(receipts, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, epoch := range []int{1, 2} {
+			if err := os.WriteFile(filepath.Join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", epoch)), []byte("{}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		requests := make(chan ProbeFaultRequest, 2)
+		probeCampaignFault = func(raw []byte) (ProbeFaultReport, error) {
+			var request ProbeFaultRequest
+			_ = json.Unmarshal(raw, &request)
+			requests <- request
+			return ProbeFaultReport{Session: profile.Session, Epoch: request.Epoch, Signal: "SIGKILL"}, nil
+		}
+		t.Cleanup(func() { probeCampaignFault = faultProbeNative })
+		watchRaw, _ := json.Marshal(profile.Requests[1])
+		receipt := ProbeLifecycleEffect{Version: 1, Session: "another-session", Segment: &tag, Nonce: profile.Requests[1].Nonce, RequestSHA256: fmt.Sprintf("%x", sha256.Sum256(watchRaw)), Action: "watch-progress", Phase: "pending"}
+		progress := filepath.Join(receipts, profile.Requests[1].Nonce+"-00-watch-progress.pending.json")
+		write := func() {
+			raw, _ := json.Marshal(receipt)
+			if err := os.WriteFile(progress, raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write()
+		pin := RegistryInput{Path: filepath.Join(campaign, "L-05C.profile.json"), SHA256: "p"}
+		segment := ProbeSegmentSpec{ID: tag.ID, Kind: tag.Kind}
+		faultSpec := ProbeSequenceSpec{Root: campaign}
+		var entry ProbeCampaignIndexEntry
+		ended := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			faultProbeCampaignWatch(faultSpec, segment, profile, pin, directory, rootInfo, ended, &entry)
+			close(done)
+		}()
+		select {
+		case request := <-requests:
+			t.Fatalf("faulted on another session's receipt: %+v", request)
+		case <-time.After(300 * time.Millisecond):
+		}
+		receipt.Session = profile.Session
+		write()
+		select {
+		case request := <-requests:
+			if request.Epoch != 2 || request.Profile != pin {
+				t.Fatalf("fault request %+v", request)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no fault after the matching receipt")
+		}
+		<-done
+		if entry.Fault == nil || entry.Run.Fault == nil || entry.Run.Fault.Epoch != 2 || entry.Run.FaultError != "" {
+			t.Fatalf("fault not pinned: %+v %+v", entry.Fault, entry.Run)
+		}
+		// A lifecycle that ends before any receipt records why no fault ran.
+		if err := os.Remove(progress); err != nil {
+			t.Fatal(err)
+		}
+		entry = ProbeCampaignIndexEntry{}
+		close(ended)
+		faultProbeCampaignWatch(faultSpec, segment, profile, pin, directory, rootInfo, ended, &entry)
+		if entry.Fault != nil || entry.Run.FaultError != "the lifecycle ended before its first watch-progress receipt" || len(requests) != 0 {
+			t.Fatalf("fault after the lifecycle ended: %+v", entry.Run)
+		}
+	})
+
+	// The S0b assembly over a multi-checkpoint restore: it takes the facts
+	// of the checkpoint 1 save, never a neighbour's, and a later checkpoint 1
+	// event that lacks the actor is refused rather than inheriting the
+	// earlier event's (review H1).
+	t.Run("the S0b assembly takes only checkpoint 1 save facts", func(t *testing.T) {
+		for _, row := range []struct {
+			name, refusal string
+			events        []string
+		}{
+			{"three checkpoints", "", []string{
+				`{"event":"save-complete","checkpoint":0,"state":{"story":0},"actor":9}`,
+				`{"event":"save-complete","checkpoint":1,"state":{"story":1},"actor":2,"slot":1}`,
+				`{"event":"save-complete","checkpoint":2,"state":{"story":2},"actor":3}`,
+			}},
+			{"a later checkpoint 1 without its actor", "checkpoint 1 has no save-complete facts", []string{
+				`{"event":"save-complete","checkpoint":1,"state":{"story":1},"actor":2}`,
+				`{"event":"save-complete","checkpoint":1,"state":{"story":1}}`,
+			}},
+		} {
+			campaign := privateProbeTestRoot(t)
+			directory, err := openProbeDirectory(campaign, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rootInfo, _ := os.Lstat(campaign)
+			seed := uint64(7)
+			profile := ProbeLifecycleProfile{Root: filepath.Join(campaign, "L-05S0"), Seed: &seed, Inputs: map[string]RegistryInput{"iso": {SHA256: release}}}
+			memcards := filepath.Join(profile.Root, "profile", "PCSX2", "memcards")
+			card := []byte("stopped card")
+			if os.MkdirAll(memcards, 0700) != nil || os.WriteFile(filepath.Join(memcards, "probe-slot1.ps2"), card, 0600) != nil {
+				t.Fatal("card fixture")
+			}
+			evidence := ProbeEvidenceBundle{}
+			for index, event := range row.events {
+				evidence.Events = append(evidence.Events, ProbeEvidenceEvent{Offset: int64(index), Data: json.RawMessage(event)})
+			}
+			evidenceRaw, _ := json.Marshal(evidence)
+			evidencePath := filepath.Join(profile.Root, "11-restore-evidence.json")
+			if os.WriteFile(evidencePath, evidenceRaw, 0600) != nil {
+				t.Fatal("evidence fixture")
+			}
+			report := ProbeLifecycleReport{Steps: []ProbeLifecycleStep{
+				{Request: ProbeLifecycleRequest{Operation: "restore"}, Evidence: &RegistryInput{Path: evidencePath, Size: int64(len(evidenceRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(evidenceRaw))}, Checkpoint: &ProbeEvidenceReport{}},
+				{Request: ProbeLifecycleRequest{Operation: "stop"}, CardAfter: fmt.Sprintf("%x", sha256.Sum256(card))},
+			}}
+			segment := ProbeSegmentSpec{ID: "L-05S0b", Kind: "bundle-s0b"}
+			_, _, err = assembleProbeBundle(ProbeSequenceSpec{Root: campaign}, segment, directory, rootInfo, ProbeSegmentRun{Profile: &profile, Report: &report}, []byte(`{"run":1}`), &ProbeCampaignIndexEntry{})
+			directory.Close()
+			if row.refusal != "" {
+				if err == nil || err.Error() != row.refusal {
+					t.Fatalf("%s: %v", row.name, err)
+				}
+				continue
+			}
+			// The synthetic evidence does not qualify, but the receipt is
+			// written before the qualifier runs.
+			var receipt ProbeResumeFacts
+			raw, readErr := os.ReadFile(filepath.Join(campaign, segment.ID, "resume-receipt.json"))
+			if readErr != nil || json.Unmarshal(raw, &receipt) != nil || receipt.Actor == nil || *receipt.Actor != 2 || receipt.Slot == nil || *receipt.Slot != 1 || receipt.Expected == nil || receipt.Expected.Story == nil || *receipt.Expected.Story != 1 {
+				t.Fatalf("%s: receipt %s %v (assembly %v)", row.name, raw, readErr, err)
+			}
+		}
+	})
 }

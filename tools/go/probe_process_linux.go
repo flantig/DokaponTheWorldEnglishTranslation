@@ -623,17 +623,11 @@ func checkProbeFaultPhase(anchor *os.File, profile ProbeLifecycleProfile, epoch 
 // PCSX2 PINE socket, read from /proc.
 func observeProbeNativeResidue() ([]string, error) {
 	residue := []string{}
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return residue, err
-	}
-	for _, entry := range entries {
-		if _, err := strconv.Atoi(entry.Name()); err != nil {
-			continue
-		}
-		if comm, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "comm")); err == nil && strings.TrimSpace(string(comm)) == "pcsx2-qt" {
-			residue = append(residue, "pcsx2-qt pid "+entry.Name())
-		}
+	// Every live PCSX2 process counts, qualified or not: the selector the
+	// lifecycle uses to adopt the emulator, with no build or argv filter.
+	matched, unqualified, _ := selectProbeProcesses(ProbeMemoryRuntime{}, nil, "", nil, 0)
+	for _, process := range slices.Concat(matched, unqualified) {
+		residue = append(residue, fmt.Sprintf("PCSX2 process pid %d", process.PID))
 	}
 	sockets, err := os.ReadFile("/proc/net/unix")
 	if err != nil {

@@ -351,7 +351,9 @@ type ProbeLifecycleEffect struct {
 	RequestSHA256 string           `json:"request_sha256"`
 	Action        string           `json:"action"`
 	Phase         string           `json:"phase"`
-	Details       json.RawMessage  `json:"details,omitempty"`
+	// At is when the pending receipt was written; a later phase keeps it.
+	At      *time.Time      `json:"at,omitempty"`
+	Details json.RawMessage `json:"details,omitempty"`
 }
 
 type ProbePadSpec struct {

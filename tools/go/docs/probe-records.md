@@ -163,6 +163,8 @@ The report's `controller_timing` measures the current invocation, including timi
 
 Managed artifact accounting observes owned identities and reserves native/working exposure plus request-derived finalizer headroom. It is a conservative software ledger, not a kernel quota or a bound on unrelated processes and files. Storage is checked at initial, launch, periodic, JPEG and final boundaries. Cleanup publication failure must not prevent card flush once native exit and launcher reap are independently proven. Same-invocation repeated watch/cold execution is supported. A new invocation can restore an entirely completed summary without new sampling, but partial sampled continuation refuses rather than reconstructing a lossy predecessor.
 
+Some capture failures are transient: a long run outlives them, they count as `capture_errors`, and only the 120 s successful-capture gap ends the run. They are a lock timeout, a PINE refusal of the pre-read (`probe memory read failed`), missing source frame tags, a failed backend connection, and a pre-read reply that missed its read deadline (`capture pre-read timed out`, matched on the wrapped deadline error, never on text alone). Each memory read uses its own connection, so a timed-out read leaves nothing half-read. A short reply without a timeout stays fatal, because it may be protocol corruption. The frame summary counts the timeouts (`pre_read_timeouts`) and the longest successful-capture gap that held one (`longest_timeout_gap_seconds`), both omitted when zero.
+
 Controlled fixture children and synthetic peers are software evidence, not a real emulator run. Native capture/JPEG parity, complete stories, soak, owner policy and production handover remain unqualified.
 
 ## Offline previews, no additional criterion credit
@@ -483,16 +485,97 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 
 ### Segment checks and the criteria verdict
 
-`probe_segment_checks.go` holds the one set of segment checks the campaign scheduler and the verdict both call (`checkProbeSegment`, a switch on the segment kind). Each step is compared with the spec's `expect` entry for it (status and reason prefix; no `expect` means every step COMPLETED). An unexpected UNKNOWN, or a step that never ran, makes the segment UNKNOWN; any other mismatch makes it FAIL; FAIL beats UNKNOWN. A required UNKNOWN (B's stalled watches, C's exit watch) is expected and passes. Lifecycle B is the one exception the .05 packet sets: a watch that ends OBSERVED or a failed `load-saved` leaves B UNKNOWN, never FAIL.
+`probe_segment_checks.go` holds the one set of segment checks the campaign scheduler and the verdict both call (`checkProbeSegment`, a switch on the segment kind). Each step is compared with its expected status and reason prefix (plan N1):
+
+- The kinds with a fixed recipe have their request order pinned in `probeSegmentOperations` (the .05 Part 4 scenarios, the Part 2 S0 recipe, the .06 smoke, and the two cohort forms).
+- The .05 scenarios D, B and C have their expect pinned in `probeSegmentExpect`. A spec may repeat that expect but never change it. C's watch reason is left to the C check, which requires a process-exit reason rather than the stall, because the reason comes from whichever read sees the exit first.
+- Only `refused-capture` declares its own expect, one entry per request, with a reason for every status other than COMPLETED. Every other kind expects every step COMPLETED and refuses an `expect` at spec load.
+- A step that never ran, or an UNKNOWN where another status was expected, makes the segment UNKNOWN. Any other mismatch makes it FAIL, including a wrong reason on an expected UNKNOWN. FAIL beats UNKNOWN.
+- Lifecycle B is the one exception the .05 packet sets: a watch that ends COMPLETED with OBSERVED, or a `load-saved` that ends UNKNOWN, leaves B UNKNOWN, and every later mismatch is its consequence, also UNKNOWN.
+- A blocked segment is UNKNOWN. A halt before the segment ran (disk floor, display start, image refused at run time) is UNKNOWN with the halt reason; a halt the segment caused is FAIL.
+- A kind without an encoded check is UNKNOWN: no check, no credit.
 
 | Kind | Check |
 | --- | --- |
 | every lifecycle kind | `checkLifecycleCommon`: no controller error; Flatpak startup receipts on `-datapath <root>/profile` with the pinned program hash; every input role, the program and the pad layout equal their pins; sources unchanged; no residual process or socket; no work cutoff or overall deadline, and for `lifecycle-a/b/c/d` a limit of at most 400 s |
-| `lifecycle-a`, `-d`, `-b`, `-c` | the .05 packet Part 5 rows, with the Part 4 request order pinned |
+| `lifecycle-a`, `-d`, `-b`, `-c` | the .05 packet Part 5 rows; C compares the fault's `exit_confirmed_at` with the `at` time recorded inside stop's first pending receipt |
 | `bundle-s0` | the Part 2 S0 recipe, no frame sampling, no recovery budget |
 | `bundle-s0b` | the bundle qualifier reports `QUALIFIED_SAVED_FACTS` and the next interval |
-| `story` | the story check moved unchanged from the sequence runner (`checkProbeStory`) |
-| `smoke`, `cohort`, `soak` | the .06 packet 5.1 and 5.2 rules and the port packet gate 4 rule 1 |
-| `rig` | at least 40 GiB free and no residual process |
+| `story` | `checkProbeStory`: every step COMPLETED, the finish checkpoint passes and replays, the recorded exits contain the stopped process, and the private card (one link) equals stop's hash |
+| `smoke` | .06 packet 5.1: every frame report linked to the session and its epoch, warm and cold in different epochs, the card unchanged; on Windows UNKNOWN until the windows.02 to .04 rules are encoded |
+| `cohort` | .06 packet 5.2: the run names its storage row, the storage read passes its single row and replays to the same session-bound report, only the image row takes a frame, the card unchanged |
+| `soak` | port packet gate 4 rules 1 to 4 and 6, no recover step; always UNKNOWN until the owner sets the rule 5 bounds for the 60,000-frame cap |
+| `refused-capture` | plan 1.7a: each `refuse-capture` step has its `open` and `restored` journal events, took no frame, the folder is private again, the card unchanged |
+| `rig` | at least 40 GiB free and no residual process; on Windows UNKNOWN until its rules are encoded |
+| `diagnostic-03` | not encoded: UNKNOWN |
 
-`--probe-criteria-verdict <root> [<root>]` reads one campaign root per platform: its `sequence.pending.json` (a `go-probe-sequence-v2` spec) and `campaign-index.jsonl`. It refuses when the spec pins another criteria map, an index output no longer matches its hash, the index names a segment the spec lacks, or a journal holds an event kind missing from the map. Otherwise it re-checks every segment from its pinned outputs, requires every journal line and step to carry the segment's tags (mis-tagged event ids are listed and fail the segment), and gives each criterion FAIL if a segment it takes evidence from failed, UNKNOWN if one did not run or ended UNKNOWN (or no segment on these roots serves it), and PASS otherwise. It lists each segment's completed recover steps.
+`--probe-criteria-verdict <root> [<root>]` reads one campaign root per platform: its `sequence.pending.json` and `campaign-index.jsonl`. It judges the roots where they are now: every recorded path is read relative to its root, so a Windows root copied back can be judged on Linux, and nothing is read from the live host. It refuses when:
+
+- a spec does not load or pins another criteria map;
+- an index output no longer matches its hash;
+- the index names a segment the spec lacks;
+- the entries were written by different controllers (executable hash and VCS revision);
+- a journal holds an event kind, or an empty kind, missing from the map.
+
+Otherwise each segment is re-checked from its pinned outputs. Its status is the worse of the recomputed and the recorded status, with the reasons sorted. The segment also fails when:
+
+- the run-time profile differs from the spec segment beyond the scheduler's fields (segment tag, card, resume, seed, private display);
+- it does not pin the campaign image (the hook image for `diagnostic-03`);
+- a carried story card is not the pinned carry of the story before it, equal to that story's stopped card;
+- a skipped segment names a dependency that passed, or a run segment's dependency did not pass;
+- a step, receipt or journal line lacks the segment's tags (mis-tagged event ids are listed).
+
+A kind that writes events without a pinned journal is UNKNOWN.
+
+Criteria: a criterion FAILs when a final segment serving it failed. It PASSes only when every serving segment passed and the passing final segments meet its `required` evidence in the criteria map: counts per kind, one passing story per recipe, one passing cohort per storage row, and a soak that reached either the 30 h or the 60,000-frame cap. Otherwise it is UNKNOWN with the first missing item. A `rehearsal` root's segments are marked `non_credit` and serve no criterion.
+
+The verdict JSON carries an overall `status` (the worst criterion status) and, per root, the sha256 of `sequence.pending.json` and `campaign-index.jsonl` as read.
+
+### Campaign scheduler (`go-probe-sequence-v2`)
+
+`-probe-sequence` runs a version 2 spec as a campaign; version 1 specs keep the three-story sequence. A v2 spec has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `version`, `source_format` | 2 and `go-probe-sequence-v2` |
+| `root` | the campaign root (absolute for the spec's platform) |
+| `platform` | `linux` or `windows` |
+| `purpose` | `final` for credit, `rehearsal` for none |
+| `criteria_sha256` | the sha256 of the criteria map it was written against |
+| `program_sha256` | the emulator every lifecycle segment pins |
+| `release_image_sha256`, `hook_image_sha256` | the release image, and the optional `.03` hook image |
+| `guarded` | files whose hash must not change (for example the global emulator settings) |
+| `segments` | up to 64 entries: `id`, `kind`, `profile`, `depends_on`, `expect`, `display` |
+
+Spec load refuses, before any effect:
+
+- a kind missing from the criteria map for the platform, a repeated id, or a dependency that is not an earlier segment;
+- a profile with another emulator than `program_sha256`;
+- a hook image pinned by any kind other than `diagnostic-03`, or a `diagnostic-03` segment without it (R1); any other lifecycle segment must pin the release image;
+- an `expect` that changes a pinned one, appears on a kind that takes none, or for `refused-capture` does not cover every request with reasons;
+- a `refuse-capture` request outside a `refused-capture` segment;
+- an S0b assembly that does not depend on exactly one `bundle-s0`, or a `.05` scenario that does not depend on an S0b assembly or that carries its own resume or seed;
+- a story that depends on a story but names its own card (its card is the carry, so it must leave the card empty);
+- a private-x11 pad without a `display` entry (or with a server of its own), a lease below the kind's minimum (S0 4 h, A/B/C/D 1 h), a display reused after its teardown, or segments sharing a display that declare it differently.
+
+Segments run in order on the locked root. A segment whose dependency did not PASS is skipped and recorded UNKNOWN (`blocked`); independent segments continue. Each lifecycle segment runs from its completed run-time profile (`<id>.profile.json`: the segment tag, a story card carried from the story it depends on, the S0b resume and seed, the private display), and writes `<id>.stdout.json`.
+
+- For `lifecycle-c` the scheduler waits for the first watch-progress pending receipt of that watch. It parses the receipt and checks its nonce, session, segment and request hash, then sends `--probe-fault` for the newest startup epoch and pins `<id>.fault.json`.
+- A passing story publishes its stopped card as `carry-<id>.ps2` (one link, equal to stop's hash) and pins it as the index `carry`.
+- S0b writes `run.json`, `card.ps2`, `resume-evidence.json` and `resume-receipt.json` into `<root>/<id>/` from the S0 run, taking only the checkpoint 1 save facts, and pins the qualifier report `<id>.qualifier.json`.
+
+`campaign-index.jsonl` gets one line per segment with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `version`, `segment` | 1 and the segment tag |
+| `verdict` | the segment status (`PASS`, `FAIL` or `UNKNOWN`) and its reasons |
+| `profile`, `report`, `journal`, `receipts`, `fault`, `qualifier` | the pinned outputs |
+| `evidence` | the startup receipts, storage evidence and step evidence the checks read |
+| `carry` | a passing story's carried card |
+| `controller` | the controller executable hash, VCS revision and modified flag |
+| `run` | the source and guarded file hashes before and after, the residue after the segment, free disk, and the scheduler-only facts (`blocked`, `halt`, `halt_before_run`, `fault_error`) |
+
+A halt stops the machine with status `HALTED`: a rig failure, free disk below 40 GiB, a residual emulator process or socket, a changed source or guarded file, the game image refused at run time, a display that fails to start or tear down, or a lost root. Segments after a halt get no line and stay UNKNOWN in the verdict. The run report status is otherwise the worst segment status. The residue scan reuses the lifecycle's process selector, with no build or argument filter.
+
+The scheduler starts a private Xephyr with the one command the launch planner also admits (`probeXephyrArgv`), exactly as the .05 packet step 3 does (`timeout --foreground` with the lease, `prlimit`, `nice -n 19`), and checks the server identity. It shares the server across consecutive segments that name the same display and pass. It restarts the server after any segment that did not pass, and stops it after the last segment. Pad backends may differ per segment. `vigem-x360` is accepted on Windows only; the Linux pad services refuse where they are unavailable.
