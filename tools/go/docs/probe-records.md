@@ -489,7 +489,7 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 
 - The kinds with a fixed recipe have their request order pinned in `probeSegmentOperations` (the .05 Part 4 scenarios, the Part 2 S0 recipe, the .06 smoke, and the two cohort forms).
 - The .05 scenarios D, B and C have their expect pinned in `probeSegmentExpect`. A spec may repeat that expect but never change it. C's watch reason is left to the C check, which requires a process-exit reason rather than the stall, because the reason comes from whichever read sees the exit first.
-- Only `refused-capture` declares its own expect, one entry per request, with a reason for every status other than COMPLETED. Every other kind expects every step COMPLETED and refuses an `expect` at spec load.
+- The refused capture (plan 1.7a) is `initial`, one `refuse-capture`, `stop`, with its expect pinned too: the capture ends UNKNOWN with "ordinary frame is unavailable:" and the stop completes (the owner's "keep fatal"). Every other kind expects every step COMPLETED and refuses an `expect` at spec load.
 - A step that never ran, or an UNKNOWN where another status was expected, makes the segment UNKNOWN. Any other mismatch makes it FAIL, including a wrong reason on an expected UNKNOWN. FAIL beats UNKNOWN.
 - Lifecycle B is the one exception the .05 packet sets: a watch that ends COMPLETED with OBSERVED, or a `load-saved` that ends UNKNOWN, leaves B UNKNOWN, and every later mismatch is its consequence, also UNKNOWN.
 - A blocked segment is UNKNOWN. A halt before the segment ran (disk floor, display start, image refused at run time) is UNKNOWN with the halt reason; a halt the segment caused is FAIL.
@@ -505,7 +505,7 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 | `smoke` | .06 packet 5.1: every frame report linked to the session and its epoch, warm and cold in different epochs, the card unchanged; on Windows UNKNOWN until the windows.02 to .04 rules are encoded |
 | `cohort` | .06 packet 5.2: the run names its storage row, the storage read passes its single row and replays to the same session-bound report, only the image row takes a frame, the card unchanged |
 | `soak` | port packet gate 4 rules 1 to 4 and 6, no recover step; always UNKNOWN until the owner sets the rule 5 bounds for the 60,000-frame cap |
-| `refused-capture` | plan 1.7a: each `refuse-capture` step has its `open` and `restored` journal events, took no frame, the folder is private again, the card unchanged |
+| `refused-capture` | plan 1.7a: the pinned journal holds exactly `open`, `applied`, `restored` for the one `refuse-capture` step on one snaps folder under the run root (`restored` is journaled only after the restore confirmed the folder private again, so a copied root is never re-inspected; a restriction that was not applied journals `apply-failed` and never `restored`), the capture took no frame, the card unchanged |
 | `rig` | at least 40 GiB free and no residual process; on Windows UNKNOWN until its rules are encoded |
 | `diagnostic-03` | not encoded: UNKNOWN |
 
@@ -555,7 +555,7 @@ Spec load refuses, before any effect:
 - a kind missing from the criteria map for the platform, a repeated id, or a dependency that is not an earlier segment;
 - a profile with another emulator than `program_sha256`;
 - a hook image pinned by any kind other than `diagnostic-03`, or a `diagnostic-03` segment without it (R1); any other lifecycle segment must pin the release image;
-- an `expect` that changes a pinned one, appears on a kind that takes none, or for `refused-capture` does not cover every request with reasons;
+- an `expect` that changes a pinned one or appears on a kind that takes none;
 - a `refuse-capture` request outside a `refused-capture` segment;
 - an S0b assembly that does not depend on exactly one `bundle-s0`, or a `.05` scenario that does not depend on an S0b assembly or that carries its own resume or seed;
 - a story that depends on a story but names its own card (its card is the carry, so it must leave the card empty);

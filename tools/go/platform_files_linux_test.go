@@ -72,7 +72,7 @@ func exerciseProbeFileAccess(t *testing.T, root string) {
 	if _, _, _, err := probeFileAuthority(snaps, info, probePrivateDirectory); err == nil {
 		t.Fatal("a read-only snaps folder was accepted with no restriction open")
 	}
-	if len(journal.Events) != 2 {
+	if len(journal.Events) != 3 { // open, applied, restored
 		t.Fatal("restriction events", len(journal.Events))
 	}
 }

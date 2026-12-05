@@ -98,6 +98,22 @@ func TestProbeCampaignChecks(t *testing.T) {
 	release, hook, program := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
 	// segment builds a passing run of one kind: every step COMPLETED on
 	// process 100 at epoch 1, then the kind's own expectations applied.
+	// restrictionJournal writes the run's journal with the refused capture's
+	// restriction states for step 2, on folder or else the run's own snaps
+	// folder.
+	restrictionJournal := func(t *testing.T, root, folder string, states ...string) {
+		if folder == "" {
+			folder = filepath.Join(root, "profile", "PCSX2", "snaps")
+		}
+		lines := []byte{}
+		for index, state := range states {
+			event, _ := json.Marshal(map[string]any{"event": "go-capture-restriction", "event_id": index + 1, "state": state, "folder": folder, "nonce": "2-refuse-capture"})
+			lines = append(append(lines, event...), '\n')
+		}
+		if err := os.WriteFile(filepath.Join(root, "events.jsonl"), lines, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	segment := func(t *testing.T, kind string) (ProbeSegmentSpec, ProbeSegmentRun) {
 		root := t.TempDir()
 		profile := ProbeLifecycleProfile{Root: root, Session: "campaign", Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: release}, "card": {SHA256: "c"}}, Policy: &ProbeLifecyclePolicy{TerminalRepeats: 10, MaxRecoveries: 1}}
@@ -151,6 +167,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 			if os.WriteFile(filepath.Join(root, "startup-epoch-1.json"), startup, 0600) != nil || os.Mkdir(receipts, 0700) != nil || os.WriteFile(filepath.Join(receipts, "3-stop-00-terminate.pending.json"), stopBegan, 0600) != nil {
 				t.Fatal("fault fixture")
 			}
+		case "refused-capture":
+			steps[1].Status, steps[1].Reason = "UNKNOWN", "ordinary frame is unavailable: no snapshot"
+			restrictionJournal(t, root, "", "open", "applied", "restored")
 		case "bundle-s0":
 			profile.Policy = nil
 		case "smoke":
@@ -201,6 +220,24 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}},
 		{name: "an OBSERVED B watch is UNKNOWN, never FAIL", kind: "lifecycle-b", status: "UNKNOWN", reason: "step 3 watch leaves B incomplete", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[2].Status, run.Report.Steps[2].Reason, run.Report.Steps[2].WatchOutcome = "COMPLETED", "", "OBSERVED"
+		}},
+		{name: "a refused capture with open, applied and restored passes", kind: "refused-capture", status: "PASS"},
+		{name: "a refused capture never applied is FAIL", kind: "refused-capture", status: "FAIL", reason: "lacks exactly its open, applied and restored events", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			restrictionJournal(t, run.Profile.Root, "", "open", "apply-failed")
+		}},
+		{name: "a refused capture whose restore failed is FAIL", kind: "refused-capture", status: "FAIL", reason: "lacks exactly its open, applied and restored events", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			restrictionJournal(t, run.Profile.Root, "", "open", "applied", "restore-failed")
+		}},
+		{name: "a refused capture on a folder outside the run root is FAIL", kind: "refused-capture", status: "FAIL", reason: "not one snaps folder under the run root", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			restrictionJournal(t, run.Profile.Root, run.Profile.Root+"-other/snaps", "open", "applied", "restored")
+		}},
+		{name: "a refused capture that took a frame is FAIL", kind: "refused-capture", status: "FAIL", reason: "took a frame", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[1].Capture = &ProbeCaptureReceipt{Status: "CAPTURED"}
+		}},
+		{name: "two refused captures are FAIL", kind: "refused-capture", status: "FAIL", reason: "request order differs from the segment recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			extra := run.Report.Steps[1]
+			run.Report.Steps = slices.Insert(run.Report.Steps, 1, extra)
+			run.Profile.Requests = slices.Insert(run.Profile.Requests, 1, extra.Request)
 		}},
 		{name: "a refused D request with effects is FAIL", kind: "lifecycle-d", status: "FAIL", reason: "a refused request had effects", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].Effects = []string{"status-paused"}
@@ -654,18 +691,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{"does not pin the campaign emulator", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Program.SHA256 = release })
 		}},
-		{"declares 1 expected steps for 7 requests", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+		{"changes the canonical expect of refused-capture", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			spec = withProfile(spec, 1, "refused-capture", nil)
-			spec.Segments[1].Expect = []ProbeStepExpect{{Status: "COMPLETED"}}
-			return spec
-		}},
-		{"expects REFUSED without a reason", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
-			spec = withProfile(spec, 1, "refused-capture", nil)
-			spec.Segments[1].Expect = make([]ProbeStepExpect, 7)
-			for index := range spec.Segments[1].Expect {
-				spec.Segments[1].Expect[index].Status = "COMPLETED"
-			}
-			spec.Segments[1].Expect[6].Status = "REFUSED"
+			spec.Segments[1].Expect = []ProbeStepExpect{{Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}}
 			return spec
 		}},
 		{"restricts a capture", func(spec ProbeSequenceSpec) ProbeSequenceSpec {

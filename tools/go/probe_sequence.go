@@ -319,11 +319,9 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			return fmt.Errorf("campaign segment %s needs an untagged profile under the campaign root", segment.ID)
 		case profile.Program.SHA256 != spec.ProgramSHA256:
 			return fmt.Errorf("campaign segment %s does not pin the campaign emulator", segment.ID)
-		case probeSegmentDeclaredExpect[segment.Kind] && len(segment.Expect) != len(profile.Requests):
-			return fmt.Errorf("campaign segment %s declares %d expected steps for %d requests", segment.ID, len(segment.Expect), len(profile.Requests))
 		case probeSegmentExpect[segment.Kind] != nil && len(segment.Expect) != 0 && !slices.Equal(segment.Expect, probeSegmentExpect[segment.Kind]):
 			return fmt.Errorf("campaign segment %s changes the canonical expect of %s", segment.ID, segment.Kind)
-		case probeSegmentExpect[segment.Kind] == nil && !probeSegmentDeclaredExpect[segment.Kind] && len(segment.Expect) != 0:
+		case probeSegmentExpect[segment.Kind] == nil && len(segment.Expect) != 0:
 			return fmt.Errorf("campaign segment %s takes no expect: every step of %s completes", segment.ID, segment.Kind)
 		case resumed && (profile.Resume != nil || profile.Seed != nil || len(profile.Requests) == 0 || profile.Requests[0].Operation != "resume"):
 			return fmt.Errorf("campaign segment %s starts with resume and leaves its saved resume and seed to the scheduler", segment.ID)
@@ -351,14 +349,6 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 		for _, request := range profile.Requests {
 			if request.Operation == "refuse-capture" && segment.Kind != "refused-capture" {
 				return fmt.Errorf("campaign segment %s restricts a capture, which only a refused-capture segment may do", segment.ID)
-			}
-		}
-		for _, expect := range segment.Expect {
-			if !slices.Contains([]string{"COMPLETED", "REFUSED", "UNKNOWN"}, expect.Status) {
-				return fmt.Errorf("campaign segment %s expects unknown status %q", segment.ID, expect.Status)
-			}
-			if expect.Status != "COMPLETED" && expect.Reason == "" && probeSegmentDeclaredExpect[segment.Kind] {
-				return fmt.Errorf("campaign segment %s expects %s without a reason", segment.ID, expect.Status)
 			}
 		}
 	}

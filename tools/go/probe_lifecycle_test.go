@@ -5867,7 +5867,7 @@ func TestProbeLifecycle(t *testing.T) {
 							states = append(states, event.State)
 						}
 					}
-					if step.Status != "UNKNOWN" || !strings.HasPrefix(step.Reason, "ordinary frame is unavailable:") || step.Capture == nil || step.Capture.Status == "CAPTURED" || statErr != nil || info.Mode().Perm() != 0700 || !slices.Equal(states, []string{"open", "restored"}) {
+					if step.Status != "UNKNOWN" || !strings.HasPrefix(step.Reason, "ordinary frame is unavailable:") || step.Capture == nil || step.Capture.Status == "CAPTURED" || statErr != nil || info.Mode().Perm() != 0700 || !slices.Equal(states, []string{"open", "applied", "restored"}) {
 						t.Fatal(row.Name, "refused capture outcome", step, step.Capture, info, statErr, states)
 					}
 					continue

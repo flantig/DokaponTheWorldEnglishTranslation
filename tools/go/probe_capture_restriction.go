@@ -30,10 +30,14 @@ func probeCaptureRestricted(identity [2]uint64) bool {
 
 // restrictProbeSnapshots withholds write access to the emulator's snaps
 // folder for one bounded capture. It journals the open event durably first,
-// then restricts the folder through a held handle (restrictProbeDirectory,
-// never by path). The returned restore lifts the restriction through the same
-// handle and journals the restore; the caller runs it on every exit path
-// before the card flush is hashed. A failed restore leaves a lost root.
+// restricts the folder through a held handle (restrictProbeDirectory, never by
+// path) and journals applied. The returned restore lifts the restriction
+// through the same handle, confirms the folder is private again and only then
+// journals restored (otherwise restore-failed); the caller runs it on every
+// exit path before the card flush is hashed. A failed restore leaves a lost
+// root. A restriction that could not be applied journals apply-failed and
+// never restored, so the journal states are exactly open, applied, restored
+// for a restriction that held.
 func restrictProbeSnapshots(root string, journal *ProbeEventJournal, snapshots, nonce string) (restore func() error, err error) {
 	directory, err := openProbeDirectory(snapshots, true)
 	if err != nil {
@@ -55,7 +59,7 @@ func restrictProbeSnapshots(root string, journal *ProbeEventJournal, snapshots, 
 			State   string `json:"state"`
 			Folder  string `json:"folder"`
 			Nonce   string `json:"nonce"`
-		}{"go-capture-restriction", len(journal.Events) + 1, time.Now().UTC().Format("2006-01-02T15:04:05-0700"), state, snapshots, nonce})
+		}{"go-capture-restriction", len(journal.Events) + 1, time.Now().UTC().Format(time.RFC3339Nano), state, snapshots, nonce})
 		_, err := publishProbeEvent(root, journal, event)
 		return err
 	}
@@ -89,6 +93,16 @@ func restrictProbeSnapshots(root string, journal *ProbeEventJournal, snapshots, 
 		return errors.Join(restoreErr, journalState(state))
 	}
 	if err := restrictProbeDirectory(directory); err != nil {
+		// Undo any partial change through the same handle without claiming a
+		// restore: nothing was applied.
+		err = errors.Join(err, restoreProbeDirectory(directory))
+		probeCaptureRestriction.Lock()
+		probeCaptureRestriction.open = false
+		probeCaptureRestriction.Unlock()
+		_ = directory.Close()
+		return nil, errors.Join(err, journalState("apply-failed"))
+	}
+	if err := journalState("applied"); err != nil {
 		return nil, errors.Join(err, restore())
 	}
 	return restore, nil

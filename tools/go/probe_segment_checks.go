@@ -102,32 +102,31 @@ func confirmProbeStopExit(root string, stop ProbeLifecycleStep) string {
 // probeSegmentOperations pins the request order of the segment kinds whose
 // recipe is fixed: the .05 packet Part 4 scenarios, the Part 2 S0 recipe and
 // the .06 packet 5.1 smoke. A cohort run is the text form or, for the image
-// row, the form with one frame (5.2).
+// row, the form with one frame (5.2). A refused capture restricts exactly one
+// capture (plan 1.7a).
 var probeSegmentOperations = map[string][][]string{
-	"lifecycle-a": {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
-	"lifecycle-d": {{"resume", "cold", "pause", "unpause", "unpause", "stop"}},
-	"lifecycle-b": {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},
-	"lifecycle-c": {{"resume", "watch", "stop", "recover", "stop"}},
-	"bundle-s0":   {{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"}},
-	"smoke":       {{"initial", "observe-frame", "warm", "observe-frame", "cold", "observe-frame", "stop"}},
-	"cohort":      {{"initial", "observe-storage", "stop"}, {"initial", "observe-storage", "observe-frame", "stop"}},
+	"lifecycle-a":     {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
+	"lifecycle-d":     {{"resume", "cold", "pause", "unpause", "unpause", "stop"}},
+	"lifecycle-b":     {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},
+	"lifecycle-c":     {{"resume", "watch", "stop", "recover", "stop"}},
+	"bundle-s0":       {{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"}},
+	"smoke":           {{"initial", "observe-frame", "warm", "observe-frame", "cold", "observe-frame", "stop"}},
+	"cohort":          {{"initial", "observe-storage", "stop"}, {"initial", "observe-storage", "observe-frame", "stop"}},
+	"refused-capture": {{"initial", "refuse-capture", "stop"}},
 }
 
 // probeSegmentExpect is the canonical per-step outcome of the .05 scenarios
-// (Part 5): a status and a reason prefix. A spec may repeat it but never
-// change it. C's watch ends on whichever process-exit reason the probe sees
+// (Part 5) and of the refused capture (plan 1.7a, the owner's "keep fatal":
+// the capture ends UNKNOWN with no frame and the stop is clean): a status and
+// a reason prefix. A spec may repeat it but never change it. C's watch ends on whichever process-exit reason the probe sees
 // first, so its reason is left to checkLifecycleC, which requires it is not
 // the stall.
 var probeSegmentExpect = map[string][]ProbeStepExpect{
-	"lifecycle-d": {{Status: "COMPLETED"}, {Status: "REFUSED", Reason: "lifecycle request session differs"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "replayed or reordered lifecycle nonce"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
-	"lifecycle-b": {{Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "explicit Go recovery budget exhausted"}},
-	"lifecycle-c": {{Status: "COMPLETED"}, {Status: "UNKNOWN"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
+	"lifecycle-d":     {{Status: "COMPLETED"}, {Status: "REFUSED", Reason: "lifecycle request session differs"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "replayed or reordered lifecycle nonce"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
+	"lifecycle-b":     {{Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "explicit Go recovery budget exhausted"}},
+	"lifecycle-c":     {{Status: "COMPLETED"}, {Status: "UNKNOWN"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
+	"refused-capture": {{Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "ordinary frame is unavailable:"}, {Status: "COMPLETED"}},
 }
-
-// probeSegmentDeclaredExpect names the kinds whose spec declares the expect
-// itself: the refused capture's fatal stop (plan 1.7a). Every other kind
-// takes the canonical table, or every step COMPLETED.
-var probeSegmentDeclaredExpect = map[string]bool{"refused-capture": true}
 
 // probeSegmentLimitSeconds is the .05 Part 5 bound on the controller limit.
 var probeSegmentLimitSeconds = map[string]uint64{"lifecycle-a": 400, "lifecycle-b": 400, "lifecycle-c": 400, "lifecycle-d": 400}
@@ -146,14 +145,10 @@ func (verdict *ProbeSegmentVerdict) add(status, reason string) {
 }
 
 // expectProbeSegment returns the per-step expect a segment is judged by: the
-// canonical table, the spec's own for a declaring kind, or every step
-// COMPLETED.
+// canonical table, or every step COMPLETED.
 func expectProbeSegment(spec ProbeSegmentSpec, requests int) []ProbeStepExpect {
 	if canonical := probeSegmentExpect[spec.Kind]; canonical != nil {
 		return canonical
-	}
-	if probeSegmentDeclaredExpect[spec.Kind] && len(spec.Expect) == requests {
-		return spec.Expect
 	}
 	expect := make([]ProbeStepExpect, requests)
 	for index := range expect {
@@ -292,7 +287,7 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 			}
 		}
 	case "refused-capture":
-		checkRefusedCapture(run, report, &verdict)
+		checkRefusedCapture(platform, run, report, &verdict)
 	case "smoke":
 		checkProbeSmoke(platform, profile, report, &verdict)
 	case "cohort":
@@ -634,11 +629,14 @@ func checkProbeSoak(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *P
 	verdict.add("UNKNOWN", "gate 4 rule 5 (gap, drift and frame-count bounds) awaits the owner's bounds for the 60,000-frame cap")
 }
 
-// checkRefusedCapture is the plan 1.7a rule beyond the declared expect: every
-// refuse-capture step has its open event and a later restore event in the
-// journal, no restore failed, its capture was not taken, the restored snaps
-// folder is private again, and the card is unchanged.
-func checkRefusedCapture(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+// checkRefusedCapture is the plan 1.7a rule beyond the canonical expect. The
+// journal (pinned by the index) must hold exactly open, applied and restored
+// for the one refuse-capture step, on a snaps folder under the run's root.
+// restored is journaled only after the restore confirmed the folder private
+// again through its held handle, so the pinned journal is the restore proof;
+// the folder of a copied root is never re-inspected. The capture took no
+// frame and the card is unchanged.
+func checkRefusedCapture(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	journal, err := readInput(filepath.Join(run.localPath(profile.Root), "events.jsonl"), 64<<20)
 	if err != nil {
@@ -646,36 +644,29 @@ func checkRefusedCapture(run ProbeSegmentRun, report ProbeLifecycleReport, verdi
 		return
 	}
 	states := map[string][]string{}
-	folders := map[string]bool{}
+	folders := map[string][]string{}
 	for line := range strings.SplitSeq(strings.TrimSuffix(string(journal), "\n"), "\n") {
 		var event struct {
 			Event, State, Folder, Nonce string
 		}
 		if json.Unmarshal([]byte(line), &event) == nil && event.Event == "go-capture-restriction" {
 			states[event.Nonce] = append(states[event.Nonce], event.State)
-			folders[event.Folder] = true
+			folders[event.Nonce] = append(folders[event.Nonce], event.Folder)
 		}
 	}
-	for _, step := range report.Steps {
-		if step.Request.Operation != "refuse-capture" {
-			continue
-		}
-		if !slices.Equal(states[step.Request.Nonce], []string{"open", "restored"}) {
-			verdict.add("FAIL", "refused capture "+step.Request.Nonce+" lacks its open and restore events")
-		}
-		if step.Capture != nil && step.Capture.Status == "CAPTURED" {
-			verdict.add("FAIL", "refused capture "+step.Request.Nonce+" took a frame")
+	step := report.Steps[1]
+	nonce := step.Request.Nonce
+	if len(states) != 1 || !slices.Equal(states[nonce], []string{"open", "applied", "restored"}) {
+		verdict.add("FAIL", "refused capture "+nonce+" lacks exactly its open, applied and restored events")
+	}
+	for _, folder := range folders[nonce] {
+		if folder != folders[nonce][0] || !strings.HasPrefix(folder, profile.Root+probeSpecSeparator(platform)) {
+			verdict.add("FAIL", "the restricted folder is not one snaps folder under the run root")
+			break
 		}
 	}
-	for folder := range folders {
-		local := run.localPath(folder)
-		info, err := os.Lstat(local)
-		if err == nil {
-			_, _, _, err = probeFileAuthority(local, info, probePrivateDirectory)
-		}
-		if err != nil || !strings.HasPrefix(folder, profile.Root) {
-			verdict.add("FAIL", "the restricted snaps folder is not private again")
-		}
+	if step.Capture != nil && step.Capture.Status == "CAPTURED" {
+		verdict.add("FAIL", "refused capture "+nonce+" took a frame")
 	}
 	if stop := report.Steps[len(report.Steps)-1]; stop.CardAfter != profile.Inputs["card"].SHA256 {
 		verdict.add("FAIL", "the refused capture changed the card")
