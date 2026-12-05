@@ -18,6 +18,13 @@ type ProbeEventJournal struct {
 	MaxBytes   uint64
 	Budget     *ProbeArtifactBudget
 	Finalizing bool
+	// Segment and Criteria tag every published event of a campaign segment run.
+	// stamp sets them once when the journal is created; untagged runs keep nil.
+	Segment  *ProbeSegmentTag
+	Criteria []string
+	// tags holds the spliced segment and criteria bytes per event kind, built
+	// once by stamp. The "" entry serves event kinds missing from the map.
+	tags map[string][]byte
 }
 
 // probeJournalEntry locates one acknowledged event in events.jsonl.
@@ -58,6 +65,10 @@ type ProbeLifecycleProfile struct {
 	Resume         *ProbeLifecycleResume    `json:"resume,omitempty"`
 	Scenario       *ProbeScenarioSpec       `json:"scenario,omitempty"`
 	Storage        *ProbeStorageSpec        `json:"storage_observation,omitempty"`
+	// Segment tags every event, effect receipt and step with the campaign
+	// segment and its criteria (profiles/probe/criteria.json). The scheduler
+	// sets it in the run-time profile; it is part of the facts hash.
+	Segment *ProbeSegmentTag `json:"segment,omitempty"`
 	// WallDeadline is the outer wall-clock deadline for this session. It shares
 	// the frame-sampling cutoff: ordinary work stops at the earlier limit minus the
 	// STOP reserve, STOP and disposal still finish, and lateness is reported. A
@@ -207,6 +218,8 @@ type ProbeLifecycleStep struct {
 	TimingReceipt           bool                  `json:"requires_controller_timing,omitempty"`
 	Frames                  *ProbeFrameSummary    `json:"frame_sampling,omitempty"`
 	ProfileSHA256           string                `json:"profile_sha256"`
+	Segment                 *ProbeSegmentTag      `json:"segment,omitempty"`
+	Criteria                []string              `json:"criteria,omitempty"`
 	Request                 ProbeLifecycleRequest `json:"request"`
 	Status                  string                `json:"status"`
 	Reason                  string                `json:"reason,omitempty"`
@@ -302,13 +315,15 @@ type ProbeLifecycleReport struct {
 }
 
 type ProbeLifecycleEffect struct {
-	Version       int             `json:"version"`
-	Session       string          `json:"session"`
-	Nonce         string          `json:"nonce"`
-	RequestSHA256 string          `json:"request_sha256"`
-	Action        string          `json:"action"`
-	Phase         string          `json:"phase"`
-	Details       json.RawMessage `json:"details,omitempty"`
+	Version       int              `json:"version"`
+	Session       string           `json:"session"`
+	Segment       *ProbeSegmentTag `json:"segment,omitempty"`
+	Criteria      []string         `json:"criteria,omitempty"`
+	Nonce         string           `json:"nonce"`
+	RequestSHA256 string           `json:"request_sha256"`
+	Action        string           `json:"action"`
+	Phase         string           `json:"phase"`
+	Details       json.RawMessage  `json:"details,omitempty"`
 }
 
 type ProbePadSpec struct {

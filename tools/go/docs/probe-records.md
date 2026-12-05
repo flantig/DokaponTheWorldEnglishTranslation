@@ -464,3 +464,11 @@ libjpeg dependency in a trusted release location. Bind those identities to a
 distinct supported preset, preserve legacy replay, and verify identical Pillow
 Q82 and Q75 bytes on a Windows machine before enabling it. A real Save checkpoint
 must still bind its own native source PNG and retained JPEG.
+
+### Campaign segment tags
+
+A campaign run declares its segment in the lifecycle profile: `"segment": {"id", "kind", "platform"}`. `profiles/probe/criteria.json` maps each `<platform>/<kind>` to the roadmap criteria that segment gives evidence for, and each `<platform>/<event kind>` the controller writes to extra ids (all empty today). The segment is part of the profile facts hash. The controller refuses a platform other than the host's, or a kind missing from the map, before any lock, receipt or launch.
+
+A tagged run stamps every `events.jsonl` line, effect receipt and step (complete receipt and stdout report) with `segment` and `criteria`. The journal builds its per-event-kind tag bytes once, with `json.Marshal` of the tag values, and splices `,"segment":…,"criteria":…` before each event's closing brace; callers never supply the tags. An event kind missing from the map carries the segment kind's ids only; the criteria verdict fails closed on it. Untagged runs write the same bytes as before.
+
+`--probe-evidence` admits tags all or nothing: every event names the same segment, its kind is in the map for the recorded platform, and its sorted `criteria` equal the map's union for that segment and event kind. Record admission (`admitProbeRecords`) does not read the tags.

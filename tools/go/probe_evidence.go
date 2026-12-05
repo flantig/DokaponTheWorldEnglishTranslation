@@ -96,6 +96,8 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 		Prompt         *ProbeUIWidget    `json:"prompt,omitempty"`
 		PromptHeaders  map[string]uint64 `json:"prompt_headers,omitempty"`
 		PromptYesNo    *ProbeUIChoice    `json:"prompt_yesno,omitempty"`
+		Segment        *ProbeSegmentTag  `json:"segment"`
+		Criteria       []string          `json:"criteria"`
 	}
 	var events []savedEvent
 	eventCheckpoint := map[int]int{}
@@ -105,12 +107,33 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 		ordinaryEvents = map[int]ProbeCaptureEvent{}
 		ordinaryCaptureIDs = map[string]bool{}
 	}
+	// Campaign tags are all or nothing: one segment for every event, and each
+	// event's criteria equal the map's union for that segment and event kind.
+	var segment *ProbeSegmentTag
+	var criteriaMap ProbeCriteriaMap
+	tagged := 0
 	var previousEnd int64 = -1
 	previousID, previousCheckpoint := 0, 0
 	for _, saved := range bundle.Events {
 		var event savedEvent
 		if err := json.Unmarshal(saved.Data, &event); err != nil {
 			return report, err
+		}
+		if event.Segment != nil || event.Criteria != nil {
+			if tagged == 0 {
+				if criteriaMap, err = loadProbeCriteria(); err != nil {
+					return report, err
+				}
+				segment = event.Segment
+			}
+			if event.Segment == nil || *event.Segment != *segment {
+				return report, fmt.Errorf("probe evidence events name different campaign segments")
+			}
+			ids, _, err := criteriaMap.union(*segment, event.Event)
+			if err != nil || !slices.Equal(ids, event.Criteria) {
+				return report, fmt.Errorf("probe evidence event criteria differ from the criteria map")
+			}
+			tagged++
 		}
 		if choice := event.PromptYesNo; choice != nil {
 			if choice.Selection == nil {
@@ -166,6 +189,9 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 		previousCheckpoint = event.Checkpoint
 		eventCheckpoint[event.EventID] = event.Checkpoint
 		events = append(events, event)
+	}
+	if tagged != 0 && tagged != len(events) {
+		return report, fmt.Errorf("probe evidence mixes tagged and untagged events")
 	}
 	// These are transaction facts, not caller-supplied PASS or coverage counters.
 	checkpoints := map[int]*struct {

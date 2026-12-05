@@ -210,6 +210,16 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	if probePadUnavailable != "" {
 		return report, errors.New(probePadUnavailable)
 	}
+	// A campaign segment tags the journal before anything is launched or written.
+	journal := ProbeEventJournal{Events: []probeJournalEntry{}}
+	if segment := profile.Segment; segment != nil {
+		if segment.Platform != probeHostOS {
+			return report, fmt.Errorf("campaign segment platform differs from this host")
+		}
+		if err := journal.stamp(*segment); err != nil {
+			return report, err
+		}
+	}
 	lastRequestIndex := len(profile.Requests) - 1
 	// Terminal recovery records a refusal; an unspent budget cannot launch without a later stop.
 	terminalRecovery := profile.Requests[lastRequestIndex].Operation == "recover" &&
@@ -864,7 +874,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	var scenarioRuntime ProbeMemoryRuntime
 	var scenarioSaved *ProbeSavedState
 	var scenarioEvent json.RawMessage
-	journal := ProbeEventJournal{timing: timing, Events: []probeJournalEntry{}}
+	journal.timing = timing
 	defer journal.log.close()
 	var frameRun *ProbeFrameRun
 	defer func() {
@@ -958,7 +968,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	noncePattern := regexp.MustCompile(`^([1-9][0-9]*)-(initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame)$`)
 requests:
 	for requestIndex, request := range profile.Requests {
-		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts}
+		step := ProbeLifecycleStep{Request: request, Status: "REFUSED", Epoch: epoch, Owned: processes.Native, Effects: []string{}, RecoveryAttempts: recoveryAttempts, Segment: profile.Segment, Criteria: journal.Criteria}
 		checkingAcknowledged := false // This request alone owns the post-Checking handoff.
 		saveTargetConfirmed := false
 		waitingForFileReturn := false
@@ -1288,7 +1298,7 @@ requests:
 				}
 			}
 			repeatEffect := false
-			pendingRow = ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "pending"}
+			pendingRow = ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "pending", Segment: profile.Segment, Criteria: journal.Criteria}
 			if checkingAcknowledged && effect == "select-file" {
 				started := time.Now()
 				pendingRow.Details, _ = json.Marshal(map[string]any{"ui_acquisition": map[string]any{
@@ -2145,7 +2155,7 @@ requests:
 				var uiReadScheduledAt time.Time
 				if checkingAcknowledged && effect == "select-file" {
 					uiReadScheduledAt = time.Now()
-					acquiringRow := ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "acquiring"}
+					acquiringRow := ProbeLifecycleEffect{Version: 1, Session: profile.Session, Nonce: request.Nonce, RequestSHA256: requestSHA, Action: effect, Phase: "acquiring", Segment: profile.Segment, Criteria: journal.Criteria}
 					acquiringRow.Details, _ = json.Marshal(map[string]any{
 						"receipt_sync_returned_at": receiptSyncReturnedAt.UTC().Format(time.RFC3339Nano),
 						"ui_read_scheduled_at":     uiReadScheduledAt.UTC().Format(time.RFC3339Nano),
@@ -5269,12 +5279,26 @@ func buildProbeGoAdmission(profile ProbeLifecycleProfile, step ProbeLifecycleSte
 func publishProbeEvent(root string, journal *ProbeEventJournal, event json.RawMessage) (ProbeEvidenceEvent, error) {
 	var published ProbeEvidenceEvent
 	var header struct {
-		EventID int `json:"event_id"`
+		EventID  int             `json:"event_id"`
+		Event    string          `json:"event"`
+		Segment  json.RawMessage `json:"segment"`
+		Criteria json.RawMessage `json:"criteria"`
 	}
 	if journal == nil || json.Unmarshal(event, &header) != nil || header.EventID != len(journal.Events)+1 {
 		return published, fmt.Errorf("event journal requires its next all-event ordinal")
 	}
 	log := append(bytes.Clone(event), '\n')
+	if journal.Segment != nil {
+		// The tags are the journal's own: splice them before the closing brace.
+		if header.Segment != nil || header.Criteria != nil || event[len(event)-1] != '}' {
+			return published, fmt.Errorf("event journal tags belong to the journal, not the caller")
+		}
+		tags, mapped := journal.tags[header.Event]
+		if !mapped {
+			tags = journal.tags[""]
+		}
+		log = slices.Concat(event[:len(event)-1], tags, []byte("}\n"))
+	}
 	limit := journal.MaxBytes
 	if limit == 0 {
 		limit = 4 << 20

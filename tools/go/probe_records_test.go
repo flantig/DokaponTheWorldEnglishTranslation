@@ -951,11 +951,27 @@ func TestProbeRecords(t *testing.T) {
 			}
 		}
 	}
-	for _, fault := range []string{"valid", "budget-valid", "prefix", "mode", "hardlink", "identity", "ordinal", "capacity", "preexisting"} {
+	for _, fault := range []string{"valid", "budget-valid", "tagged", "caller-tags", "prefix", "mode", "hardlink", "identity", "ordinal", "capacity", "preexisting"} {
 		root := t.TempDir()
 		path := filepath.Join(root, "events.jsonl")
 		journal := ProbeEventJournal{Events: []probeJournalEntry{}}
 		t.Cleanup(journal.log.close)
+		// A tagged journal splices its segment and the criteria for the event
+		// kind before the closing brace; "sample" is unmapped, so it carries
+		// the segment kind's criteria alone.
+		stamped := func(event json.RawMessage) []byte { return append(bytes.Clone(event), '\n') }
+		if fault == "tagged" || fault == "caller-tags" {
+			segment := ProbeSegmentTag{ID: "L-06s", Kind: "smoke", Platform: "linux"}
+			if err := (&ProbeEventJournal{}).stamp(ProbeSegmentTag{ID: "L-06s", Kind: "lifecycle-z", Platform: "linux"}); err == nil {
+				t.Fatal("journal stamped with a kind missing from the criteria map")
+			}
+			if err := journal.stamp(segment); err != nil || journal.stamp(segment) == nil {
+				t.Fatalf("journal stamp is not set exactly once: %v", err)
+			}
+			stamped = func(event json.RawMessage) []byte {
+				return slices.Concat(event[:len(event)-1], []byte(`,"segment":{"id":"L-06s","kind":"smoke","platform":"linux"},"criteria":["probe_orchestration_evidence.06"]}`), []byte{'\n'})
+			}
+		}
 		if fault == "budget-valid" {
 			if err := os.Chmod(root, 0700); err != nil {
 				t.Fatal(err)
@@ -977,7 +993,7 @@ func TestProbeRecords(t *testing.T) {
 			continue
 		}
 		published, err := publishProbeEvent(root, &journal, first)
-		if err != nil || published.Offset != 0 || !bytes.Equal(published.Data, append(bytes.Clone(first), '\n')) || len(journal.Events) != 1 || journal.log.info == nil {
+		if err != nil || published.Offset != 0 || !bytes.Equal(published.Data, stamped(first)) || len(journal.Events) != 1 || journal.log.info == nil {
 			t.Fatalf("initial journal acknowledgement: %+v %v", published, err)
 		}
 		before, beforeErr := os.ReadFile(path)
@@ -998,6 +1014,10 @@ func TestProbeRecords(t *testing.T) {
 			if err == nil {
 				err = os.WriteFile(path, before, 0600)
 			}
+		case "tagged":
+			second = json.RawMessage(`{"event":"go-watch-progress","event_id":2}`)
+		case "caller-tags":
+			second = json.RawMessage(`{"event":"go-watch-progress","event_id":2,"criteria":[]}`)
 		case "ordinal":
 			second = json.RawMessage(`{"event":"sample","event_id":4}`)
 		case "capacity":
@@ -1011,8 +1031,8 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		published, err = publishProbeEvent(root, &journal, second)
-		if fault == "valid" || fault == "budget-valid" {
-			expected := append(bytes.Clone(before), append(bytes.Clone(second), '\n')...)
+		if fault == "valid" || fault == "budget-valid" || fault == "tagged" {
+			expected := append(bytes.Clone(before), stamped(second)...)
 			disk, _ := os.ReadFile(path)
 			if err != nil || published.Offset != int64(len(before)) || !bytes.Equal(disk, expected) || len(journal.Events) != 2 || !os.SameFile(beforeInfo, journal.log.info) {
 				t.Fatalf("append journal acknowledgement: %+v %v", published, err)

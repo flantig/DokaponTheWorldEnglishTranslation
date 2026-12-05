@@ -293,8 +293,10 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		pineWindow      time.Duration
 		extra           string
 		captureErrors   uint64
+		segment         *ProbeSegmentTag // a campaign segment tags every event, effect receipt and step
 	}{
 		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
+		{name: "a campaign segment tags every event, receipt and step", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached", segment: &ProbeSegmentTag{ID: "L-SOAK", Kind: "soak", Platform: "linux"}},
 		{name: "new game front end then watch", child: "watch-campaign-target", extra: "scenario-newgame", newgame: true, until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached"},
 		{name: "the retained-frame cap ends sampling and the campaign still passes", child: "watch-campaign-target", until: 3, frames: true, frameCap: 3, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
@@ -364,6 +366,18 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			for index, operation := range operations {
 				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 			}
+			if row.segment != nil {
+				// The segment platform is the recording host's; another is refused at load.
+				profile.Segment = &ProbeSegmentTag{ID: row.segment.ID, Kind: row.segment.Kind, Platform: "windows"}
+				foreign, _ := json.Marshal(profile)
+				if _, err := runProbeLifecycle(foreign, time.Now()); err == nil || err.Error() != "campaign segment platform differs from this host" {
+					t.Fatalf("foreign segment platform admitted: %v", err)
+				}
+				if entries, _ := os.ReadDir(profile.Root); len(entries) != 0 {
+					t.Fatalf("refused segment wrote into the run root: %v", entries)
+				}
+				profile.Segment = row.segment
+			}
 			input, _ := json.Marshal(profile)
 			if row.captureFailure {
 				profile.StopTimeoutMS = 10000 // The controlled writer may finish its late screenshot during stop.
@@ -417,6 +431,47 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			progress := bytes.Count(journal, []byte(`"event":"go-watch-progress"`))
 			if err != nil || watch.WatchOutcome != row.outcome || watch.Reflips != row.reflips || row.samples != 0 && watch.Samples != row.samples || progress != watch.Samples {
 				t.Fatalf("campaign watch: %+v progress=%d %v\n%s", watch, progress, err, journal)
+			}
+			if row.segment != nil {
+				criteria, err := loadProbeCriteria()
+				want, _, _ := criteria.union(*row.segment, "")
+				if err != nil || len(want) != 1 {
+					t.Fatal("criteria map", want, err)
+				}
+				type tags struct {
+					Event    string
+					Segment  *ProbeSegmentTag
+					Criteria []string
+				}
+				for line := range bytes.SplitSeq(bytes.TrimSuffix(journal, []byte{'\n'}), []byte{'\n'}) {
+					var event tags
+					err := json.Unmarshal(line, &event)
+					ids, mapped, _ := criteria.union(*row.segment, event.Event)
+					if err != nil || event.Segment == nil || *event.Segment != *row.segment || !mapped || !slices.Equal(ids, event.Criteria) || !bytes.HasSuffix(line, []byte(`"criteria":["probe_orchestration_evidence.06"]}`)) {
+						t.Fatalf("journal line lacks its spliced segment or mapped criteria: %s", line)
+					}
+				}
+				for _, step := range result.Steps {
+					if step.Segment == nil || *step.Segment != *row.segment || !slices.Equal(step.Criteria, want) {
+						t.Fatalf("step lacks its segment tags: %+v", step)
+					}
+				}
+				entries, err := os.ReadDir(filepath.Join(profile.Root, "receipts"))
+				effects := 0
+				for _, entry := range entries {
+					if !regexp.MustCompile(`\.(pending|acquiring|acknowledged|complete)\.json$`).MatchString(entry.Name()) {
+						continue
+					}
+					raw, _ := os.ReadFile(filepath.Join(profile.Root, "receipts", entry.Name()))
+					var receipt tags
+					if json.Unmarshal(raw, &receipt) != nil || receipt.Segment == nil || *receipt.Segment != *row.segment || !slices.Equal(receipt.Criteria, want) {
+						t.Fatalf("receipt %s lacks its segment tags: %s", entry.Name(), raw)
+					}
+					effects++
+				}
+				if err != nil || effects < len(result.Steps) {
+					t.Fatalf("tagged receipts: %d %v", effects, err)
+				}
 			}
 			if !row.frames {
 				return
@@ -523,6 +578,8 @@ func TestProbeCampaignScale(t *testing.T) {
 	run := func(t *testing.T, injectAt int, tamper func(root string)) (ProbeLifecycleReport, string, []float64, int) {
 		profile, _ := probeLifecycleTestProfile(t, "offline-campaign-scale", "watch-campaign-target", "campaign-scale")
 		profile.Root = privateProbeTestRoot(t)
+		// A campaign soak is tagged, so the projection counts the spliced tags.
+		profile.Segment = &ProbeSegmentTag{ID: "L-SOAK", Kind: "soak", Platform: "linux"}
 		policy := *profile.Policy
 		policy.PollMS, policy.MaxPolls, policy.UntilStory = 20000, 4096, 99
 		policy.WarnRepeats, policy.TerminalRepeats = 10, 4096
