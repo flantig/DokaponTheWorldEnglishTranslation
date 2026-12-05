@@ -143,6 +143,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 	}
 	campaignControls := [4]byte{1, 1, 1, 1}
+	// A campaign after a new game leaves the scenario script at the first
+	// watch control read that follows the boot handoff.
+	bootHandedOff, campaignWatching := false, false
 	preReadRefusal := slices.Contains(os.Args, "capture-pre-read-refusal")
 	exitMarker := ""
 	for _, argument := range os.Args {
@@ -618,8 +621,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 					scenarioControl, scenarioStage, introSamples = loadedRecords[241], 12, 2
 				}
 			}
+			if watchCampaign != "" && bootHandedOff && bytes.Equal(payload, []byte{0, 0xc1, 0xbf, 0x56, 0}) {
+				campaignWatching = true
+			}
 			var reply []byte
-			if scenario {
+			if scenario && !campaignWatching {
 				events, _ := os.ReadFile(filepath.Join(root, "pad-events.bin"))
 				for ; eventOffset+24 <= len(events); eventOffset += 24 {
 					event := events[eventOffset:]
@@ -1934,6 +1940,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					if bootHandoff {
 						scenarioStage = 0
+						bootHandedOff = true
 					}
 					if restore {
 						loadedRecords[activeActor*508+241] = payload[5]

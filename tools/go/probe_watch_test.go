@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -285,11 +286,13 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		holdMS, reflips int
 		endReason       string
 		interruptAfter  time.Duration // SIGTERM to this process once the run is under way
+		newgame         bool          // initial, newgame, watch, stop through the source front end
 		pineWindow      time.Duration
 		extra           string
 		captureErrors   uint64
 	}{
 		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
+		{name: "new game front end then watch", child: "watch-campaign-target", extra: "scenario-newgame", newgame: true, until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached"},
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
 		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1, endReason: "story_target_reached"},
 		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, samples: 2, pineWindow: 3 * time.Second, endReason: "pine_unreachable"},
@@ -322,7 +325,32 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				zero := 0.0
 				profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 90, MaxRetainedFrames: 4096, MaxManagedFiles: 4096, MaxManagedBytes: 512 << 20, MaxJournalBytes: 8 << 20, CaptureIntervalMS: 50, MinChange: &zero, FramesPerPart: 2}
 			}
-			for index, operation := range []string{"initial", "watch", "stop"} {
+			operations := []string{"initial", "watch", "stop"}
+			if row.newgame {
+				operations = []string{"initial", "newgame", "watch", "stop"}
+				glyphs := map[string]string{}
+				for character := 32; character < 127; character++ {
+					glyphs[strconv.Itoa(character)] = string(rune(character))
+				}
+				glyphRaw, _ := json.Marshal(glyphs)
+				glyphPath := filepath.Join(t.TempDir(), "glyphmap.json")
+				if err := os.WriteFile(glyphPath, glyphRaw, 0400); err != nil {
+					t.Fatal(err)
+				}
+				profile.ProgramArgs = append(profile.ProgramArgs, "startup-card-ready")
+				card, err := os.ReadFile("testdata/probe-paired-card-initial.bin")
+				if err != nil {
+					t.Fatal(err)
+				}
+				cardPath := filepath.Join(t.TempDir(), "card.bin")
+				if err := os.WriteFile(cardPath, card, 0400); err != nil {
+					t.Fatal(err)
+				}
+				profile.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
+				sourceCard = string(card)
+				profile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 120000, NoTutorial: true, MaxUIReads: 4096}
+			}
+			for index, operation := range operations {
 				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
 			}
 			input, _ := json.Marshal(profile)
@@ -331,10 +359,10 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				time.AfterFunc(row.interruptAfter, func() { _ = syscall.Kill(os.Getpid(), syscall.SIGTERM) })
 			}
 			result, err := runProbeLifecycle(input, time.Now())
-			if err != nil || len(result.Steps) != 3 || result.EndReason != row.endReason {
-				t.Fatalf("campaign end: %+v %v", result, err)
+			if err != nil || len(result.Steps) != len(operations) || result.EndReason != row.endReason {
+				t.Fatalf("campaign end %s: %+v %v", result.EndReason, result.Steps[len(result.Steps)-2], err)
 			}
-			watch, stop := result.Steps[1], result.Steps[2]
+			watch, stop := result.Steps[len(result.Steps)-2], result.Steps[len(result.Steps)-1]
 			if card, err := os.ReadFile(profile.Inputs["card"].Path); err != nil || string(card) != sourceCard || stop.Status != "COMPLETED" || stop.CardAfter == "" {
 				t.Fatalf("campaign disposal or source card: %+v %v", stop, err)
 			}
