@@ -83,8 +83,8 @@ Three optional fields tune the cadence. Omitted, each keeps the earlier behavior
 
 Reaching `max_retained_frames` ends sampling cleanly (`sampling_ended`); the
 lifecycle continues, and a later checkpoint is still captured and journaled
-but its frame is not retained. On Windows, `frame_sampling` above 4 h or 6000 retained
-frames is refused: long runs are Linux only.
+but its frame is not retained. On Windows, `frame_sampling` above 30 h or 60,000
+retained frames is refused (the owner campaign limits).
 
 Artifact accounting in a frame run is incremental. A full walk of the run root
 (the audit) runs every 10 s, at the start of an epoch, once at the start of

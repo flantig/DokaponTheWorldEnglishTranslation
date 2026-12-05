@@ -96,14 +96,16 @@ type ProbeFrameRun struct {
 	FinalizerClaims          []ProbeArtifactClaim
 }
 
-// Long frame runs are Linux only: Windows keeps short runs (owner decision),
-// since the incremental accounting and its ctime checks are Linux-qualified.
+// Windows frame runs stop at the owner campaign limits (2026-12-06: 30 h and
+// 60,000 retained frames, the same as the Linux campaign; the 300 MB peak RSS
+// bound is gate 2). The gate 2 scale test on the PC qualifies them, including
+// that NTFS moves the change time on every write the incremental audit uses.
 // probeHostOS is a variable only so tests can exercise the Windows refusal.
 var probeHostOS = runtime.GOOS
 
 const (
-	probeWindowsMaxRunSeconds = 4 * 3600
-	probeWindowsMaxFrames     = 6000
+	probeWindowsMaxRunSeconds = 30 * 3600
+	probeWindowsMaxFrames     = 60000
 )
 
 // probeArtifactAuditPeriod spaces the full artifact walks of a frame run;

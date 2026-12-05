@@ -819,7 +819,7 @@ func TestProbeCampaignExample(t *testing.T) {
 }
 
 // TestProbeWindowsLongRunRefusal checks the owner's platform scope: Windows
-// refuses frame runs over 4 h or 6000 retained frames before any effect.
+// refuses frame runs over 30 h or 60,000 retained frames before any effect.
 func TestProbeWindowsLongRunRefusal(t *testing.T) {
 	original := probeHostOS
 	probeHostOS = "windows"
@@ -827,14 +827,14 @@ func TestProbeWindowsLongRunRefusal(t *testing.T) {
 	for _, row := range []struct {
 		seconds, frames uint64
 		refused         bool
-	}{{4 * 3600, 6000, false}, {4*3600 + 1, 10, true}, {600, 6001, true}} {
+	}{{30 * 3600, 60000, false}, {30*3600 + 1, 10, true}, {600, 60001, true}} {
 		profile, _ := probeLifecycleTestProfile(t, "offline-windows-scope", "watch-campaign-target")
 		profile.Root = privateProbeTestRoot(t)
 		profile.Frames = &ProbeFramePolicy{MaxRunSeconds: row.seconds, MaxRetainedFrames: row.frames, MaxManagedFiles: 4096, MaxManagedBytes: 512 << 20, MaxJournalBytes: 8 << 20}
 		profile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "2-stop"}}
 		input, _ := json.Marshal(profile)
 		_, err := runProbeLifecycle(input, time.Now())
-		refused := err != nil && strings.Contains(err.Error(), "Linux only")
+		refused := err != nil && strings.Contains(err.Error(), "Windows frame runs are limited")
 		if refused != row.refused {
 			t.Errorf("seconds=%d frames=%d: %v", row.seconds, row.frames, err)
 		}

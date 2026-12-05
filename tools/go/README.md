@@ -2249,8 +2249,9 @@ Behavior details:
   (`frames.sampling_ended`, one `go-frame-sampling-ended` event); the watch
   goes on and the run can still pass. With fast capture the cap, not time,
   ends sampling.
-- Long frame runs are Linux only. On Windows a profile with
-  `frame_sampling` above 4 h or above 6000 retained frames is refused.
+- On Windows a profile with `frame_sampling` above 30 h or above 60,000
+  retained frames is refused (the owner campaign limits, the same as Linux
+  campaigns).
 - A file under the run root that no writer claimed (outside `profile/` and
   the snapshot folders), or one that breaks the file rules, ends frame
   sampling with a `go-artifact-refusal` event; the run still finalizes. See
