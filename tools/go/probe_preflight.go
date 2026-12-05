@@ -33,9 +33,11 @@ type ProbePreflightCheck struct {
 const probePreflightMinFree = 40 << 30
 
 // preflightProbeRig checks the machine a lifecycle profile will run on: the
-// run root (private, owned, free space), no PCSX2 residue, and the platform
-// rig checks (preflightProbePlatform). Status is PASS only when every check
-// passes, FAIL when any fails, otherwise UNOBSERVED.
+// lifecycle start validation (admitProbeLifecycleStart), the source PCSX2.ini
+// settings contract, the run root (private, owned, free space), no PCSX2
+// residue, and the platform rig checks (preflightProbePlatform). Status is
+// PASS only when every check passes, FAIL when any fails, otherwise
+// UNOBSERVED.
 func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 	report := ProbePreflightReport{Version: 1, Platform: runtime.GOOS, Checks: []ProbePreflightCheck{}, OwnerConfirm: []ProbePreflightCheck{}}
 	var profile ProbeLifecycleProfile
@@ -53,11 +55,14 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 		}
 		report.Checks = append(report.Checks, check)
 	}
-	_, _, _, err := planProbeLaunch(profile)
-	if err == nil && profile.Windows != nil && runtime.GOOS != "windows" {
-		err = errProbeWindowsLaunch
-	}
+	// The same start validation the lifecycle runs, then the source
+	// PCSX2.ini against the settings contract the prepare effect checks.
+	start, err := admitProbeLifecycleStart(raw)
 	add("lifecycle launch contract", err, "")
+	if err == nil {
+		_, _, err = start.checkProbeSourceSettings()
+		add("source PCSX2.ini settings contract", err, profile.Inputs["settings"].Path)
+	}
 	info, err := os.Lstat(profile.Root)
 	if err == nil {
 		_, _, _, err = probeFileAuthority(profile.Root, info, probePrivateDirectory)

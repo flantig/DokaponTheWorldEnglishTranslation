@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -952,7 +953,9 @@ func TestProbeCampaignExample(t *testing.T) {
 
 // TestProbeWindowsProfileScope checks the owner's platform scope: Windows
 // refuses frame runs over 30 h or 60,000 retained frames before any effect,
-// and off Windows the Windows block and the ViGEm pad refuse.
+// off Windows the Windows block and the ViGEm pad refuse, and the settings
+// contract (shared by the prepare effect and the preflight) holds the Windows
+// pins.
 func TestProbeWindowsProfileScope(t *testing.T) {
 	original := probeHostOS
 	probeHostOS = "windows"
@@ -997,5 +1000,70 @@ func TestProbeWindowsProfileScope(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(profile.Root); len(entries) != 0 {
 		t.Fatal("Windows block refusal left effects", entries)
+	}
+	// The Windows block adds its pins (plan 5.2) to the settings contract that
+	// the prepare effect and the preflight check share. Off Windows the block
+	// never admits, so the contract is checked on the admitted shape directly.
+	linux, err := os.ReadFile("examples/probe-campaign/settings.ini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux = bytes.Replace(linux, []byte("BIOS=SCPH-77000_BIOS_V15_JAP_220.BIN"), []byte("BIOS=bios.bin"), 1)
+	linux = bytes.Replace(linux, []byte("PINESlot=28111"), []byte("PINESlot="+probePINEDefaultSlot), 1)
+	windows := slices.Clone(linux)
+	for _, pin := range [][2]string{{"[UI]\n", "ConfirmShutdown=false\nPauseOnFocusLoss=false\nRenderToSeparateWindow=false\nHideMainWindowWhenRunning=false\n"}, {"[EmuCore]\n", "SaveStateOnShutdown=false\n"}, {"[EmuCore/GS]\n", "Renderer=14\n"}, {"[InputSources]\n", "XInput=false\nDInput=false\n"}} {
+		windows = bytes.Replace(windows, []byte(pin[0]), []byte(pin[0]+pin[1]), 1)
+	}
+	windows = append(windows, "[AutoUpdater]\nCheckAtStartup=false\n"...)
+	for _, row := range []struct {
+		name     string
+		windows  bool
+		settings []byte
+		reason   string
+	}{
+		{"Linux settings, Windows block", true, linux, "private settings contract differs: "},
+		{"Windows pins", true, windows, ""},
+		{"Windows pin changed", true, bytes.Replace(windows, []byte("ConfirmShutdown=false"), []byte("ConfirmShutdown=true"), 1), "private settings contract differs: UI.ConfirmShutdown"},
+		{"Linux settings", false, linux, ""},
+		{"second card enabled", false, bytes.Replace(linux, []byte("\nSlot2_Enable=false"), []byte("\nSlot2_Enable=true"), 1), "private settings contract differs: MemoryCards.Slot2_Enable"},
+	} {
+		settings := profile.Inputs["settings"]
+		_ = os.Chmod(settings.Path, 0600)
+		if err := os.WriteFile(settings.Path, row.settings, 0400); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chmod(settings.Path, 0400)
+		settings.Size, settings.SHA256 = int64(len(row.settings)), fmt.Sprintf("%x", sha256.Sum256(row.settings))
+		profile.Inputs["settings"], profile.Windows = settings, nil
+		var got error
+		if row.windows {
+			profile.Windows = &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}
+			_, _, got = probeLifecycleStart{Profile: profile, PadBackend: "event-sink"}.checkProbeSourceSettings()
+		} else {
+			// The preflight runs the same start validation and settings check.
+			input, _ = json.Marshal(profile)
+			report, err := preflightProbeRig(input)
+			if err != nil {
+				t.Fatal(row.name, err)
+			}
+			for _, check := range report.Checks {
+				if check.Name == "lifecycle launch contract" && check.Status != "PASS" {
+					t.Fatal(row.name, "start validation", check)
+				}
+				if check.Name == "source PCSX2.ini settings contract" && check.Status != "PASS" {
+					got = errors.New(check.Detail)
+				}
+			}
+		}
+		switch {
+		case row.reason == "" && got != nil, row.reason != "" && (got == nil || !strings.HasPrefix(got.Error(), row.reason)):
+			t.Fatal(row.name, got)
+		case row.name == "Linux settings, Windows block":
+			// Only a Windows pin is missing from the Linux settings.
+			missing := strings.TrimPrefix(got.Error(), row.reason)
+			if !slices.Contains([]string{"UI.ConfirmShutdown", "UI.PauseOnFocusLoss", "UI.RenderToSeparateWindow", "UI.HideMainWindowWhenRunning", "EmuCore.SaveStateOnShutdown", "EmuCore/GS.Renderer", "InputSources.XInput", "InputSources.DInput", "AutoUpdater.CheckAtStartup"}, missing) {
+				t.Fatal(row.name, "missing a non-Windows key", missing)
+			}
+		}
 	}
 }

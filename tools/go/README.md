@@ -2253,7 +2253,9 @@ Behavior details:
   retained frames is refused (the owner campaign limits, the same as Linux
   campaigns).
 - Before a campaign run, `-probe-preflight <profile.json>` reports the rig
-  checks as JSON (PASS, FAIL or UNOBSERVED each) and changes nothing: run
+  checks as JSON (PASS, FAIL or UNOBSERVED each) and changes nothing: the
+  same start validation the lifecycle runs, the source PCSX2.ini against the
+  settings contract the launch checks (with the Windows pins on Windows), run
   root private, owned and with 40 GiB free, no PCSX2 process or PINE
   endpoint, and on Windows a non-elevated controller, NTFS, outside
   OneDrive, AC power, sleep and hibernate never on AC, no idle lock, Windows
