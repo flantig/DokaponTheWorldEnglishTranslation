@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -130,4 +132,25 @@ func reportProbePadRefusal(spec ProbePadSpec, err error, ready chan<- error, don
 	}
 	ready <- err
 	done <- err
+}
+
+// probePadBackend resolves a profile's pad backend ("" is the event sink) and
+// refuses one this platform cannot serve: the owned pad services off Linux,
+// ViGEm off Windows. Lifecycle and sequence admission share it.
+func probePadBackend(requested string) (string, error) {
+	backend := requested
+	switch backend {
+	case "":
+		backend = "event-sink"
+	case "event-sink", "uinput", "private-x11", probeViGEmBackend:
+	default:
+		return "", fmt.Errorf("unsupported owned pad backend")
+	}
+	switch {
+	case backend == probeViGEmBackend && runtime.GOOS != "windows":
+		return "", fmt.Errorf("the vigem-x360 pad backend requires Windows")
+	case backend != probeViGEmBackend && probePadUnavailable != "":
+		return "", errors.New(probePadUnavailable)
+	}
+	return backend, nil
 }

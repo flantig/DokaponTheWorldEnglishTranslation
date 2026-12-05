@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,9 +15,6 @@ import (
 )
 
 func TestSequenceWithoutPad(t *testing.T) {
-	if probePadUnavailable == "" {
-		t.Skip("requires an unavailable live pad provider")
-	}
 	spec := ProbeSequenceSpec{Version: 1, SourceFormat: "go-probe-sequence-v1", Root: t.TempDir()}
 	for index, recipe := range []string{"first-create", "new-game-overwrite", "alternate-slots"} {
 		seed := uint64(index)
@@ -31,6 +29,22 @@ func TestSequenceWithoutPad(t *testing.T) {
 			Inputs:   map[string]RegistryInput{"iso": {}, "settings": {}, "bios": {}, "card": {}},
 			Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "stop"}},
 		})
+	}
+	// ViGEm is the Windows pad; elsewhere the sequence refuses it first.
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(spec.Root, 0700); err != nil {
+			t.Fatal(err)
+		}
+		vigem := spec
+		vigem.Profiles = slices.Clone(spec.Profiles)
+		vigem.Profiles[1].PadBackend = probeViGEmBackend
+		raw, _ := json.Marshal(vigem)
+		if report, err := runProbeSequence(raw); err == nil || err.Error() != "the vigem-x360 pad backend requires Windows" || len(report.Runs) != 0 {
+			t.Fatal("ViGEm pad off Windows started a sequence", err)
+		}
+	}
+	if probePadUnavailable == "" {
+		t.Skip("requires an unavailable live pad provider")
 	}
 	raw, err := json.Marshal(spec)
 	if err != nil {

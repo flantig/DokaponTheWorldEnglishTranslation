@@ -50,6 +50,9 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 		report.Checks = append(report.Checks, check)
 	}
 	_, _, _, err := planProbeLaunch(profile)
+	if err == nil && profile.Windows != nil && runtime.GOOS != "windows" {
+		err = errProbeWindowsLaunch
+	}
 	add("lifecycle launch contract", err, "")
 	info, err := os.Lstat(profile.Root)
 	if err == nil {

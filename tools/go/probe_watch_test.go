@@ -818,9 +818,11 @@ func TestProbeCampaignExample(t *testing.T) {
 	}
 }
 
-// TestProbeWindowsLongRunRefusal checks the owner's platform scope: Windows
-// refuses frame runs over 30 h or 60,000 retained frames before any effect.
-func TestProbeWindowsLongRunRefusal(t *testing.T) {
+// TestProbeWindowsProfileScope checks the owner's platform scope: Windows
+// refuses frame runs over 30 h or 60,000 retained frames before any effect,
+// a Windows profile pins its own PCSX2 settings, and off Windows its launch
+// and the ViGEm pad refuse.
+func TestProbeWindowsProfileScope(t *testing.T) {
 	original := probeHostOS
 	probeHostOS = "windows"
 	t.Cleanup(func() { probeHostOS = original })
@@ -840,6 +842,61 @@ func TestProbeWindowsLongRunRefusal(t *testing.T) {
 		}
 		if entries, _ := os.ReadDir(profile.Root); row.refused && len(entries) != 0 {
 			t.Errorf("refusal left effects: %v", entries)
+		}
+	}
+	if goruntime.GOOS == "windows" {
+		return
+	}
+	profile, _ := probeLifecycleTestProfile(t, "offline-windows-pins")
+	profile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "2-stop"}}
+	profile.PadBackend = probeViGEmBackend
+	profile.Root = privateProbeTestRoot(t)
+	input, _ := json.Marshal(profile)
+	if _, err := runProbeLifecycle(input, time.Now()); err == nil || err.Error() != "the vigem-x360 pad backend requires Windows" {
+		t.Fatal("ViGEm pad off Windows", err)
+	}
+	if entries, _ := os.ReadDir(profile.Root); len(entries) != 0 {
+		t.Fatal("ViGEm refusal left effects", entries)
+	}
+	// The Windows block adds its pins to the native settings contract. Off
+	// Windows the contract is still checked and the launch then refuses.
+	profile.PadBackend, profile.Windows = "", &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}
+	linux, err := os.ReadFile("examples/probe-campaign/settings.ini")
+	if err != nil {
+		t.Fatal(err)
+	}
+	linux = bytes.Replace(linux, []byte("BIOS=SCPH-77000_BIOS_V15_JAP_220.BIN"), []byte("BIOS=bios.bin"), 1)
+	linux = bytes.Replace(linux, []byte("PINESlot=28111"), []byte("PINESlot="+probePINEDefaultSlot), 1)
+	windows := slices.Clone(linux)
+	for _, pin := range [][2]string{{"[UI]\n", "ConfirmShutdown=false\nPauseOnFocusLoss=false\nRenderToSeparateWindow=false\nHideMainWindowWhenRunning=false\n"}, {"[EmuCore]\n", "SaveStateOnShutdown=false\n"}, {"[EmuCore/GS]\n", "Renderer=14\n"}, {"[InputSources]\n", "XInput=false\nDInput=false\n"}} {
+		windows = bytes.Replace(windows, []byte(pin[0]), []byte(pin[0]+pin[1]), 1)
+	}
+	windows = append(windows, "[AutoUpdater]\nCheckAtStartup=false\n"...)
+	for _, row := range []struct {
+		name     string
+		settings []byte
+		reason   string
+	}{
+		{"Linux settings", linux, "private settings contract differs: "},
+		{"Windows pins", windows, "the windows launch block requires Windows"},
+	} {
+		settings := profile.Inputs["settings"]
+		_ = os.Chmod(settings.Path, 0600)
+		if err := os.WriteFile(settings.Path, row.settings, 0400); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chmod(settings.Path, 0400)
+		settings.Size, settings.SHA256 = int64(len(row.settings)), fmt.Sprintf("%x", sha256.Sum256(row.settings))
+		profile.Inputs["settings"], profile.Root = settings, privateProbeTestRoot(t)
+		input, _ := json.Marshal(profile)
+		report, err := runProbeLifecycle(input, time.Now())
+		if err != nil || len(report.Steps) != 2 || !strings.HasPrefix(report.Steps[0].Reason, row.reason) {
+			t.Fatal(row.name, report.Steps, err)
+		}
+		// Only a Windows pin is missing from the Linux settings.
+		missing := strings.TrimPrefix(report.Steps[0].Reason, row.reason)
+		if missing != "" && !slices.Contains([]string{"UI.ConfirmShutdown", "UI.PauseOnFocusLoss", "UI.RenderToSeparateWindow", "UI.HideMainWindowWhenRunning", "EmuCore.SaveStateOnShutdown", "EmuCore/GS.Renderer", "InputSources.XInput", "InputSources.DInput", "AutoUpdater.CheckAtStartup"}, missing) {
+			t.Fatal(row.name, "missing a non-Windows key", missing)
 		}
 	}
 }

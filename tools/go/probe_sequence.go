@@ -77,21 +77,9 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 	roots := map[string]bool{}
 	padBackend := ""
 	for index, profile := range profiles {
-		effectiveBackend := profile.PadBackend
-		switch effectiveBackend {
-		case "":
-			effectiveBackend = "event-sink"
-		case "event-sink", "uinput", "private-x11":
-		case "vigem-x360":
-		default:
-			return report, fmt.Errorf("unsupported owned pad backend")
-		}
-		// The owned pad services are Linux only; ViGEm is the Windows pad.
-		switch {
-		case effectiveBackend == "vigem-x360" && runtime.GOOS != "windows":
-			return report, fmt.Errorf("the vigem-x360 pad backend requires Windows")
-		case effectiveBackend != "vigem-x360" && probePadUnavailable != "":
-			return report, errors.New(probePadUnavailable)
+		effectiveBackend, err := probePadBackend(profile.PadBackend)
+		if err != nil {
+			return report, err
 		}
 		// A campaign mixes pad backends per segment; a story sequence keeps one.
 		if !campaign && index > 0 && effectiveBackend != padBackend {

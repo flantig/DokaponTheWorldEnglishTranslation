@@ -43,7 +43,7 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 		owner := bundle.GoOwner
 		profile := owner.Profile
 		switch profile.PadBackend {
-		case "", "event-sink", "uinput", "private-x11":
+		case "", "event-sink", "uinput", "private-x11", probeViGEmBackend:
 		default:
 			return report, fmt.Errorf("unsupported owned pad backend")
 		}

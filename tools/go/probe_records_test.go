@@ -21,7 +21,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1632,16 +1631,34 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatalf("%s literal launch/native argv differs", row.Name)
 		}
 	}
-	// The windows block runs the program directly and only in the Windows
-	// binary; its main-window class must be a Qt window class.
+	// The windows block runs the program directly; its main-window class must
+	// be a Qt window class. The plan is lexical, so a copied-back Windows root
+	// is judged on Linux too; only the launch itself needs Windows.
 	windowsProfile := flatpakFixture.Profile
 	windowsProfile.Flatpak, windowsProfile.Windows = nil, &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}
-	if launchProgram, args, _, err := planProbeLaunch(windowsProfile); (err == nil) != (runtime.GOOS == "windows") || err == nil && (launchProgram != windowsProfile.Program || args[len(args)-1] != windowsProfile.Inputs["iso"].Path) {
+	if launchProgram, args, _, err := planProbeLaunch(windowsProfile); err != nil || (launchProgram != windowsProfile.Program || args[len(args)-1] != windowsProfile.Inputs["iso"].Path) {
 		t.Fatal("windows launch plan", err)
 	}
 	windowsProfile.Windows = &ProbeWindowsLaunch{WindowClass: "Notepad"}
 	if _, _, _, err := planProbeLaunch(windowsProfile); err == nil {
 		t.Fatal("windows launch plan accepted a non-Qt main-window class")
+	}
+	// The ViGEm pad needs the Windows block and its pinned client DLL.
+	client := &RegistryInput{Path: "/fixture/ViGEmClient.dll", Size: 4096, SHA256: strings.Repeat("c", 64)}
+	for _, row := range []struct {
+		name    string
+		launch  *ProbeWindowsLaunch
+		accepts bool
+	}{
+		{"no windows block", nil, false},
+		{"no client pin", &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}, false},
+		{"relative client", &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon", ViGEmClient: &RegistryInput{Path: "ViGEmClient.dll", Size: 4096, SHA256: client.SHA256}}, false},
+		{"pinned client", &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon", ViGEmClient: client}, true},
+	} {
+		windowsProfile.PadBackend, windowsProfile.Windows = probeViGEmBackend, row.launch
+		if _, _, _, err := planProbeLaunch(windowsProfile); (err == nil) != row.accepts {
+			t.Fatal("vigem-x360 launch plan", row.name, err)
+		}
 	}
 	privateBytes, _ := json.Marshal(flatpakFixture.Profile)
 	var privateProfile ProbeLifecycleProfile

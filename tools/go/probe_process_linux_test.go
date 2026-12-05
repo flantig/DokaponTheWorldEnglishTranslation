@@ -259,6 +259,10 @@ func TestProbeStopSignal(t *testing.T) {
 	if _, err := observeProbeNativeResidue(); err != nil {
 		t.Fatal("native residue unobserved", err)
 	}
+	// A Windows root is judged here, but never launched.
+	if err := refuseProbeNativeOwner(ProbeLifecycleProfile{Windows: &ProbeWindowsLaunch{}}); err != errProbeWindowsLaunch {
+		t.Fatal("Linux launch guard admitted the Windows block", err)
+	}
 	// The cleanup record names a forced end only when there was one.
 	for _, forced := range []bool{false, true} {
 		root := privateProbeTestRoot(t)

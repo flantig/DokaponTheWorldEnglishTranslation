@@ -28,6 +28,9 @@ import (
 	"time"
 )
 
+// errProbeWindowsLaunch refuses a launch of the Windows block elsewhere.
+var errProbeWindowsLaunch = errors.New("the windows launch block requires Windows")
+
 // planProbeLaunch is the lexical launch contract shared by lifecycle, saved
 // admission and sequence preflight. It opens no paths and preserves literal profiles.
 func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput, args []string, nativeArgs []string, err error) {
@@ -78,14 +81,13 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 	if profile.PadBackend == "vigem-x360" && (profile.Windows == nil || profile.Windows.ViGEmClient == nil || !filepath.IsAbs(profile.Windows.ViGEmClient.Path) || profile.Windows.ViGEmClient.Size < 1 || profile.Windows.ViGEmClient.Size > 16<<20 || len(profile.Windows.ViGEmClient.SHA256) != 64) {
 		return launchProgram, args, nativeArgs, fmt.Errorf("the vigem-x360 pad requires the windows launch block and its pinned client DLL")
 	}
-	// The Windows block runs the program directly, like the fixture path, and
-	// is verified only by the Windows binary.
+	// The Windows block runs the program directly, like the fixture path. Its
+	// records are judged on any platform; only a launch needs Windows
+	// (errProbeWindowsLaunch).
 	switch native := profile.Windows; {
 	case native == nil:
 	case profile.Flatpak != nil:
 		return launchProgram, args, nativeArgs, fmt.Errorf("flatpak and windows launch blocks are exclusive")
-	case runtime.GOOS != "windows":
-		return launchProgram, args, nativeArgs, fmt.Errorf("the windows launch block requires Windows")
 	case !regexp.MustCompile(`^Qt[0-9]+QWindowIcon$`).MatchString(native.WindowClass):
 		return launchProgram, args, nativeArgs, fmt.Errorf("windows launch block requires the pinned Qt main-window class")
 	}
@@ -209,25 +211,12 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 		}
 		codec = frames.JPEGEncoder.Preset
 	}
-	padBackend := profile.PadBackend
-	switch padBackend {
-	case "":
-		padBackend = "event-sink"
-	case "event-sink", "uinput":
-	case "private-x11":
-		if !probeX11Available {
-			return report, fmt.Errorf("private X11 input requires Linux and -tags nativex11 with the XCB SDK")
-		}
-	case "vigem-x360":
-	default:
-		return report, fmt.Errorf("unsupported owned pad backend")
+	padBackend, err := probePadBackend(profile.PadBackend)
+	if err != nil {
+		return report, err
 	}
-	// The owned pad services are Linux only; ViGEm is the Windows pad.
-	switch {
-	case padBackend == "vigem-x360" && runtime.GOOS != "windows":
-		return report, fmt.Errorf("the vigem-x360 pad backend requires Windows")
-	case padBackend != "vigem-x360" && probePadUnavailable != "":
-		return report, errors.New(probePadUnavailable)
+	if padBackend == "private-x11" && !probeX11Available {
+		return report, fmt.Errorf("private X11 input requires Linux and -tags nativex11 with the XCB SDK")
 	}
 	// A campaign segment tags the journal before anything is launched or written.
 	journal := ProbeEventJournal{Events: []probeJournalEntry{}}
@@ -3960,6 +3949,9 @@ requests:
 				if nativePCSX2 {
 					if err := refuseProbeNativeOwner(profile); err != nil {
 						step.Reason = "source native owner already exists or is uncertain"
+						if errors.Is(err, errProbeWindowsLaunch) {
+							step.Reason = err.Error()
+						}
 						break actions
 					}
 					if native := profile.Flatpak; native != nil {
@@ -5697,6 +5689,9 @@ func reportProbeArtifactRefusals(root string, journal *ProbeEventJournal, frameR
 // (observeProbeNativeResidue) refuses there.
 func refuseProbeNativeOwner(profile ProbeLifecycleProfile) error {
 	if profile.Windows != nil {
+		if runtime.GOOS != "windows" {
+			return errProbeWindowsLaunch
+		}
 		residue, err := observeProbeNativeResidue()
 		if err != nil || len(residue) != 0 {
 			return errors.Join(fmt.Errorf("another PCSX2 may own this machine: %v", residue), err)
