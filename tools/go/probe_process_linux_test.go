@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -380,5 +382,57 @@ func TestProbeStopSignal(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestProbePeerKeepsDeadline is the regression for the peer credential
+// check: reading SO_PEERCRED through os.File.Fd switched the socket to
+// blocking mode, so a later read deadline never fired and a stalled PINE
+// peer blocked the read until it closed. After the check, a read on a peer
+// that never answers must end with a deadline error within the deadline.
+func TestProbePeerKeepsDeadline(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "peer.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan struct{})
+	var release sync.Once
+	stall := func() { release.Do(func() { close(accepted) }) }
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer peer.Close()
+		<-accepted // A stalled emulator: hold the connection, never reply.
+	}()
+	defer stall()
+	connection, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	if matches, err := matchesProbeUnixPeer(connection, os.Getpid()); err != nil || !matches {
+		t.Fatalf("own peer not matched: %v %v", matches, err)
+	}
+	started := time.Now()
+	_ = connection.SetDeadline(started.Add(200 * time.Millisecond))
+	done := make(chan error, 1)
+	go func() {
+		_, err := connection.Read(make([]byte, 1))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, os.ErrDeadlineExceeded) || time.Since(started) > 2*time.Second {
+			t.Fatalf("stalled read ended with %v after %s", err, time.Since(started))
+		}
+	case <-time.After(5 * time.Second):
+		// A blocking-mode read ignores Close, so the peer must hang up first.
+		stall()
+		<-done
+		t.Fatal("the read deadline did not fire after the peer credential check")
 	}
 }

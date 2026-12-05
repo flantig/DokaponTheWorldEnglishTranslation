@@ -11,15 +11,24 @@ import (
 )
 
 // matchesProbeUnixPeer checks the PID chosen by the caller and the current UID.
-// Descriptor duplication failures and unavailable credentials have distinct receipt outcomes.
+// A descriptor access failure and unavailable credentials have distinct
+// receipt outcomes. The credentials are read through the connection's own
+// descriptor (SyscallConn), never a File() duplicate: os.File.Fd puts the
+// shared open file into blocking mode, after which the connection's read
+// deadline no longer fires and a stalled PINE reply blocks without limit.
 func matchesProbeUnixPeer(connection *net.UnixConn, pid int) (bool, error) {
-	peer, err := connection.File()
+	raw, err := connection.SyscallConn()
 	if err != nil {
 		return false, err
 	}
-	defer peer.Close()
-	credentials, err := syscall.GetsockoptUcred(int(peer.Fd()), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
-	return err == nil && int(credentials.Pid) == pid && credentials.Uid == uint32(os.Getuid()), nil
+	var credentials *syscall.Ucred
+	var credentialsErr error
+	if err := raw.Control(func(descriptor uintptr) {
+		credentials, credentialsErr = syscall.GetsockoptUcred(int(descriptor), syscall.SOL_SOCKET, syscall.SO_PEERCRED)
+	}); err != nil {
+		return false, err
+	}
+	return credentialsErr == nil && int(credentials.Pid) == pid && credentials.Uid == uint32(os.Getuid()), nil
 }
 
 // connectProbePINE owns Unix endpoint selection and peer credentials for all

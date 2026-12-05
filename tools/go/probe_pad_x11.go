@@ -120,6 +120,7 @@ func emitProbeX11(ctx context.Context, spec ProbeX11Spec, target *ProbeProcessRe
 	}
 	socket := connection.(*net.UnixConn)
 	defer socket.Close()
+	// File().Fd() makes the socket blocking; kept because C owns the dup and shutdown, not a Go deadline, ends its I/O.
 	file, err := socket.File()
 	if err != nil {
 		return effect, err
