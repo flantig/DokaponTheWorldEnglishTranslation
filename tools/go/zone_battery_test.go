@@ -35,7 +35,7 @@ func TestZoneBattery(t *testing.T) {
 	}
 	check := func(t *testing.T, image zoneImage, want expect) ZoneBatteryZone {
 		t.Helper()
-		zone, err := image.scanZone("zone", want.start, want.end)
+		zone, err := image.scanZone("zone", want.start, want.end, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,11 +96,11 @@ func TestZoneBattery(t *testing.T) {
 		}
 		return data
 	}
-	// handMade maps words at VMA 0x100000 without an ELF around them.
+	// handMade maps words at VMA 0x100000 in a small ELF with $gp far away.
 	handMade := func(words []uint32) zoneImage {
-		image := zoneImage{base: 0x100000, code: make([]byte, 4*len(words)), words: words}
-		for i, word := range words {
-			binary.LittleEndian.PutUint32(image.code[4*i:], word)
+		image, err := newZoneImage(tinyELF(words, 0x108000))
+		if err != nil {
+			t.Fatal(err)
 		}
 		return image
 	}
@@ -125,7 +125,7 @@ func TestZoneBattery(t *testing.T) {
 		if zone.Status != "PASS" {
 			t.Fatalf("a clean zone is %s: %v", zone.Status, zone.Reasons)
 		}
-		if _, err := image.scanZone("outside", 0x100078, 0x100088); err == nil {
+		if _, err := image.scanZone("outside", 0x100078, 0x100088, nil); err == nil {
 			t.Fatal("a zone past the segment was scanned")
 		}
 	})
@@ -150,6 +150,70 @@ func TestZoneBattery(t *testing.T) {
 		words[5] = 0x03e00008  // jr $ra
 		words[32] = 0xac80003c // sw $zero,0x3c($a0)
 		check(t, handMade(words), expect{start: 0x10009c, end: 0x1000a0, u32: 0, class4: 1, strides: []string{}, reachable: true})
+	})
+
+	t.Run("strict pass", func(t *testing.T) {
+		// Each row puts one access shape at word 0 and scans the zone
+		// 0x100040..0x100043; kinds lists the strict findings in order.
+		for _, row := range []struct {
+			name      string
+			words     []uint32
+			gp        uint32
+			strict    []string // kinds of the FAIL findings
+			cleared   int
+			remaining []string // kinds of the UNKNOWN findings
+			gpHits    int
+		}{
+			{"lui then a store, no addiu (Z1)", []uint32{0x3c010010, 0xac220040}, 0x108000, []string{"exact"}, 0, nil, 0},
+			{"sd counted with its width (Z3)", []uint32{0x3c010010, 0xfc22003c}, 0x108000, []string{"exact"}, 0, nil, 0},
+			{"addiu into another register (Z4)", []uint32{0x3c080010, 0x25090040, 0x8d220000}, 0x108000, []string{"exact"}, 0, nil, 0},
+			{"or copies the base (Z4)", []uint32{0x3c080010, 0x01004825, 0x8d220040}, 0x108000, []string{"exact"}, 0, nil, 0},
+			{"a load from $ra does not end the walk (Z4)", []uint32{0x3c080010, 0x25080000, 0x8fe90008, 0xad020040}, 0x108000, []string{"exact"}, 0, nil, 0},
+			{"andi does not add, as the historical walk did (Z4)", []uint32{0x3c080010, 0x25080000, 0x31080040, 0x8d020000}, 0x108000, nil, 0, nil, 0},
+			{"a $gp-relative load (Z2)", []uint32{0x8f82ff40}, 0x100100, []string{"exact"}, 0, nil, 1},
+			{"a base passed to a call (Z4)", []uint32{0x3c040010, 0x0c040020, 0x24840080}, 0x108000, nil, 0, []string{"escape ($a0)"}, 0},
+			{"a base read by an MMI word (Z4)", []uint32{0x3c080010, 0x25080080, 0x71001008}, 0x108000, nil, 0, []string{"escape (MMI operand)"}, 0},
+			{"andi bounds the index before each sll, so the scale stays 8", []uint32{0x3c0e0010, 0x25cef000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000}, 0x108000, nil, 0, nil, 0},
+			{"an index table above the zone is cleared", []uint32{0x3c020010, 0x00451021, 0x8c430080}, 0x108000, nil, 1, nil, 0},
+			{"an index table below the zone is UNKNOWN", []uint32{0x3c020010, 0x00451021, 0x8c430020}, 0x108000, nil, 0, []string{"index"}, 0},
+		} {
+			words := make([]uint32, 64)
+			copy(words, row.words)
+			image, err := newZoneImage(tinyELF(words, row.gp))
+			if err != nil {
+				t.Fatal(err)
+			}
+			zone, err := image.scanZone("zone", 0x100040, 0x100044, nil)
+			var strict, remaining []string
+			for _, threat := range zone.StrictStrideThreats {
+				strict = append(strict, threat.Kind)
+			}
+			for _, finding := range zone.Remaining {
+				remaining = append(remaining, finding.Kind)
+			}
+			status := "PASS"
+			switch {
+			case !zone.Clean || len(strict) != 0 || row.gpHits != 0:
+				status = "FAIL"
+			case len(remaining) != 0:
+				status = "UNKNOWN"
+			}
+			if err != nil || !slices.Equal(strict, row.strict) || len(zone.Cleared) != row.cleared || !slices.Equal(remaining, row.remaining) || len(zone.GPAccesses) != row.gpHits || zone.Status != status {
+				out, _ := json.Marshal(zone)
+				t.Fatalf("%s: %v %s", row.name, err, out)
+			}
+		}
+		// The review's exact Z1 shape at its real address: lui $at,0x53;
+		// sw $v0,0x7434($at) writes 0x537434.
+		words := make([]uint32, 272)
+		words[0], words[1] = 0x3c010053, 0xac227434
+		image := zoneImage{base: 0x537000, code: make([]byte, 4*len(words)), words: words}
+		for i, word := range words {
+			binary.LittleEndian.PutUint32(image.code[4*i:], word)
+		}
+		if zone, err := image.scanZone("counter", 0x537434, 0x537438, nil); err != nil || len(zone.StrictStrideThreats) != 1 || zone.StrictStrideThreats[0].VMA != "0x537004" {
+			t.Fatalf("lui $at,0x53; sw $v0,0x7434($at): %v %+v", err, zone.StrictStrideThreats)
+		}
 	})
 
 	t.Run("hook checks", func(t *testing.T) {
@@ -213,6 +277,21 @@ func TestZoneBattery(t *testing.T) {
 			}},
 			{"$gp is redefined before the site", "gp unchanged at site", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[0] = 0x279c0000 // addiu $gp,$gp,0
+			}},
+			{"an index access below the counter is UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030 // table 0x100030: above the stub, below the counter
+			}},
+			{"an allowlisted index access passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow index 0x100068 0x8c430030: test table of 4 entries, bounded by an sltiu guard"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"an allowlist entry whose word changed refuses", "", "", "recheck it", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430034
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow index 0x100068 0x8c430030: test table of 4 entries, bounded by an sltiu guard"
+				recipes.Entries["0x100040"] = counter
 			}},
 			{"the counter overlaps the stub", "", "", "overlap", func(_ []uint32, recipes Recipes) {
 				recipes.Entries["0x10002a"] = recipes.Entries["0x100040"]
@@ -307,13 +386,20 @@ func TestZoneBattery(t *testing.T) {
 		if err := json.Unmarshal(recipeData, &recipes); err != nil {
 			t.Fatal(err)
 		}
-		_, checks, err := checkZoneHook(image, recipes)
+		zones, checks, err := checkZoneHook(image, recipes)
 		if err != nil || len(checks) != 11 {
 			t.Fatal("hook checks", err, checks)
 		}
+		// Until the hand-checked allowlist is in the recipe, the zones keep
+		// unbounded index accesses and escapes (UNKNOWN), but nothing fails.
 		for _, result := range checks {
-			if result.Status != "PASS" {
+			if result.Status != "PASS" && !(strings.HasSuffix(result.Name, " zone") && result.Status == "UNKNOWN") {
 				t.Fatalf("hook check %s is %s: %s", result.Name, result.Status, result.Detail)
+			}
+		}
+		for _, zone := range zones {
+			if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 || len(zone.Class4Hits) != 0 {
+				t.Fatalf("zone %s has an exact finding: %+v", zone.Name, zone)
 			}
 		}
 	})
@@ -354,7 +440,7 @@ func TestZoneBattery(t *testing.T) {
 			{0x4554b8, 0x455508, true, -1, -2},
 			{0x207e60, 0x209c88, false, 0, -2},
 		} {
-			zone, err := image.scanZone("control", control.start, control.end)
+			zone, err := image.scanZone("control", control.start, control.end, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

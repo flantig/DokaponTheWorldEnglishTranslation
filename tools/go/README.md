@@ -2275,17 +2275,34 @@ Behavior details:
   u32 words pointing in at any alignment, lui/addiu chains, instruction
   stride reach, branch and jump targets, class-4 pointer slots (fields
   written through a pointer loaded from a slot valued near the zone, one
-  call level deep), and fall-through from the word before. For the hook it
-  checks the site jump and kept delay slot, the replayed displaced
-  instruction (no control transfer, independent of the
+  call level deep), and fall-through from the word before. A strict stride
+  pass adds to the historical one: every lui and every `$gp`-derived word is
+  a base, `or`, `daddu`, `daddiu` and `addiu` into another register carry
+  it, every load and store form counts with its width, and `$gp`-relative
+  accesses come from the shared GP index. Exact and known-stride accesses
+  that meet a zone FAIL. An index access of unknown stride whose table
+  starts above the zone is cleared, assuming indexes are not negative.
+  Every other index access, and every tracked base passed in `$a0`-`$a3`
+  to a call or read by an MMI word, needs a hand-checked entry in the zone
+  entry's `evidence`, written
+  `allow index|escape <site vma> <word at the site>: <reason>;`. An entry
+  whose word no longer matches the image is refused, so moved or rebuilt
+  code cannot inherit a stale reason. Each zone reports its cleared,
+  allowlisted and remaining counts, and is PASS only when none remain.
+  For the hook it checks the site jump and kept delay slot (neither the
+  word before the site nor the delay word may transfer control), the
+  replayed displaced instruction (no control transfer, independent of the
   delay slot), the stub words and their `$gp` counter address from
-  `.reginfo`, the zero counter, `$t0` written before any read on every path
-  from the return (register flow over 32768 words around the site), and that
-  the stub writes only `$t0` and the displaced destination. Every check and
-  zone is PASS, FAIL or UNKNOWN, the JSON report ends with the worst as
-  `status`, and anything but PASS exits nonzero. The informational table and
-  density scans are not ported. Rerun it whenever the recipe is rebound to a
-  new image.
+  `.reginfo`, that no `$gp` definition reaches the site from its function
+  entry, the zero and word-aligned counter with no glyph quads beside it,
+  `$t0` written before any read on every path from the return (register
+  flow over 32768 words around the site), and that the stub writes only
+  `$t0` and the displaced destination. Overlapping entries are refused, and
+  the recipe's ELF offset must be the `SLPM_657.50` extent in the ISO
+  directory. Every check and zone is PASS, FAIL or UNKNOWN, the JSON report
+  ends with the worst as `status`, and anything but PASS exits nonzero. The
+  informational table and density scans are not ported. Rerun it whenever
+  the recipe is rebound to a new image.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs
