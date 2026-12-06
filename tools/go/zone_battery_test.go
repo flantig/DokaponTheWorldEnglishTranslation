@@ -16,8 +16,8 @@ import (
 // DOKAPON_ZONE_BATTERY_ELF names the dfb9ffa2 ELF) the verdicts recorded by
 // the Python battery in the .03 landing-zone research of 2026-12-04, the
 // D2 hook golden on that ELF and (DOKAPON_ZONE_BATTERY_HOOK_ELF) on the
-// recipe's 3f790935 ELF, and (when DOKAPON_ZONE_BATTERY_ORIGINAL_ELF names
-// the original ELF) the battery's own historical controls.
+// recipe's 3f790935 ELF, and (when DOKAPON_ZONE_BATTERY_CONTROL_ELF names
+// the 886237d6 ELF) the battery's own historical controls.
 func TestZoneBattery(t *testing.T) {
 	type expect struct {
 		start, end              uint32
@@ -427,19 +427,29 @@ func TestZoneBattery(t *testing.T) {
 		})
 	}
 
-	t.Run("original ELF controls", func(t *testing.T) {
-		path := os.Getenv("DOKAPON_ZONE_BATTERY_ORIGINAL_ELF")
+	// The Python battery ran its controls on 886237d6, which it called the
+	// original ELF. It is not retail (the pristine SLPM_657.50 of the retail
+	// ISO is b75ce889): it is an earlier mod build with part of the consumer
+	// bootstrap applied and string pointers already in the sentinel region.
+	// The controls and chain guards below were recorded on it, so the test
+	// pins it rather than retail.
+	t.Run("886237d6 mod build controls", func(t *testing.T) {
+		const controlSHA256 = "886237d63f2e7a3f9198b6f22962fee3faa99ed3502a2e1f9502879eb02d92ce"
+		path := os.Getenv("DOKAPON_ZONE_BATTERY_CONTROL_ELF")
 		if path == "" {
-			t.Skip("DOKAPON_ZONE_BATTERY_ORIGINAL_ELF names no original ELF (SHA-256 886237d6...)")
+			t.Skip("DOKAPON_ZONE_BATTERY_CONTROL_ELF names no control ELF (SHA-256 886237d6..., a mod build, not retail)")
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The extracted original ends before its section headers, so the
-		// segment is mapped by hand: file 0x80, VMA 0x100000, 0x439680 bytes.
+		if sum := fmt.Sprintf("%x", sha256.Sum256(data)); sum != controlSHA256 {
+			t.Fatalf("%s has SHA-256 %s, not the pinned control %s", path, sum, controlSHA256)
+		}
+		// The control ELF ends before its section headers, so the segment
+		// is mapped by hand: file 0x80, VMA 0x100000, 0x439680 bytes.
 		if len(data) < 0x80+0x439680 {
-			t.Fatal("original ELF is shorter than its LOAD segment")
+			t.Fatal("control ELF is shorter than its LOAD segment")
 		}
 		image := zoneImage{base: 0x100000, code: data[0x80 : 0x80+0x439680]}
 		for at := 0; at < len(image.code); at += 4 {
