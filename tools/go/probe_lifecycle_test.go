@@ -5919,6 +5919,11 @@ func TestProbeLifecycle(t *testing.T) {
 				if err != nil || readErr != nil || info.Mode().Perm() != 0400 || int64(len(evidence)) != step.Evidence.Size || fmt.Sprintf("%x", sha256.Sum256(evidence)) != step.Evidence.SHA256 || json.Unmarshal(evidence, &bundle) != nil || bundle.Cohort != "go-frame-only-v1" || len(bundle.Events) != 1 || len(bundle.Captures) != 1 || bundle.Captures[0].Admission != nil || len(bundle.Members) != 0 || len(bundle.Checks) != 0 || bundle.Story != nil || bundle.Resume != nil || bundle.Events[0].Offset != capture.LogOffset {
 					t.Fatal(row.Name, "immutable ordinary input bundle", err, readErr)
 				}
+				// The bundle carries the journaled bytes, segment tags included
+				// (json.Marshal compacts the RawMessage, dropping the line's newline).
+				if !bytes.Equal(bundle.Events[0].Data, bytes.TrimSuffix(log, []byte("\n"))) || row.Segment != "" && !bytes.Contains(log, []byte(`,"segment":`)) {
+					t.Fatal(row.Name, "ordinary bundle event is not the journal slice", string(bundle.Events[0].Data))
+				}
 				var persisted ProbeCaptureReceipt
 				receiptBytes, receiptErr := os.ReadFile(filepath.Join(candidate.Root, "captures", capture.CaptureID+".json"))
 				if receiptErr != nil || json.Unmarshal(receiptBytes, &persisted) != nil || !reflect.DeepEqual(persisted, *capture) {
@@ -7369,6 +7374,9 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		// repeat is accepted wherever it falls but cannot hide a reorder.
 		{name: "a continuation that repeats a durable nonce is accepted", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"1-initial", "1-initial", "2-watch", "3-stop", "4-recover", "5-stop"}}, statuses: []string{"COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED"}},
 		{name: "a non-adjacent repeat of a durable nonce is accepted", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"1-initial", "2-watch", "1-initial", "3-stop", "4-recover", "5-stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED"}},
+		// The run refuses a request whose operation its nonce does not name, so
+		// the pending receipt is checked against the valid 2-cold after it.
+		{name: "a mismatched request ahead of a pending nonce is not its request", first: []string{"initial", "watch", "stop"}, ambiguous: "2-cold-00-terminate.pending.json", continuations: [][]string{{"1-initial", "2-cold:stop", "2-cold", "3-stop", "4-recover", "5-stop"}}, statuses: []string{"COMPLETED", "REFUSED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "recovery requires proved disposal after a read-only failure"},
 		{name: "a repeat does not hide a reorder", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"1-initial", "3-stop", "2-watch", "3-stop", "4-recover", "5-stop"}}, refusal: "lifecycle continuation reorders durable nonce 2-watch"},
 		// A crash inside recover leaves its launch unknown: the phase is
 		// unknown and this invocation owns no process, so the stop and the second
@@ -7404,7 +7412,10 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 				candidate.Requests = nil
 				for index, operation := range operations {
 					nonce := fmt.Sprintf("%d-%s", index+1, operation)
-					if probeLifecycleNonce.MatchString(operation) {
+					if named, sent, mismatched := strings.Cut(operation, ":"); mismatched {
+						// "nonce:operation" sends an operation its nonce does not name.
+						nonce, operation = named, sent
+					} else if probeLifecycleNonce.MatchString(operation) {
 						nonce = operation
 						_, operation, _ = strings.Cut(operation, "-")
 					}

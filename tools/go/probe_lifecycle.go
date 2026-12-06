@@ -5679,13 +5679,15 @@ type probeLifecycleRoot struct {
 // The requests must carry every durable nonce in nonce order. A
 // continuation that leaves one out or reorders them is refused as a whole,
 // because the receipts it skipped would otherwise stop counting. A request
-// that repeats a durable nonce keeps that nonce's first place: the run
-// replays a repeat from its receipt without running its effect, so a repeat
-// cannot hide a reorder or skip a nonce. A pending receipt is checked against
-// the first request for its nonce that the run would execute (this session,
-// phase requested); a request the run refuses for its session or phase never
-// runs an effect, and every executable request for one nonce is identical,
-// because the nonce names the operation.
+// that repeats a durable nonce keeps that nonce's first place. The run never
+// runs an effect for a repeat: a repeat of a completed nonce is replayed from
+// its receipt, and a repeat of a pending nonce reports UNKNOWN. So a repeat
+// cannot hide a reorder or skip a nonce.
+//
+// A pending receipt is checked against the first request for its nonce that
+// the run would execute: this session, phase requested, and the operation the
+// nonce names. The run refuses any other request before it runs an effect,
+// and every executable request for one nonce is identical.
 func rebuildProbeLifecycleRoot(profile ProbeLifecycleProfile, receiptDir, factsSHA string) (probeLifecycleRoot, error) {
 	state := probeLifecycleRoot{phase: "new"}
 	entries, err := os.ReadDir(receiptDir)
@@ -5725,7 +5727,7 @@ func rebuildProbeLifecycleRoot(profile ProbeLifecycleProfile, receiptDir, factsS
 				sent = append(sent, number)
 			}
 			_, known := requests[request.Nonce]
-			if !known && request.Session == profile.Session && request.Phase == "requested" {
+			if !known && request.Session == profile.Session && request.Phase == "requested" && parts[2] == request.Operation {
 				requests[request.Nonce] = request
 			}
 		}
