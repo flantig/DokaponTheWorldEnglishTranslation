@@ -315,9 +315,9 @@ var probeW0NativeTests = map[string]int{"TestProbeRecords": 1, "TestProbeArtifac
 // of the test binary it runs in, so the native run names its own binary.
 const probeW0BinaryLine = "test binary sha256="
 
-// probeTestTimeoutPanic is how a test binary reports that it reached its
-// -test.timeout before it exits.
-const probeTestTimeoutPanic = "panic: test timed out after "
+// probeTestTimeoutPanic is the line a test binary prints, at a line start,
+// when it reaches its -test.timeout and exits.
+var probeTestTimeoutPanic = regexp.MustCompile(`(?m)^panic: test timed out after (\S+)`)
 
 // checkProbeWindowsRig is the Windows rig (W-0) rule beyond disk and
 // residue: the pinned preflight PASSed on Windows with every item of
@@ -385,13 +385,21 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 			verdict.add("UNKNOWN", "the rig pinned no "+stream.name+" run")
 			continue
 		}
-		// A run stopped by its -test.timeout proves nothing either way.
-		if _, after, timedOut := strings.Cut(string(stream.raw), probeTestTimeoutPanic); timedOut {
-			timeout, _, _ := strings.Cut(after, "\n")
-			verdict.add("UNKNOWN", fmt.Sprintf("%s: the run timed out after %s", stream.name, strings.TrimSpace(timeout)))
+		outcomes, passed := probeTestOutcomes(stream.raw)
+		// A run stopped by its -test.timeout proves nothing about the tests
+		// it did not finish, but one that already failed or skipped fails.
+		if timeout := probeTestTimeoutPanic.FindSubmatch(stream.raw); timeout != nil {
+			for _, name := range slices.Sorted(maps.Keys(stream.required)) {
+				switch outcome := outcomes[name]; {
+				case outcome.Result == "fail" || outcome.Result == "skip":
+					verdict.add("FAIL", fmt.Sprintf("%s: %s did not pass (%q)", stream.name, name, outcome.Result))
+				case outcome.Skipped:
+					verdict.add("FAIL", fmt.Sprintf("%s: %s skipped a subtest", stream.name, name))
+				}
+			}
+			verdict.add("UNKNOWN", fmt.Sprintf("%s: the run timed out after %s", stream.name, timeout[1]))
 			continue
 		}
-		outcomes, passed := probeTestOutcomes(stream.raw)
 		if !passed {
 			verdict.add("FAIL", stream.name+": the run did not end in PASS")
 		}

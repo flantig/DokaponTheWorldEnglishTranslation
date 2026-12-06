@@ -471,6 +471,13 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a native run stopped by its timeout is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			replace(&run.NativeTests, "\x16PASS\n", "panic: test timed out after 30m0s\n")
 		}, status: "UNKNOWN", reason: "native tests: the run timed out after 30m0s"},
+		{name: "a framed FAIL before the timeout still fails", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "\x16--- PASS: TestProbeVirtualPad ", "\x16--- FAIL: TestProbeVirtualPad ")
+			replace(&run.NativeTests, "\x16PASS\n", "panic: test timed out after 30m0s\n")
+		}, status: "FAIL", reason: `native tests: TestProbeVirtualPad did not pass ("fail")`},
+		{name: "a timeout text inside a log line is no timeout", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
+			replace(&run.NativeTests, "\x16PASS\n", "    probe_records_test.go:9: panic: test timed out after 1s\n\x16PASS\n")
+		}, status: "PASS"},
 		{name: "a scale run that does not name the pinned binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.ScaleTest, binary, strings.Repeat("c", 64)) }, status: "FAIL", reason: `scale test: the run does not log "test binary sha256=bbbb`},
 		{name: "a Windows rig without its test runs is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.NativeTests, run.ScaleTest = nil, nil }, status: "UNKNOWN", reason: "the rig pinned no native tests run"},
 	} {
