@@ -993,7 +993,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		return nil, nil, err
 	}
 	back := fmt.Sprintf("0x%x", site.vma+8)
-	flow, err := queryRegisterFlow(window, RegisterFlowSpec{EntryVMAs: []string{back}, Queries: map[string]RegisterFlowQuery{"t0": {Kind: "reads_before_kill", Register: 8, VMA: back, Context: "normal", MaxVisitedStates: 100000}}})
+	flow, err := queryRegisterFlow(window, RegisterFlowSpec{EntryVMAs: []string{back}, Queries: map[string]RegisterFlowQuery{"t0": {Kind: "reads_before_kill", Register: 8, VMA: back, Context: "normal", MaxVisitedStates: 100000}}}, nil)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1027,7 +1027,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	gpStatus, gpDetail := "UNKNOWN", fmt.Sprintf("%d entries from the function entry 0x%x exceed the flow engine's 256", len(resumes), entry)
 	if len(resumes) <= 256 {
 		function := window[(entry-uint32(window[0].VMA))/4 : (site.vma+8-uint32(window[0].VMA))/4]
-		flow, err = queryRegisterFlow(function, RegisterFlowSpec{EntryVMAs: resumes, Queries: map[string]RegisterFlowQuery{"gp": {Kind: "reaching_defs", Register: 28, VMA: fmt.Sprintf("0x%x", site.vma), Context: "normal", MaxVisitedStates: 100000}}})
+		flow, err = queryRegisterFlow(function, RegisterFlowSpec{EntryVMAs: resumes, Queries: map[string]RegisterFlowQuery{"gp": {Kind: "reaching_defs", Register: 28, VMA: fmt.Sprintf("0x%x", site.vma), Context: "normal", MaxVisitedStates: 100000}}}, nil)
 		if err != nil {
 			return nil, nil, err
 		}

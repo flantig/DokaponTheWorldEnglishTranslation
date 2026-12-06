@@ -65,3 +65,18 @@ type PointerConsumerEvent struct {
 	DelayOf      *uint32 `json:"delay_of"`
 	Taken        *bool   `json:"taken"`
 }
+
+// pointerReach summarizes what a called function does with a pointer that
+// arrives in registers: its pointee reads and writes, at their own sites and
+// displaced from the pointer's value, and the registers that may hold the
+// pointer when it returns. Reasons is empty only for a complete summary.
+type pointerReach struct {
+	events   []PointerConsumerEvent
+	atReturn uint32
+	reasons  []string
+}
+
+// pointerReachProvider summarizes a direct call to target with the pointer in
+// the aliases registers. A nil provider keeps the default model, in which a
+// call ends the trace.
+type pointerReachProvider func(target, aliases uint32) pointerReach

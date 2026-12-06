@@ -10,9 +10,12 @@ import (
 // before reads for definitions or forward for uses of the same low32 GPR.
 // reads_before_kill includes the queried execution; uses_after starts after it.
 // Delay states retain their controller/outcome. A definite overwrite closes a
-// value only without incoming preservation; calls never invent return edges.
+// value only without incoming preservation; calls never invent return edges,
+// except in summary mode: with a non-nil reach provider, which only
+// pointer_consumers queries may use, a taken call's delay state continues at
+// the word after the delay slot and the provider stands for the callee.
 // Completeness is conditional on asserted entries and the supported local model.
-func queryRegisterFlow(rows []InstructionObservation, spec RegisterFlowSpec) (RegisterFlowReport, error) {
+func queryRegisterFlow(rows []InstructionObservation, spec RegisterFlowSpec, reach pointerReachProvider) (RegisterFlowReport, error) {
 	report := RegisterFlowReport{EntryVMAs: []uint32{}, Queries: map[string]RegisterFlowResult{}}
 	if len(rows) == 0 || len(rows) > 32768 || len(spec.EntryVMAs) == 0 || len(spec.EntryVMAs) > 256 || len(spec.Queries) == 0 || len(spec.Queries) > 64 {
 		return report, fmt.Errorf("register flow requires 1..32768 words, 1..256 entries and 1..64 queries")
@@ -49,6 +52,9 @@ func queryRegisterFlow(rows []InstructionObservation, spec RegisterFlowSpec) (Re
 		case "reaching_defs", "uses_after", "reads_before_kill", "pointer_consumers":
 		default:
 			return report, fmt.Errorf("register flow query %q requires reaching_defs, uses_after, reads_before_kill or pointer_consumers", label)
+		}
+		if reach != nil && query.Kind != "pointer_consumers" {
+			return report, fmt.Errorf("register flow query %q cannot use call summaries", label)
 		}
 		if query.Kind == "pointer_consumers" && query.SeedPhase != "before" && query.SeedPhase != "after" || query.Kind != "pointer_consumers" && query.SeedPhase != "" {
 			return report, fmt.Errorf("register flow query %q requires before/after seed_phase only for pointer_consumers", label)
@@ -101,9 +107,13 @@ func queryRegisterFlow(rows []InstructionObservation, spec RegisterFlowSpec) (Re
 		switch {
 		case state.controller >= 0:
 			control := rows[state.controller].Control
-			if state.path < 0 {
+			called := control.LinkRegister != nil && (state.path < 0 || control.Kind != "conditional_branch" || control.PossiblePaths[state.path].ConditionTaken)
+			switch {
+			case reach != nil && called:
+				targets = append(targets, uint32(rows[state.controller].VMA)+8)
+			case state.path < 0:
 				unknown = append(unknown, "unresolved_indirect_exit")
-			} else {
+			default:
 				targets = append(targets, control.PossiblePaths[state.path].NextAfterDelay)
 			}
 		case row.Operands.Status == "unsupported_or_not_modelled":
@@ -209,7 +219,7 @@ func queryRegisterFlow(rows []InstructionObservation, spec RegisterFlowSpec) (Re
 				reasons = append(reasons, "query_unreachable_under_declared_entries")
 			}
 		} else if query.Kind == "pointer_consumers" {
-			events, unknown, used := tracePointerConsumers(rows, graph, roots, query, label, 1000000-batchWork)
+			events, unknown, used := tracePointerConsumers(rows, graph, roots, query, label, 1000000-batchWork, reach)
 			if graphLimited {
 				retained := events[:0]
 				for _, event := range events {

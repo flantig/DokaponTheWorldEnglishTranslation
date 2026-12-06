@@ -4781,7 +4781,7 @@ func TestCLIDryRunAndApply(t *testing.T) {
 							}
 						}
 					}
-					reversed, err := queryRegisterFlow(facts.InstructionIndex.Instructions, *profile.RegisterFlow)
+					reversed, err := queryRegisterFlow(facts.InstructionIndex.Instructions, *profile.RegisterFlow, nil)
 					if err != nil || !reflect.DeepEqual(&reversed, fixture.Expected.Instructions.RegisterFlow) {
 						t.Fatal("consumer result depends on worklist order", fixture.Name, ordering, err, reversed)
 					}
@@ -4810,7 +4810,7 @@ func TestCLIDryRunAndApply(t *testing.T) {
 				for _, limit := range containerFacts.InterruptionLimits {
 					query := profile.RegisterFlow.Queries["seed"]
 					query.MaxVisitedStates = limit.Query
-					events, reasons, work := tracePointerConsumers(facts.InstructionIndex.Instructions, graph, []int{0}, query, "seed", limit.Batch)
+					events, reasons, work := tracePointerConsumers(facts.InstructionIndex.Instructions, graph, []int{0}, query, "seed", limit.Batch, nil)
 					slices.Sort(reasons)
 					reasons = slices.Compact(reasons)
 					wantEvents := []PointerConsumerEvent{}

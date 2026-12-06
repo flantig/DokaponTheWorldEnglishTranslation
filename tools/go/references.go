@@ -361,7 +361,7 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 			graph := RegisterFlowReport{Queries: map[string]RegisterFlowResult{}}
 			if graphLimit == "" && len(batch.Queries) != 0 {
 				var err error
-				graph, err = queryRegisterFlow(report.InstructionIndex.Instructions, batch)
+				graph, err = queryRegisterFlow(report.InstructionIndex.Instructions, batch, nil)
 				if err != nil {
 					return ReferenceReport{}, err
 				}
@@ -591,7 +591,7 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 		report = indexReport
 
 		if wordIndex && profile.RegisterFlow != nil {
-			flow, err := queryRegisterFlow(report.InstructionIndex.Instructions, *profile.RegisterFlow)
+			flow, err := queryRegisterFlow(report.InstructionIndex.Instructions, *profile.RegisterFlow, nil)
 			if err != nil {
 				return ReferenceReport{}, err
 			}
@@ -1219,7 +1219,7 @@ func references(data, registryData, glyphData, sidecarData []byte, profile Recip
 		if len(batch.Queries) > 64 {
 			return ReferenceReport{}, fmt.Errorf("reference flow requires at most 64 deduplicated definition/use queries")
 		}
-		graph, err := queryRegisterFlow(report.InstructionIndex.Instructions, batch)
+		graph, err := queryRegisterFlow(report.InstructionIndex.Instructions, batch, nil)
 		if err != nil {
 			return ReferenceReport{}, err
 		}
