@@ -279,6 +279,9 @@ func TestZoneBattery(t *testing.T) {
 			{"$gp is redefined before the site", "gp unchanged at site", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[0] = 0x279c0000 // addiu $gp,$gp,0
 			}},
+			{"an unmodelled word before the site leaves $gp unknown", "gp unchanged at site", "UNKNOWN", "", func(words []uint32, _ Recipes) {
+				words[0] = 0x00c84022 // sub $t0,$a2,$t0, which the index does not model
+			}},
 			{"an index access below the counter is UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030 // table 0x100030: above the stub, below the counter
 			}},

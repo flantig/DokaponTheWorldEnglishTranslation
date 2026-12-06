@@ -1004,8 +1004,13 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	// The stub addresses the counter through $gp, which only the startup
 	// code sets: no definition of $gp may reach the site from the start of
 	// its function (the word after the delay slot of the nearest jr $ra
-	// before it, else the window start). The flow engine stops at calls, so callees are not
-	// searched; a callee that changed $gp would break every caller.
+	// before it, else the window start). The flow engine does not model a
+	// call's return, so the word after each call's delay slot up to the
+	// site is an entry too; a callee that changed $gp would break every
+	// caller. The query runs on the words from the function entry to the
+	// site's delay slot, assuming code enters them only at those entries,
+	// so transfers after the site do not count. PASS needs an empty and
+	// complete result.
 	entry := uint32(window[0].VMA)
 	for vma := site.vma - 4; vma > entry; vma -= 4 {
 		if image.word(vma) == 0x03e00008 {
@@ -1013,17 +1018,26 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			break
 		}
 	}
-	flow, err = queryRegisterFlow(window, RegisterFlowSpec{EntryVMAs: []string{fmt.Sprintf("0x%x", entry)}, Queries: map[string]RegisterFlowQuery{"gp": {Kind: "reaching_defs", Register: 28, VMA: fmt.Sprintf("0x%x", site.vma), Context: "normal", MaxVisitedStates: 100000}}})
-	if err != nil {
-		return nil, nil, err
+	resumes := []string{fmt.Sprintf("0x%x", entry)}
+	for vma := entry; vma+8 <= site.vma; vma += 4 {
+		if word := image.word(vma); word>>26 == 0x03 || word>>26 == 0 && word&0x3f == 0x09 {
+			resumes = append(resumes, fmt.Sprintf("0x%x", vma+8))
+		}
 	}
-	definitions := flow.Queries["gp"]
-	gpStatus := "PASS"
-	if len(definitions.KnownFactSites) != 0 {
-		gpStatus = "UNKNOWN"
+	gpStatus, gpDetail := "UNKNOWN", fmt.Sprintf("%d entries from the function entry 0x%x exceed the flow engine's 256", len(resumes), entry)
+	if len(resumes) <= 256 {
+		function := window[(entry-uint32(window[0].VMA))/4 : (site.vma+8-uint32(window[0].VMA))/4]
+		flow, err = queryRegisterFlow(function, RegisterFlowSpec{EntryVMAs: resumes, Queries: map[string]RegisterFlowQuery{"gp": {Kind: "reaching_defs", Register: 28, VMA: fmt.Sprintf("0x%x", site.vma), Context: "normal", MaxVisitedStates: 100000}}})
+		if err != nil {
+			return nil, nil, err
+		}
+		definitions := flow.Queries["gp"]
+		if len(definitions.KnownFactSites) == 0 && definitions.CompleteWithinAssertedScope {
+			gpStatus = "PASS"
+		}
+		gpDetail = fmt.Sprintf("$gp definitions reaching 0x%x from the function entry 0x%x and %d call returns: %v; incomplete: %v", site.vma, entry, len(resumes)-1, definitions.KnownFactSites, definitions.IncompleteReasons)
 	}
-	checks = append(checks, ZoneBatteryCheck{Name: "gp unchanged at site", Status: gpStatus,
-		Detail: fmt.Sprintf("$gp definitions reaching 0x%x from the function entry 0x%x: %v; incomplete: %v", site.vma, entry, definitions.KnownFactSites, definitions.IncompleteReasons)})
+	checks = append(checks, ZoneBatteryCheck{Name: "gp unchanged at site", Status: gpStatus, Detail: gpDetail})
 
 	// The stub writes only $t0 and the displaced word's own destination.
 	hooked := slices.Clone(image.elf)
@@ -1061,7 +1075,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		if zone.dead && scanned.FallthroughReachable {
 			verdict.add("FAIL", "")
 		}
-		checks = append(checks, ZoneBatteryCheck{Name: zone.name + " zone", Status: verdict.Status, Detail: fmt.Sprintf("%d u32, %d chain, %d stride, %d branch, %d class-4; %s; %v", len(scanned.U32Refs), len(scanned.ChainRefs), len(scanned.StrideThreats), len(scanned.BranchTargets), len(scanned.Class4Hits), scanned.FallthroughReason, scanned.Reasons)})
+		checks = append(checks, ZoneBatteryCheck{Name: zone.name + " zone", Status: verdict.Status, Detail: fmt.Sprintf("%d u32, %d chain, %d stride, %d branch, %d class-4; strict: %d exact or stride, %d $gp, %d cleared, %d allowlisted, %d remaining; %s; %v", len(scanned.U32Refs), len(scanned.ChainRefs), len(scanned.StrideThreats), len(scanned.BranchTargets), len(scanned.Class4Hits), len(scanned.StrictStrideThreats), len(scanned.GPAccesses), scanned.Review.Cleared, scanned.Review.Allowlisted, scanned.Review.Remaining, scanned.FallthroughReason, scanned.Reasons)})
 	}
 	return zones, checks, nil
 }

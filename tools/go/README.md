@@ -2300,7 +2300,8 @@ Behavior details:
   replayed displaced instruction (no control transfer, independent of the
   delay slot), the stub words and their `$gp` counter address from
   `.reginfo`, that no `$gp` definition reaches the site from its function
-  entry, the zero and word-aligned counter with no glyph quads beside it,
+  entry or a call return before it (an empty and complete result over the
+  function's words up to the site), the zero and word-aligned counter with no glyph quads beside it,
   `$t0` written before any read on every path from the return (register
   flow over 32768 words around the site), and that the stub writes only
   `$t0` and the displaced destination. Overlapping entries are refused, and
