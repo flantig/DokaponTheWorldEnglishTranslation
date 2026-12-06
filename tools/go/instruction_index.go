@@ -187,8 +187,9 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 					// SRL/SUBU produce a word32 result sign-extended into low64 bits; non-word
 					// inputs make it undefined. Roles alone prove neither values nor128-bit ABI.
 					switch {
-					case (fn == 0 || fn == 2 || fn == 3) && rs == 0:
+					case (fn == 0 || fn == 2 || fn == 3 || fn == 0x38 || fn == 0x3c || fn == 0x3e || fn == 0x3f) && rs == 0:
 						// SRL and SRA have word-value restrictions and never prove an origin copy, even at sa0; only SLL by 0 copies.
+						// DSLL, DSLL32, DSRL32 and DSRA32 are plain writes.
 						if fn == 0 && sa == 0 {
 							row.transfer = &instructionTransfer{kind: "copy", source: rt, destination: rd}
 						}
@@ -204,8 +205,8 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 						effects.GPRReads = append(effects.GPRReads, source)
 						effects.GPRMayWrite = append(effects.GPRMayWrite, rd)
 						effects.GPRMustWrite = append(effects.GPRMustWrite, rd)
-					case (fn == 0x21 || fn == 0x23 || fn == 0x2a || fn == 0x2b) && sa == 0:
-						// These word operations and SLT/SLTU have known roles, not pointer arithmetic transfers.
+					case (fn == 0x21 || fn == 0x23 || fn == 0x2a || fn == 0x2b || fn == 0x04 || fn == 0x24 || fn == 0x25) && sa == 0:
+						// These word operations, SLT/SLTU, SLLV, AND and OR (moves aside, above) have known roles, not pointer arithmetic transfers.
 						effects.GPRReads = append(effects.GPRReads, rs, rt)
 						effects.GPRMayWrite = append(effects.GPRMayWrite, rd)
 						effects.GPRMustWrite = append(effects.GPRMustWrite, rd)
@@ -232,6 +233,12 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 						effects.GPRMayWrite = append(effects.GPRMayWrite, rd)
 						effects.GPRMustWrite = append(effects.GPRMustWrite, rd)
 						effects.OtherEffects = []string{"HI", "LO"}
+					case (fn == 0x1a || fn == 0x1b) && rd == 0 && sa == 0:
+						// DIV and DIVU write only HI and LO.
+						effects.GPRReads = append(effects.GPRReads, rs, rt)
+						effects.OtherEffects = []string{"HI", "LO"}
+					case word == 0x0000040f:
+						effects.OtherEffects = []string{"SYNC.P"}
 					case fn == 0x10 && rs == 0 && rt == 0 && sa == 0:
 						effects.GPRMayWrite = append(effects.GPRMayWrite, rd)
 						effects.GPRMustWrite = append(effects.GPRMustWrite, rd)
@@ -298,10 +305,13 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 				case (op == 0x10 || op == 0x11 || op == 0x12) && rs == 8 && rt < 4:
 					row.Control = &InstructionControl{Kind: "conditional_branch", Likely: rt&2 != 0}
 					effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: "condition", Bank: fmt.Sprintf("COP%d", op-0x10)})
-				case (op == 0x12 && (rs == 1 || rs == 5) || op == 0x11 && (rs == 0 || rs == 4)) && word&0x7ff == 0:
-					// QMFC2/QMTC2 and MFC1/MTC1: bit 2 of rs selects the move into the coprocessor.
+				case (op == 0x12 && (rs == 1 || rs == 5) || op == 0x11 && (rs == 0 || rs == 4) || op == 0x10 && rs == 0) && word&0x7ff == 0:
+					// QMFC2/QMTC2, MFC1/MTC1 and MFC0: bit 2 of rs selects the move into the coprocessor.
 					role, bank := "read", "COP2_vector"
-					if op == 0x11 {
+					switch op {
+					case 0x10:
+						bank = "COP0"
+					case 0x11:
 						bank = "FPR"
 					}
 					if rs&4 == 0 {
@@ -312,6 +322,13 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 						effects.GPRReads = append(effects.GPRReads, rt)
 					}
 					effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: role, Bank: bank, Index: &rd})
+				case op == 0x11 && (rs == 0x10 && slices.Contains(cop1SingleOperations, fn) || rs == 0x14 && fn == 0x20):
+					// COP1 single arithmetic, compares and conversions touch only FPRs,
+					// the FPU accumulator and condition; MTC1 and MFC1 are the moves.
+					effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: "operation", Bank: "FPR"})
+				case word == 0x42000038 || word == 0x42000039:
+					// EI and DI change only the COP0 Status interrupt enable.
+					effects.OtherEffects = []string{"COP0_Status"}
 				default:
 					known = false
 				}

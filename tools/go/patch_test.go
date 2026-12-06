@@ -4440,6 +4440,32 @@ func TestCLIDryRunAndApply(t *testing.T) {
 				{"slti", 0x2ac20708, []uint32{22}, []uint32{2}, false},
 				{"sltiu", 0x2d090001, []uint32{8}, []uint32{9}, false},
 				{"slt-reserved-sa", 0x0106486a, nil, nil, true},
+				{"dsll", 0x00084a38, []uint32{8}, []uint32{9}, false},
+				{"dsll32", 0x00084a3c, []uint32{8}, []uint32{9}, false},
+				{"dsrl32", 0x00084a3e, []uint32{8}, []uint32{9}, false},
+				{"dsra32", 0x00084a3f, []uint32{8}, []uint32{9}, false},
+				{"dsrl-not-admitted", 0x00084a3a, nil, nil, true},
+				{"dsll-reserved-rs", 0x00284a38, nil, nil, true},
+				{"and", 0x00c84824, []uint32{6, 8}, []uint32{9}, false},
+				{"or", 0x00c84825, []uint32{6, 8}, []uint32{9}, false},
+				{"and-reserved-sa", 0x00c84864, nil, nil, true},
+				{"sllv", 0x00c84804, []uint32{6, 8}, []uint32{9}, false},
+				{"div", 0x00c8001a, []uint32{6, 8}, []uint32{}, false},
+				{"divu", 0x00c8001b, []uint32{6, 8}, []uint32{}, false},
+				{"div-reserved-rd", 0x00c8481a, nil, nil, true},
+				{"mfc0", 0x40096000, []uint32{}, []uint32{9}, false},
+				{"mtc0-not-admitted", 0x40896000, nil, nil, true},
+				{"add.s", 0x46062000, []uint32{}, []uint32{}, false},
+				{"msuba.s", 0x4606201f, []uint32{}, []uint32{}, false},
+				{"cvt.w.s", 0x46002024, []uint32{}, []uint32{}, false},
+				{"c.le.s", 0x46062036, []uint32{}, []uint32{}, false},
+				{"cvt.s.w", 0x46802020, []uint32{}, []uint32{}, false},
+				{"cop1-s-reserved-function", 0x46062008, nil, nil, true},
+				{"cop1-reserved-format", 0x47e00000, nil, nil, true},
+				{"special-reserved-function", 0x012a4805, nil, nil, true},
+				{"ei", 0x42000038, []uint32{}, []uint32{}, false},
+				{"di", 0x42000039, []uint32{}, []uint32{}, false},
+				{"sync.p", 0x0000040f, []uint32{}, []uint32{}, false},
 			} {
 				body := slices.Clone(carrier)
 				binary.LittleEndian.PutUint32(body[0x100:], row.word)
@@ -4465,6 +4491,7 @@ func TestCLIDryRunAndApply(t *testing.T) {
 				{"subu-zero-rt-stays-unknown", 0x01004823, 8, 9},
 				{"srl-current-helper", 0x00084d02, 8, 9},
 				{"srl-zero-shift-stays-unknown", 0x00084002, 8, 8},
+				{"or-nonmove-current-helper", 0x00c84025, 6, 8},
 			} {
 				body := append(slices.Clone(carrier[:0x100]), make([]byte, 16)...)
 				binary.LittleEndian.PutUint32(body[0x44:], 16)

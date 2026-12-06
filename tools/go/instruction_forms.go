@@ -40,3 +40,9 @@ var instructionAddressForms = map[uint32]instructionAddressForm{
 	0x2f: {Kind: "cache", ValueBank: "non_register_field"},
 	0x33: {Kind: "prefetch", ValueBank: "non_register_field"},
 }
+
+// cop1SingleOperations are the function codes of the R5900 COP1 S format:
+// ADD, SUB, MUL, DIV, SQRT, ABS, MOV, NEG, RSQRT, the accumulator forms
+// ADDA, SUBA, MULA, MADD, MSUB, MADDA and MSUBA, CVT.W, MAX, MIN and the
+// compares C.F, C.EQ, C.LT and C.LE. None reads or writes a GPR.
+var cop1SingleOperations = []uint32{0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x16, 0x18, 0x19, 0x1a, 0x1c, 0x1d, 0x1e, 0x1f, 0x24, 0x28, 0x29, 0x30, 0x32, 0x34, 0x36}

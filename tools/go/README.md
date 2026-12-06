@@ -1783,7 +1783,12 @@ SLTU like SUBU, SRA like SRL, and MFC1/MTC1 like QMFC2/QMTC2 with the FPR
 bank, so reference and register-flow reports over windows containing them
 now run on where they used to stop at an unsupported word. A forward query (`uses_after`, `reads_before_kill`) that reaches an
 MTC1 of the queried register lists it and reports `fpr_escape`, since uses
-of the FPR copy are not followed.
+of the FPR copy are not followed. Non-move OR, AND, SLLV, DSLL, DSLL32, DSRL32,
+DSRA32, DIV, DIVU and MFC0 are plain register writes (a tracked operand loses
+provenance); EI, DI, SYNC.P and the COP1 S-format arithmetic, compares and
+conversions have no GPR effect. Four fixture cases that used such words as
+their unsupported stand-in now use encodings the R5900 reserves, with their
+tested behaviour unchanged.
 
 Local control alternatives keep branch targets, likely-delay behavior and link
 values separate. A link does not imply return. Missing, unsupported or control
