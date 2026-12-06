@@ -277,7 +277,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				}
 				outcome.Reasons = nil
 				checked := ProbeSegmentVerdict{Status: "PASS"}
-				run, err := loadProbeSegmentRun(criteria, spec, root, entry, &outcome, &checked)
+				run, err := loadProbeSegmentRun(criteria, spec, segment, root, entry, &outcome, &checked)
 				if err != nil {
 					return verdict, err
 				}
@@ -408,7 +408,7 @@ func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCr
 // the journal must carry the segment's tags (mis-tagged journal events are
 // listed in the outcome), and what it finds goes into checked. A kind that
 // writes events without a pinned journal is UNKNOWN.
-func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root string, entry ProbeCampaignIndexEntry, outcome *ProbeSegmentOutcome, checked *ProbeSegmentVerdict) (ProbeSegmentRun, error) {
+func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segment ProbeSegmentSpec, root string, entry ProbeCampaignIndexEntry, outcome *ProbeSegmentOutcome, checked *ProbeSegmentVerdict) (ProbeSegmentRun, error) {
 	run := entry.Run
 	run.recordedRoot, run.localRoot = spec.Root, root
 	tag := entry.Segment
@@ -453,12 +453,17 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 		*output.stream = raw
 	}
 	pinnedEvidence := map[string]bool{}
-	// The owner confirmations come from the pinned owner-confirm.json at the
-	// campaign root, not from the index line alone, which must agree with
-	// it. Any other or a second owner-confirm.json is FAIL.
+	// A Windows rig's owner confirmations come from the pinned
+	// owner-confirm.json at the campaign root, not from the index line
+	// alone, which must agree with it; any other or a second one is FAIL.
+	// Its test binary copy, <root>/<id>.test.exe, must be pinned once and be
+	// the spec's test binary: a missing copy is UNKNOWN, another or a second
+	// one FAIL.
+	windowsRig := tag.Kind == "rig" && tag.Platform == "windows"
 	indexed := run.OwnerConfirmed
 	run.OwnerConfirmed = nil
 	confirmPath, confirmed := filepath.Join(root, "owner-confirm.json"), false
+	copyPath, copies := filepath.Join(root, tag.ID+".test.exe"), 0
 	for _, input := range entry.Evidence {
 		raw, err := pinned(&input)
 		if err != nil {
@@ -467,7 +472,14 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 		local := run.localPath(input.Path)
 		pinnedEvidence[local] = true
 		switch {
-		case tag.Kind != "rig" || filepath.Base(local) != "owner-confirm.json":
+		case !windowsRig:
+		case local == copyPath:
+			copies++
+			binary := segment.TestBinary
+			if copies > 1 || binary == nil || input.SHA256 != binary.SHA256 || input.Size != binary.Size {
+				checked.add("FAIL", "the index pins another or a second test binary copy: "+input.Path)
+			}
+		case filepath.Base(local) != "owner-confirm.json":
 		case local != confirmPath || confirmed:
 			checked.add("FAIL", "the index pins another or a second owner-confirm.json: "+input.Path)
 		default:
@@ -479,6 +491,19 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 	}
 	if !slices.Equal(indexed, run.OwnerConfirmed) {
 		checked.add("FAIL", "the index owner confirmations differ from the pinned owner-confirm.json")
+	}
+	if windowsRig && copies == 0 {
+		checked.add("UNKNOWN", "the index pins no test binary copy")
+	}
+	// A clean rig leaves no process behind, so a leftover child that held a
+	// test run's output pipe keeps a final rig from passing. A rehearsal
+	// only reports it.
+	for _, note := range run.TestRunNotes {
+		if spec.Purpose == "final" {
+			checked.add("UNKNOWN", note)
+		} else {
+			checked.add("PASS", note)
+		}
 	}
 	// The checks read every startup and cleanup receipt in the run root, so
 	// each must be one the index pinned.

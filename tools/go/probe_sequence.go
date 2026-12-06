@@ -1060,6 +1060,9 @@ func runProbeTestBinary(program RegistryInput, identity os.FileInfo, dir string,
 	command.Stdout, command.Stderr = &output, &output
 	command.WaitDelay = probeW0PipeWait
 	err = command.Run()
+	// Reading output after Run is safe: Run returns only after the goroutines
+	// copying the pipes into it have finished, also when WaitDelay closed the
+	// pipes first.
 	var exit *exec.ExitError
 	switch {
 	case output.exceeded:

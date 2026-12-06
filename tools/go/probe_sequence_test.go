@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -727,7 +728,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	// Two roots: Linux and Windows controllers differ in hash but must
 	// share one clean revision, and both pin the same game images (plan 5.3).
 	windowsRoot := t.TempDir()
-	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, HookImageSHA256: hook, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig", TestBinary: &RegistryInput{Path: `C:\campaign\kit.test.exe`, Size: 1, SHA256: strings.Repeat("b", 64)}}}}
+	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, HookImageSHA256: hook, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig", TestBinary: &RegistryInput{Path: `C:\campaign\kit.test.exe`, Size: 7, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("MZ copy")))}}}}
 	// The owner confirmations come from the pinned owner-confirm.json: an
 	// index line naming others than the file, or naming any without it, is
 	// FAIL.
@@ -737,8 +738,13 @@ func TestProbeCampaignChecks(t *testing.T) {
 		confirmed                 []string
 		file                      []byte
 		outcome                   string
-		copy                      string // the rig's test binary copy as found; its pin is for "MZ copy"
+		copy                      string // the rig's pinned test binary copy; the spec pins "MZ copy"
+		written                   string // the copy as found, when it differs from the pin
+		second                    bool   // the index pins the copy twice
 		extra                     string // a further pinned copy of the file, at this recorded path
+		purpose                   string // the Windows root's purpose, final when empty
+		notes                     []string
+		status                    string // the rig's status, when the row checks it
 	}{
 		{revision: clean.Revision, release: release},
 		{revision: "fedcba98", release: release, reason: "different or modified source revisions"},
@@ -747,14 +753,19 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background", "on AC power"}, file: confirmFile, outcome: "the index owner confirmations differ from the pinned owner-confirm.json"},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, outcome: "the index owner confirmations differ from the pinned owner-confirm.json"},
 		{revision: clean.Revision, release: release, copy: "MZ copy"},
-		{revision: clean.Revision, release: release, copy: "MZ changed", reason: "campaign index output differs from its hash"},
+		{revision: clean.Revision, release: release, copy: "MZ copy", written: "MZ changed", reason: "campaign index output differs from its hash"},
+		{revision: clean.Revision, release: release, outcome: "the index pins no test binary copy"},
+		{revision: clean.Revision, release: release, copy: "MZ other", outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
+		{revision: clean.Revision, release: release, copy: "MZ copy", second: true, outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
+		{revision: clean.Revision, release: release, copy: "MZ copy", notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open"},
+		{revision: clean.Revision, release: release, copy: "MZ copy", purpose: "rehearsal", notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open"},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\owner-confirm.json`},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\W-rig\owner-confirm.json`},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index owner confirmations differ from the pinned owner-confirm.json`},
 	} {
-		windowsSpec.ReleaseImageSHA256 = row.release
+		windowsSpec.ReleaseImageSHA256, windowsSpec.Purpose = row.release, cmp.Or(row.purpose, "final")
 		windowsRaw, _ := json.Marshal(windowsSpec)
-		windowsEntry := ProbeCampaignIndexEntry{Version: 1, Segment: ProbeSegmentTag{ID: "W-rig", Kind: "rig", Platform: "windows"}, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(windowsRaw)), Verdict: ProbeSegmentVerdict{Status: "UNKNOWN"}, Controller: ProbeCampaignController{SHA256: strings.Repeat("d", 64), Revision: row.revision}, Run: ProbeSegmentRun{FreeBytes: 50 << 30, Residual: []string{}, OwnerConfirmed: row.confirmed}}
+		windowsEntry := ProbeCampaignIndexEntry{Version: 1, Segment: ProbeSegmentTag{ID: "W-rig", Kind: "rig", Platform: "windows"}, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(windowsRaw)), Verdict: ProbeSegmentVerdict{Status: "UNKNOWN"}, Controller: ProbeCampaignController{SHA256: strings.Repeat("d", 64), Revision: row.revision}, Run: ProbeSegmentRun{FreeBytes: 50 << 30, Residual: []string{}, OwnerConfirmed: row.confirmed, TestRunNotes: row.notes}}
 		if row.file != nil {
 			if err := os.WriteFile(filepath.Join(windowsRoot, "owner-confirm.json"), row.file, 0600); err != nil {
 				t.Fatal(err)
@@ -770,10 +781,14 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}
 		if row.copy != "" {
 			_ = os.Remove(filepath.Join(windowsRoot, "W-rig.test.exe")) // read-only from the previous row
-			if err := os.WriteFile(filepath.Join(windowsRoot, "W-rig.test.exe"), []byte(row.copy), 0400); err != nil {
+			if err := os.WriteFile(filepath.Join(windowsRoot, "W-rig.test.exe"), []byte(cmp.Or(row.written, row.copy)), 0400); err != nil {
 				t.Fatal(err)
 			}
-			windowsEntry.Evidence = append(windowsEntry.Evidence, RegistryInput{Path: `C:\campaign\W-rig.test.exe`, Size: 7, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("MZ copy")))})
+			pin := RegistryInput{Path: `C:\campaign\W-rig.test.exe`, Size: int64(len(row.copy)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(row.copy)))}
+			windowsEntry.Evidence = append(windowsEntry.Evidence, pin)
+			if row.second {
+				windowsEntry.Evidence = append(windowsEntry.Evidence, pin)
+			}
 		}
 		line, _ := json.Marshal(windowsEntry)
 		if os.WriteFile(filepath.Join(windowsRoot, "sequence.pending.json"), windowsRaw, 0600) != nil || os.WriteFile(filepath.Join(windowsRoot, "campaign-index.jsonl"), append(line, '\n'), 0600) != nil {
@@ -791,9 +806,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 			if outcome.Segment.ID != "W-rig" {
 				continue
 			}
-			owner := slices.ContainsFunc(outcome.Reasons, func(reason string) bool { return strings.Contains(reason, "owner-confirm.json") })
-			if row.outcome == "" && owner || row.outcome != "" && !slices.Contains(outcome.Reasons, row.outcome) {
-				t.Fatalf("owner confirmations %v with file %q and %q: %v", row.confirmed, row.file, row.extra, outcome.Reasons)
+			evidence := slices.ContainsFunc(outcome.Reasons, func(reason string) bool {
+				return strings.Contains(reason, "owner-confirm.json") || strings.Contains(reason, "second test binary copy") || strings.Contains(reason, "output pipe")
+			})
+			if row.outcome == "" && evidence || row.outcome != "" && !slices.Contains(outcome.Reasons, row.outcome) || row.status != "" && outcome.Status != row.status {
+				t.Fatalf("owner confirmations %v with file %q and %q, copy %q: %s %v", row.confirmed, row.file, row.extra, row.copy, outcome.Status, outcome.Reasons)
 			}
 		}
 	}
