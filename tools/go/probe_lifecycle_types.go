@@ -219,6 +219,23 @@ type ProbeZoneTrip struct {
 	Read     uint32
 }
 
+// ProbeZoneStep is a watch step's zone tripwire summary, written only when
+// the policy declares a zone (zone credit plan 3c). The journal holds every
+// poll; this keeps the step's poll counts, its coverage and the last poll's
+// words. Coverage is "covered" only after a compared poll with no guard-lost
+// poll, and otherwise "UNKNOWN: " and the reason, so a step whose polls never
+// compared reads as unprotected, never as clean. Words are hex strings
+// ("0x00537434") that compare directly with disassembly output.
+type ProbeZoneStep struct {
+	Coverage  string   `json:"coverage"`
+	Compared  int      `json:"compared_polls"`
+	GuardLost int      `json:"guard_lost_polls"`
+	Unguarded int      `json:"unguarded_polls"`
+	Tripped   int      `json:"tripped_polls"`
+	Guards    []string `json:"last_guards,omitempty"`
+	Words     []string `json:"last_words,omitempty"`
+}
+
 // ProbeWatchSample is one watch poll. Progress follows progress_order (week
 // is 1-based); Controls are the four control bytes as read, before any re-flip.
 type ProbeWatchSample struct {
@@ -328,6 +345,7 @@ type ProbeLifecycleStep struct {
 	LaunchVerifyStatus      *uint32               `json:"launch_verify_status,omitempty"`
 	LaunchVerifyElapsedMS   int64                 `json:"launch_verify_elapsed_ms,omitempty"`
 	Memory                  *ProbeMemoryReport    `json:"memory,omitempty"`
+	Zone                    *ProbeZoneStep        `json:"zone,omitempty"`
 	Samples                 int                   `json:"samples,omitempty"`
 	Repeated                int                   `json:"repeated,omitempty"`
 	Warning                 bool                  `json:"warning,omitempty"`

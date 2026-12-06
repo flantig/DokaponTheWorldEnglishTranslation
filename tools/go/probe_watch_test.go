@@ -440,7 +440,9 @@ func TestProbeWatchTraceReplay(t *testing.T) {
 					}
 					verdict := decideProbeWatch(state, sample, policy, finale)
 					state, last, outcome = verdict.State, sample, verdict.Outcome
-					if verdict.Holding || verdict.Warning != (match[8] != "") || !slices.Equal(verdict.Reflip, pending) {
+					// The replay declares no zone policy, so the tripwire stays off.
+					zoneOff := !verdict.ZoneChecked && !verdict.ZoneGuardLost && !verdict.ZoneInvalid && len(verdict.Trips) == 0 && verdict.State.ZoneFloor == nil
+					if verdict.Holding || verdict.Warning != (match[8] != "") || !slices.Equal(verdict.Reflip, pending) || !zoneOff {
 						t.Fatalf("poll %d differs from the driver: %+v\n%s\nlogged re-flips %v", polls+1, verdict, line, pending)
 					}
 					polls++
@@ -932,6 +934,52 @@ const probeCampaignPeakRSSKB = 300 << 10
 // refused no later than its listed point: the next sampler tick for a new or
 // changed name or an append-file change, the next audit for an in-place
 // change, and the stop's finalization for a file planted just before STOP.
+// TestProbeZoneStepReaders checks the optional step zone field against every
+// reader of a lifecycle report (zone credit plan 3c). Each reader decodes
+// with plain json.Unmarshal into the type named here, so the row decodes a
+// report with a zone step into that type and expects it back byte for byte; a report
+// without one must keep its bytes, so no existing report changes.
+func TestProbeZoneStepReaders(t *testing.T) {
+	zone := &ProbeZoneStep{Coverage: "covered", Compared: 3, Unguarded: 2, Guards: []string{"0x70000c28", "0x27bdffe0"}, Words: []string{"0x8fa200b0", "0x00000000"}}
+	report := ProbeLifecycleReport{Version: 1, Session: "zone-readers", Steps: []ProbeLifecycleStep{{Status: "COMPLETED", WatchOutcome: "OBSERVED", Samples: 5, Zone: zone}}}
+	raw, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sequenceRaw, err := json.Marshal(ProbeSequenceRun{Recipe: "zone-readers", Lifecycle: report})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		reader string
+		data   []byte
+		target any
+	}{
+		{"campaign index loader (probe_criteria.go, run.Report)", raw, &ProbeLifecycleReport{}},
+		{"resume source run (probe_lifecycle.go, source)", raw, &ProbeLifecycleReport{}},
+		{"Go resume evidence (probe_evidence.go, run)", raw, &ProbeLifecycleReport{}},
+		{"sequence entry (ProbeSequenceRun.Lifecycle)", sequenceRaw, &ProbeSequenceRun{}},
+	} {
+		err := json.Unmarshal(row.data, row.target)
+		var decoded ProbeLifecycleReport
+		switch target := row.target.(type) {
+		case *ProbeLifecycleReport:
+			decoded = *target
+		case *ProbeSequenceRun:
+			decoded = target.Lifecycle
+		}
+		again, _ := json.Marshal(decoded)
+		if err != nil || len(decoded.Steps) != 1 || decoded.Steps[0].Zone == nil || !bytes.Equal(again, raw) {
+			t.Errorf("%s: %+v %v", row.reader, decoded.Steps, err)
+		}
+	}
+	report.Steps[0].Zone = nil
+	plain, _ := json.Marshal(report)
+	if bytes.Contains(plain, []byte(`"zone"`)) {
+		t.Fatalf("a step without a zone policy writes the zone field: %s", plain)
+	}
+}
+
 func TestProbeCampaignScale(t *testing.T) {
 	frames, framesErr := strconv.Atoi(os.Getenv("DOKAPON_CAMPAIGN_SCALE_FRAMES"))
 	inject := os.Getenv("DOKAPON_CAMPAIGN_SCALE_INJECT")
