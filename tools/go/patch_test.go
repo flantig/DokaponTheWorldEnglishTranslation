@@ -4265,10 +4265,18 @@ func TestCLIDryRunAndApply(t *testing.T) {
 		{"testdata/registry-import-pretty.zip", "3b8c8004128cb75392a45451d91a4667e90c2b8a279fb6876fdc6a387f664b06"},
 		{"testdata/sentinel-reader.zip", "991a0772859e89f02ef6d2a62868f33a887369938d769401c9891c4956b19ee1"},
 		{"testdata/gp-index-fixture.zip", "434aab918d573df3989c1502011b5202eb5ed2fa06cee5291ca832fbadd04a97"},
-		{"testdata/instruction-index-fixture.zip", "6eb077edda6569ef5af3c7844d1189da902bf8773673bdd1f90076f8d9c4fc35"},
-		{"testdata/instruction-addu-fixture.zip", "ff03ef94d07debfb20f985d41b5ee4d7174400989c777d1bc7934afa02e5f235"},
+		// Three cases stand in an unsupported word with an encoding the R5900
+		// reserves, so modelling more of the ISA can never change them:
+		// word-cop1_nonbranch uses 0x47e00000 (COP1 with rs 0x1f; the COP1 rs
+		// table defines only MFC1, CFC1, MTC1, CTC1, BC1, S and W),
+		// or-nonmove-unknown uses 0x012a4805 and likely-unknown-retains-held
+		// 0x00000005 (SPECIAL function 0x05, undefined in the SPECIAL table).
+		// They held add.s, a non-move OR and DSRA32 before: real instructions
+		// the index may model.
+		{"testdata/instruction-index-fixture.zip", "75274030d746563bf1eeb42fb70301dcfc0a37a8a89bc2e7760a6884383e7255"},
+		{"testdata/instruction-addu-fixture.zip", "ef0258e09001dd9345f4fe5dc0dbd946c4a2b6dbbc816ac3ba3147a8f443b3bb"},
 		{"testdata/register-flow-fixture.zip", "c747ab1007b8706216264e4f58f848c4e537c6b30af0005e42b82808a7e3b9a2"},
-		{"testdata/future-register-read-fixture.zip", "2fb9e11155a9d2fe12fd592a84a36ba90cfe6382f862716a5fd9db4a2cd28e0b"},
+		{"testdata/future-register-read-fixture.zip", "7890de1c6eb4d0b67226188b0d55991f3f1bbc1fdbd8388a49c412f518619381"},
 		{"testdata/native-ink-fixture.zip", "eb4be8a3bd9d0f1cdb88a1606c8cdf58fc39674a87224c635c0436f7413ee003"},
 		{"testdata/pointer-consumer-v2-fixture.zip", "e7e2c927c7d48c4e668b104aacc15af556f6c0891d8cfd4a01b8f618449cf1bc"},
 		{"testdata/pointer-container-fixture.zip", "9d86fc8286a7d0114d3ea1d811066d72770d875a42764114990fb15946d18b49"},
