@@ -2331,7 +2331,9 @@ Behavior details:
   tracked register the loop writes (other than an identity write) escapes
   at the branch ("a loop changes it"); no stride is computed. A tracked
   register still held when the 80-word walk ends before a jr $ra and its
-  delay slot escapes at the last walked word ("the walk window ends"). An
+  delay slot escapes at the last walked word ("the walk window ends"), and
+  at an eret, which ends the walk, as "the walk cannot follow 0x42000018";
+  a jr $ra or eret that a forward branch skips does not end the walk. An
   escape is summarized when the target's summary (the register-flow pointer
   trace in summary mode, memoized per entry and register, composed
   bottom-up, never memoized when cut by a call cycle or the depth limit) is
@@ -2389,6 +2391,16 @@ Behavior details:
   ends with the worst as `status`, and anything but PASS exits nonzero. The
   informational table and density scans are not ported. Rerun it whenever
   the recipe is rebound to a new image.
+  The strict walk is a linear walk over at most 80 words, not a walk over
+  the control-flow graph. It stays sound through fallbacks that report more,
+  never less: a forward branch joins the values from before the words it
+  skips (an offset widens, an ended value escapes), a loop escapes what it
+  changes, the window end escapes what is still tracked, and control the
+  walk cannot follow (an eret) escapes everything it holds. Each fallback
+  adds remaining findings for a reviewer rather than hiding a threat.
+  A walk over the function's control-flow graph, with joins at branch
+  targets and loop fixpoints, is the structural fix if the owner chooses
+  to invest in converging the counter zone.
   Report changes against the first port, for anyone comparing runs: each
   zone has a `summarized` list and `review.summarized` count; escape kinds
   name their register (`escape ($s0)`, not only `$a0` to `$a3`) and add

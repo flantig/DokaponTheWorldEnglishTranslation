@@ -509,6 +509,18 @@ func (walk *zoneWalk) escapeOperands(k int, kind string, registers ...uint32) {
 	}
 }
 
+// escapeTracked lists the word at site as an escape, for reason, of every
+// register that could reach the zone (and that only accepts, when given):
+// the walk stops following what they hold there.
+func (walk *zoneWalk) escapeTracked(site int, reason string, only func(register uint32) bool) {
+	for register := uint32(1); register < 32; register++ {
+		if walk.escaping(register) && (only == nil || only(register)) {
+			walk.findings.escapes = append(walk.findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", walk.image.vma(site)), Word: fmt.Sprintf("0x%08x", walk.image.words[site]),
+				Target: fmt.Sprintf("0x%x", walk.seed.base), Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: reason})
+		}
+	}
+}
+
 // escapeAt hands the tracked registers on to the code the transfer at site
 // reaches (after its delay slot; a syscall's at once). Each register but
 // $gp, $sp and $ra that could reach the zone escapes, unless the target's
@@ -691,8 +703,17 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 // skips, a changed offset or index range widens to cover the value the path
 // around it brings, and a value a loop (a backward branch or jump to an
 // earlier walked word) changes, other than by an identity write, escapes at
-// the backward branch. What a walk still tracks when its window runs out
-// before a jr $ra escapes at its last word.
+// the backward branch. What a walk still tracks escapes at its last word
+// when its window runs out before a jr $ra, and at an eret, which ends the
+// walk; a jr $ra or eret that a forward branch skips does not end it.
+//
+// Known limits, both conservative (more findings, never fewer): a register
+// a call's census drops (dead after the return) inside a range a forward
+// branch skips escapes as ended there, though the census already covers
+// the join when the return reaches it; and after an unconditional exit (a
+// j out of the walk, a jr other than $ra, an always-taken branch out) the
+// walk keeps the stale values into the next words, so a later loop or
+// window escape can repeat a value already escaped at the exit.
 func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryStride, []ZoneBatteryRef) {
 	findings := &zoneFindings{threats: []ZoneBatteryStride{}, escapes: []ZoneBatteryRef{}, reported: map[uint32]bool{}}
 	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
@@ -726,7 +747,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		// (0 when unknown) and, in the strict walk, the base's own offsets,
 		// which the historical walk drops.
 		b, derived, indexed, shift, reported := walk.base, walk.derived, walk.indexed, walk.shift, findings.reported
-		last, call, ret := min(from.start+zoneStrideWindow-1, len(words)), -2, -2
+		last, call, ret, ended := min(from.start+zoneStrideWindow-1, len(words)), -2, -2, false
 		var skips [][2]int // the word ranges forward branches in the walk skip
 		// A backward branch or jump to an earlier walked word runs the words
 		// from its target again with what they left in the registers; from
@@ -746,17 +767,29 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			op, rs, rtp := w>>26, w>>21&31, w>>16&31
 			function, rd, sa := w&0x3f, w>>11&31, w>>6&31
 			imm := int64(int16(w))
-			switch {
-			case strict && op == 0x00 && function == 0x08 && rs == 31:
-				last, ret = min(last, k+2), k // jr $ra ends the walk after its delay slot
-			case !strict && function == 0x08 && rs == 31:
-				last = k // the historical test, which reads no opcode
-				continue
-			}
 			// A word a forward branch skips (see skips below) keeps what it
 			// changes in a tracked register only alongside the value from
 			// before it, which the path around it brings to the target.
 			skipped := slices.ContainsFunc(skips, func(skip [2]int) bool { return skip[0] <= k && k < skip[1] })
+			// jr $ra ends the walk after its delay slot and eret (the R5900's
+			// exception return, with no delay slot) at once, unless a forward
+			// branch skips the word: the path around it goes on from the
+			// branch target, so the walk does too.
+			switch {
+			case strict && op == 0x00 && function == 0x08 && rs == 31:
+				ret = k
+				if !skipped {
+					last, ended = min(last, k+2), true
+				}
+			case strict && w == 0x42000018:
+				walk.escapeTracked(k, "the walk cannot follow 0x42000018", nil)
+				if !skipped {
+					last, ended = k+1, true
+				}
+			case !strict && function == 0x08 && rs == 31:
+				last = k // the historical test, which reads no opcode
+				continue
+			}
 			var held []uint32
 			var heldDerived map[uint32]zoneOffsets
 			var heldIndexed map[uint32]zoneIndex
@@ -1040,12 +1073,10 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			// (an identity write changes nothing) may be anything the loop
 			// makes of it on a later pass, which the walk does not follow.
 			if target, kind, links := image.branchTarget(max(k-1, 0)); strict && k > from.start && kind != "" && !links && target >= image.vma(from.start) && target <= image.vma(k-1) {
-				for register := uint32(1); register < 32; register++ {
-					if at, ok := changed[register]; ok && at >= int(target-image.base)/4 && walk.escaping(register) {
-						findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(k-1)), Word: fmt.Sprintf("0x%08x", words[k-1]), Target: fmt.Sprintf("0x%x", from.base),
-							Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "a loop changes it"})
-					}
-				}
+				walk.escapeTracked(k-1, "a loop changes it", func(register uint32) bool {
+					at, ok := changed[register]
+					return ok && at >= int(target-image.base)/4
+				})
 			}
 			// A forward branch or jump to a later walked word skips the words
 			// after its delay slot (a likely branch its delay slot too).
@@ -1057,15 +1088,11 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				skips = append(skips, [2]int{first, int(target-image.base) / 4})
 			}
 		}
-		// A walk that runs out of window before a jr $ra and its delay slot
-		// leaves what it still tracks to words it never reads.
-		if returned := ret >= 0 && last == ret+2; strict && !returned && last == from.start+zoneStrideWindow {
-			for register := uint32(1); register < 32; register++ {
-				if walk.escaping(register) {
-					findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(last-1)), Word: fmt.Sprintf("0x%08x", words[last-1]), Target: fmt.Sprintf("0x%x", from.base),
-						Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "the walk window ends"})
-				}
-			}
+		// A walk that runs out of window before it ends (at a jr $ra and its
+		// delay slot, or an eret) leaves what it still tracks to words it
+		// never reads.
+		if strict && !ended && last == from.start+zoneStrideWindow {
+			walk.escapeTracked(last-1, "the walk window ends", nil)
 		}
 	}
 	// A call can be reached from several walks; list each site, kind and

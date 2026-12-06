@@ -278,6 +278,10 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a base used past the walk window escapes where the window ends", words: append(append([]uint32{0x3c040010}, make([]uint32, 80)...), 0xac800040, 0x03e00008, 0),
 				remaining: []string{"escape ($a0): the walk window ends"}},
 			{name: "a base that dies before the walk window ends passes", words: append(append([]uint32{0x3c040010, 0x24040001}, make([]uint32, 80)...), 0xac800040, 0x03e00008, 0)},
+			// A return on one arm of a forward branch ends that path only: the
+			// walk goes on to the branch target with the base.
+			{name: "a return a forward branch skips does not end the walk", words: []uint32{0x3c040010, 0x11000003, 0, 0x03e00008, 0, 0xac800040, 0x03e00008, 0}, strict: []string{"exact"}},
+			{name: "an eret ends the walk and the base escapes", words: []uint32{0x3c040010, 0x42000018, 0x03e00008, 0}, remaining: []string{"escape ($a0): the walk cannot follow 0x42000018"}},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000058, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an addiu of the pointer in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x24840004, 0x8c820000, 0x03e00008, 0},
