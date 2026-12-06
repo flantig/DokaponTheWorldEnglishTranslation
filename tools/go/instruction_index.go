@@ -173,8 +173,8 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 						}
 						effects.OtherBanks = append(effects.OtherBanks, InstructionBankOperand{Role: role, Bank: form.ValueBank, Index: &rt})
 					}
-				case op >= 0x0c && op <= 0x0e || op == 0x0f && rs == 0:
-					// ANDI, ORI and XORI read rs; only ORI with a zero immediate copies it.
+				case op >= 0x0a && op <= 0x0e || op == 0x0f && rs == 0:
+					// SLTI, SLTIU, ANDI, ORI and XORI read rs; only ORI with a zero immediate copies it.
 					if op != 0x0f {
 						effects.GPRReads = append(effects.GPRReads, rs)
 						if op == 0x0d && word&0xffff == 0 {
@@ -204,8 +204,8 @@ func indexInstructions(data []byte, profile Recipes) (ReferenceReport, error) {
 						effects.GPRReads = append(effects.GPRReads, source)
 						effects.GPRMayWrite = append(effects.GPRMayWrite, rd)
 						effects.GPRMustWrite = append(effects.GPRMustWrite, rd)
-					case (fn == 0x21 || fn == 0x23) && sa == 0:
-						// These word operations have known roles, not pointer arithmetic transfers.
+					case (fn == 0x21 || fn == 0x23 || fn == 0x2a || fn == 0x2b) && sa == 0:
+						// These word operations and SLT/SLTU have known roles, not pointer arithmetic transfers.
 						effects.GPRReads = append(effects.GPRReads, rs, rt)
 						effects.GPRMayWrite = append(effects.GPRMayWrite, rd)
 						effects.GPRMustWrite = append(effects.GPRMustWrite, rd)

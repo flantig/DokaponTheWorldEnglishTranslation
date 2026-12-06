@@ -4426,6 +4426,11 @@ func TestCLIDryRunAndApply(t *testing.T) {
 				{"mfc1", 0x44094000, []uint32{}, []uint32{9}, false},
 				{"mtc1-reserved-low-bits", 0x44884001, nil, nil, true},
 				{"srlv-not-admitted", 0x01084806, nil, nil, true},
+				{"slt", 0x0106482a, []uint32{6, 8}, []uint32{9}, false},
+				{"sltu-zero-rs", 0x0002102b, []uint32{2}, []uint32{2}, false},
+				{"slti", 0x2ac20708, []uint32{22}, []uint32{2}, false},
+				{"sltiu", 0x2d090001, []uint32{8}, []uint32{9}, false},
+				{"slt-reserved-sa", 0x0106486a, nil, nil, true},
 			} {
 				body := slices.Clone(carrier)
 				binary.LittleEndian.PutUint32(body[0x100:], row.word)

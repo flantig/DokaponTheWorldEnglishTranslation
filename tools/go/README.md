@@ -1778,10 +1778,10 @@ they do not prove a complete 128-bit overwrite.
 Ordinary `ADDU` exposes its source reads, destination write and fallthrough.
 Only zero-operand forms establish a pointer copy. Arithmetic involving a tracked
 pointer still loses provenance; a destination-only overwrite kills its old alias.
-ANDI and XORI are modelled like ORI, SRA like SRL, and MFC1/MTC1 like
-QMFC2/QMTC2 with the FPR bank, so reference and register-flow reports over
-windows containing them now run on where they used to stop at an unsupported
-word. A forward query (`uses_after`, `reads_before_kill`) that reaches an
+ANDI, XORI, SLTI and SLTIU are modelled like ORI (without a copy), SLT and
+SLTU like SUBU, SRA like SRL, and MFC1/MTC1 like QMFC2/QMTC2 with the FPR
+bank, so reference and register-flow reports over windows containing them
+now run on where they used to stop at an unsupported word. A forward query (`uses_after`, `reads_before_kill`) that reaches an
 MTC1 of the queried register lists it and reports `fpr_escape`, since uses
 of the FPR copy are not followed.
 
