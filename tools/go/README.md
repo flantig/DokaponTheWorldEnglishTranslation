@@ -2424,7 +2424,11 @@ Behavior details:
   function's words up to the site), the zero and word-aligned counter with no glyph quads beside it,
   `$t0` written before any read on every path from the return (register
   flow over 32768 words around the site), and that the stub writes only
-  `$t0` and the displaced destination. Overlapping entries are refused, and
+  `$t0` and the displaced destination. Entries beyond the site, stub and
+  counter are watch-only (the zone tripwire's neighbours and guard words):
+  with them the counter is the entry at the stub's `$gp` offset, and each
+  watch-only entry must write exactly the words it guards. Overlapping
+  entries are refused, and
   the recipe's ELF offset must be the `SLPM_657.50` extent in the ISO
   directory. Every check and zone is PASS, FAIL or UNKNOWN, the JSON report
   ends with the worst as `status`, and anything but PASS exits nonzero. The

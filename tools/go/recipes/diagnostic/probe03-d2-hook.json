@@ -6,7 +6,7 @@
   "iso_elf_offset": "0x9f800",
   "elf_vma_delta": "0xfff80",
   "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",
-  "evidence": "Probe .03 D2 dispatcher counter hook (landing zone research 2026-12-04, candidate D2). Derived diagnostic image only: spec load accepts its hash for segment kind diagnostic-03 alone, never for release or story segments. Keys are VMAs in the SLPM_657.50 extent at LBA 319. The site jumps to a dead five-word tail after jr $ra at 0x1234a4 (zero, identical to the original, no u32, chain, stride, branch or direct reference under the zone battery), which replays the displaced load, increments the word at $gp+0x844 (0x537434, the zero word right after the mod-injected SUBU/SRL sentinel helper at 0x537410..0x537433, whose jr $ra at 0x53742c and delay slot end before it, so 0x537410..0x537433 is code, not an empty slot tail; the counter has no u32, chain or stride reference) and returns to 0x366938. $t0 is dead at the site: the first callee writes it at 0x366e2c before any read. The counter word is guarded zero and written zero, so readback proves the hook image starts the counter at 0 (M5). Rebind at the image freeze: the source pin changes and the zone checks are rerun on the frozen ELF. Zone battery review rules (owner, 2026-12-06): an exact or known-stride access that meets a zone fails; an index access of unknown stride whose table starts above the zone is cleared, under the assumption that indexes are not negative; every other index access, and every tracked base passed in $a0-$a3 to a call or read by an MMI word, is UNKNOWN unless the zone entry's evidence allowlists it as allow index or allow escape, then the site VMA, the word at the site and a one-line reason it cannot reach the zone, ending with a semicolon. Entries are matched by site and word, so a rebuilt image refuses stale ones. No entries are recorded yet, so both zones report UNKNOWN until the hand review.",
+  "evidence": "Probe .03 D2 dispatcher counter hook (landing zone research 2026-12-04, candidate D2). Derived diagnostic image only: spec load accepts its hash for segment kind diagnostic-03 alone, never for release or story segments. Keys are VMAs in the SLPM_657.50 extent at LBA 319. The site jumps to a dead five-word tail after jr $ra at 0x1234a4 (zero, identical to the original, no u32, chain, stride, branch or direct reference under the zone battery), which replays the displaced load, increments the word at $gp+0x844 (0x537434, the zero word right after the mod-injected SUBU/SRL sentinel helper at 0x537410..0x537433, whose jr $ra at 0x53742c and delay slot end before it, so 0x537410..0x537433 is code, not an empty slot tail; the counter has no u32, chain or stride reference) and returns to 0x366938. $t0 is dead at the site: the first callee writes it at 0x366e2c before any read. The counter word is guarded zero and written zero, so readback proves the hook image starts the counter at 0 (M5). Rebind at the image freeze: the source pin changes and the zone checks are rerun on the frozen ELF. Zone battery review rules (owner, 2026-12-06): an exact or known-stride access that meets a zone fails; an index access of unknown stride whose table starts above the zone is cleared, under the assumption that indexes are not negative; every other index access, and every tracked base passed in $a0-$a3 to a call or read by an MMI word, is UNKNOWN unless the zone entry's evidence allowlists it as allow index or allow escape, then the site VMA, the word at the site and a one-line reason it cannot reach the zone, ending with a semicolon. Entries are matched by site and word, so a rebuilt image refuses stale ones. No entries are recorded yet, so both zones report UNKNOWN until the hand review. The entries at 0x100008, 0x1234a4, 0x1234c0, 0x53742c and 0x5374f0 are watch-only: each writes the words it guards, so the image bytes do not change; they give the zone tripwire one source of expected words for its live neighbours and its two guard words (zone credit plan 3c).",
   "entries": {
     "0x366930": {
       "expected_hex": "b000a28f2db80000",
@@ -32,6 +32,43 @@
       "evidence": "Dispatcher counter at $gp+0x844 ($gp 0x536bf0 from .reginfo): zero before the dispatcher runs. It follows the SUBU/SRL helper at 0x537410..0x537433 (lui, subu, srl, a table load, addu, movz, jr $ra and its delay slot).",
       "words": [
         {"hex": "0x00000000", "assembly": "counter word, zero"}
+      ]
+    },
+    "0x100008": {
+      "expected_hex": "280c0070",
+      "evidence": "Watch-only, written unchanged: the zone tripwire's low guard (zone credit plan 3c), the first instruction at the ELF entry point, below every watched word. The pre-check read it 0 before the load and loaded about 2 s before the high guard.",
+      "words": [
+        {"hex": "0x70000c28", "assembly": "padduw $at, $zero, $zero (crt0 register clear, unchanged)"}
+      ]
+    },
+    "0x1234a4": {
+      "expected_hex": "0800e0034000bd27",
+      "evidence": "Watch-only, written unchanged: the live epilogue before the stub, a neighbour the zone tripwire reads (zone credit plan 3c).",
+      "words": [
+        {"hex": "0x03e00008", "assembly": "jr $ra (unchanged)"},
+        {"hex": "0x27bd0040", "assembly": "addiu $sp, $sp, 0x40 (delay slot, unchanged)"}
+      ]
+    },
+    "0x1234c0": {
+      "expected_hex": "54001a3c",
+      "evidence": "Watch-only, written unchanged: the exception handler entry after the stub, a neighbour the zone tripwire reads (zone credit plan 3c).",
+      "words": [
+        {"hex": "0x3c1a0054", "assembly": "lui $k0, 0x54 (unchanged)"}
+      ]
+    },
+    "0x53742c": {
+      "expected_hex": "0800e0032588c000",
+      "evidence": "Watch-only, written unchanged: the SUBU/SRL helper's return before the counter, a neighbour the zone tripwire reads (zone credit plan 3c).",
+      "words": [
+        {"hex": "0x03e00008", "assembly": "jr $ra (unchanged)"},
+        {"hex": "0x00c08825", "assembly": "or $s1, $a2, $zero (delay slot, unchanged)"}
+      ]
+    },
+    "0x5374f0": {
+      "expected_hex": "e0ffbd27",
+      "evidence": "Watch-only, written unchanged: the zone tripwire's high guard (zone credit plan 3c), the first instruction of the function after the counter, above every watched word and below the end of the file-backed segment at 0x539680.",
+      "words": [
+        {"hex": "0x27bdffe0", "assembly": "addiu $sp, $sp, -32 (unchanged)"}
       ]
     }
   }

@@ -661,7 +661,7 @@ func TestZoneBattery(t *testing.T) {
 		}
 		words, recipes := hook()
 		found, err := statuses(words, recipes)
-		if err != nil || len(found) != 12 {
+		if err != nil || len(found) != 13 {
 			t.Fatal("hook checks", err, found)
 		}
 		for name, status := range found {
@@ -772,6 +772,19 @@ func TestZoneBattery(t *testing.T) {
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Counter. allow escape 0x100068 0x0c0400f0: test callee"
 				recipes.Entries["0x100040"] = counter
+			}},
+			// Watch-only entries guard words for the zone tripwire and write
+			// them unchanged; the counter is then the stub's $gp target.
+			{"a watch-only entry that writes its own word passes", "watch entries", "PASS", "", func(_ []uint32, recipes Recipes) {
+				recipes.Entries["0x100000"] = Recipe{ExpectedHex: "f0ffbd27", Words: []Word{{Hex: "0x27bdfff0"}}}
+			}},
+			{"a watch-only entry that changes its word fails", "watch entries", "FAIL", "", func(_ []uint32, recipes Recipes) {
+				recipes.Entries["0x100000"] = Recipe{ExpectedHex: "f0ffbd27", Words: []Word{{Hex: "0x27bdfff4"}}}
+			}},
+			{"with watch-only entries the counter must be at the stub's $gp offset", "", "", "no counter entry", func(_ []uint32, recipes Recipes) {
+				recipes.Entries["0x100000"] = Recipe{ExpectedHex: "f0ffbd27", Words: []Word{{Hex: "0x27bdfff0"}}}
+				recipes.Entries["0x100044"] = recipes.Entries["0x100040"]
+				delete(recipes.Entries, "0x100040")
 			}},
 			{"the counter overlaps the stub", "", "", "overlap", func(_ []uint32, recipes Recipes) {
 				recipes.Entries["0x10002a"] = recipes.Entries["0x100040"]
@@ -885,7 +898,7 @@ func TestZoneBattery(t *testing.T) {
 				t.Fatal(err)
 			}
 			zones, checks, err := checkZoneHook(image, recipes)
-			if err != nil || len(checks) != 12 {
+			if err != nil || len(checks) != 13 {
 				t.Fatal("hook checks", err, checks)
 			}
 			// Until the hand-checked allowlist is in the recipe, the zones keep

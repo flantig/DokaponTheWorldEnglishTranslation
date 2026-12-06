@@ -1469,8 +1469,10 @@ func (image zoneImage) zoneInstructions(data []byte, first, last uint32) ([]Inst
 }
 
 // checkZoneHook checks a guarded_words .03 counter hook against the image
-// it pins. The recipe has three entries: the site, whose first new word
-// jumps to the stub entry, and the counter. The stub replays the displaced
+// it pins. The recipe has a site, whose first new word jumps to the stub
+// entry, the stub and the counter. Any further entries are watch-only: the
+// zone tripwire's live neighbours and guard words (zone credit plan 3c),
+// which must write exactly the bytes they guard. The stub replays the displaced
 // site word, loads, increments and stores the counter through $t0 at a
 // $gp offset, and jumps back to the word after the site's delay slot.
 func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneBatteryCheck, error) {
@@ -1552,15 +1554,37 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			site = entry
 		}
 	}
-	if len(entries) != 3 || site.words == nil {
-		return nil, nil, fmt.Errorf("hook recipe needs exactly a site, a stub and a counter")
+	if len(entries) < 3 || site.words == nil {
+		return nil, nil, fmt.Errorf("hook recipe needs a site, a stub and a counter")
 	}
 	stub = entries[(site.words[0]&0x3ffffff)<<2|(site.vma+4)&0xf0000000]
+	// With only the three hook entries the counter is the third. With more,
+	// it is the entry the stub's load names ($gp plus the offset of its
+	// second word), and the rest are watch-only.
+	counterVMA := uint32(0)
+	if len(stub.words) > 1 {
+		counterVMA = image.gp + uint32(int32(int16(stub.words[1]&0xffff)))
+	}
+	var watchOnly []hookEntry
 	for vma, entry := range entries {
-		if vma != site.vma && vma != stub.vma {
+		switch {
+		case vma == site.vma, vma == stub.vma: // the hook itself
+		case len(entries) == 3, vma == counterVMA:
 			counter = entry
+		default:
+			watchOnly = append(watchOnly, entry)
 		}
 	}
+	if counter.words == nil {
+		return nil, nil, fmt.Errorf("hook recipe has no counter entry at the stub's $gp offset 0x%x", counterVMA)
+	}
+	unchanged := true
+	for _, entry := range watchOnly {
+		for index, word := range entry.words {
+			unchanged = unchanged && binary.LittleEndian.Uint32(entry.expected[4*index:]) == word
+		}
+	}
+	add("watch entries", unchanged, fmt.Sprintf("%d watch-only entries write exactly the words they guard", len(watchOnly)))
 	original := image.word(site.vma)
 	// rows are the word before the site, the site (the displaced word) and
 	// its kept delay word. The site must not sit in a delay slot, and the
