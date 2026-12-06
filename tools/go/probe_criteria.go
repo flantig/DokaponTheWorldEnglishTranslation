@@ -329,7 +329,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				if zoneLeg[id] == nil {
 					zoneLeg[id] = &ProbeSegmentVerdict{Status: "PASS"}
 				}
-				for _, eventID := range outcome.ZoneTrips {
+				for _, eventID := range outcome.ZoneTripEvents {
 					zoneLeg[id].add("FAIL", fmt.Sprintf("segment %s journaled zone trip event %d", segment.ID, eventID))
 				}
 				for _, step := range outcome.ZoneSteps {
@@ -366,13 +366,16 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				outcome.Status, outcome.Reason = "UNKNOWN", "segment "+segment.Segment.ID+" did not pass"
 			}
 		}
-		// The tripwire leg can only lower a criterion: a FAIL beats any
-		// other status, an UNKNOWN only a PASS.
+		// The tripwire leg can only lower a criterion, by the ranking
+		// ProbeSegmentVerdict.add keeps (a FAIL beats any other status, an
+		// UNKNOWN only a PASS); its reason follows the criterion's own.
 		if leg := zoneLeg[criterion.ID]; leg != nil && len(leg.Reasons) != 0 {
-			switch {
-			case leg.Status == "FAIL" && outcome.Status != "FAIL", leg.Status == "UNKNOWN" && outcome.Status == "PASS":
-				outcome.Status, outcome.Reason = leg.Status, "zone tripwire: "+strings.Join(leg.Reasons, "; ")
+			lowered := ProbeSegmentVerdict{Status: outcome.Status}
+			if outcome.Reason != "" {
+				lowered.Reasons = []string{outcome.Reason}
 			}
+			lowered.add(leg.Status, "zone tripwire: "+strings.Join(leg.Reasons, "; "))
+			outcome.Status, outcome.Reason = lowered.Status, strings.Join(lowered.Reasons, "; ")
 		}
 		if outcome.Status == "PASS" {
 			if missing := missingProbeEvidence(criterion.Required, credited[criterion.Platform]); missing != "" {
@@ -656,7 +659,7 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 			outcome.FailingEvents = append(outcome.FailingEvents, event.EventID)
 		}
 		if event.Event == "go-zone-tripwire" {
-			outcome.ZoneTrips = append(outcome.ZoneTrips, event.EventID)
+			outcome.ZoneTripEvents = append(outcome.ZoneTripEvents, event.EventID)
 		}
 	}
 	if len(outcome.FailingEvents) != 0 {

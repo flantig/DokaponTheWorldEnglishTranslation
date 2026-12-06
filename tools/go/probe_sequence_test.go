@@ -409,6 +409,15 @@ func TestProbeCampaignChecks(t *testing.T) {
 				panic(err)
 			}
 		}},
+		// A line that does not decode is never skipped: a later poll could
+		// pass for the first compared one.
+		{name: "diagnostic-03 with an undecodable journal line does not judge the counter start", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 counter 0 before the dispatcher is not judged: the journal is unreadable", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			lines := `{"event":"go-watch-progress","event_id":1,"zone_checked":true,"zone_rising":[{"address":"0x00537434","read":7}]}` + "\n" +
+				`{"event":"go-watch-progress","event_id":2,"zone_checked":true,"zone_rising":[{"address":"0x00537434","read":"0x00000000"}]}` + "\n"
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "events.jsonl"), []byte(lines), 0600); err != nil {
+				panic(err)
+			}
+		}},
 		{name: "a diagnostic-03 trip is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the zone tripwire tripped", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[2].Zone.Result = "tripped"
 		}},
@@ -422,7 +431,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Report.Steps[2].Zone = &ProbeZoneStep{}
 			run.Report.Steps[2].Zone.settle()
 		}},
-		{name: "a diagnostic-03 run that changed the card is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic run changed the card", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		// The card baseline is the pinned input card, as the smoke judges it;
+		// until a native run shows it stable a difference is UNKNOWN.
+		{name: "a diagnostic-03 run that changed the card is UNKNOWN until a native run", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 card unchanged is not judged: the card after the run differs from the pinned input card", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].CardAfter = "d"
 		}},
 		{name: "a diagnostic-03 run without card evidence leaves card unchanged UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 card unchanged is not judged: the run carries no card evidence", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
@@ -774,7 +785,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("zone trip reason: %+v", criterion)
 		}
 	}
-	if err != nil || statusOf["probe_orchestration_evidence.03"] != "FAIL" || statusOf["probe_orchestration_evidence.06"] != "UNKNOWN" || report.Segments[1].Status != "PASS" || !slices.Equal(report.Segments[1].ZoneTrips, []int{2}) {
+	if err != nil || statusOf["probe_orchestration_evidence.03"] != "FAIL" || statusOf["probe_orchestration_evidence.06"] != "UNKNOWN" || report.Segments[1].Status != "PASS" || !slices.Equal(report.Segments[1].ZoneTripEvents, []int{2}) {
 		t.Fatalf("zone trip in a final root: %+v %v", report, err)
 	}
 	// A declared watch step that never ran is UNKNOWN for the leg, with no
@@ -791,10 +802,38 @@ func TestProbeCampaignChecks(t *testing.T) {
 	if err != nil || !slices.Equal(report.Segments[2].ZoneSteps, []ProbeZoneCoverage{{Step: 2, Status: "UNKNOWN", Reason: "the watch step did not run"}}) || report.Segments[1].ZoneSteps != nil {
 		t.Fatalf("a watch step that never ran: %+v %v", report.Segments, err)
 	}
+	// That UNKNOWN step lowers .03, which passed until the leg (no segment
+	// here serves it, and its required evidence is judged after the leg).
+	for _, criterion := range report.Criteria {
+		if criterion.ID == "probe_orchestration_evidence.03" && (criterion.Status != "UNKNOWN" || criterion.Reason != "zone tripwire: segment L-05S0 step 2: the watch step did not run") {
+			t.Fatalf("an UNKNOWN leg on a passing .03: %+v", criterion)
+		}
+	}
 	watched.Purpose = "rehearsal"
 	write(watched, rigEntry, smokeEntry)
 	if report, err = verdictProbeCriteria([]string{root}); err != nil || report.Segments[2].ZoneSteps != nil {
 		t.Fatalf("a rehearsal root judged the tripwire leg: %+v %v", report.Segments, err)
+	}
+	// A trip FAILs .03 even when a segment serving it is already UNKNOWN
+	// (the diagnostic-03 segment that never ran, whose watch step is then
+	// UNKNOWN for the leg too), and the leg's reasons follow the
+	// criterion's own.
+	diagnosticZone := probeTestZone(true)
+	diagnosticZone.StopOnTrip = true
+	diagnosticProfile := ProbeLifecycleProfile{Root: filepath.Join(root, "L-03"), Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: hook}}, Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "newgame"}, {Operation: "watch"}, {Operation: "stop"}}, Policy: &ProbeLifecyclePolicy{PollMS: 1000, Zone: diagnosticZone}}
+	diagnosed := spec
+	diagnosed.Segments = append(slices.Clone(spec.Segments), ProbeSegmentSpec{ID: "L-03", Kind: "diagnostic-03", Profile: &diagnosticProfile, DependsOn: []string{"rig"}})
+	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture", "go-zone-tripwire"))
+	write(diagnosed, rigEntry, smokeEntry)
+	report, err = verdictProbeCriteria([]string{root})
+	tripped := ProbeCriterionOutcome{}
+	for _, criterion := range report.Criteria {
+		if criterion.ID == "probe_orchestration_evidence.03" {
+			tripped = criterion
+		}
+	}
+	if err != nil || tripped.Status != "FAIL" || tripped.Reason != "segment L-03 did not pass; zone tripwire: segment L-06s journaled zone trip event 2; segment L-03 step 3: the watch step did not run" {
+		t.Fatalf("a trip on an UNKNOWN .03: %+v %v", tripped, err)
 	}
 	// A zone trip is mapped on both platforms and adds the criterion the
 	// tripwire serves to the segment's own: a trip in a story is tagged

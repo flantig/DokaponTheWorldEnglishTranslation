@@ -4590,14 +4590,10 @@ requests:
 							// words, so a poll that raised a floor stays visible.
 							progress["zone_checked"], progress["zone_guard_lost"] = verdict.ZoneChecked, verdict.ZoneGuardLost
 							if verdict.ZoneChecked {
-								type risingRead struct {
-									Address ProbeHexWord `json:"address"`
-									Read    ProbeHexWord `json:"read"`
-								}
-								rising := []risingRead{}
+								rising := []ProbeZoneRisingRead{}
 								for index, word := range profile.Policy.Zone.Words {
 									if word.Rises {
-										rising = append(rising, risingRead{Address: ProbeHexWord(word.Address), Read: sample.Zone[index]})
+										rising = append(rising, ProbeZoneRisingRead{Address: ProbeHexWord(word.Address), Read: sample.Zone[index]})
 									}
 								}
 								progress["zone_rising"] = rising

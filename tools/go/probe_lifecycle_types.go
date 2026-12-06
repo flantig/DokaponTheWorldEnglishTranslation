@@ -239,6 +239,14 @@ func (word *ProbeHexWord) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// ProbeZoneRisingRead is one rising word's raw read in a compared poll, as
+// a go-watch-progress journal event lists it under zone_rising. The watch
+// loop writes it and checkProbeDiagnostic03 reads it back.
+type ProbeZoneRisingRead struct {
+	Address ProbeHexWord `json:"address"`
+	Read    ProbeHexWord `json:"read"`
+}
+
 // ProbeZoneTrip is one watched word that broke its rule in a compared poll:
 // Expected is the image word, or a rising word's floor, and Read the value
 // read. It is a type of its own: its words differ in meaning from a

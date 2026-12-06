@@ -1674,11 +1674,10 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			}
 			entry.allowed[allowed] = allowance
 		}
-		expected := entry.expected
-		if entry.vma < image.base || uint64(entry.vma-image.base)+uint64(len(expected)) > uint64(len(image.code)) {
+		if entry.vma < image.base || uint64(entry.vma-image.base)+uint64(len(entry.expected)) > uint64(len(image.code)) {
 			return nil, nil, fmt.Errorf("hook entry %s is outside the loaded segment", key)
 		}
-		if !bytes.Equal(image.code[entry.vma-image.base:entry.vma-image.base+uint32(len(expected))], expected) {
+		if !bytes.Equal(image.code[entry.vma-image.base:entry.vma-image.base+uint32(len(entry.expected))], entry.expected) {
 			expectedOK = false
 		}
 		entries[entry.vma] = entry

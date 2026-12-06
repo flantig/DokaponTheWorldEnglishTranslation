@@ -1002,6 +1002,8 @@ var probeDiagnostic03Unjudged = []string{
 // that rule is UNKNOWN, not assumed), and the card is unchanged. A FAIL here
 // outranks the unjudged rules' UNKNOWN reasons.
 func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	// The steps follow probeSegmentOperations["diagnostic-03"] (initial,
+	// newgame, watch, stop), so report.Steps[2] is the watch.
 	profile, watch := *run.Profile, report.Steps[2]
 	var zone *ProbeZoneWatch
 	if profile.Policy != nil {
@@ -1028,50 +1030,73 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 	// Counter 0 before the dispatcher, from the first compared poll's raw
 	// read: later polls can only read more, or the tripwire trips.
 	if counter >= 0 {
-		missing, start, shown := "no compared poll", ProbeHexWord(0), false
-		journal, err := readInput(filepath.Join(run.localPath(profile.Root), "events.jsonl"), 64<<20)
-		if err != nil {
-			missing = "the journal is unreadable"
-		}
-		for line := range strings.SplitSeq(strings.TrimSuffix(string(journal), "\n"), "\n") {
-			var progress struct {
-				Event   string `json:"event"`
-				Checked bool   `json:"zone_checked"`
-				Rising  []struct {
-					Address ProbeHexWord `json:"address"`
-					Read    ProbeHexWord `json:"read"`
-				} `json:"zone_rising"`
-			}
-			if json.Unmarshal([]byte(line), &progress) != nil || progress.Event != "go-watch-progress" || !progress.Checked {
-				continue
-			}
-			missing = "the first compared poll has no counter read"
-			for _, rising := range progress.Rising {
-				if uint32(rising.Address) == zone.Words[counter].Address {
-					start, shown = rising.Read, true
-				}
-			}
-			break
-		}
 		const rule = "L-03 counter 0 before the dispatcher"
-		switch {
-		case shown && start == 0:
-			verdict.add("PASS", rule+": the first compared poll read the counter at 0")
-		case shown:
-			verdict.add("UNKNOWN", fmt.Sprintf("%s is not judged: the first compared poll read the counter at %d", rule, uint32(start)))
-		default:
+		switch start, missing := probeFirstComparedPoll(run, zone.Words[counter].Address); {
+		case missing != "":
 			verdict.add("UNKNOWN", rule+" is not judged: "+missing)
+		case start == 0:
+			verdict.add("PASS", rule+": the first compared poll read the counter at 0")
+		default:
+			verdict.add("UNKNOWN", fmt.Sprintf("%s is not judged: the first compared poll read the counter at %d", rule, uint32(start)))
 		}
 	}
+	// The card baseline is the pinned input card, as checkProbeSmoke,
+	// checkProbeCohort and checkRefusedCapture judge it. No native run has
+	// shown that hash unchanged over a hook run yet, so until the first real
+	// diagnostic-03 run a difference is UNKNOWN with its own reason, not
+	// FAIL (zone credit plan, to confirm natively).
 	switch stop, card := report.Steps[len(report.Steps)-1], profile.Inputs["card"].SHA256; {
 	case card == "" || stop.CardAfter == "":
 		verdict.add("UNKNOWN", "L-03 card unchanged is not judged: the run carries no card evidence")
 	case stop.CardAfter != card:
-		verdict.add("FAIL", "the diagnostic run changed the card")
+		verdict.add("UNKNOWN", "L-03 card unchanged is not judged: the card after the run differs from the pinned input card, and no native diagnostic-03 run has shown it unchanged yet")
 	}
 	for _, reason := range probeDiagnostic03Unjudged {
 		verdict.add("UNKNOWN", reason)
 	}
+}
+
+// probeSegmentJournal reads a segment run's events.jsonl (pinned by the
+// index) as its lines, for the segment checks that judge journaled events.
+func probeSegmentJournal(run ProbeSegmentRun) ([]string, error) {
+	journal, err := readInput(filepath.Join(run.localPath(run.Profile.Root), "events.jsonl"), 64<<20)
+	if err != nil {
+		return nil, err
+	}
+	return strings.Split(strings.TrimSuffix(string(journal), "\n"), "\n"), nil
+}
+
+// probeFirstComparedPoll returns the raw read of the rising word at counter
+// in a diagnostic run's first compared poll (the first go-watch-progress
+// event with zone_checked), or why it has none. Unlike checkRefusedCapture,
+// which skips a line it cannot decode, a line that does not decode makes
+// the journal unreadable here: skipping it could make a later poll pass
+// for the first one.
+func probeFirstComparedPoll(run ProbeSegmentRun, counter uint32) (ProbeHexWord, string) {
+	lines, err := probeSegmentJournal(run)
+	if err != nil {
+		return 0, "the journal is unreadable"
+	}
+	for _, line := range lines {
+		var progress struct {
+			Event   string                `json:"event"`
+			Checked bool                  `json:"zone_checked"`
+			Rising  []ProbeZoneRisingRead `json:"zone_rising"`
+		}
+		if json.Unmarshal([]byte(line), &progress) != nil {
+			return 0, "the journal is unreadable"
+		}
+		if progress.Event != "go-watch-progress" || !progress.Checked {
+			continue
+		}
+		for _, rising := range progress.Rising {
+			if uint32(rising.Address) == counter {
+				return rising.Read, ""
+			}
+		}
+		return 0, "the first compared poll has no counter read"
+	}
+	return 0, "no compared poll"
 }
 
 // checkRefusedCapture is the plan 1.7a rule beyond the canonical expect. The
@@ -1083,14 +1108,14 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 // frame and the card is unchanged.
 func checkRefusedCapture(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
-	journal, err := readInput(filepath.Join(run.localPath(profile.Root), "events.jsonl"), 64<<20)
+	lines, err := probeSegmentJournal(run)
 	if err != nil {
 		verdict.add("UNKNOWN", "the journal is unreadable")
 		return
 	}
 	states := map[string][]string{}
 	folders := map[string][]string{}
-	for line := range strings.SplitSeq(strings.TrimSuffix(string(journal), "\n"), "\n") {
+	for _, line := range lines {
 		var event struct {
 			Event, State, Folder, Nonce string
 		}

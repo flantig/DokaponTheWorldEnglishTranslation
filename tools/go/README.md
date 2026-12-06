@@ -2267,15 +2267,19 @@ segments need a watch step, and story, soak and `diagnostic-03` segments a
 `probe_sequence.go`.
 
 At credit time the criteria verdict lists each segment's zone trip events
-(`zone_trips`) and judges each declared watch step (`zone_steps`, with its
-`compared_polls`). A journaled trip or a `tripped` step FAILs `.03` (Linux)
-or `windows.05` (Windows), whatever the segment's own criterion. A `clean`
-step counts only when its segment's own check passed, so the step ended the
-way the segment expects (lifecycle-b's stall and lifecycle-c's proven fault
-included); any other watch step leaves those criteria UNKNOWN. The
-`diagnostic-03` check judges what its run shows (zone clean, counter above
-0, the first compared counter read, card unchanged) and names every L-03
-rule it cannot judge yet as its own UNKNOWN reason.
+(`zone_trip_events`) and judges each declared watch step (`zone_steps`,
+with its `compared_polls`). A journaled trip or a `tripped` step FAILs
+`.03` (Linux) or `windows.05` (Windows), whatever the segment's own
+criterion: `windows.05` is the Windows criterion for typed reads and
+diagnostic eligibility, where the Windows hook image run (W-03) is
+credited, as `.03` is on Linux. A `clean` step counts only when its
+segment's own check passed, so the step ended the way the segment expects
+(lifecycle-b's stall and lifecycle-c's proven fault included); any other
+watch step leaves those criteria UNKNOWN. The `diagnostic-03` check judges
+what its run shows (zone clean, counter above 0, the first compared
+counter read, card unchanged against the pinned input card, a difference
+UNKNOWN until a native run shows it stable) and names every L-03 rule it
+cannot judge yet as its own UNKNOWN reason.
 
 Adding or moving a zone word or guard:
 
@@ -2355,114 +2359,113 @@ Behavior details:
   checked. In a Windows campaign the owner confirms those items in
   `owner-confirm.json` in the campaign root (see docs/windows-campaign-run.md).
 - `-zone-battery <recipe.json> -source <image.iso>` checks a `guarded_words`
-  counter hook (such as `recipes/diagnostic/probe03-d2-hook.json`) on the
-  image the recipe pins and changes nothing. It is the Go port of the
-  landing-zone battery the mod workspace ran in Python
+  counter hook (such as `recipes/diagnostic/probe03-d2-hook.json`)
+  on the image the recipe pins and changes nothing. It is the Go
+  port of the landing-zone battery the mod workspace ran in Python
   (`tools/zone_safety.py`): for the stub and counter zones, zero content,
   u32 words pointing in at any alignment, lui/addiu chains, instruction
   stride reach, branch and jump targets, class-4 pointer slots (fields
-  written through a pointer loaded from a slot valued near the zone, one
-  call level deep), and fall-through from the word before. A strict stride
-  pass adds to the historical one: every lui and every `$gp`-derived word is
-  a base, `or`, `daddu`, `daddiu` and `addiu` into another register carry
-  it, every load and store form counts with its width (LL and LLD as
-  loads, SC and SCD as stores), and `$gp`-relative
+  written through a pointer loaded from a slot valued near the zone,
+  one call level deep), and fall-through from the word before. A
+  strict stride pass adds to the historical one: every lui and every
+  `$gp`-derived word is a base, `or`, `daddu`, `daddiu` and `addiu` into
+  another register carry it, every load and store form counts with its
+  width (LL and LLD as loads, SC and SCD as stores), and `$gp`-relative
   accesses come from the shared GP index. Exact and known-stride accesses
-  that meet a zone FAIL. "Meet" counts the zone through every window
-  onto main RAM, as the address bus sees it: an address is taken mod 2^32
-  and, in the segments at `0x00000000`, `0x20000000` (uncached, and
-  uncached accelerated at `0x30000000`), `0x80000000` (kseg0) and
-  `0xa0000000` (kseg1), compared with the zone mod 32 MiB, so `lui 0xa010`
-  meets a zone at `0x100040`. The reference checks use the same fold: u32
-  words, lui chains, `$gp`-relative accesses, branch and jump targets, and
-  class-4 slot values and fields. A u32 word or class-4 slot that meets a
-  zone only through an alias is not a FAIL: it is listed with the strict
-  findings as `u32 (alias)` or `class-4 (alias)`, UNKNOWN unless an
-  allowlist record names it (`allow u32 (alias) <site> <word> ...`,
-  in the record form below, at any byte alignment). Data such as a colour word
-  cannot be told apart from a pointer, and fold-only hits are common:
-  measured in review on the retail ELF, about 3.2 million words fold into a
-  RAM segment outside the image, and a fold-only u32 hit appears for 2.8
-  percent of all 4-byte zones and 9.6 percent of 20-byte zones. A lui chain
-  that builds an alias address stays a FAIL (code constructing it; 21 of
-  1.1 million zones). A j or jal target keeps the top four bits
-  of its own address, so from kuseg code only the zone's 32 MiB repeats in
-  kuseg can alias it. Each 512 MiB segment folds whole, a sound superset:
-  whether RAM repeats past 32 MiB inside a window is not settled, and the
-  fold counts it as if it did. The superset also folds the I/O space below
-  `0x20000000`, so a zone whose offset mod 32 MiB equals the offset of a GS
-  or EE I/O register, IOP RAM or VU memory can FAIL falsely on a register
-  address; check this for each new zone. The scratchpad (`0x70000000`) is
-  not RAM, and `0x40000000` to `0x7fffffff` and kseg2 and kseg3
-  (`0xc0000000` up) are TLB-mapped and assumed not to map onto RAM, so
-  none of them folds. An access that wraps past 2^32 is split at the wrap,
-  not counted as meeting. The historical stride walk still compares
-  addresses numerically, as the recorded runs did. An index access of
-  unknown stride whose table starts above the zone is cleared, assuming
-  indexes are not negative; through the RAM windows "above" means above
-  the zone's copy in the table's own window and 32 MiB period, so a table
-  at `0x80100020` is not cleared for a zone at `0x100040`. It also assumes
-  an index never carries a table past the end of that period into the next
-  copy, which a table near the end could reach when the zone's offset is
-  small. A table outside the RAM segments is compared numerically.
+  that meet a zone FAIL. "Meet" counts the zone through every window onto
+  main RAM, as the address bus sees it: an address is taken mod 2^32 and,
+  in the segments at `0x00000000`, `0x20000000` (uncached, and uncached
+  accelerated at `0x30000000`), `0x80000000` (kseg0) and `0xa0000000`
+  (kseg1), compared with the zone mod 32 MiB, so `lui 0xa010` meets
+  a zone at `0x100040`. The reference checks use the same fold: u32
+  words, lui chains, `$gp`-relative accesses, branch and jump targets,
+  and class-4 slot values and fields. A u32 word or class-4 slot that
+  meets a zone only through an alias is not a FAIL: it is listed with
+  the strict findings as `u32 (alias)` or `class-4 (alias)`, UNKNOWN
+  unless an allowlist record names it (`allow u32 (alias) <site> <word>
+  ...`, in the record form below, at any byte alignment). Data such as
+  a colour word cannot be told apart from a pointer, and fold-only hits
+  are common: measured in review on the retail ELF, about 3.2 million
+  words fold into a RAM segment outside the image, and a fold-only u32
+  hit appears for 2.8 percent of all 4-byte zones and 9.6 percent of
+  20-byte zones. A lui chain that builds an alias address stays a FAIL
+  (code constructing it; 21 of 1.1 million zones). A j or jal target keeps
+  the top four bits of its own address, so from kuseg code only the zone's
+  32 MiB repeats in kuseg can alias it. Each 512 MiB segment folds whole,
+  a sound superset: whether RAM repeats past 32 MiB inside a window is not
+  settled, and the fold counts it as if it did. The superset also folds
+  the I/O space below `0x20000000`, so a zone whose offset mod 32 MiB
+  equals the offset of a GS or EE I/O register, IOP RAM or VU memory can
+  FAIL falsely on a register address; check this for each new zone. The
+  scratchpad (`0x70000000`) is not RAM, and `0x40000000` to `0x7fffffff`
+  and kseg2 and kseg3 (`0xc0000000` up) are TLB-mapped and assumed not to
+  map onto RAM, so none of them folds. An access that wraps past 2^32 is
+  split at the wrap, not counted as meeting. The historical stride walk
+  still compares addresses numerically, as the recorded runs did. An index
+  access of unknown stride whose table starts above the zone is cleared,
+  assuming indexes are not negative; through the RAM windows "above" means
+  above the zone's copy in the table's own window and 32 MiB period, so a
+  table at `0x80100020` is not cleared for a zone at `0x100040`. It also
+  assumes an index never carries a table past the end of that period into
+  the next copy, which a table near the end could reach when the zone's
+  offset is small. A table outside the RAM segments is compared numerically.
   A tracked base escapes, as `escape ($<register>)`, in every register but
   `$gp` (the image's constant, whose accesses the pass seeds everywhere),
-  `$sp` and `$ra` when a call, a linking branch, a jump or branch out of the
-  walked words (a tail call among them), an indirect jump or a syscall
+  `$sp` and `$ra` when a call, a linking branch, a jump or branch out of
+  the walked words (a tail call among them), an indirect jump or a syscall
   hands it on, and at a return in `$v0`, `$v1`, `$s0` to `$s7` or `$fp`
-  (no callee-saved convention is assumed). A word that reads a
-  tracked base into something the walk does not follow is an
-  `escape (unmodelled operand $<register>)` (shifts other than sll by 0,
-  xori, subtraction, and, HI and LO, coprocessor moves, and a merge load
-  LWL, LWR, LDL or LDR into the register) or an
-  `escape (MMI operand $<register>)`; a store of a tracked base (a stack
-  spill among them, and SC and SCD) is an `escape (stored $<register>)` at
-  the store, since the walk does not follow memory and a reload or a callee
-  may read it back; slt, slti, sltiu and andi end the base. The walk is
-  linear, so a forward branch or jump to a later walked word joins it with
-  the values from before the words it skips: a tracked offset or index
-  range changed there widens to cover both, and a tracked value ended
-  there escapes as `escape ($<register>)` at that word. A backward branch
-  or jump to an earlier walked word runs a loop the walk passes once, so a
-  tracked register the loop writes (other than an identity write) escapes
-  at the branch from any base ("a loop changes it"), since unbounded passes
-  can stride from any base into the zone; no stride is computed. A tracked
-  register still held when the 80-word walk or the image ends before a jr
-  $ra and its
-  delay slot escapes at the last walked word ("the walk window ends"), and
-  at an eret, which ends the walk, as "the walk cannot follow 0x42000018";
-  a jr $ra or eret that a forward branch skips does not end the walk. An
-  escape is summarized when the target's summary (the register-flow pointer
-  trace in summary mode, memoized per entry and register, composed
-  bottom-up, never memoized when cut by a call cycle or the depth limit) is
-  complete and the walked value is exact (no path joins the walked words
-  after the base, no jump, likely or always-taken branch lies between, and
-  no call since the base left it shaken): each accessed interval, with its
-  width and the aligned unit of LWL, LWR, LDL, LDR, LQ, SQ, LQC2 and SQC2,
-  is then checked against the zone and FAILs if it meets it, and a summary
+  (no callee-saved convention is assumed). A word that reads a tracked
+  base into something the walk does not follow is an `escape (unmodelled
+  operand $<register>)` (shifts other than sll by 0, xori, subtraction,
+  and, HI and LO, coprocessor moves, and a merge load LWL, LWR, LDL or LDR
+  into the register) or an `escape (MMI operand $<register>)`; a store of
+  a tracked base (a stack spill among them, and SC and SCD) is an `escape
+  (stored $<register>)` at the store, since the walk does not follow memory
+  and a reload or a callee may read it back; slt, slti, sltiu and andi end
+  the base. The walk is linear, so a forward branch or jump to a later
+  walked word joins it with the values from before the words it skips:
+  a tracked offset or index range changed there widens to cover both, and
+  a tracked value ended there escapes as `escape ($<register>)` at that
+  word. A backward branch or jump to an earlier walked word runs a loop
+  the walk passes once, so a tracked register the loop writes (other than
+  an identity write) escapes at the branch from any base ("a loop changes
+  it"), since unbounded passes can stride from any base into the zone;
+  no stride is computed. A tracked register still held when the 80-word
+  walk or the image ends before a jr $ra and its delay slot escapes at
+  the last walked word ("the walk window ends"), and at an eret, which
+  ends the walk, as "the walk cannot follow 0x42000018"; a jr $ra or
+  eret that a forward branch skips does not end the walk. An escape is
+  summarized when the target's summary (the register-flow pointer trace
+  in summary mode, memoized per entry and register, composed bottom-up,
+  never memoized when cut by a call cycle or the depth limit) is complete
+  and the walked value is exact (no path joins the walked words after the
+  base, no jump, likely or always-taken branch lies between, and no call
+  since the base left it shaken): each accessed interval, with its width
+  and the aligned unit of LWL, LWR, LDL, LDR, LQ, SQ, LQC2 and SQC2, is
+  then checked against the zone and FAILs if it meets it, and a summary
   that misses is cleared. A complete summary with no access through the
   register at all clears even an inexact value. After a cleared call the
-  walk keeps the value where the summary shows it coming back and drops it
-  where it shows it gone; a register whose summary is not complete is
-  shaken, so a later escape of it is inexact. When the walk cannot call a
-  value exact, it is still exact when every definition of the register that
-  reaches the transfer over the function's flow graph (register-flow
+  walk keeps the value where the summary shows it coming back and drops
+  it where it shows it gone; a register whose summary is not complete is
+  shaken, so a later escape of it is inexact. When the walk cannot call
+  a value exact, it is still exact when every definition of the register
+  that reaches the transfer over the function's flow graph (register-flow
   `reaching_defs`, entries at the function start, call returns, outside
   transfer targets and words only a computed pointer reaches) yields one
   constant through lui, addiu, ori, addu and or chains or the image's
-  `$gp`, and the query is complete. After a call the walk drops what `$at`,
-  `$a0` to `$a7` and `$t4` to `$t9` held (never `$v0` or `$v1`), but only
-  in functions where a caller-saved census, run on the judged image every
-  time, shows no such register read before it is written after any call; a
-  later call reads `$a0` to `$a7`, and a call whose return lies past the
-  function's span, a transfer out of it, a syscall or an indirect jump
-  makes the census incomplete. A violating, incomplete or oversized
-  function keeps every register. The census totals are a check of their
-  own. Every other escape keeps its reason. The
-  stub is entered only by the hook's jump, never called, so no summary
-  stands for it; its zone checks are about other code reaching its words.
-  Every other index access and escape needs a reviewed record in the
-  zone entry's `evidence`, one line ending with a semicolon:
+  `$gp`, and the query is complete. After a call the walk drops what
+  `$at`, `$a0` to `$a7` and `$t4` to `$t9` held (never `$v0` or `$v1`),
+  but only in functions where a caller-saved census, run on the judged
+  image every time, shows no such register read before it is written after
+  any call; a later call reads `$a0` to `$a7`, and a call whose return
+  lies past the function's span, a transfer out of it, a syscall or an
+  indirect jump makes the census incomplete. A violating, incomplete or
+  oversized function keeps every register. The census totals are a check
+  of their own. Every other escape keeps its reason. The stub is entered
+  only by the hook's jump, never called, so no summary stands for it;
+  its zone checks are about other code reaching its words.  Every other
+  index access and escape needs a reviewed record in the zone entry's
+  `evidence`, one line ending with a semicolon:
 
   ```
   allow <kind> <site> <word> base <base> in <function> <hash>
@@ -2487,46 +2490,44 @@ Behavior details:
   with no record stays UNKNOWN. A record in any other form is refused.
   Each zone reports its cleared, summarized, allowlisted and remaining
   counts, and is PASS only when none remain and no record is stale.
-  For the hook it checks the site jump and kept delay slot (neither the
-  word before the site nor the delay word may transfer control), the
-  replayed displaced instruction (no control transfer, independent of the
-  delay slot), the stub words and their `$gp` counter address from
-  `.reginfo`, that no `$gp` definition reaches the site from its function
-  entry or a call return before it (an empty and complete result over the
-  function's words up to the site), the zero and word-aligned counter with no glyph quads beside it,
-  `$t0` written before any read on every path from the return (register
-  flow over 32768 words around the site), and that the stub writes only
-  `$t0` and the displaced destination. The counter is the entry at the
-  stub's `$gp` offset, and it must be the one entry the recipe marks as the
-  counter (evidence beginning `Rising counter: `); every entry beyond the site, stub and counter is
-  watch-only (the zone tripwire's neighbours and guard words) and must
-  write exactly the words it guards. Overlapping
-  entries are refused, and
-  the recipe's ELF offset must be the `SLPM_657.50` extent in the ISO
-  directory. Every check and zone is PASS, FAIL or UNKNOWN, the JSON report
-  ends with the worst as `status`, and anything but PASS exits nonzero. The
-  informational table and density scans are not ported. Rerun it whenever
-  the recipe is rebound to a new image.
-  The strict walk is a linear walk over at most 80 words, not a walk over
-  the control-flow graph. It stays sound through fallbacks that report more,
-  never less: a forward branch joins the values from before the words it
-  skips (an offset widens, an ended value escapes), a loop escapes what it
-  changes, the window end escapes what is still tracked, and control the
-  walk cannot follow (an eret) escapes everything it holds. Each fallback
-  adds remaining findings for a reviewer rather than hiding a threat.
-  A walk over the function's control-flow graph, with joins at branch
-  targets and loop fixpoints, is the structural fix if the owner chooses
-  to invest in converging the counter zone.
+  For the hook it checks the site jump and kept delay slot (neither the word
+  before the site nor the delay word may transfer control), the replayed
+  displaced instruction (no control transfer, independent of the delay
+  slot), the stub words and their `$gp` counter address from `.reginfo`,
+  that no `$gp` definition reaches the site from its function entry or a
+  call return before it (an empty and complete result over the function's
+  words up to the site), the zero and word-aligned counter with no glyph
+  quads beside it, `$t0` written before any read on every path from the
+  return (register flow over 32768 words around the site), and that the
+  stub writes only `$t0` and the displaced destination. The counter is
+  the entry at the stub's `$gp` offset, and it must be the one entry the
+  recipe marks as the counter (evidence beginning `Rising counter: `);
+  every entry beyond the site, stub and counter is watch-only (the zone
+  tripwire's neighbours and guard words) and must write exactly the words
+  it guards. Overlapping entries are refused, and the recipe's ELF offset
+  must be the `SLPM_657.50` extent in the ISO directory. Every check and
+  zone is PASS, FAIL or UNKNOWN, the JSON report ends with the worst as
+  `status`, and anything but PASS exits nonzero. The informational table
+  and density scans are not ported. Rerun it whenever the recipe is rebound
+  to a new image.  The strict walk is a linear walk over at most 80 words,
+  not a walk over the control-flow graph. It stays sound through fallbacks
+  that report more, never less: a forward branch joins the values from
+  before the words it skips (an offset widens, an ended value escapes),
+  a loop escapes what it changes, the window end escapes what is still
+  tracked, and control the walk cannot follow (an eret) escapes everything
+  it holds. Each fallback adds remaining findings for a reviewer rather
+  than hiding a threat.  A walk over the function's control-flow graph,
+  with joins at branch targets and loop fixpoints, is the structural
+  fix if the owner chooses to invest in converging the counter zone.
   Report changes against the first port, for anyone comparing runs: each
-  zone has a `summarized` list and `review.summarized` count; escape kinds
-  name their register (`escape ($s0)`, not only `$a0` to `$a3`) and add
-  `escape (unmodelled operand $<register>)`, `escape (MMI operand
-  $<register>)` and `escape (stored $<register>)`, each base at a site is
-  its own finding; the strict threats and the reference checks count the
-  zone through every RAM window; the checks add
-  `caller-saved census` (PASS as a report, UNKNOWN when the image has no
-  flow summaries); and a
-  stale allowlist record (one that matches nothing) fails the zone. The
+  zone has a `summarized` list and `review.summarized` count; escape
+  kinds name their register (`escape ($s0)`, not only `$a0` to `$a3`)
+  and add `escape (unmodelled operand $<register>)`, `escape (MMI operand
+  $<register>)` and `escape (stored $<register>)`, each base at a site
+  is its own finding; the strict threats and the reference checks count
+  the zone through every RAM window; the checks add `caller-saved census`
+  (PASS as a report, UNKNOWN when the image has no flow summaries); and
+  a stale allowlist record (one that matches nothing) fails the zone. The
   instruction index models more words (above), which changes the battery's
   flow results only through those words; a branch or jump row whose delay
   word becomes modelled also loses its `delay_error`.
