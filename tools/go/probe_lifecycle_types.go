@@ -188,8 +188,8 @@ type ProbeLifecyclePolicy struct {
 // above every watched word. A poll is compared only when both guards hold
 // their image words in that same poll: a loader copying in either direction
 // writes both guards only after every watched word, so a half-loaded or not
-// yet loaded ELF is never judged. Rises is not allowed on a guard (spec load
-// refuses it).
+// yet loaded ELF is never judged. Spec load refuses Rises on a guard and a
+// zone with no words (such a zone would be compared and could never trip).
 //
 // A word marked Rises (the hook image's counter) may only grow within a
 // watch step; every other word must equal its image word on every compared
@@ -263,8 +263,9 @@ type ProbeWatchFinale struct {
 //
 // The zone fields are this poll's answer from judgeProbeZone, at most one of
 // the three flags set: ZoneChecked, the words were compared; ZoneGuardLost,
-// a step compared before lost its guards (not a trip; the step's coverage is
-// UNKNOWN); ZoneInvalid, the sample carried a zone slice of the wrong length,
+// a step compared before lost its guards (not itself a trip, and the step's
+// coverage is UNKNOWN; on the hook image the next compared poll trips if the
+// counter restarted, since the floor is kept); ZoneInvalid, the sample carried a zone slice of the wrong length,
 // a caller error the read loop turns into a failed step. Trips lists the
 // words that broke their rule in a compared poll.
 type ProbeWatchVerdict struct {

@@ -5539,8 +5539,15 @@ func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy Pro
 }
 
 // judgeProbeZone judges one watch poll against the zone tripwire (zone
-// credit plan 3d) and returns the verdict's zone fields with the updated
-// state. The outcome is left to decideProbeWatch.
+// credit plan 3d). It returns a verdict whose State and zone fields
+// (ZoneChecked, ZoneGuardLost, ZoneInvalid, Trips) are set and whose other
+// fields are zero; the outcome is left to decideProbeWatch. The caller starts
+// each watch step with a zero state.
+//
+// The rules per word, in a compared poll: a fixed word must equal its image
+// word; a rising word must not fall below its floor, which starts at the
+// image word on the step's first compared poll and only ever rises, to the
+// highest value read.
 //
 // sample.Zone is nil when the poll carries no zone reads; otherwise it holds
 // one value per zone word, in the policy's order. The read loop passes the
@@ -5551,8 +5558,11 @@ func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy Pro
 // A poll is compared only when both guards hold their image words in that
 // same poll. Once a step has had a compared poll, a later poll whose guards
 // no longer match (an emulator reset or a game reboot inside the step) is
-// reported as ZoneGuardLost: not a trip, but the step's zone coverage is
-// UNKNOWN at credit time.
+// reported as ZoneGuardLost: not itself a trip, but the step's zone coverage
+// is UNKNOWN at credit time. The floor is kept across the loss, so on the
+// hook image a counter restarted by a reboot inside the step trips on the
+// next compared poll: the conservative result, and the diagnostic segment is
+// short enough to rerun.
 func judgeProbeZone(state ProbeWatchState, sample ProbeWatchSample, zone ProbeZoneWatch) ProbeWatchVerdict {
 	verdict := ProbeWatchVerdict{State: state}
 	switch {
