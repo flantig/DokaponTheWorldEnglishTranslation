@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	_ "image/jpeg"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -851,6 +852,8 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 	}
 	lines := strings.Split(strings.TrimSuffix(string(rows), "\n"), "\n")
 	parts := map[string]int{}
+	// plainParts holds the part folders already checked not to be links.
+	plainParts := map[string]bool{}
 	afterHandoff := []float64{} // frame times once the story column is at least 1 (after the COM handoff)
 	// windows.06: the count of uniform frames, the longest blank span, the
 	// time of the last frame that showed something (the screen may have gone
@@ -870,32 +873,53 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 		}
 		parts[filepath.Dir(name)]++
 		path := filepath.Join(root, filepath.FromSlash(name))
-		// Like readInput, a frame must be a bounded regular file, and here
-		// not a link either: the name is taken from the run's own CSV.
+		// Like readInput, a frame must be a bounded regular file. Neither it
+		// nor its part folder may be a link, since the names come from the
+		// run's own CSV, and the file read must be the one checked.
+		if folder := filepath.Dir(path); !plainParts[folder] {
+			info, err := os.Lstat(folder)
+			if err != nil || !info.IsDir() {
+				verdict.add("FAIL", "a frame part is not a plain folder: "+filepath.Dir(name))
+				return
+			}
+			plainParts[folder] = true
+		}
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > probeSoakFrameBytes {
 			verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
 			return
 		}
+		file, err := os.Open(path)
+		if err != nil {
+			verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
+			return
+		}
+		opened, statErr := file.Stat()
+		// On Linux only the header is read: a full soak holds gigabytes of
+		// frames. windows.06 needs the whole frame.
+		var frame []byte
+		var config image.Config
+		var format string
+		if platform == "windows" {
+			frame, err = io.ReadAll(io.LimitReader(file, probeSoakFrameBytes+1))
+		} else {
+			config, format, err = image.DecodeConfig(file)
+		}
+		file.Close()
+		if statErr != nil || !os.SameFile(info, opened) {
+			verdict.add("FAIL", "a listed frame changed while it was read: "+name)
+			return
+		}
 		if platform != "windows" {
-			// Only the header is read: a full soak holds gigabytes of frames.
-			file, err := os.Open(path)
-			if err != nil {
-				verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
-				return
-			}
-			opened, statErr := file.Stat()
-			config, format, err := image.DecodeConfig(file)
-			file.Close()
-			if statErr != nil || !os.SameFile(info, opened) {
-				verdict.add("FAIL", "a listed frame changed while it was read: "+name)
-				return
-			}
 			if err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
 				verdict.add("FAIL", "a frame is not a 640x480 JPEG: "+name)
 				return
 			}
 			continue
+		}
+		if err != nil || int64(len(frame)) != info.Size() {
+			verdict.add("FAIL", "a listed frame changed while it was read: "+name)
+			return
 		}
 		// windows.06 judges Windows frames by what they show. A short uniform
 		// run is a normal fade; a blank screen held longer than the capture
@@ -911,11 +935,6 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 			lastContent = seconds
 		}
 		previous = seconds
-		frame, err := readInput(path, probeSoakFrameBytes)
-		if err != nil {
-			verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
-			return
-		}
 		_, _, err = checkProbeCriterionFrame(frame)
 		switch {
 		case errors.Is(err, errProbeUniformFrame):

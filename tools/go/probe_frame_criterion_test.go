@@ -102,21 +102,33 @@ func TestProbeCriterionFrame(t *testing.T) {
 		frames   []soakFrame
 		info     string
 		fail     string
+		linked   bool // part-001 is a link to a folder elsewhere
 	}{
-		{"fade", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"12.00", black}, {"20.00", content}}, "2 uniform frames, longest blank span 20.0 s", ""},
-		{"held blank screen", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"200.00", content}}, "1 uniform frames, longest blank span 200.0 s", "longer than the 120 s capture gap"},
-		{"blank from long before its first uniform frame", "windows", []soakFrame{{"0.00", content}, {"100.00", black}, {"210.00", content}}, "1 uniform frames, longest blank span 210.0 s", "longer than the 120 s capture gap"},
-		{"blank to the end", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"140.50", black}}, "2 uniform frames, longest blank span 140.5 s", "longer than the 120 s capture gap"},
-		{"time goes back", "windows", []soakFrame{{"0.00", content}, {"20.00", content}, {"10.00", content}}, "", "the frames.csv time column goes back at part-001/f0003.jpg"},
-		{"linux frames", "linux", []soakFrame{{"0.00", content}, {"10.00", black}}, "", ""},
-		{"linux png frame", "linux", []soakFrame{{"0.00", content}, {"10.00", pngFrame.Bytes()}}, "", "a frame is not a 640x480 JPEG: part-001/f0002.jpg"},
-		{"linux missing frame", "linux", []soakFrame{{"0.00", content}, {"10.00", nil}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg"},
-		{"linux frame that is a link", "linux", []soakFrame{{"0.00", content}, {"10.00", []byte{}}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg"},
-		{"windows frame that is a link", "windows", []soakFrame{{"0.00", content}, {"10.00", []byte{}}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg"},
+		{"fade", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"12.00", black}, {"20.00", content}}, "2 uniform frames, longest blank span 20.0 s", "", false},
+		{"held blank screen", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"200.00", content}}, "1 uniform frames, longest blank span 200.0 s", "longer than the 120 s capture gap", false},
+		{"blank from long before its first uniform frame", "windows", []soakFrame{{"0.00", content}, {"100.00", black}, {"210.00", content}}, "1 uniform frames, longest blank span 210.0 s", "longer than the 120 s capture gap", false},
+		{"blank to the end", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"140.50", black}}, "2 uniform frames, longest blank span 140.5 s", "longer than the 120 s capture gap", false},
+		{"time goes back", "windows", []soakFrame{{"0.00", content}, {"20.00", content}, {"10.00", content}}, "", "the frames.csv time column goes back at part-001/f0003.jpg", false},
+		{"linux frames", "linux", []soakFrame{{"0.00", content}, {"10.00", black}}, "", "", false},
+		{"linux png frame", "linux", []soakFrame{{"0.00", content}, {"10.00", pngFrame.Bytes()}}, "", "a frame is not a 640x480 JPEG: part-001/f0002.jpg", false},
+		{"linux missing frame", "linux", []soakFrame{{"0.00", content}, {"10.00", nil}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg", false},
+		{"linux frame that is a link", "linux", []soakFrame{{"0.00", content}, {"10.00", []byte{}}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg", false},
+		{"windows frame that is a link", "windows", []soakFrame{{"0.00", content}, {"10.00", []byte{}}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg", false},
+		{"linux part folder that is a link", "linux", []soakFrame{{"0.00", content}}, "", "a frame part is not a plain folder: part-001", true},
+		{"windows part folder that is a link", "windows", []soakFrame{{"0.00", content}}, "", "a frame part is not a plain folder: part-001", true},
 	} {
 		root := t.TempDir()
-		if err := os.Mkdir(filepath.Join(root, "part-001"), 0700); err != nil {
+		part := filepath.Join(root, "part-001")
+		if row.linked {
+			part = filepath.Join(root, "elsewhere")
+		}
+		if err := os.Mkdir(part, 0700); err != nil {
 			t.Fatal(err)
+		}
+		if row.linked {
+			if err := os.Symlink(part, filepath.Join(root, "part-001")); err != nil {
+				t.Fatal("link part folder: ", err)
+			}
 		}
 		csv := "frame,t,mode,story,week\n"
 		for index, frame := range row.frames {
@@ -126,8 +138,11 @@ func TestProbeCriterionFrame(t *testing.T) {
 			case frame.raw == nil:
 			case len(frame.raw) == 0:
 				target := filepath.Join(root, "outside.jpg")
-				if err := os.WriteFile(target, content, 0600); err != nil || os.Symlink(target, path) != nil {
-					t.Fatal("link frame", err)
+				if err := os.WriteFile(target, content, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(target, path); err != nil {
+					t.Fatal("link frame: ", err)
 				}
 			default:
 				if err := os.WriteFile(path, frame.raw, 0600); err != nil {
