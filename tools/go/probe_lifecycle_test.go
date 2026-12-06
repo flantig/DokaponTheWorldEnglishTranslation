@@ -147,6 +147,17 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 	}
 	campaignControls := [4]byte{1, 1, 1, 1}
+	// zone-* answers the zone tripwire's 32-bit reads in a campaign watch
+	// (zone credit plan 3c): both guards at 0x100008 and 0x5374f0, the hook
+	// site word at 0x366930 and the counter at 0x537434, which rises by 7 a
+	// poll. zonePolls counts the polls that read the low guard, the first
+	// zone read of every poll; poll 1 is always unguarded (both guards 0).
+	zoneVariant, zonePolls := "", 0
+	for _, argument := range os.Args {
+		if strings.HasPrefix(argument, "zone-") {
+			zoneVariant = strings.TrimPrefix(argument, "zone-")
+		}
+	}
 	// A campaign after a new game leaves the scenario script at the first
 	// watch control read that follows the boot handoff.
 	bootHandedOff, campaignWatching := false, false
@@ -2090,6 +2101,31 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 				}
 				switch {
+				case zoneVariant != "" && len(payload) == 5 && payload[0] == 2 && slices.Contains([]uint32{0x100008, 0x5374f0, 0x366930, 0x537434}, binary.LittleEndian.Uint32(payload[1:])):
+					address := binary.LittleEndian.Uint32(payload[1:])
+					if address == 0x100008 {
+						zonePolls++
+					}
+					words := map[uint32]uint32{0x100008: 0x70000c28, 0x5374f0: 0x27bdffe0, 0x366930: 0x8fa200b0, 0x537434: uint32(7 * zonePolls)}
+					switch {
+					case zonePolls == 1, zoneVariant == "guard-lost" && zonePolls == 3:
+						words[0x100008], words[0x5374f0] = 0, 0
+					case zoneVariant == "site" && zonePolls == 2:
+						words[0x366930] = 0x8fa200b1
+					case zoneVariant == "counter" && zonePolls == 3:
+						words[0x537434] = 1
+					}
+					reply = make([]byte, 9)
+					binary.LittleEndian.PutUint32(reply, 9)
+					binary.LittleEndian.PutUint32(reply[5:], words[address])
+					if zoneVariant == "read-error" && zonePolls == 2 && address == 0x100008 {
+						// A refused read: the controller retries, and the side
+						// file tells the test it did.
+						reply[4] = 1
+						_ = os.WriteFile(probeFixtureSidePath(root, "zone-read-refused"), nil, 0600)
+					}
+				case zoneVariant == "vm-stopped" && zonePolls >= 2 && bytes.Equal(payload, []byte{15}):
+					reply = []byte{9, 0, 0, 0, 0, 1, 0, 0, 0} // the VM stops after two zone polls
 				// A campaign poll ends with the player 3 control read, so the
 				// script advances there; capture tag reads never move it.
 				case watchCampaign != "" && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}):

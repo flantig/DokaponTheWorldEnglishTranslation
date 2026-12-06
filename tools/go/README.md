@@ -2238,11 +2238,20 @@ report records `interruption`. A second signal is not needed.
 
 The report's `end_reason` is one of `crash_signal_observed` (the emulator or
 its launcher ended on SEGV, ABRT, BUS, ILL, FPE or SYS), `runner_error`
-(an interruption, or a sampler failure that ended the run), `runner_time_limit`,
-`watchdog_stall`, `story_target_reached`, `emulator_exited_cause_unknown`,
-`pine_unreachable` (PINE silent for 40 s inside the watch) and
-`autoplay_failure`, in that precedence. `exits` lists the observed process
-exit statuses.
+(an interruption, or a sampler failure that ended the run), `zone_tripwire`
+(a `.03` hook watch with `stop_on_trip` read a watched word that broke its
+rule), `runner_time_limit`, `watchdog_stall`, `story_target_reached`,
+`emulator_exited_cause_unknown`, `pine_unreachable` (PINE silent for 40 s
+inside the watch) and `autoplay_failure`, in that precedence. `exits` lists
+the observed process exit statuses.
+
+With a `zone` in the watch policy, every poll also reads the zone tripwire's
+two guard words and its watched words. Each `go-watch-progress` event then
+carries `zone_checked` and `zone_guard_lost`, and a compared poll the raw
+reads of its rising words in `zone_rising`; any trip is journaled first as a
+`go-zone-tripwire` event (address, expected and read, as hex strings), and
+the watch step's `zone` field summarises its polls and coverage. Without a
+zone policy none of this is read or written.
 
 Two differences from the older campaign runner:
 

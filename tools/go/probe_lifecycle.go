@@ -4181,6 +4181,21 @@ requests:
 					deadline = time.Now().Add(time.Duration(profile.Policy.PollMS*pollLimit+profile.ReadyTimeoutMS) * time.Millisecond)
 				}
 				var watchState ProbeWatchState
+				// zoneSet holds the zone tripwire's reads, both guards and then
+				// the policy's words, each one aligned 32-bit read (MsgRead32).
+				// They follow the watch reads in every poll but stay out of the
+				// memory report, whose source hash covers only the legacy watch
+				// reads (zone credit plan 3c). The step's zone summary starts
+				// UNKNOWN, so a watch that never compares reads as unprotected.
+				var zoneSet []ProbeMemoryRequest
+				if watch && profile.Policy.Zone != nil {
+					step.Zone = &ProbeZoneStep{Coverage: "UNKNOWN: no compared poll"}
+					zone := profile.Policy.Zone
+					for _, word := range slices.Concat(zone.Guards[:], zone.Words) {
+						opcode, address := uint8(2), word.Address
+						zoneSet = append(zoneSet, ProbeMemoryRequest{ID: fmt.Sprintf("zone 0x%08x", address), Opcode: &opcode, Address: &address})
+					}
+				}
 				// retryWatchPINE waits out one backoff step of the bounded watch PINE
 				// window (2s, 4s, ... capped at 10s) and returns the refusal reason
 				// once the window is spent. A successful read resets the window.
@@ -4382,8 +4397,9 @@ requests:
 					values := map[string]uint64{}
 					memory := ProbeMemoryReport{Version: 1, SourceSHA256: table.WatchSourceSHA256, BuildSHA256: profile.Program.SHA256, Session: profile.Session, Epoch: epoch, ISOSHA256: profile.Inputs["iso"].SHA256, Provenance: "go-owned-lifecycle-v1", ProcessGuarded: true, Observations: []ProbeMemoryObservation{}, Decoded: []ProbeMemoryDecoded{}, Limits: "Actual owned Go-child finite reads; not legacy admission or gameplay/coverage acceptance."}
 					decoders := []ProbeMemoryDecoder{}
+					var zoneReads []uint32 // guards, then words; nil without a zone policy
 					readStarted := time.Now()
-					for _, read := range readSet {
+					for index, read := range slices.Concat(readSet, zoneSet) {
 						if err != nil {
 							break
 						}
@@ -4393,6 +4409,10 @@ requests:
 						reply, err = exchangeProbeFrame(connection, requestData, 5+1<<*read.Opcode)
 						if err != nil {
 							break
+						}
+						if index >= len(readSet) {
+							zoneReads = append(zoneReads, binary.LittleEndian.Uint32(reply[5:]))
+							continue
 						}
 						var padded [8]byte
 						copy(padded[:], reply[5:])
@@ -4504,10 +4524,35 @@ requests:
 						for player := range 4 {
 							sample.Controls = append(sample.Controls, values[fmt.Sprintf("p%d-control", player)])
 						}
+						if zoneReads != nil {
+							sample.ZoneGuards, sample.Zone = [2]uint32(zoneReads[:2]), zoneReads[2:]
+						}
 						verdict := decideProbeWatch(watchState, sample, *profile.Policy, table.CampaignFinale)
+						if verdict.ZoneInvalid {
+							step.Reason = "zone reads do not match the zone policy"
+							break actions
+						}
 						watchState = verdict.State
 						step.Repeated = watchState.Repeated
 						step.Warning = step.Warning || verdict.Warning
+						if step.Zone != nil {
+							step.Zone.record(sample, verdict)
+						}
+						// The trip is journaled before the progress event and the
+						// outcome switch, whatever stop_on_trip says, so no outcome
+						// can end the step before it is written; a failed write ends
+						// the step on either image (zone credit plan 3d, N6).
+						if len(verdict.Trips) > 0 {
+							trips := []map[string]string{}
+							for _, trip := range verdict.Trips {
+								trips = append(trips, map[string]string{"address": fmt.Sprintf("0x%08x", trip.Address), "expected": fmt.Sprintf("0x%08x", trip.Expected), "read": fmt.Sprintf("0x%08x", trip.Read)})
+							}
+							tripEvent, _ := json.Marshal(map[string]any{"event": "go-zone-tripwire", "event_id": len(journal.Events) + 1, "time": readEnded.UTC().Format(time.RFC3339Nano), "epoch": epoch, "trips": trips, "guards": step.Zone.Guards, "words": step.Zone.Words, "stop_on_trip": profile.Policy.Zone.StopOnTrip})
+							if _, err := publishProbeEvent(profile.Root, &journal, tripEvent); err != nil {
+								step.Reason = err.Error()
+								break actions
+							}
+						}
 						if len(verdict.Reflip) > 0 {
 							connection, err := connectProbePINE(ProbeMemoryRuntime{Root: profile.Root, Provenance: "owned_go"}, *processes.Native, profile.Program.SHA256, time.Second)
 							if err != nil {
@@ -4527,7 +4572,22 @@ requests:
 							}
 							step.Reflips += len(verdict.Reflip)
 						}
-						progressEvent, _ := json.Marshal(map[string]any{"event": "go-watch-progress", "event_id": len(journal.Events) + 1, "time": readEnded.UTC().Format(time.RFC3339Nano), "epoch": epoch, "story": sample.Story, "week": values["week"] + 1, "mode": fmt.Sprintf("0x%x", sample.Mode), "controls": sample.Controls, "progress": sample.Progress, "repeat": watchState.Repeated, "stall": verdict.Warning, "holding": verdict.Holding, "reflipped": verdict.Reflip, "outcome": verdict.Outcome})
+						progress := map[string]any{"event": "go-watch-progress", "event_id": len(journal.Events) + 1, "time": readEnded.UTC().Format(time.RFC3339Nano), "epoch": epoch, "story": sample.Story, "week": values["week"] + 1, "mode": fmt.Sprintf("0x%x", sample.Mode), "controls": sample.Controls, "progress": sample.Progress, "repeat": watchState.Repeated, "stall": verdict.Warning, "holding": verdict.Holding, "reflipped": verdict.Reflip, "outcome": verdict.Outcome}
+						if step.Zone != nil {
+							// Each compared poll keeps the raw reads of its rising
+							// words, so a poll that raised a floor stays visible.
+							progress["zone_checked"], progress["zone_guard_lost"] = verdict.ZoneChecked, verdict.ZoneGuardLost
+							if verdict.ZoneChecked {
+								rising := []map[string]string{}
+								for index, word := range profile.Policy.Zone.Words {
+									if word.Rises {
+										rising = append(rising, map[string]string{"address": fmt.Sprintf("0x%08x", word.Address), "read": fmt.Sprintf("0x%08x", sample.Zone[index])})
+									}
+								}
+								progress["zone_rising"] = rising
+							}
+						}
+						progressEvent, _ := json.Marshal(progress)
 						if _, err := publishProbeEvent(profile.Root, &journal, progressEvent); err != nil {
 							step.Reason = err.Error()
 							break actions
@@ -4543,7 +4603,9 @@ requests:
 						case values["board_handle"] != 1 || values["board_cursor"] != 0:
 							skip = "board Move selection inactive"
 						}
-						if skip != "" && !skipReasons[skip] {
+						// A tripped poll ends at the outcome switch, so its skip is not
+						// budgeted: the skip budget cannot outrank the trip.
+						if skip != "" && !skipReasons[skip] && verdict.Outcome != "TRIPPED" {
 							if len(skipReasons) >= profile.Policy.MaxDistinctSkips {
 								step.Reason = "explicit Go skip budget exhausted"
 								break actions
@@ -4552,6 +4614,10 @@ requests:
 							step.Skips = append(step.Skips, skip)
 						}
 						switch verdict.Outcome {
+						case "TRIPPED":
+							step.WatchOutcome = "TRIPPED"
+							step.Reason = "zone tripwire"
+							break actions
 						case "STALLED":
 							step.WatchOutcome = "STALLED"
 							step.Reason = "progress stalled"
@@ -5608,6 +5674,38 @@ func judgeProbeZone(state ProbeWatchState, sample ProbeWatchSample, zone ProbeZo
 	return verdict
 }
 
+// record counts one judged watch poll into the step's zone summary and keeps
+// that poll's guard and zone words as hex. Coverage stays UNKNOWN until a
+// compared poll, and one guard-lost poll leaves it UNKNOWN for the rest of
+// the step (zone credit plan 3b). The caller never records a ZoneInvalid
+// poll: that ends the step.
+func (zone *ProbeZoneStep) record(sample ProbeWatchSample, verdict ProbeWatchVerdict) {
+	switch {
+	case verdict.ZoneChecked:
+		zone.Compared++
+	case verdict.ZoneGuardLost:
+		zone.GuardLost++
+	default:
+		zone.Unguarded++
+	}
+	if len(verdict.Trips) > 0 {
+		zone.Tripped++
+	}
+	zone.Guards = []string{fmt.Sprintf("0x%08x", sample.ZoneGuards[0]), fmt.Sprintf("0x%08x", sample.ZoneGuards[1])}
+	zone.Words = nil
+	for _, word := range sample.Zone {
+		zone.Words = append(zone.Words, fmt.Sprintf("0x%08x", word))
+	}
+	switch {
+	case zone.GuardLost > 0:
+		zone.Coverage = "UNKNOWN: the guards were lost after a compared poll"
+	case zone.Compared == 0:
+		zone.Coverage = "UNKNOWN: no compared poll"
+	default:
+		zone.Coverage = "covered"
+	}
+}
+
 // probeFatalSignals are the Linux signal numbers that count as an observed
 // emulator crash: SEGV, ABRT, BUS, ILL, FPE and SYS. SIGKILL is not one, since
 // an operator or the fault tool sends it on purpose.
@@ -5628,8 +5726,9 @@ func probeEndReason(report ProbeLifecycleReport, timing *ProbeLifecycleTiming) s
 		failure = report.Frames.Failure
 	}
 	timeLimit := timing != nil && timing.WorkExpired && report.Interruption == nil || failure == "frame sampler run-time budget exhausted"
-	stalled, reached, exited, pine, samplerEnded := false, false, false, false, false
+	tripped, stalled, reached, exited, pine, samplerEnded := false, false, false, false, false, false
 	for _, step := range report.Steps {
+		tripped = tripped || step.WatchOutcome == "TRIPPED"
 		stalled = stalled || step.WatchOutcome == "STALLED"
 		reached = reached || step.WatchOutcome == "TARGET" || step.WatchOutcome == "FINALE"
 		exited = exited || step.ExitedBeforeStop || strings.Contains(step.Reason, os.ErrProcessDone.Error())
@@ -5643,6 +5742,8 @@ func probeEndReason(report ProbeLifecycleReport, timing *ProbeLifecycleTiming) s
 		return "crash_signal_observed"
 	case runnerError:
 		return "runner_error"
+	case tripped:
+		return "zone_tripwire"
 	case timeLimit:
 		return "runner_time_limit"
 	case stalled:

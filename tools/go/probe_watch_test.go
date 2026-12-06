@@ -522,11 +522,26 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		preReadTimeouts uint64           // transient pre-read timeouts the frame summary counts
 		failure         string           // the frame failure a runner_error row ends on
 		segment         *ProbeSegmentTag // a campaign segment tags every event, effect receipt and step
+		zone            string           // a zone-* child variant; declares the test zone policy
+		stopOnTrip      bool
+		zoneCoverage    string
+		zoneTripped     int
+		zoneLost        int
+		zoneTrip        string // the one trip, as journaled
 	}{
 		{name: "target with campaign frames", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
 		{name: "a campaign segment tags every event, receipt and step", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached", segment: &ProbeSegmentTag{ID: "L-SOAK", Kind: "soak", Platform: "linux"}},
 		{name: "new game front end then watch", child: "watch-campaign-target", extra: "scenario-newgame", newgame: true, until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached"},
 		{name: "the retained-frame cap ends sampling and the campaign still passes", child: "watch-campaign-target", until: 3, frames: true, frameCap: 3, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
+		// Zone rows: the child answers the tripwire reads (zone-* in the
+		// peer), poll 1 unguarded. zoneTripped is the trip polls and trip
+		// events, and zoneLost the guard-lost polls.
+		{name: "zone: an unguarded first poll, then compared polls cover the step", child: "watch-campaign-target", zone: "clean", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "covered"},
+		{name: "zone: a changed site word on the release image is journaled and the watch goes on", child: "watch-campaign-target", zone: "site", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "covered", zoneTripped: 1, zoneTrip: `{"address":"0x00366930","expected":"0x8fa200b0","read":"0x8fa200b1"}`},
+		{name: "zone: a counter below its floor ends a hook watch TRIPPED", child: "watch-campaign-target", zone: "counter", stopOnTrip: true, until: 3, outcome: "TRIPPED", endReason: "zone_tripwire", zoneCoverage: "covered", zoneTripped: 1, zoneTrip: `{"address":"0x00537434","expected":"0x0000000e","read":"0x00000001"}`},
+		{name: "zone: guards lost after a compared poll leave the step UNKNOWN", child: "watch-campaign-target", zone: "guard-lost", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "UNKNOWN: the guards were lost after a compared poll", zoneLost: 1},
+		{name: "zone: a refused zone read is retried and is not a poll", child: "watch-campaign-target", zone: "read-error", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "covered"},
+		{name: "zone: a stopped VM ends the watch before the decision", child: "watch-campaign-target", zone: "vm-stopped", until: 3, samples: 2, endReason: "autoplay_failure", zoneCoverage: "covered"},
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
 		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1, endReason: "story_target_reached"},
 		{name: "a timed-out capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-timeout", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, preReadTimeouts: 1, endReason: "story_target_reached"},
@@ -543,6 +558,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if row.extra != "" {
 				args = append(args, row.extra)
 			}
+			if row.zone != "" {
+				args = append(args, "zone-"+row.zone)
+			}
 			profile, sourceCard := probeLifecycleTestProfile(t, "offline-campaign", args...)
 			profile.Root = privateProbeTestRoot(t)
 			policy := *profile.Policy
@@ -554,6 +572,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				probeLifecycleActions = bytes.Replace(original, []byte(`"hold_ms": 60000`), []byte(fmt.Sprintf(`"hold_ms": %d`, row.holdMS)), 1)
 				t.Cleanup(func() { probeLifecycleActions = original })
 				policy.PollMS = 20
+			}
+			if row.zone != "" {
+				policy.Zone = &ProbeZoneWatch{Guards: [2]ProbeZoneWord{{Address: 0x100008, Word: 0x70000c28}, {Address: 0x5374f0, Word: 0x27bdffe0}}, Words: []ProbeZoneWord{{Address: 0x366930, Word: 0x8fa200b0}, {Address: 0x537434, Rises: true}}, StopOnTrip: row.stopOnTrip}
 			}
 			profile.Policy = &policy
 			if row.pineWindow > 0 {
@@ -607,6 +628,62 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if card, err := os.ReadFile(profile.Inputs["card"].Path); err != nil || string(card) != sourceCard || stop.Status != "COMPLETED" || stop.CardAfter == "" {
 				t.Fatalf("campaign disposal or source card: %+v %v", stop, err)
 			}
+			// The journal is read once here; the checks below use it too.
+			journal, err := os.ReadFile(filepath.Join(profile.Root, "events.jsonl"))
+			if row.zone == "" {
+				// No zone policy: no zone read, field or event, so every
+				// existing report and journal keeps its bytes.
+				if watch.Zone != nil || bytes.Contains(journal, []byte(`"zone`)) || bytes.Contains(journal, []byte(`go-zone-tripwire`)) {
+					t.Fatalf("a watch without a zone policy wrote zone facts: %+v", watch.Zone)
+				}
+			} else {
+				zone := watch.Zone
+				if zone == nil || zone.Coverage != row.zoneCoverage || zone.Unguarded != 1 || zone.GuardLost != row.zoneLost || zone.Tripped != row.zoneTripped || zone.Compared+zone.GuardLost+zone.Unguarded != watch.Samples || len(zone.Guards) != 2 || len(zone.Words) != 2 {
+					t.Fatalf("zone summary: %+v samples=%d %s", zone, watch.Samples, watch.Reason)
+				}
+				// The zone reads stay out of the legacy memory report.
+				if watch.Memory == nil || slices.ContainsFunc(watch.Memory.Observations, func(observation ProbeMemoryObservation) bool { return strings.HasPrefix(observation.ID, "zone") }) {
+					t.Fatal("zone reads reached the watch memory report")
+				}
+				lines := strings.Split(strings.TrimSpace(string(journal)), "\n")
+				compared, trips := 0, 0
+				for index, line := range lines {
+					if strings.Contains(line, `"event":"go-watch-progress"`) && strings.Contains(line, `"zone_checked":true`) {
+						compared++
+						if !strings.Contains(line, `"zone_rising":[{"address":"0x00537434","read":"0x`) {
+							t.Fatalf("a compared poll lacks its raw rising read: %s", line)
+						}
+					}
+					if strings.Contains(line, `"event":"go-zone-tripwire"`) {
+						trips++
+						// Written just before the same poll's progress event: both
+						// carry that poll's read time.
+						pollTime := regexp.MustCompile(`"time":"[^"]+"`).FindString(line)
+						if !strings.Contains(line, `"trips":[`+row.zoneTrip+`]`) || pollTime == "" || index+1 == len(lines) || !strings.Contains(lines[index+1], `"event":"go-watch-progress"`) || !strings.Contains(lines[index+1], pollTime) {
+							t.Fatalf("tripwire event: %s", line)
+						}
+					}
+				}
+				if compared != zone.Compared || trips != row.zoneTripped {
+					t.Fatalf("journal has %d compared polls and %d trips, step %+v", compared, trips, zone)
+				}
+				_, refused := os.Lstat(probeFixtureSidePath(profile.Root, "zone-read-refused"))
+				if (row.zone == "read-error") != (refused == nil) {
+					t.Fatal("the zone read refusal did not happen as scripted", refused)
+				}
+				switch row.endReason {
+				case "zone_tripwire":
+					if watch.WatchOutcome != "TRIPPED" || watch.Reason != "zone tripwire" || watch.Status != "UNKNOWN" {
+						t.Fatalf("tripped watch: %+v", watch)
+					}
+					return
+				case "autoplay_failure":
+					if watch.Reason != "owned VM is not running" || watch.Samples != row.samples {
+						t.Fatalf("stopped VM watch: %+v", watch)
+					}
+					return
+				}
+			}
 			switch row.endReason {
 			case "pine_unreachable":
 				if watch.Status != "UNKNOWN" || !strings.HasPrefix(watch.Reason, probePINEUnreachable) || watch.Samples < 1 || watch.Samples > row.samples {
@@ -642,7 +719,6 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if result.Status != "COMPLETED" {
 				t.Fatalf("campaign lifecycle: %+v", result)
 			}
-			journal, err := os.ReadFile(filepath.Join(profile.Root, "events.jsonl"))
 			progress := bytes.Count(journal, []byte(`"event":"go-watch-progress"`))
 			if err != nil || watch.WatchOutcome != row.outcome || watch.Reflips != row.reflips || row.samples != 0 && watch.Samples != row.samples || progress != watch.Samples {
 				t.Fatalf("campaign watch: %+v progress=%d %v\n%s", watch, progress, err, journal)
@@ -898,6 +974,9 @@ func TestProbeEndReason(t *testing.T) {
 		{"final health after the target", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("FINALE", "", false)}}, nil, "runner_error"},
 		{"final health after an exit", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: gap}, Steps: []ProbeLifecycleStep{step("", "", true)}}, nil, "emulator_exited_cause_unknown"},
 		{"sampler failure caused by an exit", ProbeLifecycleReport{Frames: &ProbeFrameSummary{Failure: "frame sampler capture capture pre-read: probe runtime process identity is stale: os: process already finished"}, Steps: []ProbeLifecycleStep{step("", "frame sampler capture capture pre-read: probe runtime process identity is stale: os: process already finished", false), step("", "", true)}}, nil, "emulator_exited_cause_unknown"},
+		{"a trip ranks after a fatal signal", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TRIPPED", "zone tripwire", false)}, Exits: []ProbeExitStatus{{Process: "native", Code: -1, Signal: 11}}}, nil, "crash_signal_observed"},
+		{"a trip ranks after an interruption", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TRIPPED", "zone tripwire", false)}, Interruption: &ProbeInterruption{Signal: "terminated"}}, nil, "runner_error"},
+		{"a trip ranks above the time limit and a stall", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("STALLED", "progress stalled", false), step("TRIPPED", "zone tripwire", false)}}, &ProbeLifecycleTiming{WorkExpired: true}, "zone_tripwire"},
 		{"stall", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("STALLED", "progress stalled", false)}}, nil, "watchdog_stall"},
 		{"target", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TARGET", "", false)}}, nil, "story_target_reached"},
 		{"PINE", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probePINEUnreachable+": EOF", false)}}, nil, "pine_unreachable"},

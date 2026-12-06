@@ -649,7 +649,7 @@ func checkLifecycleC(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *
 	watch, stop, relaunch := steps[1], steps[2], steps[3]
 	// The watch ends on whichever exit reason its first failed read reports,
 	// so C names the reasons that are not an exit rather than the exit ones.
-	notExit := []string{"progress stalled", "explicit Go skip budget exhausted", "checkpoint schedule prefix differs", "re-flip control write failed", probeControllerCutoff}
+	notExit := []string{"progress stalled", "explicit Go skip budget exhausted", "checkpoint schedule prefix differs", "re-flip control write failed", "zone tripwire", "zone reads do not match the zone policy", probeControllerCutoff}
 	if watch.WatchOutcome == "STALLED" || watch.Reason == "" || slices.ContainsFunc(notExit, func(reason string) bool { return strings.HasPrefix(watch.Reason, reason) }) {
 		verdict.add("FAIL", "the watch did not end on the process exit: "+watch.Reason)
 	}
