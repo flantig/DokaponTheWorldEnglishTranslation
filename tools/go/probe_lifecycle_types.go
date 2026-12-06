@@ -176,6 +176,36 @@ type ProbeLifecyclePolicy struct {
 	MaxRecoveries    int `json:"max_recoveries"`
 	MaxDistinctSkips int `json:"max_distinct_skips"`
 	UntilStory       int `json:"until_story,omitempty"`
+	// Zone, when set, turns on the .03 zone tripwire for every watch poll.
+	Zone *ProbeZoneWatch `json:"zone,omitempty"`
+}
+
+// ProbeZoneWatch is the .03 zone tripwire (zone credit plan 3c, 3d). The
+// campaign spec declares it in a segment's go_policy and spec load checks it
+// against the hook recipe, so the run-time value is the declared one.
+//
+// Guards are two file-backed code words, one below and one above every
+// watched word. A watch step is compared only from its first poll in which
+// both guards hold their image words: a loader copying in either direction
+// writes both guards only after every watched word, so a half-loaded or
+// not yet loaded ELF is never judged.
+//
+// A word marked Rises (the hook image's counter) may only grow within a
+// watch step; every other word must equal its image word on every compared
+// poll. StopOnTrip (the hook image only) ends the watch TRIPPED on the first
+// broken word; otherwise the trip is journaled and the watch goes on.
+type ProbeZoneWatch struct {
+	Guards     [2]ProbeZoneWord `json:"guards"`
+	Words      []ProbeZoneWord  `json:"words"`
+	StopOnTrip bool             `json:"stop_on_trip"`
+}
+
+// ProbeZoneWord is one 4-byte word at Address and its value in the pinned
+// image. In a verdict's Trips, Word is the value read instead.
+type ProbeZoneWord struct {
+	Address uint32 `json:"address"`
+	Word    uint32 `json:"word"`
+	Rises   bool   `json:"rises,omitempty"`
 }
 
 // ProbeWatchSample is one watch poll. Progress follows progress_order (week
@@ -186,13 +216,22 @@ type ProbeWatchSample struct {
 	Mode     uint64
 	Controls []uint64
 	Progress []uint64
+	// ZoneGuards and Zone are the guard and watched words read in this poll,
+	// in the zone policy's order; Zone is nil when the policy has no zone.
+	ZoneGuards [2]uint32
+	Zone       []uint32
 }
 
-// ProbeWatchState carries the stall counter and the finale hold between polls.
+// ProbeWatchState carries the stall counter, the finale hold and the zone
+// tripwire between the polls of one watch step. ZoneGuarded is set from the
+// step's first poll whose guards both matched; ZoneLast is the last compared
+// poll's words, the floor a rising word may not fall below.
 type ProbeWatchState struct {
 	Previous     []uint64
 	Repeated     int
 	ClearedSince time.Time
+	ZoneGuarded  bool
+	ZoneLast     []uint32
 }
 
 // ProbeWatchFinale is the campaign post-clear rule from lifecycle-actions.json.
@@ -207,14 +246,18 @@ type ProbeWatchFinale struct {
 }
 
 // ProbeWatchVerdict is the decision for one poll. Outcome is empty to keep
-// watching, else TARGET, FINALE or STALLED. Holding marks a finale-hold poll,
-// which neither counts toward a stall nor re-flips anyone.
+// watching, else TRIPPED, TARGET, FINALE or STALLED. Holding marks a
+// finale-hold poll, which neither counts toward a stall nor re-flips anyone.
+// ZoneChecked reports that the poll compared the zone words, and Trips lists
+// the words that broke their rule, as read.
 type ProbeWatchVerdict struct {
-	State   ProbeWatchState
-	Outcome string
-	Warning bool
-	Holding bool
-	Reflip  []int
+	State       ProbeWatchState
+	Outcome     string
+	Warning     bool
+	Holding     bool
+	Reflip      []int
+	ZoneChecked bool
+	Trips       []ProbeZoneWord
 }
 
 type ProbeLifecycleRequest struct {
