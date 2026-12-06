@@ -371,44 +371,43 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 	if spec.TestBinary == nil || run.TestBinarySHA256 != spec.TestBinary.SHA256 {
 		verdict.add("FAIL", "the native test binary differs from the bundle pin")
 	}
-	binaryLine := probeW0BinaryLine + "(no pinned binary)"
+	binary := "(no pinned binary)"
 	if spec.TestBinary != nil {
-		binaryLine = probeW0BinaryLine + spec.TestBinary.SHA256
+		binary = spec.TestBinary.SHA256
 	}
+	// Each run must log these lines. A line logged with another value
+	// always fails; a missing one fails only a run that finished, since a
+	// run stopped by its timeout may not have reached it yet.
+	type probeW0Line struct{ prefix, value string }
 	for _, stream := range []struct {
 		name     string
 		raw      []byte
 		required map[string]int
-		lines    []string // the run must log each
-	}{{"native tests", run.NativeTests, probeW0NativeTests, []string{binaryLine}}, {"scale test", run.ScaleTest, map[string]int{"TestProbeCampaignScale": 0}, []string{binaryLine, fmt.Sprintf("frames=%d ", probeSoakFrameCap)}}} {
+		lines    []probeW0Line
+	}{
+		{"native tests", run.NativeTests, probeW0NativeTests, []probeW0Line{{probeW0BinaryLine, binary}}},
+		{"scale test", run.ScaleTest, map[string]int{"TestProbeCampaignScale": 0}, []probeW0Line{{probeW0BinaryLine, binary}, {"frames=", strconv.Itoa(probeSoakFrameCap) + " "}}},
+	} {
 		if len(stream.raw) == 0 {
 			verdict.add("UNKNOWN", "the rig pinned no "+stream.name+" run")
 			continue
 		}
 		outcomes, passed := probeTestOutcomes(stream.raw)
 		// A run stopped by its -test.timeout proves nothing about the tests
-		// it did not finish, but one that already failed or skipped fails.
-		if timeout := probeTestTimeoutPanic.FindSubmatch(stream.raw); timeout != nil {
-			for _, name := range slices.Sorted(maps.Keys(stream.required)) {
-				switch outcome := outcomes[name]; {
-				case outcome.Result == "fail" || outcome.Result == "skip":
-					verdict.add("FAIL", fmt.Sprintf("%s: %s did not pass (%q)", stream.name, name, outcome.Result))
-				case outcome.Skipped:
-					verdict.add("FAIL", fmt.Sprintf("%s: %s skipped a subtest", stream.name, name))
-				}
-			}
-			verdict.add("UNKNOWN", fmt.Sprintf("%s: the run timed out after %s", stream.name, timeout[1]))
-			continue
-		}
-		if !passed {
+		// it did not finish, but everything it did show is still judged.
+		timeout := probeTestTimeoutPanic.FindSubmatch(stream.raw)
+		if timeout == nil && !passed {
 			verdict.add("FAIL", stream.name+": the run did not end in PASS")
 		}
 		for _, name := range slices.Sorted(maps.Keys(stream.required)) {
 			switch outcome := outcomes[name]; {
-			case outcome.Result != "pass":
+			case outcome.Result == "fail" || outcome.Result == "skip":
 				verdict.add("FAIL", fmt.Sprintf("%s: %s did not pass (%q)", stream.name, name, outcome.Result))
 			case outcome.Skipped:
 				verdict.add("FAIL", fmt.Sprintf("%s: %s skipped a subtest", stream.name, name))
+			case timeout != nil:
+			case outcome.Result != "pass":
+				verdict.add("FAIL", fmt.Sprintf("%s: %s did not pass (%q)", stream.name, name, outcome.Result))
 			case outcome.Passed < stream.required[name]:
 				verdict.add("FAIL", fmt.Sprintf("%s: %s passed %d subtests, %d required", stream.name, name, outcome.Passed, stream.required[name]))
 			}
@@ -419,9 +418,16 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 			}
 		}
 		for _, line := range stream.lines {
-			if !bytes.Contains(stream.raw, []byte(line)) {
-				verdict.add("FAIL", fmt.Sprintf("%s: the run does not log %q", stream.name, strings.TrimSpace(line)))
+			switch {
+			case bytes.Contains(stream.raw, []byte(line.prefix+line.value)):
+			case bytes.Contains(stream.raw, []byte(line.prefix)):
+				verdict.add("FAIL", fmt.Sprintf("%s: the run logs %s with another value than %s", stream.name, line.prefix, strings.TrimSpace(line.value)))
+			case timeout == nil:
+				verdict.add("FAIL", fmt.Sprintf("%s: the run does not log %q", stream.name, line.prefix+strings.TrimSpace(line.value)))
 			}
+		}
+		if timeout != nil {
+			verdict.add("UNKNOWN", fmt.Sprintf("%s: the run timed out after %s", stream.name, timeout[1]))
 		}
 	}
 }
