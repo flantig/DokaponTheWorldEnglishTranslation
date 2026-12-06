@@ -95,13 +95,16 @@ type ZoneBatteryReview struct {
 	Summarized  int `json:"summarized"`
 	Allowlisted int `json:"allowlisted"`
 	Remaining   int `json:"remaining"`
+	// NotCleared counts the remaining findings a record lists as reviewed
+	// and not cleared; they stay in Remaining.
+	NotCleared int `json:"not_cleared"`
 }
 
 // zoneAllowancePattern finds allowlist records in a hook entry's evidence,
 // each ending at a semicolon or the end of the text:
 //
 //	allow <kind> <site> <word> base <base> in <function> <hash>
-//	  [callee <address> <hash>]... cleared (<type>)
+//	  [callee <address> <hash>]... <verdict>
 //	  reviewed <battery commit> <ELF sha256> <date> <reviewer>: <reason>;
 //
 // on one line. The kind is "index", "u32 (alias)", "class-4 (alias)" or the
@@ -110,10 +113,14 @@ type ZoneBatteryReview struct {
 // SHA-256, in hex, of the words from its address to the end of the
 // function holding it, as zoneReaches.function bounds functions; "in"
 // names the start of the function holding the site, and each callee is
-// one the reviewer followed (plan 4b). The type is how the reviewers
-// cleared it: no reach, superset only or load only. The reviewed fields
+// one the reviewer followed (plan 4b). The verdict is "cleared (<type>)",
+// the type being no reach, superset only or load only, or "not cleared
+// (open path)" or "not cleared (disagreed)" (plan 4a, 4b, 4d): a
+// not-cleared record says in its reason which path stayed open or how the
+// reviewers disagreed, and its finding stays remaining, marked reviewed
+// (ZoneBatteryRef.Review). The reviewed fields
 // are provenance only; the battery checks their form, not their values.
-var zoneAllowancePattern = regexp.MustCompile(`allow (index|u32 \(alias\)|class-4 \(alias\)|escape(?: \([^)]*\))?) (0x[0-9a-f]+) (0x[0-9a-f]{8}) base (0x[0-9a-f]+) in (0x[0-9a-f]+) ([0-9a-f]{16})((?: callee 0x[0-9a-f]+ [0-9a-f]{16})*) cleared \((no reach|superset only|load only)\) reviewed [0-9a-f]{7,40} [0-9a-f]{64} \d{4}-\d{2}-\d{2} [^\s:;]+: ([^;]+)`)
+var zoneAllowancePattern = regexp.MustCompile(`allow (index|u32 \(alias\)|class-4 \(alias\)|escape(?: \([^)]*\))?) (0x[0-9a-f]+) (0x[0-9a-f]{8}) base (0x[0-9a-f]+) in (0x[0-9a-f]+) ([0-9a-f]{16})((?: callee 0x[0-9a-f]+ [0-9a-f]{16})*) ((?:cleared \((?:no reach|superset only|load only)\))|(?:not cleared \((?:open path|disagreed)\))) reviewed [0-9a-f]{7,40} [0-9a-f]{64} \d{4}-\d{2}-\d{2} [^\s:;]+: ([^;]+)`)
 
 // zoneAllowanceHead finds the start of every allowlist record, so one not in
 // the record form above (such as the older "allow index <site> <word>:
@@ -135,14 +142,14 @@ type zoneAllowanceKey struct {
 
 // zoneAllowance is one reviewed finding from a hook entry's evidence: the
 // code it was reviewed against (the word at the site, the function holding
-// it and the callees followed, each with its hash), how it was cleared and
-// why it cannot reach the zone. allowanceStale compares the code with the
+// it and the callees followed, each with its hash), the review verdict
+// (cleared or not) and its reason. allowanceStale compares the code with the
 // image.
 type zoneAllowance struct {
 	word     uint32
 	function zoneCodeHash
 	callees  []zoneCodeHash
-	cleared  string
+	verdict  string
 	reason   string
 }
 
@@ -170,6 +177,9 @@ type ZoneBatteryRef struct {
 	// Summarized marks a strict-pass escape that a complete callee summary
 	// clears.
 	Summarized bool `json:"summarized,omitempty"`
+	// Review is set on a remaining finding whose record lists it as
+	// reviewed and not cleared: the record's verdict and reason.
+	Review string `json:"review,omitempty"`
 }
 
 type ZoneBatteryStride struct {
@@ -378,6 +388,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 		matched[keys[i]]++
 	}
 	var stale []string
+	notCleared := 0
 	for i, finding := range unbounded {
 		key := keys[i]
 		allowance, ok := allowed[key]
@@ -390,10 +401,16 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 			zone.Remaining = append(zone.Remaining, finding)
 			continue
 		}
-		finding.Reason = allowance.cleared + ": " + allowance.reason
+		if strings.HasPrefix(allowance.verdict, "not cleared") {
+			finding.Review = allowance.verdict + ": " + allowance.reason
+			zone.Remaining = append(zone.Remaining, finding)
+			notCleared++
+			continue
+		}
+		finding.Reason = allowance.verdict + ": " + allowance.reason
 		zone.Allowlisted = append(zone.Allowlisted, finding)
 	}
-	zone.Review = ZoneBatteryReview{Cleared: len(zone.Cleared), Summarized: len(zone.Summarized), Allowlisted: len(zone.Allowlisted), Remaining: len(zone.Remaining)}
+	zone.Review = ZoneBatteryReview{Cleared: len(zone.Cleared), Summarized: len(zone.Summarized), Allowlisted: len(zone.Allowlisted), Remaining: len(zone.Remaining), NotCleared: notCleared}
 	for _, key := range slices.SortedFunc(maps.Keys(allowed), func(a, b zoneAllowanceKey) int {
 		return cmp.Or(cmp.Compare(a.vma, b.vma), strings.Compare(a.kind, b.kind), cmp.Compare(a.base, b.base))
 	}) {
@@ -1658,7 +1675,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			if match[1] == "escape" {
 				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s needs the escape's kind, as in allow escape ($a0) %s %s: name the register", key, match[2], match[2], match[3])
 			}
-			allowance := zoneAllowance{word: uint32(word), function: zoneCodeHash{uint32(function), match[6]}, cleared: match[8], reason: strings.TrimSpace(match[9])}
+			allowance := zoneAllowance{word: uint32(word), function: zoneCodeHash{uint32(function), match[6]}, verdict: match[8], reason: strings.TrimSpace(match[9])}
 			for _, callee := range zoneAllowanceCallee.FindAllStringSubmatch(match[7], -1) {
 				vma, _ := number(callee[1])
 				allowance.callees = append(allowance.callees, zoneCodeHash{uint32(vma), callee[2]})

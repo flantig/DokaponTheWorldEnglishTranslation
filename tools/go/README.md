@@ -2469,7 +2469,7 @@ Behavior details:
 
   ```
   allow <kind> <site> <word> base <base> in <function> <hash>
-    [callee <address> <hash>]... cleared (<type>)
+    [callee <address> <hash>]... <verdict>
     reviewed <battery commit> <ELF sha256> <date> <reviewer>: <reason>;
   ```
 
@@ -2479,17 +2479,24 @@ Behavior details:
   the site; each `callee` is one the reviewer followed (zone credit plan
   4b). A hash is the first 8 bytes of the SHA-256, in hex, of the words
   from its address to the end of its function, as the battery bounds
-  functions (from one call target to the next). The type is `no reach`,
-  `superset only` or `load only`. The `reviewed` fields are provenance;
-  the battery checks their form only. A record matches one finding by
-  site, kind and base, so two registers or two bases at one site need two
-  records, and a record matching more than one finding covers none (it is
-  reported). A stale record fails the zone both ways: one that matches no
-  finding, and one whose finding is there but whose word, function start,
-  function hash or callee hash no longer matches the image. A finding
-  with no record stays UNKNOWN. A record in any other form is refused.
-  Each zone reports its cleared, summarized, allowlisted and remaining
-  counts, and is PASS only when none remain and no record is stale.
+  functions (from one call target to the next). The verdict is
+  `cleared (<type>)`, the type being `no reach`, `superset only` or
+  `load only`, or `not cleared (open path)` or `not cleared (disagreed)`:
+  a reviewed finding that stays open (zone credit plan 4a, 4b) or that the
+  two reviewers did not agree on, its reason saying which path stayed
+  open or how they disagreed. Its finding stays remaining (UNKNOWN),
+  marked with the record as `review` and counted as `not_cleared`. The
+  `reviewed` fields are provenance; the battery checks their form only.
+  A record matches one finding by site, kind and base, so two registers
+  or two bases at one site need two records, and a record matching more
+  than one finding covers none (it is reported). A stale record fails
+  the zone both ways: one that matches no finding, and one whose
+  finding is there but whose word, function start, function hash or
+  callee hash no longer matches the image. A finding with no record
+  stays UNKNOWN. A record in any other form is refused.
+  Each zone reports its cleared, summarized, allowlisted, remaining and
+  not-cleared counts, and is PASS only when none remain and no record is
+  stale.
   For the hook it checks the site jump and kept delay slot (neither the word
   before the site nor the delay word may transfer control), the replayed
   displaced instruction (no control transfer, independent of the delay

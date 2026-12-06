@@ -233,12 +233,12 @@ func TestZoneBattery(t *testing.T) {
 			{name: "an uncached word", words: []uint32{0x20100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
 			{name: "an uncached accelerated word", words: []uint32{0x30100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
 			{name: "a word 32 MiB up in kuseg (the superset fold)", words: []uint32{0x02100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
-			{name: "an allowlisted kseg0 word", words: []uint32{0x80100040}, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100000, "u32 (alias)", 0x80100040}: {word: 0x80100040, cleared: "superset only", reason: "a colour word"}}, want: expect{class4: -1, clean: true, remaining: alias}, status: "PASS"},
+			{name: "an allowlisted kseg0 word", words: []uint32{0x80100040}, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100000, "u32 (alias)", 0x80100040}: {word: 0x80100040, verdict: "cleared (superset only)", reason: "a colour word"}}, want: expect{class4: -1, clean: true, remaining: alias}, status: "PASS"},
 			{name: "a kseg2 word", words: []uint32{0xc0100040}, want: expect{class4: -1, clean: true, remaining: []string{}}, status: "PASS"},
 			{name: "a lui chain to the kseg1 copy", words: []uint32{0x3c08a010, 0x25080040}, want: expect{chainSites: []string{"0x100004"}, class4: -1}, status: "FAIL"},
 			{name: "a j to the zone's 32 MiB repeat", words: []uint32{0x08840010}, want: expect{branchSites: []string{"0x100000"}, class4: -1}, status: "FAIL"},
 			{name: "a class-4 field through a kseg0 struct pointer", words: classFour, slot: 0x80100060, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "UNKNOWN"},
-			{name: "an allowlisted class-4 slot", words: classFour, slot: 0x80100060, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100040, "class-4 (alias)", 0x80100060}: {word: 0x80100060, cleared: "load only", reason: "a checked struct pointer"}}, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "PASS"},
+			{name: "an allowlisted class-4 slot", words: classFour, slot: 0x80100060, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100040, "class-4 (alias)", 0x80100060}: {word: 0x80100060, verdict: "cleared (load only)", reason: "a checked struct pointer"}}, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "PASS"},
 		} {
 			words := make([]uint32, 64)
 			copy(words, row.words)
@@ -257,21 +257,27 @@ func TestZoneBattery(t *testing.T) {
 					// No call target splits the image, so the site's function
 					// is all of it, hashed here without the battery's bounds.
 					// A record with a wrong hash is stale: its finding stays
-					// remaining and the zone fails.
+					// remaining and the zone fails. A not-cleared record
+					// keeps its finding remaining, marked reviewed and counted.
 					sum := sha256.Sum256(image.code)
-					stale := map[zoneAllowanceKey]zoneAllowance{}
-					var cleared string
+					stale, open := map[zoneAllowanceKey]zoneAllowance{}, map[zoneAllowanceKey]zoneAllowance{}
+					var verdict string
 					for key, allowance := range row.allowed {
 						allowance.function = zoneCodeHash{0x100000, "0123456789abcdef"}
 						stale[key] = allowance
 						allowance.function.hash = hex.EncodeToString(sum[:8])
-						row.allowed[key], cleared = allowance, allowance.cleared
+						row.allowed[key], verdict = allowance, allowance.verdict
+						allowance.verdict = "not cleared (open path)"
+						open[key] = allowance
 					}
 					if zone, err := image.scanZone("zone", want.start, want.end, stale); err != nil || len(zone.Allowlisted) != 0 || len(zone.Remaining) != 1 || zone.Status != "FAIL" {
 						t.Fatalf("stale: %v %+v", err, zone)
 					}
+					if zone, err := image.scanZone("zone", want.start, want.end, open); err != nil || len(zone.Allowlisted) != 0 || len(zone.Remaining) != 1 || zone.Review.NotCleared != 1 || !strings.HasPrefix(zone.Remaining[0].Review, "not cleared (open path): ") || zone.Status != "UNKNOWN" {
+						t.Fatalf("not cleared: %v %+v", err, zone)
+					}
 					var err error
-					if zone, err = image.scanZone("zone", want.start, want.end, row.allowed); err != nil || len(zone.Allowlisted) != 1 || len(zone.Remaining) != 0 || !strings.HasPrefix(zone.Allowlisted[0].Reason, cleared+": ") {
+					if zone, err = image.scanZone("zone", want.start, want.end, row.allowed); err != nil || len(zone.Allowlisted) != 1 || len(zone.Remaining) != 0 || zone.Review.NotCleared != 0 || !strings.HasPrefix(zone.Allowlisted[0].Reason, verdict+": ") {
 						t.Fatalf("allowlisted: %v %+v", err, zone)
 					}
 				}
@@ -727,6 +733,31 @@ func TestZoneBattery(t *testing.T) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + cleared + "test table of 4 entries, bounded by an sltiu guard"
+				recipes.Entries["0x100040"] = counter
+			}},
+			// A finding reviewed and not cleared (an open path, or the two
+			// reviewers disagreed) keeps its record but stays UNKNOWN.
+			{"a not-cleared record leaves its finding UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "not cleared (open path)", 1) + "the index is read from a caller's table, not followed"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a disagreement is a not-cleared record", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "not cleared (disagreed)", 1) + "one reviewer cleared it, the other did not"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a not-cleared record whose finding is gone fails", "counter zone", "FAIL", "", func(_ []uint32, recipes Recipes) {
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "not cleared (open path)", 1) + "test table"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a cleared record with a not-cleared type is refused", "", "", "is not in the form", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "cleared (open path)", 1) + "test table"
 				recipes.Entries["0x100040"] = counter
 			}},
 			{"a record in the older form is refused, not skipped", "", "", "is not in the form", func(words []uint32, recipes Recipes) {
