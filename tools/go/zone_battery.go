@@ -689,7 +689,9 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 // an indirect jump or a syscall hands it on (see escapeAt); each site, kind
 // and base is returned once. The walk is linear: at a word a forward branch
 // skips, a changed offset or index range widens to cover the value the path
-// around it brings.
+// around it brings, and a value a loop (a backward branch or jump to an
+// earlier walked word) changes, other than by an identity write, escapes at
+// the backward branch.
 func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryStride, []ZoneBatteryRef) {
 	findings := &zoneFindings{threats: []ZoneBatteryStride{}, escapes: []ZoneBatteryRef{}, reported: map[uint32]bool{}}
 	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
@@ -725,8 +727,18 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		b, derived, indexed, shift, reported := walk.base, walk.derived, walk.indexed, walk.shift, findings.reported
 		last, call, ret := min(from.start+zoneStrideWindow-1, len(words)), -2, -2
 		var skips [][2]int // the word ranges forward branches in the walk skip
+		// A backward branch or jump to an earlier walked word runs the words
+		// from its target again with what they left in the registers; from
+		// the first such target the walk notes the last word that changed
+		// each register's tracked value.
+		loopFrom, changed := len(words), map[uint32]int{}
 		if strict {
 			last = min(from.start+zoneStrideWindow, len(words))
+			for j := from.start; j < last; j++ {
+				if target, kind, links := image.branchTarget(j); kind != "" && !links && target >= image.vma(from.start) && target <= image.vma(j) {
+					loopFrom = min(loopFrom, int(target-image.base)/4)
+				}
+			}
 		}
 		for k := from.start; k < last; k++ {
 			w := words[k]
@@ -747,12 +759,12 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			var held []uint32
 			var heldDerived map[uint32]zoneOffsets
 			var heldIndexed map[uint32]zoneIndex
-			if skipped {
-				for register := uint32(1); register < 32; register++ {
-					if walk.escaping(register) {
-						held = append(held, register)
-					}
+			for register := uint32(1); skipped && register < 32; register++ {
+				if walk.escaping(register) {
+					held = append(held, register)
 				}
+			}
+			if skipped || k >= loopFrom {
 				heldDerived, heldIndexed = maps.Clone(derived), maps.Clone(indexed)
 			}
 			_, rsDerived := derived[rs]
@@ -1012,6 +1024,26 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				default:
 					findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(k)), Word: fmt.Sprintf("0x%08x", w), Target: fmt.Sprintf("0x%x", from.base),
 						Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "a forward branch skips the word that ends it"})
+				}
+			}
+			for register := uint32(1); k >= loopFrom && register < 32; register++ {
+				old, wasDerived := heldDerived[register]
+				now, isDerived := derived[register]
+				oldIndex, wasIndexed := heldIndexed[register]
+				nowIndex, isIndexed := indexed[register]
+				if old != now || wasDerived != isDerived || oldIndex != nowIndex || wasIndexed != isIndexed {
+					changed[register] = k
+				}
+			}
+			// After a backward branch's delay slot, a value the loop changed
+			// (an identity write changes nothing) may be anything the loop
+			// makes of it on a later pass, which the walk does not follow.
+			if target, kind, links := image.branchTarget(max(k-1, 0)); strict && k > from.start && kind != "" && !links && target >= image.vma(from.start) && target <= image.vma(k-1) {
+				for register := uint32(1); register < 32; register++ {
+					if at, ok := changed[register]; ok && at >= int(target-image.base)/4 && walk.escaping(register) {
+						findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(k-1)), Word: fmt.Sprintf("0x%08x", words[k-1]), Target: fmt.Sprintf("0x%x", from.base),
+							Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "a loop changes it"})
+					}
 				}
 			}
 			// A forward branch or jump to a later walked word skips the words

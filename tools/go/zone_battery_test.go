@@ -264,7 +264,15 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a word no entry reaches that falls into the call keeps the argument inexact (E-M2)", words: []uint32{0x3c040010, 0x10000003, 0x24840020, 0x3c040010, 0x24840040, 0x0c040064, 0}, callee: []uint32{0xac800000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): a forward branch skips the word that ends it", "escape ($a0): control flow between the base and the transfer"}},
 			{name: "a loop head that advances the argument (H1)", words: []uint32{0x3c040010, 0x24840004, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
-				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+				remaining: []string{"escape ($a0): a loop changes it", "escape ($a0): control flow between the base and the transfer"}},
+			// A loop runs its words again with what they left: a value it changes
+			// escapes at the backward branch, as later passes reach further.
+			{name: "a loop that advances a pointer it loads through escapes", words: []uint32{0x3c040010, 0x8c820000, 0x24840004, 0x1440fffd, 0, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): a loop changes it"}},
+			{name: "a loop that advances a pointer it stores through escapes", words: []uint32{0x3c040010, 0xac800000, 0x24840004, 0x1500fffd, 0, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): a loop changes it"}},
+			{name: "a loop that leaves the base alone passes", words: []uint32{0x3c040010, 0x8c820000, 0x2508ffff, 0x1500fffd, 0, 0x03e00008, 0}},
+			{name: "a loop whose only write to the base is the identity passes", words: []uint32{0x3c040010, 0x8c820000, 0x00802021, 0x1500fffd, 0, 0x03e00008, 0}},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000040, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
 			{name: "an addiu of the pointer in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x24840004, 0x8c820000, 0x03e00008, 0},
