@@ -942,7 +942,9 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	var scenarioAdmission json.RawMessage
 	var scenarioRuntime ProbeMemoryRuntime
 	var scenarioSaved *ProbeSavedState
-	var scenarioEvent json.RawMessage
+	// scenarioEvent is the last event as journaled, segment tags included, so a
+	// report bundle carries the exact bytes its capture receipt read.
+	var scenarioEvent ProbeEvidenceEvent
 	journal.timing = timing
 	defer journal.log.close()
 	var frameRun *ProbeFrameRun
@@ -3440,12 +3442,13 @@ requests:
 						event["expected"] = scenarioSaved
 					}
 				}
-				scenarioEvent, _ = json.Marshal(event)
-				published, err := publishProbeEvent(profile.Root, &journal, scenarioEvent)
+				eventRaw, _ := json.Marshal(event)
+				published, err := publishProbeEvent(profile.Root, &journal, eventRaw)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
 				}
+				scenarioEvent = published
 				log, logOffset := published.Data, published.Offset
 				if !ordinary {
 					scenarioEvents = append(scenarioEvents, published)
@@ -3599,7 +3602,7 @@ requests:
 				scenarioCaptures = append(scenarioCaptures, ProbeCaptureObservation{Receipt: receipt, ImageHex: hex.EncodeToString(image), Admission: bytes.Clone(scenarioAdmission)})
 			case "report-save", "report-pair", "report-checkpoint", "report-story", "report-frame":
 				ordinary := effect == "report-frame"
-				if step.Capture == nil || !ordinary && step.Capture.Status != "CAPTURED" || len(scenarioEvent) == 0 {
+				if step.Capture == nil || !ordinary && step.Capture.Status != "CAPTURED" || len(scenarioEvent.Data) == 0 {
 					step.Reason = "save report requires its captured event"
 					break actions
 				}
@@ -3613,7 +3616,7 @@ requests:
 					}
 				}
 				currentEpoch := epoch
-				bundle := ProbeEvidenceBundle{Version: 1, SourceSchema: "probe-evidence-go-v1", SourceSHA256: "f6d9bcf48634a234da6632f42e4faea9f66d79dcaad0783b79ccce477ed4f0e8", Admission: scenarioAdmission, RunID: profile.Session, Session: profile.Session, ISOSHA256: profile.Inputs["iso"].SHA256, Epoch: &currentEpoch, Cohort: probeOrdinaryFrameCohort, Events: []ProbeEvidenceEvent{{Offset: step.Capture.LogOffset, Data: append(bytes.Clone(scenarioEvent), '\n')}}, Captures: []ProbeCaptureObservation{{Receipt: *step.Capture, ImageHex: hex.EncodeToString(image)}}}
+				bundle := ProbeEvidenceBundle{Version: 1, SourceSchema: "probe-evidence-go-v1", SourceSHA256: "f6d9bcf48634a234da6632f42e4faea9f66d79dcaad0783b79ccce477ed4f0e8", Admission: scenarioAdmission, RunID: profile.Session, Session: profile.Session, ISOSHA256: profile.Inputs["iso"].SHA256, Epoch: &currentEpoch, Cohort: probeOrdinaryFrameCohort, Events: []ProbeEvidenceEvent{scenarioEvent}, Captures: []ProbeCaptureObservation{{Receipt: *step.Capture, ImageHex: hex.EncodeToString(image)}}}
 				if !ordinary {
 					bundle.Cohort, bundle.Members = profile.Scenario.ID, []string{"paired-checkpoint"}
 				}

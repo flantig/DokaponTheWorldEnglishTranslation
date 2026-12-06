@@ -5811,13 +5811,14 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Error("original PNG identity/preservation")
 		}
 		for _, row := range []struct {
-			Name, Fault                 string
+			Name, Fault, Segment        string
 			Interleave, Recover, Refuse bool
 		}{
 			{Name: "ordinary first directory"},
 			{Name: "ordinary before and after save", Interleave: true},
 			{Name: "ordinary stable selector mismatch", Fault: "frame-selector-drift"},
 			{Name: "ordinary unavailable then explicit recovery", Fault: "frame-no-image", Recover: true},
+			{Name: "ordinary frame in a tagged segment", Segment: "cohort"},
 			{Name: "refused capture (plan 1.7a)", Refuse: true},
 		} {
 			candidate := profile
@@ -5828,6 +5829,9 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.ProgramArgs = append(candidate.ProgramArgs, row.Fault)
 			}
 			operations := []string{"initial", "observe-frame", "stop"}
+			if row.Segment != "" {
+				candidate.Segment = &ProbeSegmentTag{ID: "L-CO", Kind: row.Segment, Platform: "linux"}
+			}
 			if row.Interleave {
 				candidate.Scenario = scenarioProfile.Scenario
 				operations = []string{"initial", "observe-frame", "scenario", "observe-frame", "stop"}
@@ -5945,8 +5949,12 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 			}
 			wantOrdinary := 1
-			if row.Interleave {
+			switch {
+			case row.Interleave:
 				wantOrdinary = 2
+			case row.Refuse:
+				// The refused capture has no observe-frame step.
+				wantOrdinary = 0
 			}
 			if ordinaryCount != wantOrdinary {
 				t.Fatal(row.Name, "ordinary count", ordinaryCount)
