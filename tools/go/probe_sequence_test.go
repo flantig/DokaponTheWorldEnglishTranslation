@@ -715,12 +715,32 @@ func TestProbeCampaignChecks(t *testing.T) {
 	// share one clean revision, and both pin the same game images (plan 5.3).
 	windowsRoot := t.TempDir()
 	windowsSpec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: `C:\campaign`, Platform: "windows", Purpose: "final", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, HookImageSHA256: hook, Segments: []ProbeSegmentSpec{{ID: "W-rig", Kind: "rig", TestBinary: &RegistryInput{Path: `C:\campaign\kit.test.exe`, Size: 1, SHA256: strings.Repeat("b", 64)}}}}
+	// The owner confirmations come from the pinned owner-confirm.json: an
+	// index line naming others than the file, or naming any without it, is
+	// FAIL.
+	confirmFile := []byte(`{"version": 1, "confirmed": ["PCSX2 reads the pad in the background"]}`)
 	for _, row := range []struct {
 		revision, release, reason string
-	}{{clean.Revision, release, ""}, {"fedcba98", release, "different or modified source revisions"}, {clean.Revision, strings.Repeat("e", 64), "pin different game images"}} {
+		confirmed                 []string
+		file                      []byte
+		outcome                   string
+	}{
+		{revision: clean.Revision, release: release},
+		{revision: "fedcba98", release: release, reason: "different or modified source revisions"},
+		{revision: clean.Revision, release: strings.Repeat("e", 64), reason: "pin different game images"},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background", "on AC power"}, file: confirmFile, outcome: "the index owner confirmations differ from the pinned owner-confirm.json"},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, outcome: "the index owner confirmations differ from the pinned owner-confirm.json"},
+	} {
 		windowsSpec.ReleaseImageSHA256 = row.release
 		windowsRaw, _ := json.Marshal(windowsSpec)
-		windowsEntry := ProbeCampaignIndexEntry{Version: 1, Segment: ProbeSegmentTag{ID: "W-rig", Kind: "rig", Platform: "windows"}, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(windowsRaw)), Verdict: ProbeSegmentVerdict{Status: "UNKNOWN"}, Controller: ProbeCampaignController{SHA256: strings.Repeat("d", 64), Revision: row.revision}, Run: ProbeSegmentRun{FreeBytes: 50 << 30, Residual: []string{}}}
+		windowsEntry := ProbeCampaignIndexEntry{Version: 1, Segment: ProbeSegmentTag{ID: "W-rig", Kind: "rig", Platform: "windows"}, SpecSHA256: fmt.Sprintf("%x", sha256.Sum256(windowsRaw)), Verdict: ProbeSegmentVerdict{Status: "UNKNOWN"}, Controller: ProbeCampaignController{SHA256: strings.Repeat("d", 64), Revision: row.revision}, Run: ProbeSegmentRun{FreeBytes: 50 << 30, Residual: []string{}, OwnerConfirmed: row.confirmed}}
+		if row.file != nil {
+			if err := os.WriteFile(filepath.Join(windowsRoot, "owner-confirm.json"), row.file, 0600); err != nil {
+				t.Fatal(err)
+			}
+			windowsEntry.Evidence = []RegistryInput{{Path: `C:\campaign\owner-confirm.json`, Size: int64(len(row.file)), SHA256: fmt.Sprintf("%x", sha256.Sum256(row.file))}}
+		}
 		line, _ := json.Marshal(windowsEntry)
 		if os.WriteFile(filepath.Join(windowsRoot, "sequence.pending.json"), windowsRaw, 0600) != nil || os.WriteFile(filepath.Join(windowsRoot, "campaign-index.jsonl"), append(line, '\n'), 0600) != nil {
 			t.Fatal("windows campaign fixture")
@@ -732,6 +752,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("two roots from one revision refused: %v", err)
 		case row.reason != "" && (err == nil || !strings.Contains(err.Error(), row.reason)):
 			t.Fatalf("two roots from different revisions admitted: %v", err)
+		}
+		for _, outcome := range report.Segments {
+			if outcome.Segment.ID == "W-rig" && slices.Contains(outcome.Reasons, "the index owner confirmations differ from the pinned owner-confirm.json") != (row.outcome != "") {
+				t.Fatalf("owner confirmations %v with file %q: %v", row.confirmed, row.file, outcome.Reasons)
+			}
 		}
 	}
 	stray := rigEntry

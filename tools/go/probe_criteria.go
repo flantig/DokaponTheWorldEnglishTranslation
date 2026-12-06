@@ -453,11 +453,24 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 		*output.stream = raw
 	}
 	pinnedEvidence := map[string]bool{}
+	// The owner confirmations come from the pinned owner-confirm.json, not
+	// from the index line alone, which must agree with it.
+	indexed := run.OwnerConfirmed
+	run.OwnerConfirmed = nil
 	for _, input := range entry.Evidence {
-		if _, err := pinned(&input); err != nil {
+		raw, err := pinned(&input)
+		if err != nil {
 			return run, err
 		}
 		pinnedEvidence[run.localPath(input.Path)] = true
+		if tag.Kind == "rig" && filepath.Base(run.localPath(input.Path)) == "owner-confirm.json" {
+			if run.OwnerConfirmed, err = decodeProbeOwnerConfirm(raw); err != nil {
+				return run, fmt.Errorf("campaign index output %s: %w", input.Path, err)
+			}
+		}
+	}
+	if !slices.Equal(indexed, run.OwnerConfirmed) {
+		checked.add("FAIL", "the index owner confirmations differ from the pinned owner-confirm.json")
 	}
 	// The checks read every startup and cleanup receipt in the run root, so
 	// each must be one the index pinned.
