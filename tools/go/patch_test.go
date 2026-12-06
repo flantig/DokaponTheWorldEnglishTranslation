@@ -4265,12 +4265,13 @@ func TestCLIDryRunAndApply(t *testing.T) {
 		{"testdata/registry-import-pretty.zip", "3b8c8004128cb75392a45451d91a4667e90c2b8a279fb6876fdc6a387f664b06"},
 		{"testdata/sentinel-reader.zip", "991a0772859e89f02ef6d2a62868f33a887369938d769401c9891c4956b19ee1"},
 		{"testdata/gp-index-fixture.zip", "434aab918d573df3989c1502011b5202eb5ed2fa06cee5291ca832fbadd04a97"},
-		// Three cases stand in an unsupported word with an encoding the R5900
+		// Four cases stand in an unsupported word with an encoding the R5900
 		// reserves, so modelling more of the ISA can never change them:
 		// word-cop1_nonbranch uses 0x47e00000 (COP1 with rs 0x1f; the COP1 rs
 		// table defines only MFC1, CFC1, MTC1, CTC1, BC1, S and W),
-		// or-nonmove-unknown uses 0x012a4805 and likely-unknown-retains-held
-		// 0x00000005 (SPECIAL function 0x05, undefined in the SPECIAL table).
+		// or-nonmove-unknown uses 0x012a4805, and likely-unknown-retains-held and
+		// unmodelled-word-empty-held (pointer-consumers.json) use 0x00000005
+		// (SPECIAL function 0x05, undefined in the SPECIAL table).
 		// They held add.s, a non-move OR and DSRA32 before: real instructions
 		// the index may model.
 		{"testdata/instruction-index-fixture.zip", "75274030d746563bf1eeb42fb70301dcfc0a37a8a89bc2e7760a6884383e7255"},
@@ -4278,7 +4279,7 @@ func TestCLIDryRunAndApply(t *testing.T) {
 		{"testdata/register-flow-fixture.zip", "c747ab1007b8706216264e4f58f848c4e537c6b30af0005e42b82808a7e3b9a2"},
 		{"testdata/future-register-read-fixture.zip", "7890de1c6eb4d0b67226188b0d55991f3f1bbc1fdbd8388a49c412f518619381"},
 		{"testdata/native-ink-fixture.zip", "eb4be8a3bd9d0f1cdb88a1606c8cdf58fc39674a87224c635c0436f7413ee003"},
-		{"testdata/pointer-consumer-v2-fixture.zip", "e7e2c927c7d48c4e668b104aacc15af556f6c0891d8cfd4a01b8f618449cf1bc"},
+		{"testdata/pointer-consumer-v2-fixture.zip", "37361be70c44169a6d78b512b480eafb2db27a253fcd11a69d5501f19eb9fc01"},
 		{"testdata/pointer-container-fixture.zip", "9d86fc8286a7d0114d3ea1d811066d72770d875a42764114990fb15946d18b49"},
 		{"testdata/instruction-ori-fixture.zip", "31d9cdd7193258d89335722b50bab448d8906cc6c35a4cea4e04d82ad71076e7"},
 		{"testdata/reference-owner-fixture.zip", "a8a76300aab41a80a3775dd9eedf12391cfbf7ddd9d74567c24d097ba28b905f"},
