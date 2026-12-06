@@ -503,22 +503,26 @@ func (walk *zoneWalk) escaping(register uint32) bool {
 func (walk *zoneWalk) escapeOperands(k int, kind string, registers ...uint32) {
 	for _, register := range registers {
 		if walk.escaping(register) {
-			walk.findings.escapes = append(walk.findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", walk.image.vma(k)), Word: fmt.Sprintf("0x%08x", walk.image.words[k]),
-				Target: fmt.Sprintf("0x%x", walk.seed.base), Kind: "escape (" + kind + " $" + zoneRegisterNames[register] + ")"})
+			walk.escape(k, "escape ("+kind+" $"+zoneRegisterNames[register]+")", "")
 		}
 	}
 }
 
 // escapeTracked lists the word at site as an escape, for reason, of every
-// register that could reach the zone (and that only accepts, when given):
-// the walk stops following what they hold there.
-func (walk *zoneWalk) escapeTracked(site int, reason string, only func(register uint32) bool) {
+// register escapes accepts (usually walk.escaping, the registers that could
+// reach the zone): the walk stops following what they hold there.
+func (walk *zoneWalk) escapeTracked(site int, reason string, escapes func(register uint32) bool) {
 	for register := uint32(1); register < 32; register++ {
-		if walk.escaping(register) && (only == nil || only(register)) {
-			walk.findings.escapes = append(walk.findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", walk.image.vma(site)), Word: fmt.Sprintf("0x%08x", walk.image.words[site]),
-				Target: fmt.Sprintf("0x%x", walk.seed.base), Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: reason})
+		if escapes(register) {
+			walk.escape(site, "escape ($"+zoneRegisterNames[register]+")", reason)
 		}
 	}
+}
+
+// escape lists the word at site as an escape of kind from the walk's base.
+func (walk *zoneWalk) escape(site int, kind, reason string) {
+	walk.findings.escapes = append(walk.findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", walk.image.vma(site)), Word: fmt.Sprintf("0x%08x", walk.image.words[site]),
+		Target: fmt.Sprintf("0x%x", walk.seed.base), Kind: kind, Reason: reason})
 }
 
 // escapeAt hands the tracked registers on to the code the transfer at site
@@ -696,16 +700,18 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 // writes something the walk does not follow (an unmodelled operand: other
 // shifts, xori, subtraction, HI and LO, coprocessor moves, merge loads), is
 // stored to memory (a spill among them; the walk does not follow a reload),
-// is in $v0 or $v1 at a return, is ended by a word a forward branch skips,
+// is in $v0, $v1, $s0 to $s7 or $fp at a return (no callee-saved
+// convention is assumed), is ended by a word a forward branch skips,
 // or is in a register as a call, a jump or branch out of the walked words,
 // an indirect jump or a syscall hands it on (see escapeAt); each site, kind
 // and base is returned once. The walk is linear: at a word a forward branch
 // skips, a changed offset or index range widens to cover the value the path
 // around it brings, and a value a loop (a backward branch or jump to an
 // earlier walked word) changes, other than by an identity write, escapes at
-// the backward branch. What a walk still tracks escapes at its last word
-// when its window runs out before a jr $ra, and at an eret, which ends the
-// walk; a jr $ra or eret that a forward branch skips does not end it.
+// the backward branch from any base, as unbounded passes can stride from
+// any base into the zone. What a walk still tracks escapes at its last word
+// when its window or the image runs out before a jr $ra, and at an eret,
+// which ends the walk; a jr $ra or eret that a forward branch skips does not end it.
 //
 // Known limits, both conservative (more findings, never fewer): a register
 // a call's census drops (dead after the return) inside a range a forward
@@ -782,7 +788,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					last, ended = min(last, k+2), true
 				}
 			case strict && w == 0x42000018:
-				walk.escapeTracked(k, "the walk cannot follow 0x42000018", nil)
+				walk.escapeTracked(k, "the walk cannot follow 0x42000018", walk.escaping)
 				if !skipped {
 					last, ended = k+1, true
 				}
@@ -805,13 +811,17 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			_, rtDerived := derived[rtp]
 			_, rtIndexed := indexed[rtp]
 			form := instructionAddressForms[op]
-			if strict && (op == 0x38 || op == 0x3c) {
-				// SC and SCD are not in the address-form table, but they
-				// store rt (and then write a success flag to it).
+			// LL, LLD, SC and SCD are not in the address-form table, but LL
+			// and LLD load rt and SC and SCD store it (and then write a
+			// success flag to it).
+			switch {
+			case strict && (op == 0x30 || op == 0x34):
+				form = instructionAddressForm{Kind: "load", ValueBank: "GPR", Width: 4}
+			case strict && (op == 0x38 || op == 0x3c):
 				form = instructionAddressForm{Kind: "store", ValueBank: "GPR", Width: 4}
-				if op == 0x3c {
-					form.Width = 8
-				}
+			}
+			if strict && (op == 0x34 || op == 0x3c) {
+				form.Width = 8
 			}
 			memory := op == 0x1a || op == 0x1b || op >= 0x20 && op <= 0x2b || op == 0x2e
 			if strict {
@@ -1013,13 +1023,13 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				}
 				walk.escapeAt(site, syscall)
 			}
-			// A base still tracked in $v0 or $v1 at a return reaches the
-			// caller, which no walk follows.
-			for register := uint32(2); k == ret+1 && register <= 3; register++ {
-				if walk.escaping(register) {
-					findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(ret)), Word: fmt.Sprintf("0x%08x", words[ret]), Target: fmt.Sprintf("0x%x", from.base),
-						Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "returned to the caller"})
-				}
+			// A base still tracked at a return in $v0 or $v1, or in $s0 to $s7
+			// or $fp (the walk assumes no callee-saved convention), reaches
+			// the caller, which no walk follows.
+			if k == ret+1 {
+				walk.escapeTracked(ret, "returned to the caller", func(register uint32) bool {
+					return (register == 2 || register == 3 || register >= 16 && register <= 23 || register == 30) && walk.escaping(register)
+				})
 			}
 			// A call, a jump or branch out of the walked words (a tail call
 			// among them), or an indirect jump other than jr $ra hands the
@@ -1056,8 +1066,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					nowIndex.offsets = zoneOffsets{lo: min(oldIndex.offsets.lo, nowIndex.offsets.lo), hi: max(oldIndex.offsets.hi, nowIndex.offsets.hi), shaken: oldIndex.offsets.shaken || nowIndex.offsets.shaken}
 					indexed[register] = nowIndex
 				default:
-					findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(k)), Word: fmt.Sprintf("0x%08x", w), Target: fmt.Sprintf("0x%x", from.base),
-						Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "a forward branch skips the word that ends it"})
+					walk.escape(k, "escape ($"+zoneRegisterNames[register]+")", "a forward branch skips the word that ends it")
 				}
 			}
 			for register := uint32(1); k >= loopFrom && register < 32; register++ {
@@ -1071,11 +1080,15 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			}
 			// After a backward branch's delay slot, a value the loop changed
 			// (an identity write changes nothing) may be anything the loop
-			// makes of it on a later pass, which the walk does not follow.
+			// makes of it on a later pass, which the walk does not follow. It
+			// escapes from any base, as unbounded passes can stride from any
+			// base into the zone.
 			if target, kind, links := image.branchTarget(max(k-1, 0)); strict && k > from.start && kind != "" && !links && target >= image.vma(from.start) && target <= image.vma(k-1) {
 				walk.escapeTracked(k-1, "a loop changes it", func(register uint32) bool {
+					_, isDerived := derived[register]
+					_, isIndexed := indexed[register]
 					at, ok := changed[register]
-					return ok && at >= int(target-image.base)/4
+					return (isDerived || isIndexed) && ok && at >= int(target-image.base)/4
 				})
 			}
 			// A forward branch or jump to a later walked word skips the words
@@ -1088,11 +1101,11 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				skips = append(skips, [2]int{first, int(target-image.base) / 4})
 			}
 		}
-		// A walk that runs out of window before it ends (at a jr $ra and its
-		// delay slot, or an eret) leaves what it still tracks to words it
-		// never reads.
-		if strict && !ended && last == from.start+zoneStrideWindow {
-			walk.escapeTracked(last-1, "the walk window ends", nil)
+		// A walk that runs out of window or off the image before it ends (at a
+		// jr $ra and its delay slot, or an eret) leaves what it still tracks to
+		// words it never reads.
+		if strict && !ended {
+			walk.escapeTracked(last-1, "the walk window ends", walk.escaping)
 		}
 	}
 	// A call can be reached from several walks; list each site, kind and

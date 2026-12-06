@@ -60,6 +60,14 @@ func TestZoneBattery(t *testing.T) {
 		}
 		return zone
 	}
+	// returnNothing ends a test caller: it clears $v0, $v1, $s0 to $s7 and
+	// $fp and returns, so a row's bases do not reach the caller from its
+	// end and the walks end before the window or the image does.
+	returnNothing := []uint32{0x24020000, 0x24030000}
+	for register := uint32(16); register <= 23; register++ {
+		returnNothing = append(returnNothing, 0x24000000|register<<16)
+	}
+	returnNothing = append(returnNothing, 0x241e0000, 0x03e00008, 0)
 	// tinyELF wraps words at VMA 0x100000 (file offset 0x100) in an ELF32
 	// MIPS executable whose .reginfo sets $gp.
 	tinyELF := func(words []uint32, gp uint32) []byte {
@@ -117,6 +125,7 @@ func TestZoneBattery(t *testing.T) {
 		words[14] = 0x03e00008 // jr $ra, then its delay slot
 		words[18] = 0x24020001 // addiu $v0,$zero,1: straight-line code
 		words[22] = 0x08040000 // j 0x100000, then its delay slot
+		words[30] = 0x03e00008 // jr $ra: the walks end before the image does
 		image := handMade(words)
 		check(t, image, expect{start: 0x100040, end: 0x100048, u32: 1, class4: -1, chainSites: []string{"0x100004"}, branchSites: []string{"0x10000c"}, strides: []string{"0x100008"}})
 		zone := check(t, image, expect{start: 0x10004c, end: 0x100050, u32: 0, strides: []string{}, clean: true, reachable: true})
@@ -218,7 +227,8 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a base kept in $v1 across a call is still followed (F-H2)", words: []uint32{0x3c030010, 0x0c040064, 0, 0xac600040, 0x03e00008, 0}, callee: []uint32{0x03e00008, 0},
 				strict: []string{"exact"}, summarized: 1, remaining: []string{"escape ($v1): returned to the caller"}},
 			// Every tracked register but $gp, $sp and $ra reaches the callee (F-H3).
-			{name: "a callee that writes the zone through $s0 fails (F-H3)", words: []uint32{0x3c100010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xae000040, 0x03e00008, 0}, strict: []string{"summary"}},
+			{name: "a callee that writes the zone through $s0 fails (F-H3)", words: []uint32{0x3c100010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xae000040, 0x03e00008, 0}, strict: []string{"summary"},
+				remaining: []string{"escape ($s0): returned to the caller"}},
 			{name: "a callee that writes the zone through $t4 fails (F-H3)", words: []uint32{0x3c0c0010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xad800040, 0x03e00008, 0}, strict: []string{"summary"}},
 			{name: "a callee that writes the zone through $v0 fails (F-H3)", words: []uint32{0x3c020010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac400040, 0x03e00008, 0},
 				strict: []string{"summary"}, remaining: []string{"escape ($v0): returned to the caller"}},
@@ -235,7 +245,7 @@ func TestZoneBattery(t *testing.T) {
 			// A stored base leaves the registers the walk follows; a reload
 			// is not followed, so the store itself is UNKNOWN.
 			{name: "a spill reloaded into the argument of a zone-writing callee is a stored escape", words: []uint32{0x3c100010, 0xafb00000, 0x8fa40000, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
-				summarized: 1, remaining: []string{"escape (stored $s0)"}},
+				summarized: 1, remaining: []string{"escape (stored $s0)", "escape ($s0): returned to the caller"}},
 			{name: "a base stored through another pointer is a stored escape", words: []uint32{0x3c100010, 0x3c080020, 0xad100000}, remaining: []string{"escape (stored $s0)"}},
 			{name: "an SC of the base is a stored escape", words: []uint32{0x3c100010, 0x3c080020, 0xe1100000}, remaining: []string{"escape (stored $s0)"}},
 			// A merge load keeps part of a tracked register (L1).
@@ -282,6 +292,14 @@ func TestZoneBattery(t *testing.T) {
 			// walk goes on to the branch target with the base.
 			{name: "a return a forward branch skips does not end the walk", words: []uint32{0x3c040010, 0x11000003, 0, 0x03e00008, 0, 0xac800040, 0x03e00008, 0}, strict: []string{"exact"}},
 			{name: "an eret ends the walk and the base escapes", words: []uint32{0x3c040010, 0x42000018, 0x03e00008, 0}, remaining: []string{"escape ($a0): the walk cannot follow 0x42000018"}},
+			// A loop may stride from any base into the zone, so what it changes
+			// escapes even from a base too far for a 16-bit displacement (F1, F3).
+			{name: "a loop advancing a far base escapes (F1)", words: []uint32{0x3c04000f, 0xac800000, 0x24840004, 0x1485fffd, 0, 0x03e00008, 0}, remaining: []string{"escape ($a0): a loop changes it"}},
+			{name: "a loop advancing a far base by 0x7000 escapes (F3)", words: []uint32{0x3c04000f, 0xac800000, 0x24847000, 0x1485fffd, 0, 0x03e00008, 0}, remaining: []string{"escape ($a0): a loop changes it"}},
+			{name: "a base left in $s0 at a return reaches the caller (L-1)", words: []uint32{0x3c100010, 0x03e00008, 0}, remaining: []string{"escape ($s0): returned to the caller"}},
+			{name: "an LL through the base is a load", words: []uint32{0x3c040010, 0xc0820040}, strict: []string{"exact"}},
+			{name: "an LLD through the base is a load", words: []uint32{0x3c040010, 0xd0820040}, strict: []string{"exact"}},
+			{name: "a walk that runs off the image escapes there", words: append(make([]uint32, 100), 0x3c040010), remaining: []string{"escape ($a0): the walk window ends"}},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000058, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an addiu of the pointer in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x24840004, 0x8c820000, 0x03e00008, 0},
@@ -316,10 +334,10 @@ func TestZoneBattery(t *testing.T) {
 		} {
 			words := make([]uint32, 128)
 			copy(words, row.words)
-			if len(row.words) <= 76 {
+			if len(row.words) <= 66 {
 				// The caller returns nothing before the walk window ends, so a
 				// row tests only its own words (the window rows are longer).
-				copy(words[76:], []uint32{0x24020000, 0x24030000, 0x03e00008, 0})
+				copy(words[66:], returnNothing)
 			}
 			copy(words[100:], row.callee)
 			if row.gp == 0 {
@@ -445,6 +463,14 @@ func TestZoneBattery(t *testing.T) {
 				t.Fatalf("opcode 0x%02x in a callee: %v %+v", op, err, zone.Remaining)
 			}
 		}
+		// A LOAD segment that reaches the flow rows' sentinel VMAs is refused.
+		high := tinyELF(make([]uint32, 128), 0x108000)
+		for _, at := range []int{24, 52 + 8, 52 + 12} { // entry, p_vaddr, p_paddr
+			binary.LittleEndian.PutUint32(high[at:], 0xfffffe00)
+		}
+		if _, err := newZoneImage(high); err == nil || !strings.Contains(err.Error(), "flow sentinels") {
+			t.Fatalf("a segment up to 0x100000000 is not refused at the sentinels: %v", err)
+		}
 		// Summaries do not depend on the order they are asked for (M2): F at
 		// word 100 calls G at word 110 with the pointer, G calls F back (a
 		// cycle, never memoized), and H at word 120 reads 4($a0).
@@ -491,6 +517,8 @@ func TestZoneBattery(t *testing.T) {
 			words[2] = 0x0000b82d // daddu $s7,$zero,$zero: kept as the delay slot
 			words[3] = 0x24080001 // addiu $t0,$zero,1: $t0 is dead at the return
 			words[4] = 0x03e00008 // jr $ra; the stub 0x100018..0x10002b follows its delay slot
+			// The walks end before the image does.
+			copy(words[51:], returnNothing)
 			return words, Recipes{Operation: "guarded_words", Entries: map[string]Recipe{
 				"0x100004": {ExpectedHex: "0000a28f2db80000", Words: []Word{{Hex: "0x08040006"}, {Hex: "0x0000b82d"}}},
 				"0x100018": {ExpectedHex: strings.Repeat("00", 20), Words: []Word{{Hex: "0x8fa20000"}, {Hex: "0x8f88ff40"}, {Hex: "0x25080001"}, {Hex: "0x08040003"}, {Hex: "0xaf88ff40"}}},

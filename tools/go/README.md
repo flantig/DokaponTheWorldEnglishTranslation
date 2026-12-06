@@ -2306,7 +2306,8 @@ Behavior details:
   call level deep), and fall-through from the word before. A strict stride
   pass adds to the historical one: every lui and every `$gp`-derived word is
   a base, `or`, `daddu`, `daddiu` and `addiu` into another register carry
-  it, every load and store form counts with its width, and `$gp`-relative
+  it, every load and store form counts with its width (LL and LLD as
+  loads, SC and SCD as stores), and `$gp`-relative
   accesses come from the shared GP index. Exact and known-stride accesses
   that meet a zone FAIL. An index access of unknown stride whose table
   starts above the zone is cleared, assuming indexes are not negative.
@@ -2314,7 +2315,8 @@ Behavior details:
   `$gp` (the image's constant, whose accesses the pass seeds everywhere),
   `$sp` and `$ra` when a call, a linking branch, a jump or branch out of the
   walked words (a tail call among them), an indirect jump or a syscall
-  hands it on, and in `$v0` or `$v1` at a return. A word that reads a
+  hands it on, and at a return in `$v0`, `$v1`, `$s0` to `$s7` or `$fp`
+  (no callee-saved convention is assumed). A word that reads a
   tracked base into something the walk does not follow is an
   `escape (unmodelled operand $<register>)` (shifts other than sll by 0,
   xori, subtraction, and, HI and LO, coprocessor moves, and a merge load
@@ -2329,8 +2331,10 @@ Behavior details:
   there escapes as `escape ($<register>)` at that word. A backward branch
   or jump to an earlier walked word runs a loop the walk passes once, so a
   tracked register the loop writes (other than an identity write) escapes
-  at the branch ("a loop changes it"); no stride is computed. A tracked
-  register still held when the 80-word walk ends before a jr $ra and its
+  at the branch from any base ("a loop changes it"), since unbounded passes
+  can stride from any base into the zone; no stride is computed. A tracked
+  register still held when the 80-word walk or the image ends before a jr
+  $ra and its
   delay slot escapes at the last walked word ("the walk window ends"), and
   at an eret, which ends the walk, as "the walk cannot follow 0x42000018";
   a jr $ra or eret that a forward branch skips does not end the walk. An
