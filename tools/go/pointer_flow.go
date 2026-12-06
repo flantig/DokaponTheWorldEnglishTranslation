@@ -36,10 +36,13 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 		frame      [32]int32
 		spills     map[int32]bool
 		// Summary mode only: whether $ra holds the entry return address,
-		// the frame slot it was saved to, and whether a frame address was
-		// stored to memory.
+		// the frame slot it was saved to, whether a frame address was
+		// stored or passed on, and the registers that may hold a frame
+		// address the frame facts lost (only those, or any register once a
+		// frame address leaked, can reach a spill through an unknown address).
 		returnLive, returnSaved, leaked bool
 		returnSlot                      int32
+		tainted                         uint32
 	}
 	facts := make(map[point]valueState)
 	queued := make(map[point]bool)
@@ -56,6 +59,16 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 		facts[key] = valueState{aliases: uint32(1) << query.Register, frameKnown: uint32(1) << 29, spills: map[int32]bool{}, returnLive: reach != nil}
 		queued[key] = true
 		pending = append(pending, key)
+	}
+	// adopt takes in a callee summary's events and reasons, and returns the
+	// registers that may hold the origin after it.
+	adopt := func(summary pointerReach) uint32 {
+		for _, event := range summary.events {
+			wire, _ := json.Marshal(event)
+			events[fmt.Sprintf("%08x/%s/%02d/%s", event.VMA, event.Kind, event.Register, wire)] = event
+		}
+		reasons = append(reasons, summary.reasons...)
+		return summary.atReturn &^ 1
 	}
 	for first := 0; first < len(pending); first++ {
 		if work == query.MaxVisitedStates {
@@ -93,6 +106,7 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 					valueOrigin := memory.bank == "GPR" && before&(uint32(1)<<memory.value) != 0
 					addressKnown := state.frameKnown&(uint32(1)<<memory.base) != 0
 					address := state.frame[memory.base] + memory.displacement
+					reachesFrame := reach == nil || state.leaked || (state.frameKnown|state.tainted)&(uint32(1)<<memory.base) != 0
 					if address < -8192 || address > 8192-int32(memory.width) {
 						addressKnown = false
 						if state.frameKnown&(uint32(1)<<memory.base) != 0 && (len(state.spills) != 0 || valueOrigin) {
@@ -108,34 +122,41 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 							}
 							emitted = append(emitted, PointerConsumerEvent{Kind: kind, Register: memory.base, Width: memory.width, Displacement: memory.displacement})
 						}
-						if !addressKnown && len(state.spills) != 0 && (memory.kind == "store" || memory.kind == "load" && memory.bank == "GPR" && memory.width == 4 && !memory.merge) {
+						if !addressKnown && reachesFrame && len(state.spills) != 0 && (memory.kind == "store" || memory.kind == "load" && memory.bank == "GPR" && memory.width == 4 && !memory.merge) {
 							reasons = append(reasons, "stack_alias_unknown")
 						}
+						// Summary mode also spills a pointer with an aligned SD or SQ,
+						// whose low word holds it, and reloads it from that address.
+						spillWidth := memory.width == 4 || reach != nil && memory.bank == "GPR" && (memory.width == 8 || memory.width == 16)
+						spillable := addressKnown && spillWidth && !memory.merge && address%int32(max(memory.width, 1)) == 0
 						start, end := address, address+int32(memory.width)
 						if memory.merge && memory.width != 0 {
 							start = address &^ int32(memory.width-1)
 							end = start + int32(memory.width)
 						}
 						if memory.kind == "load" {
-							loadedOrigin = addressKnown && memory.bank == "GPR" && memory.width == 4 && !memory.merge && address%4 == 0 && state.spills[address]
+							loadedOrigin = spillable && memory.bank == "GPR" && state.spills[address]
 							// Unsupported reloads can move origin bits out of this
 							// domain; later clearing the slot cannot close that loss.
-							if !loadedOrigin && len(state.spills) != 0 {
+							// A wide reload must not carry another slot in its upper lanes.
+							if len(state.spills) != 0 {
 								for slot := range state.spills {
 									// A less precise address cannot erase possible origin-bit loss.
-									mayOverlap := !addressKnown || start < slot+4 && slot < end
-									supported := memory.bank == "GPR" && memory.width == 4 && !memory.merge && (!addressKnown || address%4 == 0)
+									mayOverlap := !addressKnown && reachesFrame || addressKnown && start < slot+4 && slot < end
+									supported := memory.bank == "GPR" && (memory.width == 4 && !memory.merge && (!addressKnown || address%4 == 0) || spillable && slot == address)
 									if mayOverlap && !supported {
 										reasons = append(reasons, "unsupported_spill_reload")
 									}
 								}
 							}
 							// Losing an exact address must not erase an earlier MAY load.
-							if !addressKnown && len(state.spills) != 0 && memory.bank == "GPR" && memory.width == 4 && !memory.merge {
+							if !addressKnown && reachesFrame && len(state.spills) != 0 && memory.bank == "GPR" && memory.width == 4 && !memory.merge {
 								loadedOrigin = true
 								reasons = append(reasons, "stack_alias_unknown")
 							}
-							if memory.merge && (baseOrigin || valueOrigin) {
+							// A summary takes a merging load through the origin as the read
+							// of its aligned unit (the battery widens it).
+							if memory.merge && (valueOrigin || baseOrigin && reach == nil) {
 								reasons = append(reasons, "unsupported_origin_transfer")
 								stop = true
 							}
@@ -144,7 +165,7 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 								if addressKnown && start < slot+4 && slot < end {
 									if memory.merge || address > slot || address+int32(memory.width) < slot+4 {
 										reasons = append(reasons, "stack_partial_overwrite")
-									} else if !valueOrigin || memory.width == 4 && address%4 == 0 {
+									} else if !valueOrigin || spillable {
 										delete(state.spills, slot)
 									} else {
 										reasons = append(reasons, "unsupported_pointer_spill_width")
@@ -153,7 +174,7 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 							}
 							if valueOrigin {
 								switch {
-								case addressKnown && memory.width == 4 && !memory.merge && address%4 == 0:
+								case spillable:
 									state.spills[address] = true
 								case addressKnown:
 									reasons = append(reasons, "unsupported_pointer_spill_width")
@@ -180,7 +201,7 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 							state.returnSaved = false
 						}
 					}
-					if reach != nil && memory.kind == "store" && memory.bank == "GPR" && state.frameKnown&(uint32(1)<<memory.value) != 0 {
+					if reach != nil && memory.kind == "store" && memory.bank == "GPR" && (state.frameKnown|state.tainted)&(uint32(1)<<memory.value) != 0 {
 						state.leaked = true
 					}
 					reloadsReturn = memory.kind == "load" && memory.bank == "GPR" && memory.value == 31 && addressKnown && state.returnSaved && address == state.returnSlot && memory.width >= 4 && !memory.merge
@@ -248,6 +269,20 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 					if state.leaked && len(state.spills) != 0 {
 						reasons = append(reasons, "stack_address_escape")
 					}
+					// Untracked arithmetic on a frame address may still address the
+					// frame; a loaded value does not (a stored one leaked instead).
+					framed := previousKnown | state.tainted
+					fromFrame := slices.ContainsFunc(row.Operands.GPRReads, func(register uint32) bool {
+						return framed&(uint32(1)<<register) != 0 && (memory == nil || register != memory.base)
+					})
+					for _, register := range row.Operands.GPRMayWrite {
+						if fromFrame {
+							state.tainted |= uint32(1) << register
+						} else if slices.Contains(row.Operands.GPRMustWrite, register) {
+							state.tainted &^= uint32(1) << register
+						}
+					}
+					state.tainted &^= state.frameKnown | 1
 				}
 				state.aliases &^= 1
 				state.frameKnown &^= 1
@@ -290,7 +325,7 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 					// The callee's summary stands for the call. Only $sp keeps
 					// its frame fact across it (the ABI restores it); spills
 					// survive when they lie at or above $sp.
-					if state.frameKnown&0xff0 != 0 {
+					if (state.frameKnown|state.tainted)&0xff0 != 0 {
 						state.leaked = true // a frame address passed in $a0 to $t3
 					}
 					sp := state.frame[29]
@@ -302,23 +337,28 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 						reasons = append(reasons, "pointer_in_sp")
 						stop = true
 					}
-					summary := reach(*control.Target, state.aliases&^(1<<29))
-					for _, event := range summary.events {
-						wire, _ := json.Marshal(event)
-						events[fmt.Sprintf("%08x/%s/%02d/%s", event.VMA, event.Kind, event.Register, wire)] = event
-					}
-					reasons = append(reasons, summary.reasons...)
-					state.aliases = summary.atReturn &^ 1
+					state.aliases = adopt(reach(*control.Target, state.aliases&^(1<<29)))
+					state.tainted |= state.frameKnown &^ (1 << 29) // preserved or not, as far as we know
 					state.frameKnown &= 1 << 29
 					state.frame = [32]int32{}
 					state.frame[29] = sp
 					live = state.aliases != 0 || len(state.spills) != 0
 				}
-			} else if control.Kind == "register_jump" && reach != nil && controller.RS == 31 {
+			} else if tail := control.Kind == "direct_jump" && slices.Contains(node.unknown, "out_of_scope_direct_target"); reach != nil && (tail || control.Kind == "register_jump" && controller.RS == 31) {
 				// A summary's return: every alias may reach the caller, and
-				// spills must lie in the frame the return releases.
+				// spills must lie in the frame the return releases. A jump out
+				// of the window with the frame released is a tail call, whose
+				// summary's return is this one.
+				returned := state.aliases
+				switch {
+				case !tail || !live:
+				case state.frameKnown&(1<<29) == 0 || state.frame[29] != 0:
+					reasons = append(reasons, "out_of_scope_direct_target")
+				default:
+					returned = adopt(reach(*control.Target, state.aliases&^(1<<29)))
+				}
 				for register := uint32(1); register < 32; register++ {
-					if state.aliases&(uint32(1)<<register) != 0 {
+					if returned&(uint32(1)<<register) != 0 {
 						emitted = append(emitted, PointerConsumerEvent{Kind: "return_escape", Register: register})
 					}
 				}
@@ -377,6 +417,8 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 				joined.returnLive = joined.returnLive && old.returnLive
 				joined.returnSaved = joined.returnSaved && old.returnSaved && joined.returnSlot == old.returnSlot
 				joined.leaked = joined.leaked || old.leaked
+				joined.tainted |= old.tainted
+				either := old.frameKnown | joined.frameKnown
 				for register := uint32(0); register < 32; register++ {
 					bit := uint32(1) << register
 					if old.frameKnown&bit == 0 || joined.frameKnown&bit == 0 || old.frame[register] != joined.frame[register] {
@@ -384,11 +426,14 @@ func tracePointerConsumers(rows []InstructionObservation, graph []registerFlowNo
 						joined.frame[register] = 0
 					}
 				}
+				if reach != nil {
+					joined.tainted |= either &^ joined.frameKnown // a frame address of unknown offset
+				}
 				for slot := range old.spills {
 					joined.spills[slot] = true
 				}
 				if joined.aliases == old.aliases && joined.frameKnown == old.frameKnown && joined.frame == old.frame && maps.Equal(joined.spills, old.spills) &&
-					joined.returnLive == old.returnLive && joined.returnSaved == old.returnSaved && joined.leaked == old.leaked {
+					joined.returnLive == old.returnLive && joined.returnSaved == old.returnSaved && joined.leaked == old.leaked && joined.tainted == old.tainted {
 					continue
 				}
 			}
