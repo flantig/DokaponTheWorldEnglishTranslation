@@ -4483,6 +4483,37 @@ func TestCLIDryRunAndApply(t *testing.T) {
 					t.Fatal("arithmetic origin was guessed", row.name, origin)
 				}
 			}
+			// A use that copies the value into an FPR ends what the forward
+			// queries can follow; a COP2 vector move keeps its old result.
+			for _, row := range []struct {
+				name    string
+				move    uint32
+				reasons []string
+			}{
+				{"mtc1-escapes", 0x44884000, []string{"fpr_escape"}},
+				{"qmtc2-unchanged", 0x48a84000, nil},
+			} {
+				body := append(slices.Clone(carrier[:0x100]), make([]byte, 16)...)
+				binary.LittleEndian.PutUint32(body[0x44:], 16)
+				binary.LittleEndian.PutUint32(body[0x48:], 16)
+				for i, word := range []uint32{0x01004825, row.move, 0x08040002, 0} { // OR t1,t0,zero; the move of $t0; bounded local J/NOP loop.
+					binary.LittleEndian.PutUint32(body[0x100+4*i:], word)
+				}
+				profile := Recipes{Operation: "instruction_index", SourceSize: int64(len(body)), SourceSHA256: fmt.Sprintf("%x", sha256.Sum256(body)), Evidence: "MTC1 escape from the forward register queries", References: &ReferenceScan{FileRange: AddressRange{Start: "0x100", End: "0x110"}}, RegisterFlow: &RegisterFlowSpec{EntryVMAs: []string{"0x100000"}, Queries: map[string]RegisterFlowQuery{
+					"use":  {Kind: "uses_after", Register: 8, VMA: "0x100000", Context: "normal", MaxVisitedStates: 32},
+					"read": {Kind: "reads_before_kill", Register: 8, VMA: "0x100004", Context: "normal", MaxVisitedStates: 32},
+				}}}
+				report, err := references(body, nil, nil, nil, profile)
+				if err != nil || report.InstructionIndex == nil || report.InstructionIndex.RegisterFlow == nil {
+					t.Fatal("fpr escape graph", row.name, err)
+				}
+				for _, name := range []string{"use", "read"} {
+					got := report.InstructionIndex.RegisterFlow.Queries[name]
+					if got.CompleteWithinAssertedScope != (row.reasons == nil) || !slices.Equal(got.IncompleteReasons, row.reasons) || !slices.Equal(got.KnownFactSites, []uint32{0x100004}) {
+						t.Fatal("fpr escape", row.name, name, got)
+					}
+				}
+			}
 		}
 		for _, fixture := range indexFixture.Cases {
 			if bundle.Member == "pointer-consumers.json" {

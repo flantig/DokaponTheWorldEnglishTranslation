@@ -279,6 +279,11 @@ func queryRegisterFlow(rows []InstructionObservation, spec RegisterFlowSpec) (Re
 				case "uses_after", "reads_before_kill":
 					if slices.Contains(effects.GPRReads, query.Register) || preserves {
 						result.KnownFactSites = append(result.KnownFactSites, uint32(row.VMA))
+						// MTC1 copies the value into an FPR, whose later uses the
+						// engine does not follow.
+						if slices.ContainsFunc(effects.OtherBanks, func(bank InstructionBankOperand) bool { return bank.Role == "write" && bank.Bank == "FPR" }) {
+							reasons = append(reasons, "fpr_escape")
+						}
 					}
 					if kills {
 						continue
