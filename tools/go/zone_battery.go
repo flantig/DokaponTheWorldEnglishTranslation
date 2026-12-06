@@ -444,7 +444,8 @@ type zoneSeed struct {
 // zoneWalk is one walk of strideThreats from a seed: the registers derived
 // from the base as offset intervals, those holding the base plus an index,
 // and the scales a traced sll gives untracked registers. Every walk of one
-// strideThreats call adds to the same findings.
+// strideThreats call adds to the same findings. aliases says meets counts
+// the zone through every RAM window (the strict pass).
 type zoneWalk struct {
 	image    zoneImage
 	z0, z1   uint32
@@ -454,6 +455,7 @@ type zoneWalk struct {
 	indexed  map[uint32]zoneIndex
 	shift    map[uint32]int64
 	findings *zoneFindings
+	aliases  bool
 }
 
 // zoneFindings are strideThreats' results: the threats, the escapes, and
@@ -473,7 +475,70 @@ var zoneRegisterNames = [32]string{"zero", "at", "v0", "v1", "a0", "a1", "a2", "
 // syscall, break, sync, slt and sltu (a 0 or 1), and the traps.
 var zoneValuelessSpecials = []uint32{0x08, 0x09, 0x0c, 0x0d, 0x0f, 0x2a, 0x2b, 0x30, 0x31, 0x32, 0x33, 0x34, 0x36}
 
-func (walk *zoneWalk) meets(lo, hi int64) bool { return lo <= int64(walk.z1)-1 && hi >= int64(walk.z0) }
+// zoneRAMSize is the EE's main RAM, and zoneRAMSegments are the 512 MiB
+// segments whose windows reach it: kuseg 0x00000000 (cached), 0x20000000
+// (uncached at 0x20000000, uncached accelerated at 0x30000000), kseg0
+// 0x80000000 and kseg1 0xa0000000. The scratchpad at 0x70000000 is not RAM.
+const zoneRAMSize = 32 << 20
+
+var zoneRAMSegments = []int64{0x00000000, 0x20000000, 0x80000000, 0xa0000000}
+
+// meets reports whether code touching the addresses [lo, hi] may touch the
+// zone. The historical walk compares numerically, as the recorded runs did.
+// The strict pass (aliases) also counts the zone's physical bytes through
+// every RAM window: an address meets when, taken mod 2^32, it lies in one of
+// zoneRAMSegments at an offset that is the zone's offset mod 32 MiB. So
+// lui 0x2010 and lui 0xa010 reach a zone at 0x100040 as lui 0x0010 does.
+//
+// The fold is a sound superset: each segment folds mod 32 MiB as a whole, so
+// it also counts the I/O space below 0x20000000 and any repeat of RAM past
+// 32 MiB inside a window, which retail hardware and PCSX2 may or may not
+// map (not settled). The wrap is exact: an interval past 2^32 is split at
+// the wrap rather than counted as meeting, so a load at 0xffffffff that
+// reaches physical 0 to 2 is no threat; only an interval spanning 2^32 or
+// more meets by width. A zone outside the RAM segments meets numerically
+// only.
+func (walk *zoneWalk) meets(lo, hi int64) bool {
+	z0, z1 := int64(walk.z0), int64(walk.z1)
+	if lo <= z1-1 && hi >= z0 {
+		return true
+	}
+	segment := z0 &^ (1<<29 - 1)
+	switch {
+	case !walk.aliases || hi < lo || !slices.Contains(zoneRAMSegments, segment):
+		return false
+	case hi-lo >= 1<<32:
+		return true
+	}
+	first, size := (z0-segment)%zoneRAMSize, z1-z0
+	start := (lo%(1<<32) + 1<<32) % (1 << 32)
+	end := start + hi - lo
+	parts := [][2]int64{{start, min(end, 1<<32-1)}}
+	if end >= 1<<32 {
+		parts = append(parts, [2]int64{0, end - 1<<32})
+	}
+	for _, part := range parts {
+		for _, window := range zoneRAMSegments {
+			from, to := max(part[0], window), min(part[1], window+1<<29-1)
+			if from > to {
+				continue
+			}
+			if to-from+1 >= zoneRAMSize {
+				return true
+			}
+			// The offsets mod 32 MiB run from at to at+(to-from), below 64
+			// MiB, and a zone that crosses a 32 MiB boundary also has a copy
+			// one period down, so three copies cover every meeting.
+			at := (from - window) % zoneRAMSize
+			for _, zone := range []int64{first - zoneRAMSize, first, first + zoneRAMSize} {
+				if at <= zone+size-1 && at+to-from >= zone {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
 
 // escaping reports whether code the walk cannot follow could reach the zone
 // through register: at any 16-bit displacement from a tracked value, and
@@ -748,7 +813,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 	}
 	for _, from := range seeds {
 		walk := &zoneWalk{image: image, z0: z0, z1: z1, seed: from, base: int64(from.base), derived: map[uint32]zoneOffsets{from.register: {}},
-			indexed: map[uint32]zoneIndex{}, shift: map[uint32]int64{}, findings: findings}
+			indexed: map[uint32]zoneIndex{}, shift: map[uint32]int64{}, findings: findings, aliases: strict}
 		// indexed holds the stride a traced sll gives an index added to a base
 		// (0 when unknown) and, in the strict walk, the base's own offsets,
 		// which the historical walk drops.

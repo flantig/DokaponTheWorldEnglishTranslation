@@ -299,6 +299,16 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a base left in $s0 at a return reaches the caller (L-1)", words: []uint32{0x3c100010, 0x03e00008, 0}, remaining: []string{"escape ($s0): returned to the caller"}},
 			{name: "an LL through the base is a load", words: []uint32{0x3c040010, 0xc0820040}, strict: []string{"exact"}},
 			{name: "an LLD through the base is a load", words: []uint32{0x3c040010, 0xd0820040}, strict: []string{"exact"}},
+			// Every RAM window reaches the zone's physical bytes (meets).
+			{name: "a store through the uncached window meets the zone", words: []uint32{0x3c012010, 0xac200040}, strict: []string{"exact"}},
+			{name: "a store through the uncached accelerated window meets the zone", words: []uint32{0x3c013010, 0xac200040}, strict: []string{"exact"}},
+			{name: "a store through kseg0 meets the zone", words: []uint32{0x3c018010, 0xac200040}, strict: []string{"exact"}},
+			{name: "a store through kseg1 meets the zone", words: []uint32{0x3c01a010, 0xac200040}, strict: []string{"exact"}},
+			{name: "a store 32 MiB up in kuseg meets the zone (the superset fold)", words: []uint32{0x3c010210, 0xac200040}, strict: []string{"exact"}},
+			{name: "a store beside the zone through kseg1 passes", words: []uint32{0x3c01a010, 0xac20003c}},
+			{name: "a store through the scratchpad passes", words: []uint32{0x3c017010, 0xac200040}},
+			// lw at 0xffffffff wraps to physical 0 to 2, not to the zone.
+			{name: "a load that wraps past 2^32 is no threat", words: []uint32{0x3c01ffff, 0x3421ffff, 0x8c220000}},
 			{name: "a walk that runs off the image escapes there", words: append(make([]uint32, 100), 0x3c040010), remaining: []string{"escape ($a0): the walk window ends"}},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000058, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},

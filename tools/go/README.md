@@ -2309,8 +2309,19 @@ Behavior details:
   it, every load and store form counts with its width (LL and LLD as
   loads, SC and SCD as stores), and `$gp`-relative
   accesses come from the shared GP index. Exact and known-stride accesses
-  that meet a zone FAIL. An index access of unknown stride whose table
-  starts above the zone is cleared, assuming indexes are not negative.
+  that meet a zone FAIL. "Meet" counts the zone through every window
+  onto main RAM, as the address bus sees it: an address is taken mod 2^32
+  and, in the segments at `0x00000000`, `0x20000000` (uncached, and
+  uncached accelerated at `0x30000000`), `0x80000000` (kseg0) and
+  `0xa0000000` (kseg1), compared with the zone mod 32 MiB, so `lui 0xa010`
+  meets a zone at `0x100040`. Each 512 MiB segment folds whole, a sound
+  superset: whether RAM repeats past 32 MiB inside a window is not
+  settled, and the fold counts it as if it did. The scratchpad
+  (`0x70000000`) is not RAM and does not fold. An access that wraps past
+  2^32 is split at the wrap, not counted as meeting. The historical pass
+  still compares addresses numerically, as the recorded runs did. An
+  index access of unknown stride whose table starts above the zone is
+  cleared, assuming indexes are not negative.
   A tracked base escapes, as `escape ($<register>)`, in every register but
   `$gp` (the image's constant, whose accesses the pass seeds everywhere),
   `$sp` and `$ra` when a call, a linking branch, a jump or branch out of the
@@ -2410,7 +2421,8 @@ Behavior details:
   name their register (`escape ($s0)`, not only `$a0` to `$a3`) and add
   `escape (unmodelled operand $<register>)`, `escape (MMI operand
   $<register>)` and `escape (stored $<register>)`, each base at a site is
-  its own finding; the checks add
+  its own finding; strict threats count every RAM
+  window (above); the checks add
   `caller-saved census` (PASS as a report, UNKNOWN when the image has no
   flow summaries); and an
   allowlist entry that matches nothing is reported with its kind. The
