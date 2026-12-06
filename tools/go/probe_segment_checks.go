@@ -299,6 +299,8 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 		checkProbeCohort(run, report, &verdict)
 	case "soak":
 		checkProbeSoak(platform, run, report, &verdict)
+	case "diagnostic-03":
+		checkProbeDiagnostic03(run, report, &verdict)
 	default:
 		verdict.add("UNKNOWN", "no segment check for kind "+spec.Kind)
 	}
@@ -979,6 +981,97 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 		verdict.add("FAIL", "the emulator log has a fault line")
 	}
 	checkProbeSoakPace(profile.Frames.MaxRetainedFrames, afterHandoff, verdict)
+}
+
+// probeDiagnostic03Unjudged names the L-03 rules (campaign plan, .03) that a
+// diagnostic-03 run of initial, newgame, watch and stop cannot show. Each
+// stays one UNKNOWN reason until the commit that encodes it removes it, so
+// the segment never passes on the tripwire alone.
+var probeDiagnostic03Unjudged = []string{
+	"L-03 oracle reads are not judged yet",
+	"L-03 native refusals with empty effects are not judged yet",
+	"L-03 truncated-packet replay over its own bytes is not judged yet",
+}
+
+// checkProbeDiagnostic03 judges what the .03 hook run itself shows of the
+// L-03 rule, beyond every step ending COMPLETED: the watch's zone result is
+// clean with compared polls, the hook counter ended above zero (the
+// dispatcher ran and the board was reached; the tripwire already enforces
+// that it only rose), whether a compared poll read the counter at 0 before
+// the dispatcher ran (from the journal's raw rising reads; when none did,
+// that rule is UNKNOWN, not assumed), and the card is unchanged. A FAIL here
+// outranks the unjudged rules' UNKNOWN reasons.
+func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+	profile, watch := *run.Profile, report.Steps[2]
+	var zone *ProbeZoneWatch
+	if profile.Policy != nil {
+		zone = profile.Policy.Zone
+	}
+	counter := -1 // the counter's index in the zone words
+	if zone != nil {
+		counter = slices.IndexFunc(zone.Words, func(word ProbeZoneWord) bool { return word.Rises })
+	}
+	switch {
+	case counter < 0:
+		verdict.add("FAIL", "the diagnostic run declares no zone with a rising counter")
+	case watch.Zone == nil:
+		verdict.add("UNKNOWN", "the watch has no zone summary")
+	case watch.Zone.Result == "tripped":
+		verdict.add("FAIL", "the zone tripwire tripped")
+	case watch.Zone.Result != "clean":
+		verdict.add("UNKNOWN", "the zone result is "+watch.Zone.Result+": "+watch.Zone.Reason)
+	case counter >= len(watch.Zone.Words) || watch.Zone.Words[counter] == 0:
+		verdict.add("FAIL", "the hook counter is still 0 after the watch: the dispatcher never ran")
+	default:
+		verdict.add("PASS", fmt.Sprintf("the zone stayed clean over %d compared polls and the counter ended at %d", watch.Zone.Compared, watch.Zone.Words[counter]))
+	}
+	// Counter 0 before the dispatcher, from the first compared poll's raw
+	// read: later polls can only read more, or the tripwire trips.
+	if counter >= 0 {
+		missing, start, shown := "no compared poll", ProbeHexWord(0), false
+		journal, err := readInput(filepath.Join(run.localPath(profile.Root), "events.jsonl"), 64<<20)
+		if err != nil {
+			missing = "the journal is unreadable"
+		}
+		for line := range strings.SplitSeq(strings.TrimSuffix(string(journal), "\n"), "\n") {
+			var progress struct {
+				Event   string `json:"event"`
+				Checked bool   `json:"zone_checked"`
+				Rising  []struct {
+					Address ProbeHexWord `json:"address"`
+					Read    ProbeHexWord `json:"read"`
+				} `json:"zone_rising"`
+			}
+			if json.Unmarshal([]byte(line), &progress) != nil || progress.Event != "go-watch-progress" || !progress.Checked {
+				continue
+			}
+			missing = "the first compared poll has no counter read"
+			for _, rising := range progress.Rising {
+				if uint32(rising.Address) == zone.Words[counter].Address {
+					start, shown = rising.Read, true
+				}
+			}
+			break
+		}
+		const rule = "L-03 counter 0 before the dispatcher"
+		switch {
+		case shown && start == 0:
+			verdict.add("PASS", rule+": the first compared poll read the counter at 0")
+		case shown:
+			verdict.add("UNKNOWN", fmt.Sprintf("%s is not judged: the first compared poll read the counter at %d", rule, uint32(start)))
+		default:
+			verdict.add("UNKNOWN", rule+" is not judged: "+missing)
+		}
+	}
+	switch stop, card := report.Steps[len(report.Steps)-1], profile.Inputs["card"].SHA256; {
+	case card == "" || stop.CardAfter == "":
+		verdict.add("UNKNOWN", "L-03 card unchanged is not judged: the run carries no card evidence")
+	case stop.CardAfter != card:
+		verdict.add("FAIL", "the diagnostic run changed the card")
+	}
+	for _, reason := range probeDiagnostic03Unjudged {
+		verdict.add("UNKNOWN", reason)
+	}
 }
 
 // checkRefusedCapture is the plan 1.7a rule beyond the canonical expect. The

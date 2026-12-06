@@ -185,6 +185,12 @@ type ProbeSegmentOutcome struct {
 	Reasons       []string        `json:"reasons,omitempty"`
 	FailingEvents []int           `json:"failing_events,omitempty"`
 	Recoveries    []string        `json:"recoveries,omitempty"`
+	// ZoneTrips lists the event ids of the segment's go-zone-tripwire
+	// events; ZoneSteps judges each watch step of a segment with a zone
+	// policy for the .03 tripwire leg (zone credit plan 3b, N7). Neither
+	// changes the segment's own status.
+	ZoneTrips []int               `json:"zone_trips,omitempty"`
+	ZoneSteps []ProbeZoneCoverage `json:"zone_steps,omitempty"`
 	// NonCredit marks a rehearsal root's segment, which serves no criterion.
 	NonCredit bool `json:"non_credit,omitempty"`
 }
@@ -222,4 +228,16 @@ type ProbeSegmentDisplay struct {
 	LeaseSeconds  int           `json:"lease_seconds"`
 	Authority     RegistryInput `json:"authority"`
 	ServerProgram RegistryInput `json:"server_program"`
+}
+
+// ProbeZoneCoverage is one watch step as the .03 tripwire leg reads it:
+// PASS when its zone result is clean and its segment passed (so the step
+// ended the way the segment expects), FAIL when it tripped, and UNKNOWN
+// otherwise. ComparedPolls is the step's compared_polls, so a reader can
+// see how much of the step the tripwire actually covered.
+type ProbeZoneCoverage struct {
+	Step          int    `json:"step"`
+	Status        string `json:"status"`
+	ComparedPolls int    `json:"compared_polls"`
+	Reason        string `json:"reason,omitempty"`
 }

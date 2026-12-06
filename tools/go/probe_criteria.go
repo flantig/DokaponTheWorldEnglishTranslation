@@ -196,7 +196,10 @@ func (journal *ProbeEventJournal) stamp(segment ProbeSegmentTag) error {
 // skipped segment must name a dependency that did not pass, and every step,
 // receipt and journal line must carry the segment's tags. A criterion FAILs
 // when a final segment serving it failed, and PASSes only when the passing
-// final segments meet its required evidence; otherwise it is UNKNOWN. A
+// final segments meet its required evidence; otherwise it is UNKNOWN. The
+// .03 tripwire leg (judgeProbeZoneCoverage) also FAILs the criteria the
+// zone trip event serves on a journaled trip or a tripped watch step, and
+// leaves them UNKNOWN when any final watch step is not credited clean. A
 // rehearsal root gives no credit.
 func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 	verdict := ProbeCriteriaVerdict{Version: 1, CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), Roots: roots, Inputs: []ProbeVerdictInput{}, Segments: []ProbeSegmentOutcome{}, Criteria: []ProbeCriterionOutcome{}, Limits: "Recorded campaign evidence only: the verdict re-checks pinned outputs and tags where the roots now are; it does not rerun any segment or observe live processes."}
@@ -208,6 +211,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		return verdict, fmt.Errorf("criteria verdict takes one or two campaign roots")
 	}
 	servedBy := map[string][]ProbeSegmentOutcome{}  // final segments per criterion
+	zoneLeg := map[string]*ProbeSegmentVerdict{}    // the .03 tripwire leg per criterion
 	credited := map[string][]probeCreditedSegment{} // passing final segments per platform
 	platforms := map[string]bool{}
 	// One controller per root; across roots (Linux and Windows builds differ)
@@ -306,6 +310,9 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				outcome.Status = checked.Status
 				outcome.Reasons = slices.Compact(slices.Sorted(slices.Values(slices.Concat(checked.Reasons, entry.Verdict.Reasons))))
 			}
+			if declared := segment.Profile; !outcome.NonCredit && declared != nil && declared.Policy != nil && declared.Policy.Zone != nil {
+				outcome.ZoneSteps = judgeProbeZoneCoverage(*declared, loaded[segment.ID].Report, outcome.Status)
+			}
 			judged[segment.ID] = outcome
 			verdict.Segments = append(verdict.Segments, outcome)
 			if outcome.NonCredit {
@@ -314,6 +321,22 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			ids, _, _ := criteria.union(tag, "")
 			for _, id := range ids {
 				servedBy[id] = append(servedBy[id], outcome)
+			}
+			// A trip or a watch step not credited clean reaches the criteria the
+			// trip event serves (.03, windows.05), whatever the segment's own
+			// criterion: a story keeps its .06 (zone credit plan 3e, M8).
+			for _, id := range criteria.Events[spec.Platform+"/go-zone-tripwire"] {
+				if zoneLeg[id] == nil {
+					zoneLeg[id] = &ProbeSegmentVerdict{Status: "PASS"}
+				}
+				for _, eventID := range outcome.ZoneTrips {
+					zoneLeg[id].add("FAIL", fmt.Sprintf("segment %s journaled zone trip event %d", segment.ID, eventID))
+				}
+				for _, step := range outcome.ZoneSteps {
+					if step.Status != "PASS" {
+						zoneLeg[id].add(step.Status, fmt.Sprintf("segment %s step %d: %s", segment.ID, step.Step, step.Reason))
+					}
+				}
 			}
 			if outcome.Status == "PASS" {
 				credited[spec.Platform] = append(credited[spec.Platform], probeCreditedSegment{segment.Kind, loaded[segment.ID]})
@@ -343,6 +366,14 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				outcome.Status, outcome.Reason = "UNKNOWN", "segment "+segment.Segment.ID+" did not pass"
 			}
 		}
+		// The tripwire leg can only lower a criterion: a FAIL beats any
+		// other status, an UNKNOWN only a PASS.
+		if leg := zoneLeg[criterion.ID]; leg != nil && len(leg.Reasons) != 0 {
+			switch {
+			case leg.Status == "FAIL" && outcome.Status != "FAIL", leg.Status == "UNKNOWN" && outcome.Status == "PASS":
+				outcome.Status, outcome.Reason = leg.Status, "zone tripwire: "+strings.Join(leg.Reasons, "; ")
+			}
+		}
 		if outcome.Status == "PASS" {
 			if missing := missingProbeEvidence(criterion.Required, credited[criterion.Platform]); missing != "" {
 				outcome.Status, outcome.Reason = "UNKNOWN", missing
@@ -357,6 +388,48 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		verdict.Criteria = append(verdict.Criteria, outcome)
 	}
 	return verdict, nil
+}
+
+// judgeProbeZoneCoverage judges each watch step a segment declares for the
+// .03 tripwire leg (zone credit plan 3b, N7). A tripped step FAILs. A clean
+// step counts only when its segment passed: the segment check already
+// proves each step ended the way the segment expects (the canonical expect,
+// lifecycle-b's planned stall, checkLifecycleC's proof that the exit was the
+// injected fault), so a clean step that ended any other way is UNKNOWN.
+// Strict COMPLETED is not the test, because the b and c watch steps never
+// complete by design. A step that did not run, carries no zone summary or
+// reads unknown is UNKNOWN: silence never counts as protection.
+func judgeProbeZoneCoverage(declared ProbeLifecycleProfile, report *ProbeLifecycleReport, segmentStatus string) []ProbeZoneCoverage {
+	coverage := []ProbeZoneCoverage{}
+	for index, request := range declared.Requests {
+		if request.Operation != "watch" {
+			continue
+		}
+		judged := ProbeZoneCoverage{Step: index + 1, Status: "UNKNOWN"}
+		var step *ProbeLifecycleStep
+		if report != nil && index < len(report.Steps) {
+			step = &report.Steps[index]
+		}
+		switch {
+		case step == nil:
+			judged.Reason = "the watch step did not run"
+		case step.Zone == nil:
+			judged.Reason = "the watch step has no zone summary"
+		case step.Zone.Result == "tripped":
+			judged.Status, judged.Reason = "FAIL", "the zone tripped"
+		case step.Zone.Result != "clean":
+			judged.Reason = "the zone result is " + step.Zone.Result + ": " + step.Zone.Reason
+		case segmentStatus != "PASS":
+			judged.Reason = "clean, but the segment did not pass, so the step's end is not proven to be the planned one"
+		default:
+			judged.Status = "PASS"
+		}
+		if step != nil && step.Zone != nil {
+			judged.ComparedPolls = step.Zone.Compared
+		}
+		coverage = append(coverage, judged)
+	}
+	return coverage
 }
 
 // probeCreditedSegment is a passing final segment as the requirements read it.
@@ -581,6 +654,9 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 		}
 		if event.Segment == nil || *event.Segment != tag || !slices.Equal(ids, event.Criteria) {
 			outcome.FailingEvents = append(outcome.FailingEvents, event.EventID)
+		}
+		if event.Event == "go-zone-tripwire" {
+			outcome.ZoneTrips = append(outcome.ZoneTrips, event.EventID)
 		}
 	}
 	if len(outcome.FailingEvents) != 0 {

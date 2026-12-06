@@ -2266,6 +2266,17 @@ segments need a watch step, and story, soak and `diagnostic-03` segments a
 `poll_ms`. The rules are listed once, on `checkProbeSegmentWatch` in
 `probe_sequence.go`.
 
+At credit time the criteria verdict lists each segment's zone trip events
+(`zone_trips`) and judges each declared watch step (`zone_steps`, with its
+`compared_polls`). A journaled trip or a `tripped` step FAILs `.03` (Linux)
+or `windows.05` (Windows), whatever the segment's own criterion. A `clean`
+step counts only when its segment's own check passed, so the step ended the
+way the segment expects (lifecycle-b's stall and lifecycle-c's proven fault
+included); any other watch step leaves those criteria UNKNOWN. The
+`diagnostic-03` check judges what its run shows (zone clean, counter above
+0, the first compared counter read, card unchanged) and names every L-03
+rule it cannot judge yet as its own UNKNOWN reason.
+
 Adding or moving a zone word or guard:
 
 1. Add a watch-only entry to `recipes/diagnostic/probe03-d2-hook.json`

@@ -186,6 +186,35 @@ func TestProbeCampaignChecks(t *testing.T) {
 				}
 			}
 		}
+		// A watch kind carries the shared zone policy, and each watch step a
+		// clean zone summary over 3 compared polls; on diagnostic-03 the
+		// counter ends at 21 and the journal's first compared poll read it 0.
+		if kind == "lifecycle-b" || kind == "lifecycle-c" || kind == "diagnostic-03" {
+			hookImage := kind == "diagnostic-03"
+			zone := probeTestZone(hookImage)
+			zone.StopOnTrip = hookImage
+			profile.Policy.Zone = zone
+			words := []ProbeHexWord{}
+			for _, word := range zone.Words {
+				words = append(words, ProbeHexWord(word.Word))
+				if word.Rises {
+					words[len(words)-1] = 21
+				}
+			}
+			for index := range steps {
+				if steps[index].Request.Operation == "watch" {
+					steps[index].Zone = &ProbeZoneStep{Result: "clean", Compared: 3, Unguarded: 1, Guards: []ProbeHexWord{ProbeHexWord(zone.Guards[0].Word), ProbeHexWord(zone.Guards[1].Word)}, Words: words}
+				}
+			}
+		}
+		if kind == "diagnostic-03" {
+			lines := `{"event":"go-watch-progress","event_id":1,"zone_checked":false,"zone_guard_lost":false}` + "\n" +
+				`{"event":"go-watch-progress","event_id":2,"zone_checked":true,"zone_guard_lost":false,"zone_rising":[{"address":"0x00537434","read":"0x00000000"}]}` + "\n" +
+				`{"event":"go-watch-progress","event_id":3,"zone_checked":true,"zone_guard_lost":false,"zone_rising":[{"address":"0x00537434","read":"0x00000015"}]}` + "\n"
+			if err := os.WriteFile(filepath.Join(root, "events.jsonl"), []byte(lines), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 		run := ProbeSegmentRun{Profile: &profile, Report: &report, SourcesBefore: map[string]string{"iso": release}, SourcesAfter: map[string]string{"iso": release}, Residual: []string{}}
 		if kind == "lifecycle-c" {
 			confirmed := time.Now().Add(-time.Hour)
@@ -195,12 +224,36 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}
 	for _, row := range []struct {
 		name, kind, status, reason string
-		platform                   string // "linux" when empty
+		platform                   string   // "linux" when empty
+		coverage                   []string // the watch steps' tripwire leg statuses, when set
 		change                     func(*ProbeSegmentSpec, *ProbeSegmentRun)
 	}{
 		{name: "A passes", kind: "lifecycle-a", status: "PASS"},
 		{name: "D passes with its two expected refusals", kind: "lifecycle-d", status: "PASS"},
-		{name: "B passes with both stalls and the final refusal", kind: "lifecycle-b", status: "PASS"},
+		// The .03 tripwire leg (judgeProbeZoneCoverage): a clean watch step
+		// counts only when its segment passed, that is when the step ended
+		// the way the segment expects; a trip FAILs whatever the end.
+		{name: "B's clean watches on the planned stalls are credited", kind: "lifecycle-b", status: "PASS", coverage: []string{"PASS", "PASS"}},
+		{name: "a B watch that tripped leaves B passing and FAILs the leg", kind: "lifecycle-b", status: "PASS", coverage: []string{"FAIL", "PASS"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[2].Zone.Result = "tripped"
+		}},
+		{name: "a B watch without a zone summary is UNKNOWN for the leg", kind: "lifecycle-b", status: "PASS", coverage: []string{"PASS", "UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Zone = nil
+		}},
+		{name: "C's clean watch on the proven injected crash is credited", kind: "lifecycle-c", status: "PASS", coverage: []string{"PASS"}},
+		{name: "C's clean watch on an exit not proven to be the fault is UNKNOWN", kind: "lifecycle-c", status: "FAIL", reason: "the fault did not kill the exact startup identity", coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Fault.Signal = "SIGTERM"
+		}},
+		{name: "a story watch clean until a crash is UNKNOWN for the leg", kind: "story", status: "FAIL", reason: `step 8 watch is UNKNOWN "owned emulator exited"`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "8-watch"}
+			run.Profile.Requests = append(run.Profile.Requests, watch)
+			run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: watch, Status: "UNKNOWN", Reason: "owned emulator exited", Zone: &ProbeZoneStep{Result: "clean", Compared: 3}})
+		}},
+		{name: "a soak watch clean until a timeout is UNKNOWN for the leg", kind: "soak", status: "FAIL", reason: `step 8 watch is UNKNOWN "controller work deadline reached`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "8-watch"}
+			run.Profile.Requests = append(run.Profile.Requests, watch)
+			run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: watch, Status: "UNKNOWN", Reason: probeControllerCutoff, Zone: &ProbeZoneStep{Result: "clean", Compared: 3}})
+		}},
 		{name: "C passes with the confirmed fault", kind: "lifecycle-c", status: "PASS"},
 		{name: "S0 bundle passes", kind: "bundle-s0", status: "PASS"},
 		{name: "smoke passes", kind: "smoke", status: "PASS"},
@@ -338,7 +391,44 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a blocked segment is UNKNOWN", kind: "smoke", status: "UNKNOWN", reason: "dependency rig did not pass", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Blocked = "rig"
 		}},
-		{name: "a kind without an encoded check is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "no segment check for kind diagnostic-03"},
+		// diagnostic-03 judges what its run shows; each L-03 rule it cannot
+		// show is its own UNKNOWN reason, and a FAIL outranks them.
+		{name: "diagnostic-03 leaves the oracle reads UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 oracle reads are not judged yet"},
+		{name: "diagnostic-03 leaves the native refusals UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 native refusals with empty effects are not judged yet"},
+		{name: "diagnostic-03 leaves the truncated-packet replay UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 truncated-packet replay over its own bytes is not judged yet"},
+		{name: "diagnostic-03 reports its clean zone and final counter", kind: "diagnostic-03", status: "UNKNOWN", reason: "the zone stayed clean over 3 compared polls and the counter ended at 21"},
+		{name: "diagnostic-03 reports the counter 0 its first compared poll read", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 counter 0 before the dispatcher: the first compared poll read the counter at 0"},
+		{name: "diagnostic-03 does not assume a counter 0 its first compared poll did not read", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 counter 0 before the dispatcher is not judged: the first compared poll read the counter at 7", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			late := `{"event":"go-watch-progress","event_id":1,"zone_checked":true,"zone_guard_lost":false,"zone_rising":[{"address":"0x00537434","read":"0x00000007"}]}` + "\n"
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "events.jsonl"), []byte(late), 0600); err != nil {
+				panic(err)
+			}
+		}},
+		{name: "diagnostic-03 without a compared poll in its journal does not judge the counter start", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 counter 0 before the dispatcher is not judged: no compared poll", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "events.jsonl"), []byte(`{"event":"go-watch-progress","event_id":1,"zone_checked":false}`+"\n"), 0600); err != nil {
+				panic(err)
+			}
+		}},
+		{name: "a diagnostic-03 trip is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the zone tripwire tripped", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[2].Zone.Result = "tripped"
+		}},
+		{name: "a diagnostic-03 counter still 0 is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the hook counter is still 0 after the watch", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[2].Zone.Words[12] = 0
+		}},
+		{name: "a diagnostic-03 watch that ended refused is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `step 3 watch is REFUSED "owned VM is not running"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[2].Status, run.Report.Steps[2].Reason = "REFUSED", "owned VM is not running"
+		}},
+		{name: "a diagnostic-03 zone result unknown is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "the zone result is unknown: no compared poll", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[2].Zone = &ProbeZoneStep{}
+			run.Report.Steps[2].Zone.settle()
+		}},
+		{name: "a diagnostic-03 run that changed the card is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic run changed the card", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[3].CardAfter = "d"
+		}},
+		{name: "a diagnostic-03 run without card evidence leaves card unchanged UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 card unchanged is not judged: the run carries no card evidence", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[3].CardAfter = ""
+		}},
+		{name: "a kind without an encoded check is UNKNOWN", kind: "lifecycle-z", status: "UNKNOWN", reason: "no segment check for kind lifecycle-z"},
 		{name: "the Windows smoke passes with a graceful STOP", kind: "smoke", platform: "windows", status: "PASS"},
 		{name: "a Windows smoke after a forced end is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "step 7-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[6].ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
@@ -383,6 +473,15 @@ func TestProbeCampaignChecks(t *testing.T) {
 			verdict := checkProbeSegment(row.platform, spec, run)
 			if verdict.Status != row.status || row.reason != "" && !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
 				t.Fatalf("got %s %q, want %s containing %q", verdict.Status, verdict.Reasons, row.status, row.reason)
+			}
+			if row.coverage != nil {
+				statuses := []string{}
+				for _, step := range judgeProbeZoneCoverage(*run.Profile, run.Report, verdict.Status) {
+					statuses = append(statuses, step.Status)
+				}
+				if !slices.Equal(statuses, row.coverage) {
+					t.Fatalf("tripwire leg %v, want %v", statuses, row.coverage)
+				}
 			}
 		})
 	}
@@ -661,6 +760,41 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}
 	if err := os.RemoveAll(smokeRun.Profile.Root); err != nil {
 		t.Fatal(err)
+	}
+	// The tripwire leg in the verdict: a journaled zone trip FAILs .03, the
+	// criterion the trip event serves, while the smoke segment and its .06
+	// stay as they were (zone credit plan 3e, M8).
+	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture", "go-zone-tripwire"))
+	write(spec, rigEntry, smokeEntry)
+	report, err = verdictProbeCriteria([]string{root})
+	statusOf = map[string]string{}
+	for _, criterion := range report.Criteria {
+		statusOf[criterion.ID] = criterion.Status
+		if criterion.ID == "probe_orchestration_evidence.03" && criterion.Reason != "zone tripwire: segment L-06s journaled zone trip event 2" {
+			t.Fatalf("zone trip reason: %+v", criterion)
+		}
+	}
+	if err != nil || statusOf["probe_orchestration_evidence.03"] != "FAIL" || statusOf["probe_orchestration_evidence.06"] != "UNKNOWN" || report.Segments[1].Status != "PASS" || !slices.Equal(report.Segments[1].ZoneTrips, []int{2}) {
+		t.Fatalf("zone trip in a final root: %+v %v", report, err)
+	}
+	// A declared watch step that never ran is UNKNOWN for the leg, with no
+	// compared polls; a rehearsal root judges no leg at all.
+	watched := spec
+	watched.Segments = slices.Clone(spec.Segments)
+	watchedBundle := bundleProfile
+	watchedBundle.Requests = []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "watch"}, {Operation: "stop"}}
+	watchedBundle.Policy = &ProbeLifecyclePolicy{PollMS: 1000, Zone: probeTestZone(false)}
+	watched.Segments[2].Profile = &watchedBundle
+	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture"))
+	write(watched, rigEntry, smokeEntry)
+	report, err = verdictProbeCriteria([]string{root})
+	if err != nil || !slices.Equal(report.Segments[2].ZoneSteps, []ProbeZoneCoverage{{Step: 2, Status: "UNKNOWN", Reason: "the watch step did not run"}}) || report.Segments[1].ZoneSteps != nil {
+		t.Fatalf("a watch step that never ran: %+v %v", report.Segments, err)
+	}
+	watched.Purpose = "rehearsal"
+	write(watched, rigEntry, smokeEntry)
+	if report, err = verdictProbeCriteria([]string{root}); err != nil || report.Segments[2].ZoneSteps != nil {
+		t.Fatalf("a rehearsal root judged the tripwire leg: %+v %v", report.Segments, err)
 	}
 	// A zone trip is mapped on both platforms and adds the criterion the
 	// tripwire serves to the segment's own: a trip in a story is tagged
