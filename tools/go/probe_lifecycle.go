@@ -4185,11 +4185,13 @@ requests:
 				// the policy's words, each one aligned 32-bit read (MsgRead32).
 				// They follow the watch reads in every poll but stay out of the
 				// memory report, whose source hash covers only the legacy watch
-				// reads (zone credit plan 3c). The step's zone summary starts
-				// UNKNOWN, so a watch that never compares reads as unprotected.
+				// reads (zone credit plan 3c). Opcode 2 is the PINE 32-bit read; the
+				// code has no named constant for it. The step's zone summary is
+				// settled before its first poll, so it starts unknown.
 				var zoneSet []ProbeMemoryRequest
 				if watch && profile.Policy.Zone != nil {
-					step.Zone = &ProbeZoneStep{Coverage: "UNKNOWN: no compared poll"}
+					step.Zone = &ProbeZoneStep{}
+					step.Zone.settle()
 					zone := profile.Policy.Zone
 					for _, word := range slices.Concat(zone.Guards[:], zone.Words) {
 						opcode, address := uint8(2), word.Address
@@ -4397,7 +4399,7 @@ requests:
 					values := map[string]uint64{}
 					memory := ProbeMemoryReport{Version: 1, SourceSHA256: table.WatchSourceSHA256, BuildSHA256: profile.Program.SHA256, Session: profile.Session, Epoch: epoch, ISOSHA256: profile.Inputs["iso"].SHA256, Provenance: "go-owned-lifecycle-v1", ProcessGuarded: true, Observations: []ProbeMemoryObservation{}, Decoded: []ProbeMemoryDecoded{}, Limits: "Actual owned Go-child finite reads; not legacy admission or gameplay/coverage acceptance."}
 					decoders := []ProbeMemoryDecoder{}
-					var zoneReads []uint32 // guards, then words; nil without a zone policy
+					var zoneReads []ProbeHexWord // guards, then words; nil without a zone policy
 					readStarted := time.Now()
 					for index, read := range slices.Concat(readSet, zoneSet) {
 						if err != nil {
@@ -4407,11 +4409,17 @@ requests:
 						binary.LittleEndian.PutUint32(requestData[5:], *read.Address)
 						var reply []byte
 						reply, err = exchangeProbeFrame(connection, requestData, 5+1<<*read.Opcode)
+						zoneRead := index >= len(readSet)
 						if err != nil {
+							if zoneRead {
+								// Named, so an unreadable zone address is not a bare
+								// PINE failure in the step reason.
+								err = fmt.Errorf("zone read at 0x%08x: %w", *read.Address, err)
+							}
 							break
 						}
-						if index >= len(readSet) {
-							zoneReads = append(zoneReads, binary.LittleEndian.Uint32(reply[5:]))
+						if zoneRead {
+							zoneReads = append(zoneReads, ProbeHexWord(binary.LittleEndian.Uint32(reply[5:])))
 							continue
 						}
 						var padded [8]byte
@@ -4525,9 +4533,20 @@ requests:
 							sample.Controls = append(sample.Controls, values[fmt.Sprintf("p%d-control", player)])
 						}
 						if zoneReads != nil {
-							sample.ZoneGuards, sample.Zone = [2]uint32(zoneReads[:2]), zoneReads[2:]
+							sample.ZoneGuards, sample.Zone = [2]ProbeHexWord(zoneReads[:2]), zoneReads[2:]
 						}
 						verdict := decideProbeWatch(watchState, sample, *profile.Policy, table.CampaignFinale)
+						// Every judged poll is recorded first, an invalid one
+						// included, so a step that ends below never reads clean.
+						// A TRIPPED verdict is the step's outcome from here on, so
+						// a failed journal write below still ends it as a trip;
+						// the step itself ends once this poll's events are written.
+						if step.Zone != nil {
+							step.Zone.record(sample, verdict)
+						}
+						if verdict.Outcome == "TRIPPED" {
+							step.WatchOutcome = "TRIPPED"
+						}
 						if verdict.ZoneInvalid {
 							step.Reason = "zone reads do not match the zone policy"
 							break actions
@@ -4535,19 +4554,12 @@ requests:
 						watchState = verdict.State
 						step.Repeated = watchState.Repeated
 						step.Warning = step.Warning || verdict.Warning
-						if step.Zone != nil {
-							step.Zone.record(sample, verdict)
-						}
 						// The trip is journaled before the progress event and the
-						// outcome switch, whatever stop_on_trip says, so no outcome
-						// can end the step before it is written; a failed write ends
-						// the step on either image (zone credit plan 3d, N6).
+						// outcome switch, whatever stop_on_trip says, from this
+						// poll's own reads; a failed write ends the step on either
+						// image (zone credit plan 3d, N6).
 						if len(verdict.Trips) > 0 {
-							trips := []map[string]string{}
-							for _, trip := range verdict.Trips {
-								trips = append(trips, map[string]string{"address": fmt.Sprintf("0x%08x", trip.Address), "expected": fmt.Sprintf("0x%08x", trip.Expected), "read": fmt.Sprintf("0x%08x", trip.Read)})
-							}
-							tripEvent, _ := json.Marshal(map[string]any{"event": "go-zone-tripwire", "event_id": len(journal.Events) + 1, "time": readEnded.UTC().Format(time.RFC3339Nano), "epoch": epoch, "trips": trips, "guards": step.Zone.Guards, "words": step.Zone.Words, "stop_on_trip": profile.Policy.Zone.StopOnTrip})
+							tripEvent, _ := json.Marshal(map[string]any{"event": "go-zone-tripwire", "event_id": len(journal.Events) + 1, "time": readEnded.UTC().Format(time.RFC3339Nano), "epoch": epoch, "trips": verdict.Trips, "guards": sample.ZoneGuards, "words": sample.Zone, "stop_on_trip": profile.Policy.Zone.StopOnTrip})
 							if _, err := publishProbeEvent(profile.Root, &journal, tripEvent); err != nil {
 								step.Reason = err.Error()
 								break actions
@@ -4578,10 +4590,14 @@ requests:
 							// words, so a poll that raised a floor stays visible.
 							progress["zone_checked"], progress["zone_guard_lost"] = verdict.ZoneChecked, verdict.ZoneGuardLost
 							if verdict.ZoneChecked {
-								rising := []map[string]string{}
+								type risingRead struct {
+									Address ProbeHexWord `json:"address"`
+									Read    ProbeHexWord `json:"read"`
+								}
+								rising := []risingRead{}
 								for index, word := range profile.Policy.Zone.Words {
 									if word.Rises {
-										rising = append(rising, map[string]string{"address": fmt.Sprintf("0x%08x", word.Address), "read": fmt.Sprintf("0x%08x", sample.Zone[index])})
+										rising = append(rising, risingRead{Address: ProbeHexWord(word.Address), Read: sample.Zone[index]})
 									}
 								}
 								progress["zone_rising"] = rising
@@ -4590,6 +4606,12 @@ requests:
 						progressEvent, _ := json.Marshal(progress)
 						if _, err := publishProbeEvent(profile.Root, &journal, progressEvent); err != nil {
 							step.Reason = err.Error()
+							break actions
+						}
+						// A trip ends the step first, once this poll's events are
+						// written: before the skip budget and the outcome switch.
+						if verdict.Outcome == "TRIPPED" {
+							step.Reason = "zone tripwire"
 							break actions
 						}
 						skip := ""
@@ -4603,9 +4625,7 @@ requests:
 						case values["board_handle"] != 1 || values["board_cursor"] != 0:
 							skip = "board Move selection inactive"
 						}
-						// A tripped poll ends at the outcome switch, so its skip is not
-						// budgeted: the skip budget cannot outrank the trip.
-						if skip != "" && !skipReasons[skip] && verdict.Outcome != "TRIPPED" {
+						if skip != "" && !skipReasons[skip] {
 							if len(skipReasons) >= profile.Policy.MaxDistinctSkips {
 								step.Reason = "explicit Go skip budget exhausted"
 								break actions
@@ -4614,10 +4634,6 @@ requests:
 							step.Skips = append(step.Skips, skip)
 						}
 						switch verdict.Outcome {
-						case "TRIPPED":
-							step.WatchOutcome = "TRIPPED"
-							step.Reason = "zone tripwire"
-							break actions
 						case "STALLED":
 							step.WatchOutcome = "STALLED"
 							step.Reason = "progress stalled"
@@ -5639,14 +5655,14 @@ func judgeProbeZone(state ProbeWatchState, sample ProbeWatchSample, zone ProbeZo
 		return verdict
 	}
 	firstCompared := state.ZoneFloor == nil
-	guarded := sample.ZoneGuards[0] == zone.Guards[0].Word && sample.ZoneGuards[1] == zone.Guards[1].Word
+	guarded := sample.ZoneGuards[0] == ProbeHexWord(zone.Guards[0].Word) && sample.ZoneGuards[1] == ProbeHexWord(zone.Guards[1].Word)
 	if !guarded {
 		verdict.ZoneGuardLost = !firstCompared
 		return verdict
 	}
-	floors := make([]uint32, len(zone.Words))
+	floors := make([]ProbeHexWord, len(zone.Words))
 	for index, word := range zone.Words {
-		floors[index] = word.Word
+		floors[index] = ProbeHexWord(word.Word)
 	}
 	if !firstCompared {
 		copy(floors, state.ZoneFloor)
@@ -5655,8 +5671,8 @@ func judgeProbeZone(state ProbeWatchState, sample ProbeWatchSample, zone ProbeZo
 	for index, word := range zone.Words {
 		read := sample.Zone[index]
 		if !word.Rises {
-			if read != word.Word {
-				verdict.Trips = append(verdict.Trips, ProbeZoneTrip{Address: word.Address, Expected: word.Word, Read: read})
+			if read != ProbeHexWord(word.Word) {
+				verdict.Trips = append(verdict.Trips, ProbeZoneTrip{Address: ProbeHexWord(word.Address), Expected: ProbeHexWord(word.Word), Read: read})
 			}
 			continue
 		}
@@ -5665,7 +5681,7 @@ func judgeProbeZone(state ProbeWatchState, sample ProbeWatchSample, zone ProbeZo
 		// trips on every compared poll until the word is back at or above
 		// it. A u32 wrap is therefore a decrease.
 		if read < floors[index] {
-			verdict.Trips = append(verdict.Trips, ProbeZoneTrip{Address: word.Address, Expected: floors[index], Read: read})
+			verdict.Trips = append(verdict.Trips, ProbeZoneTrip{Address: ProbeHexWord(word.Address), Expected: floors[index], Read: read})
 		} else {
 			floors[index] = read
 		}
@@ -5674,13 +5690,16 @@ func judgeProbeZone(state ProbeWatchState, sample ProbeWatchSample, zone ProbeZo
 	return verdict
 }
 
-// record counts one judged watch poll into the step's zone summary and keeps
-// that poll's guard and zone words as hex. Coverage stays UNKNOWN until a
-// compared poll, and one guard-lost poll leaves it UNKNOWN for the rest of
-// the step (zone credit plan 3b). The caller never records a ZoneInvalid
-// poll: that ends the step.
+// record counts one judged watch poll into the step's zone summary, keeps
+// that poll's zone reads and settles the result. Unguarded counts polls
+// before the first compared poll and polls without zone reads; a poll
+// without zone reads keeps the last reads rather than writing zeros. The
+// read loop records a ZoneInvalid poll before it ends the step, so such a
+// step reads unknown, never clean.
 func (zone *ProbeZoneStep) record(sample ProbeWatchSample, verdict ProbeWatchVerdict) {
 	switch {
+	case verdict.ZoneInvalid:
+		zone.Invalid++
 	case verdict.ZoneChecked:
 		zone.Compared++
 	case verdict.ZoneGuardLost:
@@ -5691,18 +5710,30 @@ func (zone *ProbeZoneStep) record(sample ProbeWatchSample, verdict ProbeWatchVer
 	if len(verdict.Trips) > 0 {
 		zone.Tripped++
 	}
-	zone.Guards = []string{fmt.Sprintf("0x%08x", sample.ZoneGuards[0]), fmt.Sprintf("0x%08x", sample.ZoneGuards[1])}
-	zone.Words = nil
-	for _, word := range sample.Zone {
-		zone.Words = append(zone.Words, fmt.Sprintf("0x%08x", word))
+	if sample.Zone != nil {
+		zone.Guards = []ProbeHexWord{sample.ZoneGuards[0], sample.ZoneGuards[1]}
+		zone.Words = slices.Clone(sample.Zone)
 	}
+	zone.settle()
+}
+
+// settle sets Result and Reason from the counts, in the precedence
+// ProbeZoneStep documents. It is the one place the result is decided: the
+// read loop settles a new summary before its first poll, so a step starts
+// unknown with "no compared poll".
+func (zone *ProbeZoneStep) settle() {
+	zone.Result, zone.Reason = "unknown", ""
 	switch {
+	case zone.Tripped > 0:
+		zone.Result = "tripped"
+	case zone.Invalid > 0:
+		zone.Reason = "the zone reads did not match the zone policy"
 	case zone.GuardLost > 0:
-		zone.Coverage = "UNKNOWN: the guards were lost after a compared poll"
+		zone.Reason = "the guards were lost after a compared poll"
 	case zone.Compared == 0:
-		zone.Coverage = "UNKNOWN: no compared poll"
+		zone.Reason = "no compared poll"
 	default:
-		zone.Coverage = "covered"
+		zone.Result = "clean"
 	}
 }
 

@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +33,88 @@ func probeCampaignFinale(t *testing.T) ProbeWatchFinale {
 	return table.Finale
 }
 
+// probeTestZoneGuards and probeTestZoneWords are the zone tripwire's facts
+// for build3 3f79 and its D2 hook image, the one copy of them in the tests
+// (zone credit plan 3c): both guards, then the watched words in policy
+// order, each with its release and hook image word. The counter is the
+// hook image's rising word. TestProbeZoneFixtureMatchesRecipe holds this
+// table to the hook recipe, so the decide rows, the campaign rows and the
+// test child all watch the recipe's words.
+var probeTestZoneGuards = [2]ProbeZoneWord{{Address: 0x100008, Word: 0x70000c28}, {Address: 0x5374f0, Word: 0x27bdffe0}}
+
+const probeTestZoneCounter = 0x537434
+
+var probeTestZoneWords = []struct{ Address, Release, Hook uint32 }{
+	{0x1234a4, 0x03e00008, 0x03e00008},
+	{0x1234a8, 0x27bd0040, 0x27bd0040},
+	{0x1234ac, 0, 0x8fa200b0},
+	{0x1234b0, 0, 0x8f880844},
+	{0x1234b4, 0, 0x25080001},
+	{0x1234b8, 0, 0x080d9a4e},
+	{0x1234bc, 0, 0xaf880844},
+	{0x1234c0, 0x3c1a0054, 0x3c1a0054},
+	{0x366930, 0x8fa200b0, 0x08048d2b},
+	{0x366934, 0x0000b82d, 0x0000b82d},
+	{0x53742c, 0x03e00008, 0x03e00008},
+	{0x537430, 0x00c08825, 0x00c08825},
+	{probeTestZoneCounter, 0, 0},
+}
+
+// probeTestZone builds one image's zone policy from the table: every word,
+// or only the given addresses, always in table order. On the hook image the
+// counter rises. StopOnTrip is the caller's.
+func probeTestZone(hook bool, addresses ...uint32) *ProbeZoneWatch {
+	zone := &ProbeZoneWatch{Guards: probeTestZoneGuards}
+	for _, row := range probeTestZoneWords {
+		if len(addresses) != 0 && !slices.Contains(addresses, row.Address) {
+			continue
+		}
+		word := ProbeZoneWord{Address: row.Address, Word: row.Release}
+		if hook {
+			word.Word, word.Rises = row.Hook, row.Address == probeTestZoneCounter
+		}
+		zone.Words = append(zone.Words, word)
+	}
+	return zone
+}
+
+// TestProbeZoneFixtureMatchesRecipe holds the shared zone fixture to the hook
+// recipe: the guards and every watched word are exactly the recipe's entry
+// words, each with the recipe's expected (release) and new (hook) value.
+func TestProbeZoneFixtureMatchesRecipe(t *testing.T) {
+	data, err := os.ReadFile("recipes/diagnostic/probe03-d2-hook.json")
+	var recipes Recipes
+	if err != nil || json.Unmarshal(data, &recipes) != nil {
+		t.Fatal("hook recipe", err)
+	}
+	type images struct{ release, hook uint32 }
+	recipeWords := map[uint32]images{}
+	for key, entry := range recipes.Entries {
+		vma, err := number(key)
+		expected, hexErr := hex.DecodeString(entry.ExpectedHex)
+		if err != nil || hexErr != nil || len(expected) != 4*len(entry.Words) {
+			t.Fatal("hook recipe entry", key)
+		}
+		for index, word := range entry.Words {
+			value, err := number(word.Hex)
+			if err != nil {
+				t.Fatal("hook recipe word", key, word.Hex)
+			}
+			recipeWords[uint32(vma)+uint32(4*index)] = images{binary.LittleEndian.Uint32(expected[4*index:]), uint32(value)}
+		}
+	}
+	fixture := map[uint32]images{}
+	for _, guard := range probeTestZoneGuards {
+		fixture[guard.Address] = images{guard.Word, guard.Word}
+	}
+	for _, row := range probeTestZoneWords {
+		fixture[row.Address] = images{row.Release, row.Hook}
+	}
+	if len(fixture) != len(probeTestZoneGuards)+len(probeTestZoneWords) || !maps.Equal(fixture, recipeWords) {
+		t.Fatalf("the shared zone fixture differs from the hook recipe:\nfixture %x\nrecipe  %x", fixture, recipeWords)
+	}
+}
+
 func TestDecideProbeWatch(t *testing.T) {
 	finale := probeCampaignFinale(t)
 	if finale != (ProbeWatchFinale{UntilStory: 50, Story: 49, Mode: 0x280, HoldMS: 60000}) {
@@ -40,12 +125,14 @@ func TestDecideProbeWatch(t *testing.T) {
 		return ProbeWatchSample{At: start.Add(time.Duration(seconds) * time.Second), Story: story, Mode: mode, Controls: controls, Progress: append([]uint64{story}, progress...)}
 	}
 	com := []uint64{1, 2, 1, 3}
-	// The zone rows watch the site word and the counter between the two
-	// guards, with the words of build3 3f79.
-	guards := [2]ProbeZoneWord{{Address: 0x100008, Word: 0x70000c28}, {Address: 0x5374f0, Word: 0x27bdffe0}}
-	loaded := [2]uint32{0x70000c28, 0x27bdffe0}
-	release := &ProbeZoneWatch{Guards: guards, Words: []ProbeZoneWord{{Address: 0x366930, Word: 0x8fa200b0}, {Address: 0x537434}}}
-	hook := &ProbeZoneWatch{Guards: guards, Words: []ProbeZoneWord{{Address: 0x366930, Word: 0x08048d2b}, {Address: 0x537434, Rises: true}}, StopOnTrip: true}
+	// The zone rows watch the site word (0x8fa200b0 on release, 0x08048d2b
+	// on the hook image) and the counter between the two guards, from the
+	// shared fixture.
+	guards := probeTestZoneGuards
+	loaded := [2]ProbeHexWord{ProbeHexWord(guards[0].Word), ProbeHexWord(guards[1].Word)}
+	release := probeTestZone(false, 0x366930, probeTestZoneCounter)
+	hook := probeTestZone(true, 0x366930, probeTestZoneCounter)
+	hook.StopOnTrip = true
 	for _, row := range []struct {
 		name     string
 		policy   ProbeLifecyclePolicy
@@ -58,6 +145,9 @@ func TestDecideProbeWatch(t *testing.T) {
 		// before the zone rows) expects "" and no trips on every poll.
 		zone  []string
 		trips [][]ProbeZoneTrip
+		// result is the step's zone result after recording every poll,
+		// as "result: reason" when it has a reason.
+		result string
 	}{
 		{
 			name:     "stall marks then stall end",
@@ -141,15 +231,16 @@ func TestDecideProbeWatch(t *testing.T) {
 			name:   "zone: no poll is compared before both guards hold their image words",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: release},
 			samples: []ProbeWatchSample{
-				{Zone: []uint32{0, 0}},
-				{ZoneGuards: [2]uint32{0x70000c28, 0}, Zone: []uint32{1, 2}},
-				{ZoneGuards: [2]uint32{0, 0x27bdffe0}, Zone: []uint32{1, 2}},
-				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
+				{Zone: []ProbeHexWord{0, 0}},
+				{ZoneGuards: [2]ProbeHexWord{0x70000c28, 0}, Zone: []ProbeHexWord{1, 2}},
+				{ZoneGuards: [2]ProbeHexWord{0, 0x27bdffe0}, Zone: []ProbeHexWord{1, 2}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b0, 0}},
 			},
 			outcomes: []string{"", "", "", ""},
 			warnings: []bool{false, false, false, false},
 			reflips:  [][]int{nil, nil, nil, nil},
 			zone:     []string{"", "", "", "checked"},
+			result:   "clean",
 			trips:    [][]ProbeZoneTrip{nil, nil, nil, nil},
 		},
 		{
@@ -160,19 +251,21 @@ func TestDecideProbeWatch(t *testing.T) {
 			warnings: []bool{false},
 			reflips:  [][]int{nil},
 			zone:     []string{""},
+			result:   "unknown: no compared poll",
 			trips:    [][]ProbeZoneTrip{nil},
 		},
 		{
 			name:   "zone: a zone slice of the wrong length is invalid, not compared",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: release},
 			samples: []ProbeWatchSample{
-				{ZoneGuards: loaded, Zone: []uint32{0}},
-				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b0, 0}},
 			},
 			outcomes: []string{"", ""},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
 			zone:     []string{"invalid", "checked"},
+			result:   "unknown: the zone reads did not match the zone policy",
 			trips:    [][]ProbeZoneTrip{nil, nil},
 		},
 		{
@@ -180,57 +273,61 @@ func TestDecideProbeWatch(t *testing.T) {
 			name:   "zone: guards lost after a compared poll are reported, not judged",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: release},
 			samples: []ProbeWatchSample{
-				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
-				{Zone: []uint32{0, 0}},
-				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b0, 0}},
+				{Zone: []ProbeHexWord{0, 0}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b0, 0}},
 			},
 			outcomes: []string{"", "", ""},
 			warnings: []bool{false, false, false},
 			reflips:  [][]int{nil, nil, nil},
 			zone:     []string{"checked", "guard lost", "checked"},
+			result:   "unknown: the guards were lost after a compared poll",
 			trips:    [][]ProbeZoneTrip{nil, nil, nil},
 		},
 		{
 			name:   "zone: a lost guard does not end a hook watch, and the floor survives it",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: hook},
 			samples: []ProbeWatchSample{
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 9}},
-				{Zone: []uint32{0, 0}},
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 5}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 9}},
+				{Zone: []ProbeHexWord{0, 0}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 5}},
 			},
 			outcomes: []string{"", "", "TRIPPED"},
 			warnings: []bool{false, false, false},
 			reflips:  [][]int{nil, nil, nil},
 			zone:     []string{"checked", "guard lost", "checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{nil, nil, {{Address: 0x537434, Expected: 9, Read: 5}}},
 		},
 		{
 			name:   "zone: on the release image any change fails and the watch goes on",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: release},
 			samples: []ProbeWatchSample{
-				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 1}},
-				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b1, 0}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b0, 1}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b1, 0}},
 			},
 			outcomes: []string{"", ""},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
 			zone:     []string{"checked", "checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{{{Address: 0x537434, Read: 1}}, {{Address: 0x366930, Expected: 0x8fa200b0, Read: 0x8fa200b1}}},
 		},
 		{
 			name:   "zone: the hook counter may rise and never fall",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: hook},
 			samples: []ProbeWatchSample{
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 0}},
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 5}},
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 5}},
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 9}},
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 7}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 0}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 5}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 5}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 9}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 7}},
 			},
 			outcomes: []string{"", "", "", "", "TRIPPED"},
 			warnings: []bool{false, false, false, false, false},
 			reflips:  [][]int{nil, nil, nil, nil, nil},
 			zone:     []string{"checked", "checked", "checked", "checked", "checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{nil, nil, nil, nil, {{Address: 0x537434, Expected: 9, Read: 7}}},
 		},
 		{
@@ -239,17 +336,18 @@ func TestDecideProbeWatch(t *testing.T) {
 			name:   "zone: a rising word below its floor trips until it recovers",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: &ProbeZoneWatch{Guards: guards, Words: []ProbeZoneWord{{Address: 0x537434, Rises: true}}}},
 			samples: []ProbeWatchSample{
-				{ZoneGuards: loaded, Zone: []uint32{9}},
-				{ZoneGuards: loaded, Zone: []uint32{7}},
-				{ZoneGuards: loaded, Zone: []uint32{7}},
-				{ZoneGuards: loaded, Zone: []uint32{8}},
-				{ZoneGuards: loaded, Zone: []uint32{9}},
-				{ZoneGuards: loaded, Zone: []uint32{10}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{9}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{7}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{7}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{8}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{9}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{10}},
 			},
 			outcomes: []string{"", "", "", "", "", ""},
 			warnings: []bool{false, false, false, false, false, false},
 			reflips:  [][]int{nil, nil, nil, nil, nil, nil},
 			zone:     []string{"checked", "checked", "checked", "checked", "checked", "checked"},
+			result:   "tripped",
 			trips: [][]ProbeZoneTrip{
 				nil,
 				{{Address: 0x537434, Expected: 9, Read: 7}},
@@ -263,81 +361,90 @@ func TestDecideProbeWatch(t *testing.T) {
 			name:   "zone: a u32 wrap of the hook counter is a decrease",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: hook},
 			samples: []ProbeWatchSample{
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 0xffffffff}},
-				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 2}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 0xffffffff}},
+				{ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 2}},
 			},
 			outcomes: []string{"", "TRIPPED"},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
 			zone:     []string{"checked", "checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x537434, Expected: 0xffffffff, Read: 2}}},
 		},
 		{
 			// The image word is the floor of the step's first compared poll.
 			name:     "zone: a rising word below its image word trips",
 			policy:   ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: &ProbeZoneWatch{Guards: guards, Words: []ProbeZoneWord{{Address: 0x537434, Word: 2, Rises: true}}, StopOnTrip: true}},
-			samples:  []ProbeWatchSample{{ZoneGuards: loaded, Zone: []uint32{1}}},
+			samples:  []ProbeWatchSample{{ZoneGuards: loaded, Zone: []ProbeHexWord{1}}},
 			outcomes: []string{"TRIPPED"},
 			warnings: []bool{false},
 			reflips:  [][]int{nil},
 			zone:     []string{"checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{{{Address: 0x537434, Expected: 2, Read: 1}}},
 		},
 		{
 			name:   "zone: a hook trip wins over the target and the stall end",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 1, TerminalRepeats: 1, UntilStory: 3, Zone: hook},
 			samples: []ProbeWatchSample{
-				{At: start, Story: 3, Mode: 0x250, Controls: com, Progress: []uint64{3, 1}, ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 0}},
-				{At: start.Add(20 * time.Second), Story: 3, Mode: 0x250, Controls: com, Progress: []uint64{3, 1}, ZoneGuards: loaded, Zone: []uint32{0, 0}},
+				{At: start, Story: 3, Mode: 0x250, Controls: com, Progress: []uint64{3, 1}, ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 0}},
+				{At: start.Add(20 * time.Second), Story: 3, Mode: 0x250, Controls: com, Progress: []uint64{3, 1}, ZoneGuards: loaded, Zone: []ProbeHexWord{0, 0}},
 			},
 			outcomes: []string{"TARGET", "TRIPPED"},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
 			zone:     []string{"checked", "checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x366930, Expected: 0x08048d2b}}},
 		},
 		{
 			name:   "zone: a hook trip wins over the finale",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 9, TerminalRepeats: 9, UntilStory: 50, Zone: hook},
 			samples: []ProbeWatchSample{
-				{At: start, Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 0}},
-				{At: start.Add(60 * time.Second), Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []uint32{0, 0}},
+				{At: start, Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []ProbeHexWord{0x08048d2b, 0}},
+				{At: start.Add(60 * time.Second), Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []ProbeHexWord{0, 0}},
 			},
 			outcomes: []string{"", "TRIPPED"},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
 			zone:     []string{"checked", "checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x366930, Expected: 0x08048d2b}}},
 		},
 		{
 			name:   "zone: a release trip during the finale hold is reported and the finale still ends the watch",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 9, TerminalRepeats: 9, UntilStory: 50, Zone: release},
 			samples: []ProbeWatchSample{
-				{At: start, Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
-				{At: start.Add(60 * time.Second), Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []uint32{0, 0}},
+				{At: start, Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b0, 0}},
+				{At: start.Add(60 * time.Second), Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []ProbeHexWord{0, 0}},
 			},
 			outcomes: []string{"", "FINALE"},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
 			zone:     []string{"checked", "checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x366930, Expected: 0x8fa200b0}}},
 		},
 		{
 			name:     "zone: without stop_on_trip a trip is reported and the target still ends the watch",
 			policy:   ProbeLifecyclePolicy{WarnRepeats: 9, TerminalRepeats: 9, UntilStory: 3, Zone: release},
-			samples:  []ProbeWatchSample{{At: start, Story: 3, Mode: 0x250, Controls: com, Progress: []uint64{3, 1}, ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 1}}},
+			samples:  []ProbeWatchSample{{At: start, Story: 3, Mode: 0x250, Controls: com, Progress: []uint64{3, 1}, ZoneGuards: loaded, Zone: []ProbeHexWord{0x8fa200b0, 1}}},
 			outcomes: []string{"TARGET"},
 			warnings: []bool{false},
 			reflips:  [][]int{nil},
 			zone:     []string{"checked"},
+			result:   "tripped",
 			trips:    [][]ProbeZoneTrip{{{Address: 0x537434, Read: 1}}},
 		},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			var state ProbeWatchState
+			summary := &ProbeZoneStep{}
+			summary.settle()
 			for index, sample := range row.samples {
 				verdict := decideProbeWatch(state, sample, row.policy, finale)
 				state = verdict.State
+				summary.record(sample, verdict)
 				wantZone, wantTrips := "", []ProbeZoneTrip(nil)
 				if row.zone != nil {
 					wantZone, wantTrips = row.zone[index], row.trips[index]
@@ -356,6 +463,9 @@ func TestDecideProbeWatch(t *testing.T) {
 				if verdict.Outcome != row.outcomes[index] || verdict.Warning != row.warnings[index] || !slices.Equal(verdict.Reflip, row.reflips[index]) || zone != wantZone || !slices.Equal(verdict.Trips, wantTrips) {
 					t.Fatalf("poll %d: %+v", index, verdict)
 				}
+			}
+			if got := strings.TrimSuffix(summary.Result+": "+summary.Reason, ": "); row.policy.Zone != nil && got != row.result {
+				t.Fatalf("step zone result %q, want %q", got, row.result)
 			}
 		})
 	}
@@ -524,7 +634,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		segment         *ProbeSegmentTag // a campaign segment tags every event, effect receipt and step
 		zone            string           // a zone-* child variant; declares the test zone policy
 		stopOnTrip      bool
-		zoneCoverage    string
+		zoneResult      string
+		zoneReason      string
 		zoneTripped     int
 		zoneLost        int
 		zoneTrip        string // the one trip, as journaled
@@ -533,15 +644,18 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		{name: "a campaign segment tags every event, receipt and step", child: "watch-campaign-target", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached", segment: &ProbeSegmentTag{ID: "L-SOAK", Kind: "soak", Platform: "linux"}},
 		{name: "new game front end then watch", child: "watch-campaign-target", extra: "scenario-newgame", newgame: true, until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached"},
 		{name: "the retained-frame cap ends sampling and the campaign still passes", child: "watch-campaign-target", until: 3, frames: true, frameCap: 3, outcome: "TARGET", samples: 4, reflips: 1, endReason: "story_target_reached"},
-		// Zone rows: the child answers the tripwire reads (zone-* in the
-		// peer), poll 1 unguarded. zoneTripped is the trip polls and trip
-		// events, and zoneLost the guard-lost polls.
-		{name: "zone: an unguarded first poll, then compared polls cover the step", child: "watch-campaign-target", zone: "clean", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "covered"},
-		{name: "zone: a changed site word on the release image is journaled and the watch goes on", child: "watch-campaign-target", zone: "site", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "covered", zoneTripped: 1, zoneTrip: `{"address":"0x00366930","expected":"0x8fa200b0","read":"0x8fa200b1"}`},
-		{name: "zone: a counter below its floor ends a hook watch TRIPPED", child: "watch-campaign-target", zone: "counter", stopOnTrip: true, until: 3, outcome: "TRIPPED", endReason: "zone_tripwire", zoneCoverage: "covered", zoneTripped: 1, zoneTrip: `{"address":"0x00537434","expected":"0x0000000e","read":"0x00000001"}`},
-		{name: "zone: guards lost after a compared poll leave the step UNKNOWN", child: "watch-campaign-target", zone: "guard-lost", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "UNKNOWN: the guards were lost after a compared poll", zoneLost: 1},
-		{name: "zone: a refused zone read is retried and is not a poll", child: "watch-campaign-target", zone: "read-error", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneCoverage: "covered"},
-		{name: "zone: a stopped VM ends the watch before the decision", child: "watch-campaign-target", zone: "vm-stopped", until: 3, samples: 2, endReason: "autoplay_failure", zoneCoverage: "covered"},
+		// Zone rows: the child answers the tripwire reads from the shared
+		// fixture (zone-* in the peer; release-* serves the release image,
+		// the rest the hook image), poll 1 unguarded. zoneTripped is the
+		// trip polls and trip events, and zoneLost the guard-lost polls.
+		{name: "zone: an unguarded first poll, then compared polls read clean", child: "watch-campaign-target", zone: "clean", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneResult: "clean"},
+		{name: "zone: a changed site word on the release image is journaled, the watch reaches TARGET and the step reads tripped", child: "watch-campaign-target", zone: "release-site", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneResult: "tripped", zoneTripped: 1, zoneTrip: `{"address":"0x00366930","expected":"0x8fa200b0","read":"0x8fa200b1"}`},
+		{name: "zone: a counter below its floor ends a hook watch TRIPPED", child: "watch-campaign-target", zone: "counter", stopOnTrip: true, until: 3, outcome: "TRIPPED", endReason: "zone_tripwire", zoneResult: "tripped", zoneTripped: 1, zoneTrip: `{"address":"0x00537434","expected":"0x0000000e","read":"0x00000001"}`},
+		{name: "zone: a failed trip event write still ends the watch zone_tripwire", child: "watch-campaign-target", zone: "counter-journal-break", stopOnTrip: true, until: 3, outcome: "TRIPPED", endReason: "zone_tripwire", zoneResult: "tripped", zoneTripped: 1},
+		{name: "zone: guards lost after a compared poll leave the step unknown", child: "watch-campaign-target", zone: "guard-lost", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneResult: "unknown", zoneReason: "the guards were lost after a compared poll", zoneLost: 1},
+		{name: "zone: a refused zone read is retried and is not a poll", child: "watch-campaign-target", zone: "read-error", until: 3, outcome: "TARGET", reflips: 1, endReason: "story_target_reached", zoneResult: "clean"},
+		{name: "zone: a stopped VM ends the watch before the decision", child: "watch-campaign-target", zone: "vm-stopped", until: 3, samples: 2, endReason: "autoplay_failure", zoneResult: "clean"},
+		{name: "zone: an unreadable zone address ends the watch naming the zone read", child: "watch-campaign-target", zone: "unreadable", until: 3, samples: 1, pineWindow: 3 * time.Second, endReason: "pine_unreachable", zoneResult: "unknown", zoneReason: "no compared poll"},
 		{name: "finale hold", child: "watch-campaign-finale", until: 50, outcome: "FINALE", holdMS: 50, reflips: 1, endReason: "story_target_reached"},
 		{name: "a refused capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-refusal", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, captureErrors: 1, endReason: "story_target_reached"},
 		{name: "a timed-out capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-timeout", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, preReadTimeouts: 1, endReason: "story_target_reached"},
@@ -574,7 +688,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				policy.PollMS = 20
 			}
 			if row.zone != "" {
-				policy.Zone = &ProbeZoneWatch{Guards: [2]ProbeZoneWord{{Address: 0x100008, Word: 0x70000c28}, {Address: 0x5374f0, Word: 0x27bdffe0}}, Words: []ProbeZoneWord{{Address: 0x366930, Word: 0x8fa200b0}, {Address: 0x537434, Rises: true}}, StopOnTrip: row.stopOnTrip}
+				policy.Zone = probeTestZone(!strings.HasPrefix(row.zone, "release-"))
+				policy.Zone.StopOnTrip = row.stopOnTrip
 			}
 			profile.Policy = &policy
 			if row.pineWindow > 0 {
@@ -617,6 +732,20 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				time.AfterFunc(row.interruptAfter, func() { _ = signalProbeTestSelf(false) })
 			}
 			result, err := runProbeLifecycle(input, time.Now())
+			if row.zone == "counter-journal-break" {
+				// The child appends to the journal at the trip poll, so the
+				// trip event write fails: the watch still ends as a trip, and
+				// the broken journal fails the steps after it.
+				index := slices.IndexFunc(result.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == "watch" })
+				if index < 0 || result.EndReason != row.endReason {
+					t.Fatalf("journal break end %s: %+v %v", result.EndReason, result.Steps, err)
+				}
+				watch := result.Steps[index]
+				if watch.WatchOutcome != "TRIPPED" || !strings.HasPrefix(watch.Reason, "owned event prefix or identity changed") || watch.Zone == nil || watch.Zone.Result != "tripped" || watch.Zone.Tripped != 1 {
+					t.Fatalf("journal break watch: %+v zone %+v", watch, watch.Zone)
+				}
+				return
+			}
 			if err != nil || len(result.Steps) != len(operations) || result.EndReason != row.endReason {
 				t.Fatalf("campaign end %s: %+v frames=%+v %v", result.EndReason, result.Steps[len(result.Steps)-2], result.Frames, err)
 			}
@@ -638,7 +767,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				}
 			} else {
 				zone := watch.Zone
-				if zone == nil || zone.Coverage != row.zoneCoverage || zone.Unguarded != 1 || zone.GuardLost != row.zoneLost || zone.Tripped != row.zoneTripped || zone.Compared+zone.GuardLost+zone.Unguarded != watch.Samples || len(zone.Guards) != 2 || len(zone.Words) != 2 {
+				if zone == nil || zone.Result != row.zoneResult || zone.Reason != row.zoneReason || zone.Unguarded != 1 || zone.GuardLost != row.zoneLost || zone.Tripped != row.zoneTripped || zone.Invalid != 0 || zone.Compared+zone.GuardLost+zone.Unguarded != watch.Samples || len(zone.Guards) != 2 || len(zone.Words) != len(policy.Zone.Words) {
 					t.Fatalf("zone summary: %+v samples=%d %s", zone, watch.Samples, watch.Reason)
 				}
 				// The zone reads stay out of the legacy memory report.
@@ -650,7 +779,12 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				for index, line := range lines {
 					if strings.Contains(line, `"event":"go-watch-progress"`) && strings.Contains(line, `"zone_checked":true`) {
 						compared++
-						if !strings.Contains(line, `"zone_rising":[{"address":"0x00537434","read":"0x`) {
+						// The release image has no rising word.
+						rising := `"zone_rising":[{"address":"0x00537434","read":"0x`
+						if strings.HasPrefix(row.zone, "release-") {
+							rising = `"zone_rising":[]`
+						}
+						if !strings.Contains(line, rising) {
 							t.Fatalf("a compared poll lacks its raw rising read: %s", line)
 						}
 					}
@@ -668,8 +802,11 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 					t.Fatalf("journal has %d compared polls and %d trips, step %+v", compared, trips, zone)
 				}
 				_, refused := os.Lstat(probeFixtureSidePath(profile.Root, "zone-read-refused"))
-				if (row.zone == "read-error") != (refused == nil) {
+				if (row.zone == "read-error" || row.zone == "unreadable") != (refused == nil) {
 					t.Fatal("the zone read refusal did not happen as scripted", refused)
+				}
+				if row.zone == "unreadable" && !strings.HasPrefix(watch.Reason, probePINEUnreachable+": zone read at 0x00100008: ") {
+					t.Fatalf("an unreadable zone address is not named: %s", watch.Reason)
 				}
 				switch row.endReason {
 				case "zone_tripwire":
@@ -1019,7 +1156,7 @@ const probeCampaignPeakRSSKB = 300 << 10
 // report with a zone step into that type and expects it back byte for byte; a report
 // without one must keep its bytes, so no existing report changes.
 func TestProbeZoneStepReaders(t *testing.T) {
-	zone := &ProbeZoneStep{Coverage: "covered", Compared: 3, Unguarded: 2, Guards: []string{"0x70000c28", "0x27bdffe0"}, Words: []string{"0x8fa200b0", "0x00000000"}}
+	zone := &ProbeZoneStep{Result: "clean", Compared: 3, Unguarded: 2, Guards: []ProbeHexWord{0x70000c28, 0x27bdffe0}, Words: []ProbeHexWord{0x8fa200b0, 0}}
 	report := ProbeLifecycleReport{Version: 1, Session: "zone-readers", Steps: []ProbeLifecycleStep{{Status: "COMPLETED", WatchOutcome: "OBSERVED", Samples: 5, Zone: zone}}}
 	raw, err := json.Marshal(report)
 	if err != nil {
@@ -1050,6 +1187,13 @@ func TestProbeZoneStepReaders(t *testing.T) {
 		again, _ := json.Marshal(decoded)
 		if err != nil || len(decoded.Steps) != 1 || decoded.Steps[0].Zone == nil || !bytes.Equal(again, raw) {
 			t.Errorf("%s: %+v %v", row.reader, decoded.Steps, err)
+		}
+	}
+	// A zone word decodes only from the form it is written in.
+	for _, bad := range []string{`1`, `"0x1"`, `"00x0537434"`, `"0x0053743g"`, `"0x100000000"`} {
+		var word ProbeHexWord
+		if json.Unmarshal([]byte(bad), &word) == nil {
+			t.Errorf("zone word %s decoded as 0x%x", bad, uint32(word))
 		}
 	}
 	report.Steps[0].Zone = nil

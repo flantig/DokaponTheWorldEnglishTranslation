@@ -3,7 +3,10 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -209,31 +212,66 @@ type ProbeZoneWord struct {
 	Rises   bool   `json:"rises,omitempty"`
 }
 
+// ProbeHexWord is a 32-bit memory word or address that marshals as a
+// fixed-width hex string ("0x00537434"), so zone tripwire journals and
+// reports compare directly with readelf and disassembly output. It is the
+// one JSON form of every zone word the tripwire writes.
+type ProbeHexWord uint32
+
+// MarshalJSON writes the word as "0x" and eight lowercase hex digits.
+func (word ProbeHexWord) MarshalJSON() ([]byte, error) {
+	return fmt.Appendf(nil, `"0x%08x"`, uint32(word)), nil
+}
+
+// UnmarshalJSON reads the form MarshalJSON writes back, so every report
+// reader that decodes a lifecycle report accepts its zone words. It refuses
+// anything else, a JSON number included.
+func (word *ProbeHexWord) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err != nil || len(text) != 10 || !strings.HasPrefix(text, "0x") {
+		return fmt.Errorf("zone word %s is not a 0x and eight hex digits string", data)
+	}
+	value, err := strconv.ParseUint(text[2:], 16, 32)
+	if err != nil {
+		return fmt.Errorf("zone word %s is not a 0x and eight hex digits string", data)
+	}
+	*word = ProbeHexWord(value)
+	return nil
+}
+
 // ProbeZoneTrip is one watched word that broke its rule in a compared poll:
 // Expected is the image word, or a rising word's floor, and Read the value
 // read. It is a type of its own: its words differ in meaning from a
 // ProbeZoneWord's image word.
 type ProbeZoneTrip struct {
-	Address  uint32
-	Expected uint32
-	Read     uint32
+	Address  ProbeHexWord `json:"address"`
+	Expected ProbeHexWord `json:"expected"`
+	Read     ProbeHexWord `json:"read"`
 }
 
 // ProbeZoneStep is a watch step's zone tripwire summary, written only when
 // the policy declares a zone (zone credit plan 3c). The journal holds every
-// poll; this keeps the step's poll counts, its coverage and the last poll's
-// words. Coverage is "covered" only after a compared poll with no guard-lost
-// poll, and otherwise "UNKNOWN: " and the reason, so a step whose polls never
-// compared reads as unprotected, never as clean. Words are hex strings
-// ("0x00537434") that compare directly with disassembly output.
+// poll; this keeps the step's poll counts, its result and the last zone
+// reads. Result, which only settle sets, is the field a verdict reads:
+//   - "tripped": at least one poll broke a word's rule;
+//   - "unknown": otherwise, when the zone reads were invalid, the guards
+//     were lost after a compared poll, or no poll was compared, with
+//     Reason saying which, so a step that never compared reads as
+//     unprotected, never as clean;
+//   - "clean": compared at least once, and nothing above.
+//
+// Unguarded counts polls before the first compared poll and polls without
+// zone reads; GuardLost counts polls that lost the guards after one.
 type ProbeZoneStep struct {
-	Coverage  string   `json:"coverage"`
-	Compared  int      `json:"compared_polls"`
-	GuardLost int      `json:"guard_lost_polls"`
-	Unguarded int      `json:"unguarded_polls"`
-	Tripped   int      `json:"tripped_polls"`
-	Guards    []string `json:"last_guards,omitempty"`
-	Words     []string `json:"last_words,omitempty"`
+	Result    string         `json:"result"`
+	Reason    string         `json:"reason,omitempty"`
+	Compared  int            `json:"compared_polls"`
+	GuardLost int            `json:"guard_lost_polls"`
+	Unguarded int            `json:"unguarded_polls"`
+	Tripped   int            `json:"tripped_polls"`
+	Invalid   int            `json:"invalid_polls"`
+	Guards    []ProbeHexWord `json:"last_guards,omitempty"`
+	Words     []ProbeHexWord `json:"last_words,omitempty"`
 }
 
 // ProbeWatchSample is one watch poll. Progress follows progress_order (week
@@ -245,10 +283,10 @@ type ProbeWatchSample struct {
 	Controls []uint64
 	Progress []uint64
 	// ZoneGuards and Zone are the guard and watched words read in this poll,
-	// in the zone policy's order, each a 4-byte read narrowed to uint32.
+	// in the zone policy's order, each one aligned 4-byte read.
 	// Zone is nil when the poll carries no zone reads (judgeProbeZone).
-	ZoneGuards [2]uint32
-	Zone       []uint32
+	ZoneGuards [2]ProbeHexWord
+	Zone       []ProbeHexWord
 }
 
 // ProbeWatchState carries the stall counter, the finale hold and the zone
@@ -260,7 +298,7 @@ type ProbeWatchState struct {
 	// ZoneFloor is nil until the step's first compared poll; after it, per
 	// zone word, the least value the word may read: the image word, raised
 	// for a rising word to the highest value read so far.
-	ZoneFloor []uint32
+	ZoneFloor []ProbeHexWord
 }
 
 // ProbeWatchFinale is the campaign post-clear rule from lifecycle-actions.json.
@@ -281,7 +319,7 @@ type ProbeWatchFinale struct {
 // The zone fields are this poll's answer from judgeProbeZone, at most one of
 // the three flags set: ZoneChecked, the words were compared; ZoneGuardLost,
 // a step compared before lost its guards (not itself a trip, and the step's
-// coverage is UNKNOWN; on the hook image the next compared poll trips if the
+// result is unknown; on the hook image the next compared poll trips if the
 // counter restarted, since the floor is kept); ZoneInvalid, the sample carried a zone slice of the wrong length,
 // a caller error the read loop turns into a failed step. Trips lists the
 // words that broke their rule in a compared poll.

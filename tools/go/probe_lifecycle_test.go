@@ -148,14 +148,22 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 	campaignControls := [4]byte{1, 1, 1, 1}
 	// zone-* answers the zone tripwire's 32-bit reads in a campaign watch
-	// (zone credit plan 3c): both guards at 0x100008 and 0x5374f0, the hook
-	// site word at 0x366930 and the counter at 0x537434, which rises by 7 a
+	// from the shared fixture (probeTestZone): the release image for
+	// release-* variants, else the hook image, whose counter rises by 7 a
 	// poll. zonePolls counts the polls that read the low guard, the first
 	// zone read of every poll; poll 1 is always unguarded (both guards 0).
 	zoneVariant, zonePolls := "", 0
 	for _, argument := range os.Args {
 		if strings.HasPrefix(argument, "zone-") {
 			zoneVariant = strings.TrimPrefix(argument, "zone-")
+		}
+	}
+	zoneHook := !strings.HasPrefix(zoneVariant, "release-")
+	zoneWords := map[uint32]uint32{}
+	if zoneVariant != "" {
+		zone := probeTestZone(zoneHook)
+		for _, word := range slices.Concat(zone.Guards[:], zone.Words) {
+			zoneWords[word.Address] = word.Word
 		}
 	}
 	// A campaign after a new game leaves the scenario script at the first
@@ -2094,6 +2102,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 			}
 			if reply == nil {
 				campaignPlayer := -1
+				zoneWatched := false
+				if len(payload) >= 5 {
+					_, zoneWatched = zoneWords[binary.LittleEndian.Uint32(payload[1:5])]
+				}
 				if watchCampaign != "" && len(payload) >= 5 {
 					offset := int64(binary.LittleEndian.Uint32(payload[1:5])) - 0x56bfc1
 					if offset >= 0 && offset%508 == 0 && offset/508 < 4 {
@@ -2101,26 +2113,38 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 				}
 				switch {
-				case zoneVariant != "" && len(payload) == 5 && payload[0] == 2 && slices.Contains([]uint32{0x100008, 0x5374f0, 0x366930, 0x537434}, binary.LittleEndian.Uint32(payload[1:])):
+				case zoneWatched && len(payload) == 5 && payload[0] == 2:
 					address := binary.LittleEndian.Uint32(payload[1:])
-					if address == 0x100008 {
+					guard := address == probeTestZoneGuards[0].Address || address == probeTestZoneGuards[1].Address
+					if address == probeTestZoneGuards[0].Address {
 						zonePolls++
 					}
-					words := map[uint32]uint32{0x100008: 0x70000c28, 0x5374f0: 0x27bdffe0, 0x366930: 0x8fa200b0, 0x537434: uint32(7 * zonePolls)}
+					word := zoneWords[address]
 					switch {
-					case zonePolls == 1, zoneVariant == "guard-lost" && zonePolls == 3:
-						words[0x100008], words[0x5374f0] = 0, 0
-					case zoneVariant == "site" && zonePolls == 2:
-						words[0x366930] = 0x8fa200b1
-					case zoneVariant == "counter" && zonePolls == 3:
-						words[0x537434] = 1
+					case guard && (zonePolls == 1 || zoneVariant == "guard-lost" && zonePolls == 3):
+						word = 0
+					case address == probeTestZoneCounter && zoneHook && strings.HasPrefix(zoneVariant, "counter") && zonePolls == 3:
+						word = 1 // below the floor of 14 from poll 2
+						if zoneVariant == "counter-journal-break" {
+							// One stray byte: the controller's next journal
+							// append, the trip event, finds its prefix changed.
+							if journal, err := os.OpenFile(filepath.Join(root, "events.jsonl"), os.O_APPEND|os.O_WRONLY, 0); err == nil {
+								_, _ = journal.Write([]byte{'\n'})
+								_ = journal.Close()
+							}
+						}
+					case address == probeTestZoneCounter && zoneHook:
+						word = uint32(7 * zonePolls)
+					case address == 0x366930 && zoneVariant == "release-site" && zonePolls == 2:
+						word = 0x8fa200b1
 					}
 					reply = make([]byte, 9)
 					binary.LittleEndian.PutUint32(reply, 9)
-					binary.LittleEndian.PutUint32(reply[5:], words[address])
-					if zoneVariant == "read-error" && zonePolls == 2 && address == 0x100008 {
+					binary.LittleEndian.PutUint32(reply[5:], word)
+					if address == probeTestZoneGuards[0].Address && (zoneVariant == "read-error" && zonePolls == 2 || zoneVariant == "unreadable" && zonePolls >= 2) {
 						// A refused read: the controller retries, and the side
-						// file tells the test it did.
+						// file tells the test it did. "unreadable" refuses it
+						// from poll 2 on, until the PINE window is spent.
 						reply[4] = 1
 						_ = os.WriteFile(probeFixtureSidePath(root, "zone-read-refused"), nil, 0600)
 					}

@@ -781,7 +781,7 @@ func TestZoneBattery(t *testing.T) {
 			{"a watch-only entry that changes its word fails", "watch entries", "FAIL", "", func(_ []uint32, recipes Recipes) {
 				recipes.Entries["0x100000"] = Recipe{ExpectedHex: "f0ffbd27", Words: []Word{{Hex: "0x27bdfff4"}}}
 			}},
-			{"with watch-only entries the counter must be at the stub's $gp offset", "", "", "no counter entry", func(_ []uint32, recipes Recipes) {
+			{"the counter is the entry at the stub's $gp offset, never another one", "", "", "no counter entry", func(_ []uint32, recipes Recipes) {
 				recipes.Entries["0x100000"] = Recipe{ExpectedHex: "f0ffbd27", Words: []Word{{Hex: "0x27bdfff0"}}}
 				recipes.Entries["0x100044"] = recipes.Entries["0x100040"]
 				delete(recipes.Entries, "0x100040")

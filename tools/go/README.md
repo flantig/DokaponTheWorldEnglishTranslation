@@ -2249,9 +2249,12 @@ With a `zone` in the watch policy, every poll also reads the zone tripwire's
 two guard words and its watched words. Each `go-watch-progress` event then
 carries `zone_checked` and `zone_guard_lost`, and a compared poll the raw
 reads of its rising words in `zone_rising`; any trip is journaled first as a
-`go-zone-tripwire` event (address, expected and read, as hex strings), and
-the watch step's `zone` field summarises its polls and coverage. Without a
-zone policy none of this is read or written.
+`go-zone-tripwire` event (address, expected and read), and the watch step's
+`zone` field counts its polls and gives its `result`: `tripped` if any poll
+tripped, else `unknown` (with a `reason`) when no poll was compared, the
+guards were lost after one or the zone reads were invalid, else `clean`.
+Every zone word and address is written as a hex string (`"0x00537434"`).
+Without a zone policy none of this is read or written.
 
 Two differences from the older campaign runner:
 
@@ -2433,10 +2436,10 @@ Behavior details:
   function's words up to the site), the zero and word-aligned counter with no glyph quads beside it,
   `$t0` written before any read on every path from the return (register
   flow over 32768 words around the site), and that the stub writes only
-  `$t0` and the displaced destination. Entries beyond the site, stub and
-  counter are watch-only (the zone tripwire's neighbours and guard words):
-  with them the counter is the entry at the stub's `$gp` offset, and each
-  watch-only entry must write exactly the words it guards. Overlapping
+  `$t0` and the displaced destination. The counter is the entry at the
+  stub's `$gp` offset; every entry beyond the site, stub and counter is
+  watch-only (the zone tripwire's neighbours and guard words) and must
+  write exactly the words it guards. Overlapping
   entries are refused, and
   the recipe's ELF offset must be the `SLPM_657.50` extent in the ISO
   directory. Every check and zone is PASS, FAIL or UNKNOWN, the JSON report

@@ -1558,9 +1558,8 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		return nil, nil, fmt.Errorf("hook recipe needs a site, a stub and a counter")
 	}
 	stub = entries[(site.words[0]&0x3ffffff)<<2|(site.vma+4)&0xf0000000]
-	// With only the three hook entries the counter is the third. With more,
-	// it is the entry the stub's load names ($gp plus the offset of its
-	// second word), and the rest are watch-only.
+	// The counter is the entry the stub's load names ($gp plus the offset
+	// of its second word); every other entry is watch-only.
 	counterVMA := uint32(0)
 	if len(stub.words) > 1 {
 		counterVMA = image.gp + uint32(int32(int16(stub.words[1]&0xffff)))
@@ -1569,7 +1568,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	for vma, entry := range entries {
 		switch {
 		case vma == site.vma, vma == stub.vma: // the hook itself
-		case len(entries) == 3, vma == counterVMA:
+		case vma == counterVMA:
 			counter = entry
 		default:
 			watchOnly = append(watchOnly, entry)
