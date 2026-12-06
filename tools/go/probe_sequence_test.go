@@ -756,7 +756,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{revision: clean.Revision, release: release, copy: "MZ copy"},
 		{revision: clean.Revision, release: release, copy: "MZ copy", written: "MZ changed", reason: "campaign index output differs from its hash"},
 		{revision: clean.Revision, release: release, outcome: "the index pins no test binary copy"},
-		{revision: clean.Revision, release: release, copy: "MZ other", outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
+		// A copy of another size, and one of the same size with another hash.
+		{revision: clean.Revision, release: release, copy: "MZ other copy", outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
+		{revision: clean.Revision, release: release, copy: "MZ copz", outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
 		{revision: clean.Revision, release: release, copy: "MZ copy", second: true, outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
 		// A rig that otherwise passes shows what a leftover-pipe note does:
 		// UNKNOWN on a final root, only a reason on a rehearsal.
