@@ -1468,6 +1468,65 @@ func (image zoneImage) zoneInstructions(data []byte, first, last uint32) ([]Inst
 	return report.InstructionIndex.Instructions, nil
 }
 
+// zoneCounterMarker begins the evidence of the hook recipe's counter entry,
+// the one word the hook writes at run time: the zone tripwire lets only it
+// rise. It is evidence text, like the allowlists, so the image builder's
+// entry format and the output image stay as they are.
+const zoneCounterMarker = "Rising counter: "
+
+// zoneHookEntry is one entry of a guarded_words hook recipe: the bytes it
+// guards at vma and the words it writes there.
+type zoneHookEntry struct {
+	vma      uint32
+	expected []byte
+	words    []uint32
+	evidence string
+	counter  bool // the evidence begins with zoneCounterMarker
+}
+
+// parseZoneHookEntries parses and validates the entries of a guarded_words
+// hook recipe, for the zone battery and spec load alike: each key is an
+// address, each entry guards exactly 4 bytes per word it writes and every
+// word is a number; no two entries share an address or overlap, and exactly
+// one entry is the marked counter. Judging the entries against an image is
+// left to the callers.
+func parseZoneHookEntries(recipes Recipes) (map[uint32]zoneHookEntry, error) {
+	entries, counters := map[uint32]zoneHookEntry{}, 0
+	for key, recipe := range recipes.Entries {
+		vma, err := number(key)
+		expected, hexErr := hex.DecodeString(recipe.ExpectedHex)
+		if err != nil || hexErr != nil || vma+uint64(len(expected)) > 1<<32 || len(expected) != 4*len(recipe.Words) || len(expected) == 0 {
+			return nil, fmt.Errorf("hook entry %s needs expected bytes for exactly its words", key)
+		}
+		if _, repeated := entries[uint32(vma)]; repeated {
+			return nil, fmt.Errorf("hook entry %s repeats the address 0x%x", key, vma)
+		}
+		entry := zoneHookEntry{vma: uint32(vma), expected: expected, evidence: recipe.Evidence, counter: strings.HasPrefix(recipe.Evidence, zoneCounterMarker)}
+		for _, word := range recipe.Words {
+			value, err := number(word.Hex)
+			if err != nil || value > 0xffffffff {
+				return nil, fmt.Errorf("hook entry %s has an invalid word %q", key, word.Hex)
+			}
+			entry.words = append(entry.words, uint32(value))
+		}
+		if entry.counter {
+			counters++
+		}
+		entries[entry.vma] = entry
+	}
+	// Each entry guards and writes its own bytes, so none may overlap.
+	starts := slices.Sorted(maps.Keys(entries))
+	for i := 1; i < len(starts); i++ {
+		if previous := entries[starts[i-1]]; previous.vma+uint32(len(previous.expected)) > starts[i] {
+			return nil, fmt.Errorf("hook entries 0x%x and 0x%x overlap", previous.vma, starts[i])
+		}
+	}
+	if counters != 1 {
+		return nil, fmt.Errorf("hook recipe marks %d entries as the counter (evidence beginning %q); exactly one is needed", counters, zoneCounterMarker)
+	}
+	return entries, nil
+}
+
 // checkZoneHook checks a guarded_words .03 counter hook against the image
 // it pins. The recipe has a site, whose first new word jumps to the stub
 // entry, the stub and the counter. Any further entries are watch-only: the
@@ -1476,11 +1535,15 @@ func (image zoneImage) zoneInstructions(data []byte, first, last uint32) ([]Inst
 // site word, loads, increments and stores the counter through $t0 at a
 // $gp offset, and jumps back to the word after the site's delay slot.
 func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneBatteryCheck, error) {
+	// hookEntry adds what the battery reads from the image: the findings
+	// the entry's evidence allowlists in the zone it writes.
 	type hookEntry struct {
-		vma      uint32
-		expected []byte
-		words    []uint32
-		allowed  map[zoneAllowanceKey]zoneAllowance // for the zone the entry writes
+		zoneHookEntry
+		allowed map[zoneAllowanceKey]zoneAllowance
+	}
+	parsed, err := parseZoneHookEntries(recipes)
+	if err != nil {
+		return nil, nil, err
 	}
 	entries := map[uint32]hookEntry{}
 	checks := []ZoneBatteryCheck{}
@@ -1494,17 +1557,13 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		checks = append(checks, ZoneBatteryCheck{Name: name, Status: status, Detail: detail})
 	}
 	expectedOK := true
-	for key, recipe := range recipes.Entries {
-		vma, err := number(key)
-		expected, hexErr := hex.DecodeString(recipe.ExpectedHex)
-		if err != nil || hexErr != nil || vma > 0xffffffff || len(expected) != 4*len(recipe.Words) || len(expected) == 0 {
-			return nil, nil, fmt.Errorf("hook entry %s needs expected bytes for exactly its words", key)
-		}
-		entry := hookEntry{vma: uint32(vma), expected: expected, allowed: map[zoneAllowanceKey]zoneAllowance{}}
+	for vma, parsedEntry := range parsed {
+		key := fmt.Sprintf("0x%x", vma)
+		entry := hookEntry{zoneHookEntry: parsedEntry, allowed: map[zoneAllowanceKey]zoneAllowance{}}
 		// The allowlist is matched by site, kind and word, so moved or
 		// rebuilt code refuses a stale entry rather than inheriting its
 		// reason, and an entry covers one finding, not every escape at a site.
-		for _, match := range zoneAllowancePattern.FindAllStringSubmatch(recipe.Evidence, -1) {
+		for _, match := range zoneAllowancePattern.FindAllStringSubmatch(entry.evidence, -1) {
 			site, _ := number(match[2])
 			word, _ := number(match[3])
 			allowed := zoneAllowanceKey{uint32(site), match[1]}
@@ -1521,13 +1580,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			}
 			entry.allowed[allowed] = zoneAllowance{word: uint32(word), reason: strings.TrimSpace(match[4])}
 		}
-		for _, word := range recipe.Words {
-			value, err := number(word.Hex)
-			if err != nil || value > 0xffffffff {
-				return nil, nil, fmt.Errorf("hook entry %s has an invalid word %q", key, word.Hex)
-			}
-			entry.words = append(entry.words, uint32(value))
-		}
+		expected := entry.expected
 		if entry.vma < image.base || uint64(entry.vma-image.base)+uint64(len(expected)) > uint64(len(image.code)) {
 			return nil, nil, fmt.Errorf("hook entry %s is outside the loaded segment", key)
 		}
@@ -1535,13 +1588,6 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			expectedOK = false
 		}
 		entries[entry.vma] = entry
-	}
-	// Each entry guards and writes its own bytes, so none may overlap.
-	starts := slices.Sorted(maps.Keys(entries))
-	for i := 1; i < len(starts); i++ {
-		if previous := entries[starts[i-1]]; previous.vma+uint32(len(previous.expected)) > starts[i] {
-			return nil, nil, fmt.Errorf("hook entries 0x%x and 0x%x overlap", previous.vma, starts[i])
-		}
 	}
 	add("expected bytes", expectedOK, "every entry's expected bytes equal the image")
 	var site, stub, counter hookEntry
@@ -1559,7 +1605,9 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	}
 	stub = entries[(site.words[0]&0x3ffffff)<<2|(site.vma+4)&0xf0000000]
 	// The counter is the entry the stub's load names ($gp plus the offset
-	// of its second word); every other entry is watch-only.
+	// of its second word); every other entry is watch-only. The recipe also
+	// marks its counter for spec load; the counter check FAILs unless the
+	// marked entry is this one.
 	counterVMA := uint32(0)
 	if len(stub.words) > 1 {
 		counterVMA = image.gp + uint32(int32(int16(stub.words[1]&0xffff)))
@@ -1613,8 +1661,8 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	lo, hi := max(counter.vma, image.base+16)-16, min(counter.vma+4+16, image.base+uint32(len(image.code)))
 	text := glyphQuads(image.code[lo-image.base : hi-image.base])
 	add("counter neighbours", text == 0, fmt.Sprintf("%d glyph-like quads in 0x%x..0x%x", text, lo, hi))
-	add("counter", len(counter.words) == 1 && counter.words[0] == 0 && counter.vma%4 == 0 && !slices.ContainsFunc(counter.expected, func(b byte) bool { return b != 0 }),
-		fmt.Sprintf("0x%x is word aligned, guarded zero and written zero", counter.vma))
+	add("counter", counter.counter && len(counter.words) == 1 && counter.words[0] == 0 && counter.vma%4 == 0 && !slices.ContainsFunc(counter.expected, func(b byte) bool { return b != 0 }),
+		fmt.Sprintf("0x%x is the marked counter (evidence beginning %q), word aligned, guarded zero and written zero", counter.vma, zoneCounterMarker))
 
 	// The displaced word now runs after the delay slot word: it must not
 	// transfer control, and the two must not touch each other's registers or

@@ -5721,6 +5721,10 @@ func (zone *ProbeZoneStep) record(sample ProbeWatchSample, verdict ProbeWatchVer
 // ProbeZoneStep documents. It is the one place the result is decided: the
 // read loop settles a new summary before its first poll, so a step starts
 // unknown with "no compared poll".
+//
+// Result describes the polls only, not how the step ended: a step with one
+// compared poll that then crashed still reads clean, so a reader must also
+// require the step's own status.
 func (zone *ProbeZoneStep) settle() {
 	zone.Result, zone.Reason = "unknown", ""
 	switch {

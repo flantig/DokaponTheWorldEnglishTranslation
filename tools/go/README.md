@@ -2259,10 +2259,12 @@ Without a zone policy none of this is read or written.
 A campaign spec declares the zone in the `go_policy` of every segment with a
 watch step, and spec load (and the verdict, which repeats it) checks it
 against the hook recipe built into the tool: both guards, then every watched
-word in address order, each with its release image word and the watch going
-on, or on `diagnostic-03` with its hook image word, `stop_on_trip` and the
-zero counter marked `rises`. Story and soak segments need a watch step, and
-story, soak and `diagnostic-03` segments a `poll_ms`.
+word in ascending address order, each with its release image word and the
+watch going on, or on `diagnostic-03` with its hook image word,
+`stop_on_trip` and the recipe's counter marked `rises`. Story and soak
+segments need a watch step, and story, soak and `diagnostic-03` segments a
+`poll_ms`. The rules are listed once, on `checkProbeSegmentWatch` in
+`probe_sequence.go`.
 
 Adding or moving a zone word or guard:
 
@@ -2271,14 +2273,21 @@ Adding or moving a zone word or guard:
    recipe alone gives every watched word on both images, and the recipe's
    own `guarded_words` check still refuses an image whose bytes differ.
    Its evidence says only what the word is. A guard must be a nonzero,
-   file-backed word below (low) or above (high) every watched word.
-2. Declare it in the zone of every watch segment in the campaign spec.
+   file-backed word below (low) or above (high) every watched word. A word
+   that is zero on the hook image is fine: the counter is the one entry
+   whose evidence begins `Rising counter: `, not the zero word, and only
+   it may rise.
+2. Declare it in the zone of every watch segment in every campaign spec,
+   the Windows spec included, keeping the words in ascending address
+   order.
 3. Update the recipe pin in `testdata/runtime-tables.json` and the shared
-   test fixture `probeTestZoneWords` in `probe_watch_test.go`;
-   `TestProbeZoneFixtureMatchesRecipe` runs spec load's check on the fixture
-   and fails until they agree.
+   test fixture in `probe_watch_test.go`: `probeTestZoneWords` for a
+   watched word, `probeTestZoneGuards` for a guard.
+   `TestProbeZoneFixtureMatchesRecipe` runs spec load's check on the
+   fixture and fails until they agree.
 4. Run `-zone-battery` on the hook image: every watch-only entry must write
-   exactly its words, and a guard must lie inside the file-backed segment.
+   exactly its words, a guard must lie inside the file-backed segment, and
+   the marked counter must be the entry at the stub's `$gp` offset.
 5. Rerun the guard pre-check (zone credit plan 3c-pre) on a running
    release image: a guard must not hold its image word before the ELF
    loads, and every word must equal its image word once it has.
@@ -2464,7 +2473,8 @@ Behavior details:
   `$t0` written before any read on every path from the return (register
   flow over 32768 words around the site), and that the stub writes only
   `$t0` and the displaced destination. The counter is the entry at the
-  stub's `$gp` offset; every entry beyond the site, stub and counter is
+  stub's `$gp` offset, and it must be the one entry the recipe marks as the
+  counter (evidence beginning `Rising counter: `); every entry beyond the site, stub and counter is
   watch-only (the zone tripwire's neighbours and guard words) and must
   write exactly the words it guards. Overlapping
   entries are refused, and

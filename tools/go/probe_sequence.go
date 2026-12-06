@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"debug/pe"
 	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -378,7 +377,7 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 		case segment.Kind != "diagnostic-03" && iso != spec.ReleaseImageSHA256:
 			return fmt.Errorf("campaign segment %s does not pin the release image", segment.ID)
 		}
-		if err := checkProbeSegmentZone(segment); err != nil {
+		if err := checkProbeSegmentWatch(segment); err != nil {
 			return err
 		}
 		x11 := profile.PadBackend == "private-x11"
@@ -406,45 +405,51 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 
 // probeHookRecipeWords reads the embedded hook recipe word by word: per
 // word address, its release image word (the recipe's expected bytes) and
-// its hook image word (the recipe's new words). It only reads the recipe;
-// the zone battery judges the hook against the image (checkZoneHook).
-func probeHookRecipeWords() (map[uint32][2]uint32, error) {
+// its hook image word (the recipe's new words), and the address of the
+// marked counter. It shares the entry parse with the zone battery
+// (parseZoneHookEntries) and judges nothing against an image.
+func probeHookRecipeWords() (map[uint32][2]uint32, uint32, error) {
 	var recipes Recipes
 	if err := json.Unmarshal(probeHookRecipeData, &recipes); err != nil {
-		return nil, fmt.Errorf("embedded hook recipe: %w", err)
+		return nil, 0, fmt.Errorf("embedded hook recipe: %w", err)
 	}
-	words := map[uint32][2]uint32{}
-	for key, entry := range recipes.Entries {
-		vma, err := number(key)
-		expected, hexErr := hex.DecodeString(entry.ExpectedHex)
-		if err != nil || hexErr != nil || vma%4 != 0 || len(expected) == 0 || len(expected) != 4*len(entry.Words) || vma+uint64(len(expected)) > 1<<32 {
-			return nil, fmt.Errorf("embedded hook recipe entry %s needs aligned expected bytes for exactly its words", key)
+	entries, err := parseZoneHookEntries(recipes)
+	if err != nil {
+		return nil, 0, fmt.Errorf("embedded hook recipe: %w", err)
+	}
+	words, counter := map[uint32][2]uint32{}, uint32(0)
+	for _, entry := range entries {
+		// Each zone read is one aligned 32-bit PINE read. Image builds
+		// refuse an unaligned guarded_words entry too, but the shared parse
+		// leaves alignment to its callers: the battery reports an unaligned
+		// counter as its own FAIL.
+		if entry.vma%4 != 0 {
+			return nil, 0, fmt.Errorf("embedded hook recipe entry 0x%x is not word aligned", entry.vma)
 		}
-		for index, word := range entry.Words {
-			value, err := number(word.Hex)
-			if err != nil || value > 0xffffffff {
-				return nil, fmt.Errorf("embedded hook recipe entry %s has an invalid word %q", key, word.Hex)
-			}
-			words[uint32(vma)+uint32(4*index)] = [2]uint32{binary.LittleEndian.Uint32(expected[4*index:]), uint32(value)}
+		for index, word := range entry.words {
+			words[entry.vma+uint32(4*index)] = [2]uint32{binary.LittleEndian.Uint32(entry.expected[4*index:]), word}
+		}
+		if entry.counter {
+			counter = entry.vma
 		}
 	}
-	return words, nil
+	return words, counter, nil
 }
 
-// checkProbeSegmentZone is spec load's zone tripwire check for one segment
-// that runs a lifecycle (zone credit plan 3b, 3c, 3c-pin):
+// checkProbeSegmentWatch is spec load's check of one lifecycle segment's
+// watch policy (zone credit plan 3b, 3c, 3c-pin):
 //   - a story or soak segment needs a watch step, and a story, soak or
 //     diagnostic-03 segment a go_policy poll_ms;
 //   - a segment declares a zone exactly when it has a watch step;
 //   - stop_on_trip is set exactly on diagnostic-03;
-//   - the zone is the hook recipe's words, every one and nothing else: both
-//     guards, then the watched words in ascending address order, with the
-//     hook image's words on diagnostic-03 and the release image's elsewhere;
-//   - guards are nonzero and bracket every watched word, so neither lies
-//     inside a zone or a watched neighbour;
-//   - on diagnostic-03 the hook image's one zero word, the counter, rises,
-//     and no other word does; a guard never rises.
-func checkProbeSegmentZone(segment ProbeSegmentSpec) error {
+//   - guards are nonzero and bracket every watched word, and a zone has
+//     words;
+//   - the watched words ascend by address;
+//   - the guards and words are exactly the hook recipe's words, with the
+//     release image's values, or on diagnostic-03 the hook image's;
+//   - on diagnostic-03 the recipe's marked counter rises, and no other
+//     word does, so a guard never rises.
+func checkProbeSegmentWatch(segment ProbeSegmentSpec) error {
 	profile, kind := segment.Profile, segment.Kind
 	watched := slices.ContainsFunc(profile.Requests, func(request ProbeLifecycleRequest) bool { return request.Operation == "watch" })
 	var zone *ProbeZoneWatch
@@ -459,8 +464,11 @@ func checkProbeSegmentZone(segment ProbeSegmentSpec) error {
 		return fmt.Errorf("campaign segment %s needs a go_policy poll_ms", segment.ID)
 	case watched != (zone != nil):
 		return fmt.Errorf("campaign segment %s declares a zone if and only if it has a watch step", segment.ID)
-	case zone == nil:
+	}
+	if zone == nil {
 		return nil
+	}
+	switch {
 	case zone.StopOnTrip != hook:
 		return fmt.Errorf("campaign segment %s: stop_on_trip is set exactly on diagnostic-03", segment.ID)
 	case len(zone.Words) == 0:
@@ -470,7 +478,12 @@ func checkProbeSegmentZone(segment ProbeSegmentSpec) error {
 	case zone.Guards[0].Address >= zone.Words[0].Address || zone.Guards[1].Address <= zone.Words[len(zone.Words)-1].Address:
 		return fmt.Errorf("campaign segment %s: the zone guards do not bracket every watched word", segment.ID)
 	}
-	recipe, err := probeHookRecipeWords()
+	for index := 1; index < len(zone.Words); index++ {
+		if previous, word := zone.Words[index-1], zone.Words[index]; word.Address <= previous.Address {
+			return fmt.Errorf("campaign segment %s: zone words must ascend by address, at 0x%08x after 0x%08x", segment.ID, word.Address, previous.Address)
+		}
+	}
+	recipe, counter, err := probeHookRecipeWords()
 	if err != nil {
 		return err
 	}
@@ -478,15 +491,13 @@ func checkProbeSegmentZone(segment ProbeSegmentSpec) error {
 	if hook {
 		image = 1
 	}
-	for index, word := range slices.Concat(zone.Guards[:], zone.Words) {
+	for _, word := range slices.Concat(zone.Guards[:], zone.Words) {
 		images, listed := recipe[word.Address]
 		switch {
-		case index > 2 && word.Address <= zone.Words[index-3].Address:
-			return fmt.Errorf("campaign segment %s: zone words must ascend by address, at 0x%08x", segment.ID, word.Address)
 		case !listed || images[image] != word.Word:
 			return fmt.Errorf("campaign segment %s: zone word 0x%08x at 0x%08x is not the hook recipe's word for this image", segment.ID, word.Word, word.Address)
-		case word.Rises != (hook && word.Word == 0):
-			return fmt.Errorf("campaign segment %s: zone word at 0x%08x: the hook image's zero counter, and only it, rises", segment.ID, word.Address)
+		case word.Rises != (hook && word.Address == counter):
+			return fmt.Errorf("campaign segment %s: zone word at 0x%08x: only the hook recipe's counter at 0x%08x rises, and only on diagnostic-03", segment.ID, word.Address, counter)
 		}
 	}
 	if 2+len(zone.Words) != len(recipe) {

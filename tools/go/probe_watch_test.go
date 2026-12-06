@@ -85,7 +85,7 @@ func TestProbeZoneFixtureMatchesRecipe(t *testing.T) {
 		zone := probeTestZone(kind == "diagnostic-03")
 		zone.StopOnTrip = kind == "diagnostic-03"
 		profile := &ProbeLifecycleProfile{Requests: []ProbeLifecycleRequest{{Operation: "watch"}}, Policy: &ProbeLifecyclePolicy{PollMS: 1000, Zone: zone}}
-		if err := checkProbeSegmentZone(ProbeSegmentSpec{ID: "zone", Kind: kind, Profile: profile}); err != nil {
+		if err := checkProbeSegmentWatch(ProbeSegmentSpec{ID: "zone", Kind: kind, Profile: profile}); err != nil {
 			t.Fatalf("the shared zone fixture differs from the hook recipe: %v", err)
 		}
 	}

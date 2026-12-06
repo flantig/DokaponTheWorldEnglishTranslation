@@ -29,7 +29,7 @@
     },
     "0x537434": {
       "expected_hex": "00000000",
-      "evidence": "Dispatcher counter at $gp+0x844 ($gp 0x536bf0 from .reginfo): zero before the dispatcher runs. It follows the SUBU/SRL helper at 0x537410..0x537433 (lui, subu, srl, a table load, addu, movz, jr $ra and its delay slot).",
+      "evidence": "Rising counter: the dispatcher counter at $gp+0x844 ($gp 0x536bf0 from .reginfo): zero before the dispatcher runs. It follows the SUBU/SRL helper at 0x537410..0x537433 (lui, subu, srl, a table load, addu, movz, jr $ra and its delay slot).",
       "words": [
         {"hex": "0x00000000", "assembly": "counter word, zero"}
       ]
