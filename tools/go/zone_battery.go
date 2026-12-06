@@ -32,6 +32,7 @@ const (
 	zoneOffsetCap    = 1 << 40 // offsets saturate here; reach is clamped far below it
 	zoneClass4Near   = 0x800   // pointer slots valued this close to the zone are walked
 	zoneClass4Window = 4000    // words walked from each slot materialisation
+	zoneBootELF      = "SLPM_657.50"
 )
 
 type ZoneBatteryReport struct {
@@ -146,16 +147,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32) (ZoneBatteryZone, er
 	zone := ZoneBatteryZone{Name: name, Start: fmt.Sprintf("0x%x", z0), End: fmt.Sprintf("0x%x", z1), U32Refs: []ZoneBatteryRef{}, ChainRefs: []ZoneBatteryRef{}, StrideThreats: []ZoneBatteryStride{}, BranchTargets: []ZoneBatteryRef{}, Reasons: []string{}}
 	content := image.code[z0-image.base : z1-image.base]
 	zone.AllZero = !slices.ContainsFunc(content, func(b byte) bool { return b != 0 })
-	// (a) four consecutive u16 in the glyph ranges suggest a live text stream.
-	for at := 0; at < len(content)-8; at += 2 {
-		glyph := func(i int) bool {
-			code := binary.LittleEndian.Uint16(content[at+2*i:])
-			return code >= 1 && code < 0x800 || code == 0xd012
-		}
-		if glyph(0) && glyph(1) && glyph(2) && glyph(3) {
-			zone.GlyphLikeQuads++
-		}
-	}
+	zone.GlyphLikeQuads = glyphQuads(content)
 	// (b) any word at any byte alignment whose value points into the zone.
 	for at := 0; at+4 <= len(image.code); at++ {
 		if value := binary.LittleEndian.Uint32(image.code[at:]); value >= z0 && value < z1 {
@@ -198,6 +190,23 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32) (ZoneBatteryZone, er
 	}
 	zone.Status, zone.Reasons = verdict.Status, append(zone.Reasons, verdict.Reasons...)
 	return zone, nil
+}
+
+// glyphQuads is check (a)'s text test: the count of 2-byte steps where four
+// consecutive u16 fall in the glyph ranges, the sign of a live text stream.
+// As in the original, the last full quad of content is not tested.
+func glyphQuads(content []byte) int {
+	count := 0
+	for at := 0; at < len(content)-8; at += 2 {
+		glyph := func(i int) bool {
+			code := binary.LittleEndian.Uint16(content[at+2*i:])
+			return code >= 1 && code < 0x800 || code == 0xd012
+		}
+		if glyph(0) && glyph(1) && glyph(2) && glyph(3) {
+			count++
+		}
+	}
+	return count
 }
 
 // fallthroughReachable is check (i): the zone is dead only when the word
@@ -614,6 +623,13 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		}
 		entries[entry.vma] = entry
 	}
+	// Each entry guards and writes its own bytes, so none may overlap.
+	starts := slices.Sorted(maps.Keys(entries))
+	for i := 1; i < len(starts); i++ {
+		if previous := entries[starts[i-1]]; previous.vma+uint32(len(previous.expected)) > starts[i] {
+			return nil, nil, fmt.Errorf("hook entries 0x%x and 0x%x overlap", previous.vma, starts[i])
+		}
+	}
 	add("expected bytes", expectedOK, "every entry's expected bytes equal the image")
 	var site, stub, counter hookEntry
 	for _, entry := range entries {
@@ -635,8 +651,17 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		}
 	}
 	original := image.word(site.vma)
-	add("site", len(site.words) == 2 && site.words[1] == image.word(site.vma+4),
-		fmt.Sprintf("0x%x jumps to the stub at 0x%x and keeps its delay slot 0x%08x", site.vma, stub.vma, image.word(site.vma+4)))
+	// rows are the word before the site, the site (the displaced word) and
+	// its kept delay word. The site must not sit in a delay slot, and the
+	// kept word becomes the jump's delay slot, so neither may transfer
+	// control.
+	rows, err := image.zoneInstructions(image.elf, site.vma-4, site.vma+8)
+	if err != nil {
+		return nil, nil, err
+	}
+	before, displacedRow, delayRow := rows[0], rows[1], rows[2]
+	add("site", len(site.words) == 2 && site.words[1] == image.word(site.vma+4) && before.Control == nil && delayRow.Control == nil,
+		fmt.Sprintf("0x%x jumps to the stub at 0x%x and keeps its delay slot 0x%08x; the word before is 0x%08x; neither transfers control", site.vma, stub.vma, image.word(site.vma+4), image.word(site.vma-4)))
 
 	// The stub: displaced word, lw $t0,off($gp), addiu $t0,$t0,1, j back,
 	// sw $t0,off($gp) in the delay slot, with $gp+off the counter.
@@ -649,22 +674,23 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	}
 	add("stub", stubShape && image.gp+uint32(int32(int16(offset))) == counter.vma,
 		fmt.Sprintf("lw/addiu/sw $t0 at $gp 0x%x + 0x%x = 0x%x, counter 0x%x; returns to 0x%x", image.gp, offset, image.gp+uint32(int32(int16(offset))), counter.vma, site.vma+8))
-	add("counter", len(counter.words) == 1 && counter.words[0] == 0 && !slices.ContainsFunc(counter.expected, func(b byte) bool { return b != 0 }),
-		fmt.Sprintf("0x%x is guarded zero and written zero", counter.vma))
+	// A word is too short for the glyph test, and a string that ran into
+	// the counter would use it as its terminator: test 16 bytes either side.
+	lo, hi := max(counter.vma, image.base+16)-16, min(counter.vma+4+16, image.base+uint32(len(image.code)))
+	text := glyphQuads(image.code[lo-image.base : hi-image.base])
+	add("counter neighbours", text == 0, fmt.Sprintf("%d glyph-like quads in 0x%x..0x%x", text, lo, hi))
+	add("counter", len(counter.words) == 1 && counter.words[0] == 0 && counter.vma%4 == 0 && !slices.ContainsFunc(counter.expected, func(b byte) bool { return b != 0 }),
+		fmt.Sprintf("0x%x is word aligned, guarded zero and written zero", counter.vma))
 
 	// The displaced word now runs after the delay slot word: it must not
 	// transfer control, and the two must not touch each other's registers or
 	// both reach memory.
-	rows, err := image.zoneInstructions(image.elf, site.vma, site.vma+8)
-	if err != nil {
-		return nil, nil, err
-	}
-	displaced, delay := rows[0].Operands, rows[1].Operands
+	displaced, delay := displacedRow.Operands, delayRow.Operands
 	overlaps := func(a, b []uint32) bool {
 		return slices.ContainsFunc(a, func(r uint32) bool { return slices.Contains(b, r) })
 	}
-	independent := rows[0].Control == nil && displaced.Status != "unsupported_or_not_modelled" && delay.Status != "unsupported_or_not_modelled" &&
-		!overlaps(displaced.GPRMayWrite, slices.Concat(delay.GPRReads, delay.GPRMayWrite)) && !overlaps(delay.GPRMayWrite, displaced.GPRReads) && (rows[0].memory == nil || rows[1].memory == nil)
+	independent := displacedRow.Control == nil && displaced.Status != "unsupported_or_not_modelled" && delay.Status != "unsupported_or_not_modelled" &&
+		!overlaps(displaced.GPRMayWrite, slices.Concat(delay.GPRReads, delay.GPRMayWrite)) && !overlaps(delay.GPRMayWrite, displaced.GPRReads) && (displacedRow.memory == nil || delayRow.memory == nil)
 	add("displaced instruction", stub.words[0] == original && independent,
 		fmt.Sprintf("stub replays 0x%08x; writes %v, delay slot 0x%08x reads %v writes %v", original, displaced.GPRMayWrite, image.word(site.vma+4), delay.GPRReads, delay.GPRMayWrite))
 
@@ -682,6 +708,30 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	liveness := flow.Queries["t0"]
 	add("t0 dead at return", liveness.CompleteWithinAssertedScope && len(liveness.KnownFactSites) == 0,
 		fmt.Sprintf("reads before a write at %v; incomplete: %v", liveness.KnownFactSites, liveness.IncompleteReasons))
+
+	// The stub addresses the counter through $gp, which only the startup
+	// code sets: no definition of $gp may reach the site from the start of
+	// its function (the word after the delay slot of the nearest jr $ra
+	// before it, else the window start). The flow engine stops at calls, so callees are not
+	// searched; a callee that changed $gp would break every caller.
+	entry := uint32(window[0].VMA)
+	for vma := site.vma - 4; vma > entry; vma -= 4 {
+		if image.word(vma) == 0x03e00008 {
+			entry = vma + 8
+			break
+		}
+	}
+	flow, err = queryRegisterFlow(window, RegisterFlowSpec{EntryVMAs: []string{fmt.Sprintf("0x%x", entry)}, Queries: map[string]RegisterFlowQuery{"gp": {Kind: "reaching_defs", Register: 28, VMA: fmt.Sprintf("0x%x", site.vma), Context: "normal", MaxVisitedStates: 100000}}})
+	if err != nil {
+		return nil, nil, err
+	}
+	definitions := flow.Queries["gp"]
+	gpStatus := "PASS"
+	if len(definitions.KnownFactSites) != 0 {
+		gpStatus = "UNKNOWN"
+	}
+	checks = append(checks, ZoneBatteryCheck{Name: "gp unchanged at site", Status: gpStatus,
+		Detail: fmt.Sprintf("$gp definitions reaching 0x%x from the function entry 0x%x: %v; incomplete: %v", site.vma, entry, definitions.KnownFactSites, definitions.IncompleteReasons)})
 
 	// The stub writes only $t0 and the displaced word's own destination.
 	hooked := slices.Clone(image.elf)
@@ -751,14 +801,22 @@ func runZoneBattery(recipeData []byte, source *os.File) (ZoneBatteryReport, erro
 	if report.SourceSHA256 = fmt.Sprintf("%x", hash.Sum(nil)); report.SourceSHA256 != recipes.SourceSHA256 {
 		return report, fmt.Errorf("source hash differs from the recipe")
 	}
-	// The ELF ends with its section headers.
+	// The recipe offset must be where the ISO directory puts the boot ELF,
+	// and the ELF, which ends with its section headers, must fit its extent.
+	extent, err := isoFileExtent(source, recipes.SourceSize, zoneBootELF)
+	if err != nil {
+		return report, err
+	}
+	if extent.offset != int64(elfOffset) {
+		return report, fmt.Errorf("recipe ISO ELF offset 0x%x is not the %s extent at 0x%x", elfOffset, zoneBootELF, extent.offset)
+	}
 	var header [52]byte
 	if _, err := source.ReadAt(header[:], int64(elfOffset)); err != nil {
 		return report, err
 	}
 	size := int64(binary.LittleEndian.Uint32(header[32:])) + int64(binary.LittleEndian.Uint16(header[46:]))*int64(binary.LittleEndian.Uint16(header[48:]))
-	if size < 52 || size > 64<<20 {
-		return report, fmt.Errorf("ELF at the recipe offset has an implausible size")
+	if size < 52 || size > extent.size {
+		return report, fmt.Errorf("ELF at the recipe offset does not fit the %s extent", zoneBootELF)
 	}
 	data := make([]byte, size)
 	if _, err := source.ReadAt(data, int64(elfOffset)); err != nil {

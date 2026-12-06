@@ -1,10 +1,14 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -53,6 +57,44 @@ func TestZoneBattery(t *testing.T) {
 			t.Fatalf("zone 0x%x..0x%x: %s", want.start, want.end, out)
 		}
 		return zone
+	}
+	// tinyELF wraps words at VMA 0x100000 (file offset 0x100) in an ELF32
+	// MIPS executable whose .reginfo sets $gp.
+	tinyELF := func(words []uint32, gp uint32) []byte {
+		code := 0x100
+		reginfo := code + 4*len(words)
+		names := reginfo + 24
+		headers := names + 20
+		data := make([]byte, headers+3*40)
+		le := binary.LittleEndian
+		copy(data, []byte{0x7f, 'E', 'L', 'F', 1, 1, 1})
+		for _, field := range []struct {
+			at    int
+			value uint32
+			wide  bool
+		}{{16, 2, false}, {18, 8, false}, {20, 1, true}, {24, 0x100000, true}, {28, 52, true}, {32, uint32(headers), true}, {40, 52, false}, {42, 32, false}, {44, 1, false}, {46, 40, false}, {48, 3, false}, {50, 2, false}} {
+			if field.wide {
+				le.PutUint32(data[field.at:], field.value)
+			} else {
+				le.PutUint16(data[field.at:], uint16(field.value))
+			}
+		}
+		size := uint32(4 * len(words))
+		for i, value := range []uint32{1, uint32(code), 0x100000, 0x100000, size, size, 5, 0} {
+			le.PutUint32(data[52+4*i:], value)
+		}
+		for i, word := range words {
+			le.PutUint32(data[code+4*i:], word)
+		}
+		le.PutUint32(data[reginfo+20:], gp)
+		copy(data[names:], "\x00.reginfo\x00.shstrtab\x00")
+		for i, value := range []uint32{1, 0x70000006, 2, 0, uint32(reginfo), 24, 0, 0, 4, 24} {
+			le.PutUint32(data[headers+40+4*i:], value)
+		}
+		for i, value := range []uint32{10, 3, 0, 0, uint32(names), 20, 0, 0, 1, 0} {
+			le.PutUint32(data[headers+80+4*i:], value)
+		}
+		return data
 	}
 	// handMade maps words at VMA 0x100000 without an ELF around them.
 	handMade := func(words []uint32) zoneImage {
@@ -110,6 +152,128 @@ func TestZoneBattery(t *testing.T) {
 		check(t, handMade(words), expect{start: 0x10009c, end: 0x1000a0, u32: 0, class4: 1, strides: []string{}, reachable: true})
 	})
 
+	t.Run("hook checks", func(t *testing.T) {
+		// A function whose first load moves into a stub in the dead words
+		// after its jr $ra; $gp 0x100100 puts the counter at 0x100040.
+		hook := func() ([]uint32, Recipes) {
+			words := make([]uint32, 64)
+			words[0] = 0x27bdfff0 // addiu $sp,$sp,-16
+			words[1] = 0x8fa20000 // lw $v0,0($sp): the site, displaced into the stub
+			words[2] = 0x0000b82d // daddu $s7,$zero,$zero: kept as the delay slot
+			words[3] = 0x24080001 // addiu $t0,$zero,1: $t0 is dead at the return
+			words[4] = 0x03e00008 // jr $ra; the stub 0x100018..0x10002b follows its delay slot
+			return words, Recipes{Operation: "guarded_words", Entries: map[string]Recipe{
+				"0x100004": {ExpectedHex: "0000a28f2db80000", Words: []Word{{Hex: "0x08040006"}, {Hex: "0x0000b82d"}}},
+				"0x100018": {ExpectedHex: strings.Repeat("00", 20), Words: []Word{{Hex: "0x8fa20000"}, {Hex: "0x8f88ff40"}, {Hex: "0x25080001"}, {Hex: "0x08040003"}, {Hex: "0xaf88ff40"}}},
+				"0x100040": {ExpectedHex: "00000000", Words: []Word{{Hex: "0x0"}}},
+			}}
+		}
+		statuses := func(words []uint32, recipes Recipes) (map[string]string, error) {
+			image, err := newZoneImage(tinyELF(words, 0x100100))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, checks, err := checkZoneHook(image, recipes)
+			found := map[string]string{}
+			for _, result := range checks {
+				found[result.Name] = result.Status
+			}
+			return found, err
+		}
+		words, recipes := hook()
+		found, err := statuses(words, recipes)
+		if err != nil || len(found) != 11 {
+			t.Fatal("hook checks", err, found)
+		}
+		for name, status := range found {
+			if status != "PASS" {
+				t.Fatalf("hook check %s is %s", name, status)
+			}
+		}
+		for _, row := range []struct {
+			name, check, status, refusal string
+			change                       func([]uint32, Recipes)
+		}{
+			{"the site sits in a delay slot", "site", "FAIL", "", func(words []uint32, _ Recipes) {
+				words[0] = 0x10000003 // beq $zero,$zero
+			}},
+			{"the kept delay word transfers control", "site", "FAIL", "", func(words []uint32, recipes Recipes) {
+				words[2] = 0x0c040010 // jal 0x100040
+				recipes.Entries["0x100004"] = Recipe{ExpectedHex: "0000a28f1000040c", Words: []Word{{Hex: "0x08040006"}, {Hex: "0x0c040010"}}}
+			}},
+			{"the counter is not word aligned", "counter", "FAIL", "", func(_ []uint32, recipes Recipes) {
+				stub := recipes.Entries["0x100018"]
+				stub.Words = []Word{{Hex: "0x8fa20000"}, {Hex: "0x8f88ff42"}, {Hex: "0x25080001"}, {Hex: "0x08040003"}, {Hex: "0xaf88ff42"}}
+				recipes.Entries["0x100018"] = stub
+				recipes.Entries["0x100042"] = recipes.Entries["0x100040"]
+				delete(recipes.Entries, "0x100040")
+			}},
+			{"text runs up to the counter", "counter neighbours", "FAIL", "", func(words []uint32, _ Recipes) {
+				words[14], words[15] = 0x00410042, 0x00430044
+			}},
+			{"$gp is redefined before the site", "gp unchanged at site", "UNKNOWN", "", func(words []uint32, _ Recipes) {
+				words[0] = 0x279c0000 // addiu $gp,$gp,0
+			}},
+			{"the counter overlaps the stub", "", "", "overlap", func(_ []uint32, recipes Recipes) {
+				recipes.Entries["0x10002a"] = recipes.Entries["0x100040"]
+				delete(recipes.Entries, "0x100040")
+			}},
+		} {
+			words, recipes := hook()
+			row.change(words, recipes)
+			found, err := statuses(words, recipes)
+			switch {
+			case row.refusal != "" && (err == nil || !strings.Contains(err.Error(), row.refusal)):
+				t.Fatalf("%s: refusal %v", row.name, err)
+			case row.refusal == "" && (err != nil || found[row.check] != row.status):
+				t.Fatalf("%s: %s is %q, %v", row.name, row.check, found[row.check], err)
+			}
+		}
+
+		// The whole command on an ISO whose directory holds the ELF at LBA 18.
+		words, recipes = hook()
+		elfData := tinyELF(words, 0x100100)
+		iso := make([]byte, 18*isoSector+len(elfData))
+		copy(iso[18*isoSector:], elfData)
+		copy(iso[16*isoSector:], []byte{1, 'C', 'D', '0', '0', '1', 1})
+		binary.LittleEndian.PutUint16(iso[16*isoSector+128:], isoSector)
+		binary.BigEndian.PutUint16(iso[16*isoSector+130:], isoSector)
+		for _, record := range []struct {
+			at, lba, size int
+			name          string
+			flags         byte
+		}{{16*isoSector + 156, 17, isoSector, "\x00", 2}, {17 * isoSector, 18, len(elfData), zoneBootELF + ";1", 0}} {
+			n := 33 + len(record.name) + 1 - len(record.name)%2
+			rec := iso[record.at : record.at+n]
+			rec[0], rec[25], rec[32] = byte(n), record.flags, byte(len(record.name))
+			binary.LittleEndian.PutUint32(rec[2:], uint32(record.lba))
+			binary.BigEndian.PutUint32(rec[6:], uint32(record.lba))
+			binary.LittleEndian.PutUint32(rec[10:], uint32(record.size))
+			binary.BigEndian.PutUint32(rec[14:], uint32(record.size))
+			binary.LittleEndian.PutUint16(rec[28:], 1)
+			binary.BigEndian.PutUint16(rec[30:], 1)
+			copy(rec[33:], record.name)
+		}
+		isoPath := filepath.Join(t.TempDir(), "hook.iso")
+		if err := os.WriteFile(isoPath, iso, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		recipes.SourceSize, recipes.SourceSHA256, recipes.ELFVMADelta = int64(len(iso)), fmt.Sprintf("%x", sha256.Sum256(iso)), "0xfff00"
+		for _, offset := range []string{"0x9000", "0x9800"} {
+			recipes.ISOELFOffset = offset
+			recipeData, _ := json.Marshal(recipes)
+			source, err := os.Open(isoPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report, err := runZoneBattery(recipeData, source)
+			source.Close()
+			if offset == "0x9000" && (err != nil || report.Status != "PASS") || offset != "0x9000" && (err == nil || !strings.Contains(err.Error(), "is not the SLPM_657.50 extent")) {
+				t.Fatalf("ISO offset %s: %s %v", offset, report.Status, err)
+			}
+		}
+	})
+
 	t.Run("dfb9ffa2 research verdicts and the D2 hook", func(t *testing.T) {
 		path := os.Getenv("DOKAPON_ZONE_BATTERY_ELF")
 		if path == "" {
@@ -144,7 +308,7 @@ func TestZoneBattery(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, checks, err := checkZoneHook(image, recipes)
-		if err != nil || len(checks) != 9 {
+		if err != nil || len(checks) != 11 {
 			t.Fatal("hook checks", err, checks)
 		}
 		for _, result := range checks {
