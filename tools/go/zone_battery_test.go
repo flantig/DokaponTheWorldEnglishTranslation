@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -232,12 +233,12 @@ func TestZoneBattery(t *testing.T) {
 			{name: "an uncached word", words: []uint32{0x20100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
 			{name: "an uncached accelerated word", words: []uint32{0x30100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
 			{name: "a word 32 MiB up in kuseg (the superset fold)", words: []uint32{0x02100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
-			{name: "an allowlisted kseg0 word", words: []uint32{0x80100040}, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100000, "u32 (alias)"}: {0x80100040, "a colour word"}}, want: expect{class4: -1, clean: true, remaining: alias}, status: "PASS"},
+			{name: "an allowlisted kseg0 word", words: []uint32{0x80100040}, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100000, "u32 (alias)", 0x80100040}: {word: 0x80100040, cleared: "superset only", reason: "a colour word"}}, want: expect{class4: -1, clean: true, remaining: alias}, status: "PASS"},
 			{name: "a kseg2 word", words: []uint32{0xc0100040}, want: expect{class4: -1, clean: true, remaining: []string{}}, status: "PASS"},
 			{name: "a lui chain to the kseg1 copy", words: []uint32{0x3c08a010, 0x25080040}, want: expect{chainSites: []string{"0x100004"}, class4: -1}, status: "FAIL"},
 			{name: "a j to the zone's 32 MiB repeat", words: []uint32{0x08840010}, want: expect{branchSites: []string{"0x100000"}, class4: -1}, status: "FAIL"},
 			{name: "a class-4 field through a kseg0 struct pointer", words: classFour, slot: 0x80100060, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "UNKNOWN"},
-			{name: "an allowlisted class-4 slot", words: classFour, slot: 0x80100060, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100040, "class-4 (alias)"}: {0x80100060, "a checked struct pointer"}}, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "PASS"},
+			{name: "an allowlisted class-4 slot", words: classFour, slot: 0x80100060, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100040, "class-4 (alias)", 0x80100060}: {word: 0x80100060, cleared: "load only", reason: "a checked struct pointer"}}, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "PASS"},
 		} {
 			words := make([]uint32, 64)
 			copy(words, row.words)
@@ -253,8 +254,24 @@ func TestZoneBattery(t *testing.T) {
 				image := handMade(words)
 				zone := check(t, image, want)
 				if row.allowed != nil {
+					// No call target splits the image, so the site's function
+					// is all of it, hashed here without the battery's bounds.
+					// A record with a wrong hash is stale: its finding stays
+					// remaining and the zone fails.
+					sum := sha256.Sum256(image.code)
+					stale := map[zoneAllowanceKey]zoneAllowance{}
+					var cleared string
+					for key, allowance := range row.allowed {
+						allowance.function = zoneCodeHash{0x100000, "0123456789abcdef"}
+						stale[key] = allowance
+						allowance.function.hash = hex.EncodeToString(sum[:8])
+						row.allowed[key], cleared = allowance, allowance.cleared
+					}
+					if zone, err := image.scanZone("zone", want.start, want.end, stale); err != nil || len(zone.Allowlisted) != 0 || len(zone.Remaining) != 1 || zone.Status != "FAIL" {
+						t.Fatalf("stale: %v %+v", err, zone)
+					}
 					var err error
-					if zone, err = image.scanZone("zone", want.start, want.end, row.allowed); err != nil || len(zone.Allowlisted) != 1 || len(zone.Remaining) != 0 {
+					if zone, err = image.scanZone("zone", want.start, want.end, row.allowed); err != nil || len(zone.Allowlisted) != 1 || len(zone.Remaining) != 0 || !strings.HasPrefix(zone.Allowlisted[0].Reason, cleared+": ") {
 						t.Fatalf("allowlisted: %v %+v", err, zone)
 					}
 				}
@@ -669,6 +686,7 @@ func TestZoneBattery(t *testing.T) {
 				t.Fatalf("hook check %s is %s", name, status)
 			}
 		}
+		cleared := " cleared (no reach) reviewed 1234567 " + strings.Repeat("ab", 32) + " 2026-12-06 tester: "
 		for _, row := range []struct {
 			name, check, status, refusal string
 			change                       func([]uint32, Recipes)
@@ -699,44 +717,100 @@ func TestZoneBattery(t *testing.T) {
 			{"an index access below the counter is UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030 // table 0x100030: above the stub, below the counter
 			}},
+			// An allowlist record names the finding (kind, site, word, base)
+			// and the code it was reviewed against: the site's function and
+			// any callee followed, each with its hash. The runner replaces
+			// {image}, {image from 0x100004}, {caller} and {callee} with the
+			// hashes of words 0 to 63, 1 to 63, 0 to 43 and 44 to 63; cleared
+			// ends every record before its reason.
 			{"an allowlisted index access passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + cleared + "test table of 4 entries, bounded by an sltiu guard"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a record in the older form is refused, not skipped", "", "", "is not in the form", func(words []uint32, recipes Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030: test table of 4 entries, bounded by an sltiu guard"
 				recipes.Entries["0x100040"] = counter
 			}},
-			{"an allowlist entry whose word changed refuses", "", "", "recheck it", func(words []uint32, recipes Recipes) {
+			// Stale one way: the record's finding is gone.
+			{"a record that matches no finding fails", "counter zone", "FAIL", "", func(_ []uint32, recipes Recipes) {
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + cleared + "test table of 4 entries"
+				recipes.Entries["0x100040"] = counter
+			}},
+			// Stale the other way: the finding is there, its code changed.
+			{"a record whose word changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430034
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030: test table of 4 entries, bounded by an sltiu guard"
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + cleared + "test table of 4 entries"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a record whose function hash changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 0123456789abcdef" + cleared + "test table of 4 entries"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a record naming another function start fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100004 {image from 0x100004}" + cleared + "test table of 4 entries"
+				recipes.Entries["0x100040"] = counter
+			}},
+			// $a0 escapes at the call at 0x100064 to 0x1000b0, a jr $t9 the
+			// summary cannot follow, and again at that jr; the call splits the
+			// image there, so the jr is in the callee's function.
+			{"a record with its followed callee passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow escape ($a0) 0x100064 0x0c04002c base 0x100000 in 0x100000 {caller} callee 0x1000b0 {callee}" + cleared + "test callee read to its jr; " +
+					"allow escape ($a0) 0x1000b0 0x03200008 base 0x100000 in 0x1000b0 {callee}" + cleared + "test jr target checked"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a record whose callee hash changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow escape ($a0) 0x100064 0x0c04002c base 0x100000 in 0x100000 {caller} callee 0x1000b0 0123456789abcdef" + cleared + "test callee read to its jr"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a callee outside the segment is refused", "", "", "outside the segment", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Rising counter: allow escape ($a0) 0x100064 0x0c04002c base 0x100000 in 0x100000 {caller} callee 0x200000 {callee}" + cleared + "test callee"
 				recipes.Entries["0x100040"] = counter
 			}},
 			// $a0 and $s0 both escape at the call at 0x100068 to code off the
-			// image; an allow line covers one exact kind.
-			{"an $a0 allow line does not cover an $s0 escape at the same site", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+			// image; a record covers one exact kind.
+			{"an $a0 record does not cover an $s0 escape at the same site", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
 				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape ($a0) 0x100068 0x0c0400f0: test callee checked for $a0 only"
+				counter.Evidence = "Rising counter: allow escape ($a0) 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee checked for $a0 only"
 				recipes.Entries["0x100040"] = counter
 			}},
-			{"two kinds at one site each need their own line", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+			{"two kinds at one site each need their own record", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
 				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape ($a0) 0x100068 0x0c0400f0: test callee checked for $a0; allow escape ($s0) 0x100068 0x0c0400f0: test callee checked for $s0"
+				counter.Evidence = "Rising counter: allow escape ($a0) 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee checked for $a0; " +
+					"allow escape ($s0) 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee checked for $s0"
 				recipes.Entries["0x100040"] = counter
 			}},
 			// $a4 holds 0x100000 plus an index on one walk and 0x110000 plus
-			// an index on the other when the xor reads it: two findings.
-			{"an allow line matching findings from two bases covers neither", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+			// an index on the other when the xor reads it: two findings, and a
+			// record covers the one of its base.
+			{"a record for one base leaves the other base's finding", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
 				words[24], words[25], words[26], words[27] = 0x3c0a0010, 0x3c090011, 0x01494021, 0x01005826
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape (unmodelled operand $a4) 0x10006c 0x01005826: test xor checked for one base"
+				counter.Evidence = "Rising counter: allow escape (unmodelled operand $a4) 0x10006c 0x01005826 base 0x100000 in 0x100000 {image}" + cleared + "test xor checked for one base"
 				recipes.Entries["0x100040"] = counter
 			}},
-			{"the same allow line covers the finding of one base", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
-				words[24], words[26], words[27] = 0x3c0a0010, 0x01494021, 0x01005826
+			{"a record for each base covers both findings", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26], words[27] = 0x3c0a0010, 0x3c090011, 0x01494021, 0x01005826
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape (unmodelled operand $a4) 0x10006c 0x01005826: test xor checked for one base"
+				counter.Evidence = "Rising counter: allow escape (unmodelled operand $a4) 0x10006c 0x01005826 base 0x100000 in 0x100000 {image}" + cleared + "test xor checked for one base; " +
+					"allow escape (unmodelled operand $a4) 0x10006c 0x01005826 base 0x110000 in 0x100000 {image}" + cleared + "test xor checked for the other"
 				recipes.Entries["0x100040"] = counter
 			}},
 			// Bytes 0x1000a1..0x1000a4 hold 0x80100040, the counter through kseg0.
@@ -746,31 +820,32 @@ func TestZoneBattery(t *testing.T) {
 			{"an allowlisted unaligned alias-only data word passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
 				words[40], words[41] = 0x10004000, 0x00000080
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100040: test colour word"
+				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word"
 				recipes.Entries["0x100040"] = counter
 			}},
-			{"a repeated alias allow line is refused", "", "", "is repeated", func(words []uint32, recipes Recipes) {
+			{"a repeated alias record is refused", "", "", "is repeated", func(words []uint32, recipes Recipes) {
 				words[40], words[41] = 0x10004000, 0x00000080
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100040: test colour word; allow u32 (alias) 0x1000a1 0x80100040: test colour word"
+				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word; " +
+					"allow u32 (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word"
 				recipes.Entries["0x100040"] = counter
 			}},
-			{"an alias allow line whose word changed refuses", "", "", "recheck it", func(words []uint32, recipes Recipes) {
+			{"an alias record whose word changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
 				words[40], words[41] = 0x10004000, 0x00000080
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100041: test colour word"
+				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100041 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word"
 				recipes.Entries["0x100040"] = counter
 			}},
 			// Only the two alias kinds are found at any byte alignment.
-			{"an unaligned escape (alias) line is refused", "", "", "unaligned", func(words []uint32, recipes Recipes) {
+			{"an unaligned escape (alias) record is refused", "", "", "unaligned", func(words []uint32, recipes Recipes) {
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape (alias) 0x1000a1 0x80100040: test hand-written kind"
+				counter.Evidence = "Rising counter: allow escape (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test hand-written kind"
 				recipes.Entries["0x100040"] = counter
 			}},
-			{"a bare allow escape line is refused", "", "", "name the register", func(words []uint32, recipes Recipes) {
+			{"a bare allow escape record is refused", "", "", "name the register", func(words []uint32, recipes Recipes) {
 				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
 				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape 0x100068 0x0c0400f0: test callee"
+				counter.Evidence = "Rising counter: allow escape 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee"
 				recipes.Entries["0x100040"] = counter
 			}},
 			// Watch-only entries guard words for the zone tripwire and write
@@ -812,6 +887,22 @@ func TestZoneBattery(t *testing.T) {
 		} {
 			words, recipes := hook()
 			row.change(words, recipes)
+			code := make([]byte, 4*len(words))
+			for i, word := range words {
+				binary.LittleEndian.PutUint32(code[4*i:], word)
+			}
+			var hashes []string
+			for _, span := range []struct {
+				name     string
+				from, to int
+			}{{"{image}", 0, 64}, {"{image from 0x100004}", 1, 64}, {"{caller}", 0, 44}, {"{callee}", 44, 64}} {
+				sum := sha256.Sum256(code[4*span.from : 4*span.to])
+				hashes = append(hashes, span.name, hex.EncodeToString(sum[:8]))
+			}
+			if counter, ok := recipes.Entries["0x100040"]; ok {
+				counter.Evidence = strings.NewReplacer(hashes...).Replace(counter.Evidence)
+				recipes.Entries["0x100040"] = counter
+			}
 			found, err := statuses(words, recipes)
 			switch {
 			case row.refusal != "" && (err == nil || !strings.Contains(err.Error(), row.refusal)):

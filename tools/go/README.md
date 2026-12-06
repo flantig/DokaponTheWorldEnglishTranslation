@@ -2378,8 +2378,8 @@ Behavior details:
   class-4 slot values and fields. A u32 word or class-4 slot that meets a
   zone only through an alias is not a FAIL: it is listed with the strict
   findings as `u32 (alias)` or `class-4 (alias)`, UNKNOWN unless an
-  allowlist entry names its site and word (`allow u32 (alias) <site>
-  <word>: <reason>;`, at any byte alignment). Data such as a colour word
+  allowlist record names it (`allow u32 (alias) <site> <word> ...`,
+  in the record form below, at any byte alignment). Data such as a colour word
   cannot be told apart from a pointer, and fold-only hits are common:
   measured in review on the retail ELF, about 3.2 million words fold into a
   RAM segment outside the image, and a fold-only u32 hit appears for 2.8
@@ -2461,19 +2461,32 @@ Behavior details:
   own. Every other escape keeps its reason. The
   stub is entered only by the hook's jump, never called, so no summary
   stands for it; its zone checks are about other code reaching its words.
-  Every other index access and escape needs a
-  hand-checked entry in the zone entry's `evidence`, written
-  `allow index <site vma> <word at the site>: <reason>;` or with the
-  escape's exact kind, `allow escape ($a0) <site vma> <word>: <reason>;`.
-  An entry covers that one kind at that site, so two registers escaping at
-  one site need two entries, and a bare `allow escape` is refused. Each
-  base reaching a site is its own finding, and an entry whose site and kind
-  match findings from more than one base covers none of them (it is
-  reported). An entry
-  whose word no longer matches the image is refused, so moved or rebuilt
-  code cannot inherit a stale reason. Each zone reports its cleared,
-  summarized, allowlisted and remaining counts, and is PASS only when none
-  remain.
+  Every other index access and escape needs a reviewed record in the
+  zone entry's `evidence`, one line ending with a semicolon:
+
+  ```
+  allow <kind> <site> <word> base <base> in <function> <hash>
+    [callee <address> <hash>]... cleared (<type>)
+    reviewed <battery commit> <ELF sha256> <date> <reviewer>: <reason>;
+  ```
+
+  The kind is `index`, `u32 (alias)`, `class-4 (alias)` or the escape's
+  exact kind (`escape ($a0)`); a bare `allow escape` is refused. The base
+  is the finding's target. `in` names the start of the function holding
+  the site; each `callee` is one the reviewer followed (zone credit plan
+  4b). A hash is the first 8 bytes of the SHA-256, in hex, of the words
+  from its address to the end of its function, as the battery bounds
+  functions (from one call target to the next). The type is `no reach`,
+  `superset only` or `load only`. The `reviewed` fields are provenance;
+  the battery checks their form only. A record matches one finding by
+  site, kind and base, so two registers or two bases at one site need two
+  records, and a record matching more than one finding covers none (it is
+  reported). A stale record fails the zone both ways: one that matches no
+  finding, and one whose finding is there but whose word, function start,
+  function hash or callee hash no longer matches the image. A finding
+  with no record stays UNKNOWN. A record in any other form is refused.
+  Each zone reports its cleared, summarized, allowlisted and remaining
+  counts, and is PASS only when none remain and no record is stale.
   For the hook it checks the site jump and kept delay slot (neither the
   word before the site nor the delay word may transfer control), the
   replayed displaced instruction (no control transfer, independent of the
@@ -2512,8 +2525,8 @@ Behavior details:
   its own finding; the strict threats and the reference checks count the
   zone through every RAM window; the checks add
   `caller-saved census` (PASS as a report, UNKNOWN when the image has no
-  flow summaries); and an
-  allowlist entry that matches nothing is reported with its kind. The
+  flow summaries); and a
+  stale allowlist record (one that matches nothing) fails the zone. The
   instruction index models more words (above), which changes the battery's
   flow results only through those words; a branch or jump row whose delay
   word becomes modelled also loses its `delay_error`.
