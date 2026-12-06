@@ -2318,9 +2318,12 @@ Behavior details:
   tracked base into something the walk does not follow is an
   `escape (unmodelled operand)` (shifts other than sll by 0, xori,
   subtraction, and, HI and LO, coprocessor moves) or an
-  `escape (MMI operand)`; slt, slti, sltiu and andi end the base. An
-  escape is summarized when the target's summary (the register-flow
-  pointer trace in summary mode, memoized per entry and register, composed
+  `escape (MMI operand)`; a store of a tracked base (a stack spill among
+  them) is an `escape (stored)` at the store, since the walk does not
+  follow memory and a reload or a callee may read it back; slt, slti,
+  sltiu and andi end the base. An escape is summarized when the target's
+  summary (the register-flow pointer trace in summary mode, memoized per
+  entry and register, composed
   bottom-up, never memoized when cut by a call cycle or the depth limit) is
   complete and the walked value is exact (no path joins the walked words
   after the base, no jump, likely or always-taken branch lies between, and
@@ -2376,8 +2379,9 @@ Behavior details:
   Report changes against the first port, for anyone comparing runs: each
   zone has a `summarized` list and `review.summarized` count; escape kinds
   name their register (`escape ($s0)`, not only `$a0` to `$a3`) and add
-  `escape (unmodelled operand)`; the checks add `caller-saved census`
-  (PASS as a report, UNKNOWN when the image has no flow summaries); and an
+  `escape (unmodelled operand)` and `escape (stored)`; the checks add
+  `caller-saved census` (PASS as a report, UNKNOWN when the image has no
+  flow summaries); and an
   allowlist entry that matches nothing is reported with its kind. The
   instruction index models more words (above), which changes the battery's
   flow results only through those words.

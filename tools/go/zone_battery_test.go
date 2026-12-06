@@ -232,6 +232,11 @@ func TestZoneBattery(t *testing.T) {
 			{name: "an sll by 0 copies the base", words: []uint32{0x3c080010, 0x00084800, 0xad200040}, strict: []string{"exact"}},
 			{name: "a subu of the base is an unmodelled operand", words: []uint32{0x3c080010, 0x01094823, 0xad200040}, remaining: []string{"escape (unmodelled operand)"}},
 			{name: "a slt of the base is no escape", words: []uint32{0x3c080010, 0x0109482a, 0xad200040}},
+			// A stored base leaves the registers the walk follows; a reload
+			// is not followed, so the store itself is UNKNOWN.
+			{name: "a spill reloaded into the argument of a zone-writing callee is a stored escape", words: []uint32{0x3c100010, 0xafb00000, 0x8fa40000, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
+				summarized: 1, remaining: []string{"escape (stored)"}},
+			{name: "a base stored through another pointer is a stored escape", words: []uint32{0x3c100010, 0x3c080020, 0xad100000}, remaining: []string{"escape (stored)"}},
 			// A word only a computed pointer reaches, falling into the call
 			// with another value, makes the argument inexact (E-M2).
 			{name: "a word no entry reaches that falls into the call keeps the argument inexact (E-M2)", words: []uint32{0x3c040010, 0x10000003, 0x24840020, 0x3c040010, 0x24840040, 0x0c040064, 0}, callee: []uint32{0xac800000, 0x03e00008, 0},

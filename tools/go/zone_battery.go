@@ -670,10 +670,11 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 // zone at some 16-bit displacement (plus the index range, for an indexed
 // base) escapes when it is read by an MMI word or by any other word that
 // writes something the walk does not follow (an unmodelled operand: other
-// shifts, xori, subtraction, HI and LO, coprocessor moves), is in $v0 or $v1
-// at a return, or is in a register as a call, a jump or branch out of the
-// walked words, an indirect jump or a syscall hands it on (see escapeAt);
-// each site and kind is returned once.
+// shifts, xori, subtraction, HI and LO, coprocessor moves), is stored to
+// memory (a spill among them; the walk does not follow a reload), is in
+// $v0 or $v1 at a return, or is in a register as a call, a jump or branch
+// out of the walked words, an indirect jump or a syscall hands it on (see
+// escapeAt); each site and kind is returned once.
 func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryStride, []ZoneBatteryRef) {
 	findings := &zoneFindings{threats: []ZoneBatteryStride{}, escapes: []ZoneBatteryRef{}, reported: map[uint32]bool{}}
 	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
@@ -868,6 +869,12 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				if strict && form.Kind == "load" && form.ValueBank == "GPR" {
 					delete(derived, rtp)
 					delete(indexed, rtp)
+				}
+				// A stored value (a spill to the stack among them) leaves
+				// the registers the walk follows, and a later reload or a
+				// callee may read it back, so it escapes at the store.
+				if strict && form.Kind == "store" && form.ValueBank == "GPR" {
+					walk.escapeOperands(k, "stored", rtp)
 				}
 			case strict && op == 0x1c:
 				// MMI words are not modelled: a tracked operand that could
