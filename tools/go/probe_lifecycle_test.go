@@ -2477,7 +2477,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		settings := nativeSettings
 		if row.Flatpak {
-			settings += "[UI]\nStartFullscreen=false\nSetupWizardIncomplete=false\n[EmuCore]\nEnablePINE=true\nPINESlot=28011\n[MemoryCards]\nMultitap1_Slot2_Enable=false\nMultitap1_Slot3_Enable=false\nMultitap1_Slot4_Enable=false\nMultitap2_Slot2_Enable=false\nMultitap2_Slot3_Enable=false\nMultitap2_Slot4_Enable=false\n"
+			settings += "[UI]\nStartFullscreen=false\nSetupWizardIncomplete=false\n[EmuCore]\nEnableCheats=false\nEnableFastBoot=true\nEnablePINE=true\nPINESlot=28011\n[MemoryCards]\nMultitap1_Slot2_Enable=false\nMultitap1_Slot3_Enable=false\nMultitap1_Slot4_Enable=false\nMultitap2_Slot2_Enable=false\nMultitap2_Slot3_Enable=false\nMultitap2_Slot4_Enable=false\n"
 		}
 		if row.From != "" {
 			if strings.Count(settings, row.From) != 1 {

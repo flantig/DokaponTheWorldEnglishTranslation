@@ -1312,6 +1312,8 @@ func TestProbeWindowsProfileScope(t *testing.T) {
 		{"Windows pin changed", true, bytes.Replace(windows, []byte("ConfirmShutdown=false"), []byte("ConfirmShutdown=true"), 1), "private settings contract differs: UI.ConfirmShutdown"},
 		{"Linux settings", false, linux, ""},
 		{"second card enabled", false, bytes.Replace(linux, []byte("\nSlot2_Enable=false"), []byte("\nSlot2_Enable=true"), 1), "private settings contract differs: MemoryCards.Slot2_Enable"},
+		{"cheats enabled", true, bytes.Replace(windows, []byte("EnableCheats=false"), []byte("EnableCheats=true"), 1), "private settings contract differs: EmuCore.EnableCheats"},
+		{"fast boot off", true, bytes.Replace(windows, []byte("EnableFastBoot=true"), []byte("EnableFastBoot=false"), 1), "private settings contract differs: EmuCore.EnableFastBoot"},
 	} {
 		settings := profile.Inputs["settings"]
 		_ = os.Chmod(settings.Path, 0600)

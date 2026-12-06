@@ -220,6 +220,11 @@ func (start probeLifecycleStart) checkProbeSourceSettings() (settings []byte, va
 		}
 	}
 	if nativePCSX2 {
+		// Cheats would let a patch rewrite the watched zone words, and the
+		// zone pre-check measured the ELF load with fast boot only (zone
+		// credit plan 3d).
+		required["EmuCore.EnableCheats"] = "false"
+		required["EmuCore.EnableFastBoot"] = "true"
 		required["EmuCore.EnablePINE"] = "true"
 		required["EmuCore.PINESlot"] = probePINEDefaultSlot
 		if pineSlot != 0 {
