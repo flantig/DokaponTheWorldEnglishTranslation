@@ -1862,6 +1862,23 @@ or non-GPR spill reloads stay unknown, including possible overlaps after frame
 precision is lost. Clearing a saved slot later cannot erase that uncertainty.
 The analyzer uses the existing graph and charges repeated abstract-state work.
 
+Inside the tool (the zone battery, not recipes) the trace has a summary mode,
+selected by passing a call-summary provider. A taken direct call then returns to
+the word after its delay slot and the callee's summary stands for it: its pointee
+reads and writes, and the registers that may hold the origin at its return, with
+no register assumed callee-saved. A `jr $ra` reports every alias as a
+`return_escape`, and a jump out of the decoded window with the frame released is
+a tail call. Aligned SD and SQ spills, whose low word holds the pointer, reload
+from the same address. Summary mode adds incomplete reasons for what a
+displacement-relative summary cannot express: `pointer_arithmetic` (a nonzero
+offset or a conditional move of an alias), `ra_written`, `gp_written`,
+`stack_address_escape`, `spill_below_sp`, `pointer_in_sp` and `spill_at_return`.
+It assumes a callee writes the caller's frame only through an address passed or
+stored to it, and that no frame address leaked before the trace's root; an
+unknown address can reach a spill only through a register derived from a frame
+address by untracked arithmetic, or once a frame address leaked. With no
+provider every result is unchanged.
+
 `stack_container_argument` observes a live four-byte pointer spill whose start is
 within 64 bytes above an argument's exact stack-frame address. It reports the
 minimum relative displacement after frame facts converge. Work, batch, spill or
@@ -2288,13 +2305,28 @@ Behavior details:
   accesses come from the shared GP index. Exact and known-stride accesses
   that meet a zone FAIL. An index access of unknown stride whose table
   starts above the zone is cleared, assuming indexes are not negative.
-  Every other index access, and every tracked base passed in `$a0`-`$a3`
-  to a call or read by an MMI word, needs a hand-checked entry in the zone
-  entry's `evidence`, written
+  A tracked base in an argument register (`$a0` to `$a7`, the EABI's eight)
+  when a call, a linking branch, a tail jump to a known function entry, an
+  indirect jump or a syscall hands it on is an escape, and so is one in
+  `$v0` or `$v1` at a return. A call escape is summarized when the walked
+  value is exact (no path joins the walked words after the base, and no
+  call, jump, likely or always-taken branch lies between) and the callee's
+  summary (the register-flow pointer trace in summary mode, memoized per
+  entry and register, composed bottom-up, never memoized when cut by a call
+  cycle or the depth limit) is complete: each accessed interval, with its
+  width and the aligned unit of LWL, LWR, LDL, LDR, LQ, SQ, LQC2 and SQC2,
+  is then checked against the zone and FAILs if it meets it, and a summary
+  that misses is cleared, the walk following the value into the registers
+  that may hold it at the return. Every other escape keeps its reason. The
+  stub is entered only by the hook's jump, never called, so no summary
+  stands for it; its zone checks are about other code reaching its words.
+  Every other index access and escape needs a
+  hand-checked entry in the zone entry's `evidence`, written
   `allow index|escape <site vma> <word at the site>: <reason>;`. An entry
   whose word no longer matches the image is refused, so moved or rebuilt
   code cannot inherit a stale reason. Each zone reports its cleared,
-  allowlisted and remaining counts, and is PASS only when none remain.
+  summarized, allowlisted and remaining counts, and is PASS only when none
+  remain.
   For the hook it checks the site jump and kept delay slot (neither the
   word before the site nor the delay word may transfer control), the
   replayed displaced instruction (no control transfer, independent of the

@@ -59,11 +59,13 @@ type ZoneBatteryZone struct {
 	// The strict walk's findings (see strideThreats). Exact and known-stride
 	// accesses are StrictStrideThreats (FAIL). An index access of unknown
 	// stride whose table starts above the zone is Cleared, assuming indexes
-	// are not negative. Every other index access and every escape needs a
-	// hand-checked allowlist entry (Allowlisted); the rest are Remaining
-	// (UNKNOWN).
+	// are not negative. An escape whose callee summary is complete and misses
+	// the zone is Summarized (see resolveEscape). Every other index access and
+	// escape needs a hand-checked allowlist entry (Allowlisted); the rest are
+	// Remaining (UNKNOWN), each with the reason it was not summarized.
 	StrictStrideThreats  []ZoneBatteryStride `json:"strict_stride_threats"`
 	Cleared              []ZoneBatteryStride `json:"cleared"`
+	Summarized           []ZoneBatteryRef    `json:"summarized"`
 	Allowlisted          []ZoneBatteryRef    `json:"allowlisted"`
 	Remaining            []ZoneBatteryRef    `json:"remaining"`
 	Review               ZoneBatteryReview   `json:"review"`
@@ -85,6 +87,7 @@ type ZoneBatteryZone struct {
 // ZoneBatteryReview counts the strict walk's unbounded findings.
 type ZoneBatteryReview struct {
 	Cleared     int `json:"cleared"`
+	Summarized  int `json:"summarized"`
 	Allowlisted int `json:"allowlisted"`
 	Remaining   int `json:"remaining"`
 }
@@ -117,6 +120,9 @@ type ZoneBatteryRef struct {
 	Target string `json:"target"`
 	Kind   string `json:"kind,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Summarized marks a strict-pass escape that a complete callee summary
+	// clears.
+	Summarized bool `json:"summarized,omitempty"`
 }
 
 type ZoneBatteryStride struct {
@@ -144,6 +150,7 @@ type zoneImage struct {
 	fileBase uint64 // ELF offset of code[0]
 	gp       uint32
 	words    []uint32
+	reaches  *zoneReaches // call summaries; nil leaves every escape UNKNOWN
 }
 
 // newZoneImage maps the segment and reads $gp through the shared ELF layout
@@ -171,10 +178,44 @@ func newZoneImage(data []byte) (zoneImage, error) {
 	for i := range image.words {
 		image.words[i] = binary.LittleEndian.Uint32(image.code[i*4:])
 	}
+	reaches := &zoneReaches{rows: make([]InstructionObservation, len(image.words)), filled: make([]bool, (len(image.words)+zoneReachChunk-1)/zoneReachChunk),
+		entered: make([]bool, len(image.words)), called: make([]bool, len(image.words)), memo: map[[2]uint32]pointerReach{}, active: map[[2]uint32]bool{}}
+	for i, word := range image.words {
+		if word >= image.base && word%4 == 0 && int(word-image.base)/4 < len(image.words) {
+			reaches.entered[(word-image.base)/4] = true
+		}
+		target, kind, links := image.branchTarget(i)
+		if kind == "" || target < image.base || int(target-image.base)/4 >= len(image.words) {
+			continue
+		}
+		reaches.entered[(target-image.base)/4] = true
+		if links {
+			reaches.called[(target-image.base)/4] = true
+		}
+	}
+	image.reaches = reaches
+	reaches.image = image
 	return image, nil
 }
 
 func (image zoneImage) vma(index int) uint32 { return image.base + uint32(index*4) }
+
+// branchTarget decodes the word at index as a direct transfer: its target,
+// its kind ("j" for j and jal, "branch" for the others, including likely,
+// REGIMM and coprocessor branches, or "" for any other word) and whether it
+// links (jal and the linking REGIMM branches).
+func (image zoneImage) branchTarget(index int) (uint32, string, bool) {
+	word, va := image.words[index], image.vma(index)
+	switch op, rt := word>>26, word>>16&31; {
+	case op == 0x02 || op == 0x03:
+		return (word&0x3ffffff)<<2 | (va+4)&0xf0000000, "j", op == 0x03
+	case op >= 0x04 && op <= 0x07 || op >= 0x14 && op <= 0x17,
+		op == 0x01 && (rt <= 3 || rt >= 16 && rt <= 19),
+		(op == 0x10 || op == 0x11 || op == 0x12) && word>>21&31 == 8:
+		return va + 4 + uint32(int32(int16(word))*4), "branch", op == 0x01 && rt >= 16
+	}
+	return 0, "", false
+}
 
 // word reads the little-endian word at vma, which must lie in the segment.
 func (image zoneImage) word(vma uint32) uint32 {
@@ -205,8 +246,15 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[uint32]z
 	}
 	zone.StrideThreats, _ = image.strideThreats(z0, z1, false)
 	strict, escapes := image.strideThreats(z0, z1, true)
-	zone.StrictStrideThreats, zone.Cleared, zone.Allowlisted, zone.Remaining = []ZoneBatteryStride{}, []ZoneBatteryStride{}, []ZoneBatteryRef{}, []ZoneBatteryRef{}
-	unbounded := slices.Clone(escapes)
+	zone.StrictStrideThreats, zone.Cleared, zone.Summarized, zone.Allowlisted, zone.Remaining = []ZoneBatteryStride{}, []ZoneBatteryStride{}, []ZoneBatteryRef{}, []ZoneBatteryRef{}, []ZoneBatteryRef{}
+	unbounded := []ZoneBatteryRef{}
+	for _, escape := range escapes {
+		if escape.Summarized {
+			zone.Summarized = append(zone.Summarized, escape)
+		} else {
+			unbounded = append(unbounded, escape)
+		}
+	}
 	for _, threat := range strict {
 		table, _ := number(threat.Table)
 		switch {
@@ -230,7 +278,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[uint32]z
 			zone.Remaining = append(zone.Remaining, finding)
 		}
 	}
-	zone.Review = ZoneBatteryReview{Cleared: len(zone.Cleared), Allowlisted: len(zone.Allowlisted), Remaining: len(zone.Remaining)}
+	zone.Review = ZoneBatteryReview{Cleared: len(zone.Cleared), Summarized: len(zone.Summarized), Allowlisted: len(zone.Allowlisted), Remaining: len(zone.Remaining)}
 	for _, vma := range slices.Sorted(maps.Keys(allowed)) {
 		if !used[vma] {
 			zone.Reasons = append(zone.Reasons, fmt.Sprintf("allowlist entry 0x%x matches no finding", vma))
@@ -264,21 +312,9 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[uint32]z
 	}
 	// (h) direct jumps and branches (including likely, REGIMM and coprocessor
 	// branches) landing inside the zone; indirect jumps are (c) and (d2).
-	for i, word := range image.words {
-		op, va, kind := word>>26, image.vma(i), "branch"
-		var target uint32
-		switch {
-		case op == 0x02 || op == 0x03:
-			target, kind = (word&0x3ffffff)<<2|(va+4)&0xf0000000, "j"
-		case op >= 0x04 && op <= 0x07 || op >= 0x14 && op <= 0x17,
-			op == 0x01 && slices.Contains([]uint32{0, 1, 2, 3, 16, 17, 18, 19}, word>>16&31),
-			(op == 0x10 || op == 0x11 || op == 0x12) && word>>21&31 == 8:
-			target = va + 4 + uint32(int32(int16(word))*4)
-		default:
-			continue
-		}
-		if target >= z0 && target < z1 {
-			zone.BranchTargets = append(zone.BranchTargets, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", va), Target: fmt.Sprintf("0x%x", target), Kind: kind})
+	for i := range image.words {
+		if target, kind, _ := image.branchTarget(i); kind != "" && target >= z0 && target < z1 {
+			zone.BranchTargets = append(zone.BranchTargets, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(i)), Target: fmt.Sprintf("0x%x", target), Kind: kind})
 		}
 	}
 	zone.Class4Hits = image.class4(z0, z1)
@@ -381,10 +417,12 @@ type zoneIndex struct {
 // instructionAddressForms counts with its width; a write ends an earlier
 // sll scale. Each access is listed once, with its kind: exact, stride, or
 // index (stride unknown, with its table start, which scanZone clears when
-// it is above the zone). A base still tracked in $a0-$a3 after a call's
-// delay slot, or read by an MMI word, is returned once per site and kind as
-// an escape when some 16-bit displacement from it (plus the index range,
-// for an indexed base) could meet the zone.
+// it is above the zone). A base that could meet the zone at some 16-bit
+// displacement (plus the index range, for an indexed base) escapes when it
+// is read by an MMI word, is in $v0 or $v1 at a return, or is in an
+// argument register as a call, tail jump, indirect jump or syscall hands it
+// on; each site and kind is returned once. With the image's summaries, a
+// call escape of an exact value is resolved by resolveEscape.
 func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryStride, []ZoneBatteryRef) {
 	threats, escapes := []ZoneBatteryStride{}, []ZoneBatteryRef{}
 	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
@@ -429,7 +467,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		// which the historical walk drops.
 		indexed := map[uint32]zoneIndex{}
 		shift := map[uint32]int64{}
-		last, call := min(from.start+zoneStrideWindow-1, len(words)), -2
+		last, call, ret := min(from.start+zoneStrideWindow-1, len(words)), -2, -2
 		if strict {
 			last = min(from.start+zoneStrideWindow, len(words))
 		}
@@ -460,7 +498,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			imm := int64(int16(w))
 			switch {
 			case strict && op == 0x00 && function == 0x08 && rs == 31:
-				last = min(last, k+2) // jr $ra ends the walk after its delay slot
+				last, ret = min(last, k+2), k // jr $ra ends the walk after its delay slot
 			case !strict && function == 0x08 && rs == 31:
 				last = k // the historical test, which reads no opcode
 				continue
@@ -629,16 +667,106 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			case op >= 0x08 && op <= 0x0f, op == 0x18, op == 0x19, op >= 0x10 && op <= 0x12 && rs <= 2, form.Kind == "load" && form.ValueBank == "GPR":
 				delete(shift, rtp)
 			}
-			if k == call+1 {
-				// After a call's delay slot, a tracked argument escapes.
-				for register := uint32(4); register <= 7; register++ {
-					if escaping(register) {
-						escapes = append(escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(call)), Word: fmt.Sprintf("0x%08x", words[call]), Target: fmt.Sprintf("0x%x", from.base), Kind: fmt.Sprintf("escape ($a%d)", register-4)})
+			// A call, a tail jump to a known function entry, an indirect jump
+			// other than jr $ra, or a syscall hands the argument registers
+			// ($a0 to $a7 in the EABI) to other code: after the transfer's
+			// delay slot (a syscall's at once) each tracked one escapes,
+			// unless the callee's summary clears it (resolveEscape).
+			if site, syscall := call, op == 0x00 && function == 0x0c; k == call+1 || syscall {
+				if syscall {
+					site = k
+				}
+				target, kind, _ := image.branchTarget(site)
+				blocked := ""
+				switch {
+				case syscall:
+					blocked = "syscall"
+				case kind == "":
+					blocked = "indirect transfer"
+				}
+				// The walked value is exact when every path reaching the site
+				// runs the walked words from the base in order. A path can only
+				// join them at a word another word may transfer to, so none may
+				// follow the base. Between the base and the site there may be
+				// no call, jump, syscall or exception return (a callee may
+				// change any register, and the word after a jump starts a new
+				// path), no always-taken branch and no likely branch (its delay
+				// slot is skipped when not taken). An ordinary conditional
+				// branch is allowed: its taken path leaves the walked words and
+				// can only come back through a transfer target.
+				straight := image.reaches != nil
+				start := from.start
+				if from.once {
+					start++ // $gp is the same on every path into its word
+				}
+				for j := start; straight && j <= min(site+1, len(words)-1); j++ {
+					word := words[j]
+					op, rs, rt := word>>26, word>>21&31, word>>16&31
+					_, kind, links := image.branchTarget(j)
+					conditional := kind == "branch" && !links && (op == 0x04 && rs != rt || op == 0x05 || op == 0x06 && rs != 0 || op == 0x07 ||
+						op == 0x01 && (rt == 0 || rt == 1 && rs != 0) || op >= 0x10 && op <= 0x12 && rt <= 1)
+					transfers := kind != "" && !conditional || op == 0 && slices.Contains([]uint32{0x08, 0x09, 0x0c, 0x0d}, word&0x3f) || word == 0x42000018
+					straight = !(j < site && transfers) && !image.reaches.entered[j]
+				}
+				for register := uint32(4); register <= 11; register++ {
+					if !escaping(register) {
+						continue
 					}
+					offsets, tracked := derived[register]
+					inexact := ""
+					switch {
+					case !tracked:
+						inexact = "an index value"
+					case offsets.lo != offsets.hi || offsets.lo <= -zoneOffsetCap || offsets.lo >= zoneOffsetCap:
+						inexact = "a value range"
+					case !straight:
+						inexact = "control flow between the base and the transfer"
+					}
+					ref := ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(site)), Word: fmt.Sprintf("0x%08x", words[site]), Target: fmt.Sprintf("0x%x", from.base), Kind: fmt.Sprintf("escape ($a%d)", register-4)}
+					ref, hits, returned := image.reaches.resolveEscape(ref, target, blocked, inexact, b+offsets.lo, register, meets)
+					for _, hit := range hits {
+						if vma, _ := number(hit.VMA); !reported[uint32(vma)] {
+							reported[uint32(vma)] = true
+							threats = append(threats, hit)
+						}
+					}
+					if len(hits) != 0 {
+						continue
+					}
+					// A cleared value may come back in other registers; the walk
+					// then follows it there too.
+					for other := uint32(1); ref.Summarized && other < 32; other++ {
+						if returned&(uint32(1)<<other) == 0 || other == register {
+							continue
+						}
+						if _, ok := indexed[other]; ok {
+							ref.Summarized, ref.Reason = false, "the value returns in a register holding an index"
+							break
+						}
+						if old, ok := derived[other]; ok {
+							derived[other] = zoneOffsets{min(old.lo, offsets.lo), max(old.hi, offsets.hi)}
+						} else {
+							derived[other] = offsets
+						}
+					}
+					escapes = append(escapes, ref)
 				}
 			}
-			if op == 0x03 || op == 0x00 && function == 0x09 {
+			// A base still tracked in $v0 or $v1 at a return reaches the
+			// caller, which no walk follows.
+			for register := uint32(2); k == ret+1 && register <= 3; register++ {
+				if escaping(register) {
+					escapes = append(escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(ret)), Word: fmt.Sprintf("0x%08x", words[ret]), Target: fmt.Sprintf("0x%x", from.base),
+						Kind: fmt.Sprintf("escape ($v%d)", register-2), Reason: "returned to the caller"})
+				}
+			}
+			switch target, kind, links := image.branchTarget(k); {
+			case links, op == 0x00 && function == 0x09:
 				call = k
+			case op == 0x00 && function == 0x08 && rs != 31:
+				call = k
+			case kind == "j" && image.reaches != nil && target >= image.base && int(target-image.base)/4 < len(words) && image.reaches.called[(target-image.base)/4]:
+				call = k // a tail call
 			}
 			if from.once && k == from.start {
 				delete(derived, 28)
@@ -646,8 +774,20 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			}
 		}
 	}
-	// A call can be reached from several bases; list each site and kind once.
-	slices.SortStableFunc(escapes, func(a, b ZoneBatteryRef) int { return strings.Compare(a.VMA+" "+a.Kind, b.VMA+" "+b.Kind) })
+	// A call can be reached from several bases; list each site and kind once,
+	// summarized only when every base's escape there is.
+	slices.SortStableFunc(escapes, func(a, b ZoneBatteryRef) int {
+		if order := strings.Compare(a.VMA+" "+a.Kind, b.VMA+" "+b.Kind); order != 0 {
+			return order
+		}
+		switch {
+		case a.Summarized == b.Summarized:
+			return 0
+		case b.Summarized:
+			return -1
+		}
+		return 1
+	})
 	return threats, slices.CompactFunc(escapes, func(a, b ZoneBatteryRef) bool { return a.VMA == b.VMA && a.Kind == b.Kind })
 }
 
@@ -1075,7 +1215,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		if zone.dead && scanned.FallthroughReachable {
 			verdict.add("FAIL", "")
 		}
-		checks = append(checks, ZoneBatteryCheck{Name: zone.name + " zone", Status: verdict.Status, Detail: fmt.Sprintf("%d u32, %d chain, %d stride, %d branch, %d class-4; strict: %d exact or stride, %d $gp, %d cleared, %d allowlisted, %d remaining; %s; %v", len(scanned.U32Refs), len(scanned.ChainRefs), len(scanned.StrideThreats), len(scanned.BranchTargets), len(scanned.Class4Hits), len(scanned.StrictStrideThreats), len(scanned.GPAccesses), scanned.Review.Cleared, scanned.Review.Allowlisted, scanned.Review.Remaining, scanned.FallthroughReason, scanned.Reasons)})
+		checks = append(checks, ZoneBatteryCheck{Name: zone.name + " zone", Status: verdict.Status, Detail: fmt.Sprintf("%d u32, %d chain, %d stride, %d branch, %d class-4; strict: %d exact or stride, %d $gp, %d cleared, %d summarized, %d allowlisted, %d remaining; %s; %v", len(scanned.U32Refs), len(scanned.ChainRefs), len(scanned.StrideThreats), len(scanned.BranchTargets), len(scanned.Class4Hits), len(scanned.StrictStrideThreats), len(scanned.GPAccesses), scanned.Review.Cleared, scanned.Review.Summarized, scanned.Review.Allowlisted, scanned.Review.Remaining, scanned.FallthroughReason, scanned.Reasons)})
 	}
 	return zones, checks, nil
 }

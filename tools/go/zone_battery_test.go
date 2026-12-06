@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -154,32 +155,82 @@ func TestZoneBattery(t *testing.T) {
 	})
 
 	t.Run("strict pass", func(t *testing.T) {
-		// Each row puts one access shape at word 0 and scans the zone
-		// 0x100040..0x100043; kinds lists the strict findings in order.
+		// Each row puts one access shape at word 0, and a callee at word 100
+		// (0x100190, beyond the 80-word walk), in a 128-word image with $gp
+		// at 0x108000 unless gp is set, and scans the zone 0x100040..0x100043.
+		// strict lists the kinds of the FAIL findings in order; remaining the
+		// UNKNOWN findings as "kind: reason".
 		for _, row := range []struct {
-			name      string
-			words     []uint32
-			gp        uint32
-			strict    []string // kinds of the FAIL findings
-			cleared   int
-			remaining []string // kinds of the UNKNOWN findings
-			gpHits    int
+			name       string
+			words      []uint32
+			callee     []uint32
+			gp         uint32
+			strict     []string
+			cleared    int
+			summarized int
+			remaining  []string
+			gpHits     int
 		}{
-			{"lui then a store, no addiu (Z1)", []uint32{0x3c010010, 0xac220040}, 0x108000, []string{"exact"}, 0, nil, 0},
-			{"sd counted with its width (Z3)", []uint32{0x3c010010, 0xfc22003c}, 0x108000, []string{"exact"}, 0, nil, 0},
-			{"addiu into another register (Z4)", []uint32{0x3c080010, 0x25090040, 0x8d220000}, 0x108000, []string{"exact"}, 0, nil, 0},
-			{"or copies the base (Z4)", []uint32{0x3c080010, 0x01004825, 0x8d220040}, 0x108000, []string{"exact"}, 0, nil, 0},
-			{"a load from $ra does not end the walk (Z4)", []uint32{0x3c080010, 0x25080000, 0x8fe90008, 0xad020040}, 0x108000, []string{"exact"}, 0, nil, 0},
-			{"andi does not add, as the historical walk did (Z4)", []uint32{0x3c080010, 0x25080000, 0x31080040, 0x8d020000}, 0x108000, nil, 0, nil, 0},
-			{"a $gp-relative load (Z2)", []uint32{0x8f82ff40}, 0x100100, []string{"exact"}, 0, nil, 1},
-			{"a base passed to a call (Z4)", []uint32{0x3c040010, 0x0c040020, 0x24840080}, 0x108000, nil, 0, []string{"escape ($a0)"}, 0},
-			{"a base read by an MMI word (Z4)", []uint32{0x3c080010, 0x25080080, 0x71001008}, 0x108000, nil, 0, []string{"escape (MMI operand)"}, 0},
-			{"andi bounds the index before each sll, so the scale stays 8", []uint32{0x3c0e0010, 0x25cef000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000}, 0x108000, nil, 0, nil, 0},
-			{"an index table above the zone is cleared", []uint32{0x3c020010, 0x00451021, 0x8c430080}, 0x108000, nil, 1, nil, 0},
-			{"an index table below the zone is UNKNOWN", []uint32{0x3c020010, 0x00451021, 0x8c430020}, 0x108000, nil, 0, []string{"index"}, 0},
+			{name: "lui then a store, no addiu (Z1)", words: []uint32{0x3c010010, 0xac220040}, strict: []string{"exact"}},
+			{name: "sd counted with its width (Z3)", words: []uint32{0x3c010010, 0xfc22003c}, strict: []string{"exact"}},
+			{name: "addiu into another register (Z4)", words: []uint32{0x3c080010, 0x25090040, 0x8d220000}, strict: []string{"exact"}},
+			{name: "or copies the base (Z4)", words: []uint32{0x3c080010, 0x01004825, 0x8d220040}, strict: []string{"exact"}},
+			{name: "a load from $ra does not end the walk (Z4)", words: []uint32{0x3c080010, 0x25080000, 0x8fe90008, 0xad020040}, strict: []string{"exact"}},
+			{name: "andi does not add, as the historical walk did (Z4)", words: []uint32{0x3c080010, 0x25080000, 0x31080040, 0x8d020000}},
+			{name: "a $gp-relative load (Z2)", words: []uint32{0x8f82ff40}, gp: 0x100100, strict: []string{"exact"}, gpHits: 1},
+			{name: "a base passed to a call that runs off the image (Z4)", words: []uint32{0x3c040010, 0x0c040020, 0x24840080}, remaining: []string{"escape ($a0): out_of_scope_direct_target"}},
+			{name: "a base read by an MMI word (Z4)", words: []uint32{0x3c080010, 0x25080080, 0x71001008}, remaining: []string{"escape (MMI operand)"}},
+			{name: "andi bounds the index before each sll, so the scale stays 8", words: []uint32{0x3c0e0010, 0x25cef000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000}},
+			{name: "an index table above the zone is cleared", words: []uint32{0x3c020010, 0x00451021, 0x8c430080}, cleared: 1},
+			{name: "an index table below the zone is UNKNOWN", words: []uint32{0x3c020010, 0x00451021, 0x8c430020}, remaining: []string{"index"}},
+			// Call summaries. The base 0x100000 reaches the callee in $a0 as
+			// 0x100080 unless the row says otherwise.
+			{name: "a callee that reads 0($a0) clears the escape", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "a callee access that meets the zone fails", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x8c82ffc0, 0x03e00008, 0}, strict: []string{"summary"}},
+			{name: "$a0=p and $a1=p+4 keep their own values (M3)", words: []uint32{0x3c040010, 0x2484003c, 0x24850004, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x8ca30000, 0x03e00008, 0}, strict: []string{"summary"}, summarized: 1},
+			{name: "a branch around an add leaves the value inexact (H1)", words: []uint32{0x3c040010, 0x11000002, 0, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			{name: "a loop head between the base and the call (H1)", words: []uint32{0x3c040010, 0x2508ffff, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			{name: "a call between the base and the call (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
+				summarized: 1, remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000040, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "an addiu of the pointer in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x24840004, 0x8c820000, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): pointer_arithmetic"}},
+			{name: "a pointer-advancing loop in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x24840004, 0x1440fffd, 0, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): pointer_arithmetic"}},
+			{name: "an unaligned LQ reads its aligned quadword (H3)", words: []uint32{0x3c040010, 0x0c040064, 0x24840044}, callee: []uint32{0x78820004, 0x03e00008, 0}, strict: []string{"summary"}},
+			{name: "an LWL touches only its aligned word (H3)", words: []uint32{0x3c040010, 0x0c040064, 0x2484003d}, callee: []uint32{0x88820000, 0x03e00008, 0}, summarized: 1},
+			{name: "a pointer returned in $v0 is followed in the caller", words: []uint32{0x3c040010, 0x0c040064, 0x24840040, 0x8c490000}, callee: []uint32{0x03e00008, 0x00801021}, strict: []string{"exact"}, summarized: 1},
+			{name: "a pointer spilled with SQ and reloaded with LQ", words: []uint32{0x3c040010, 0x0c040064, 0x24840080},
+				callee:     []uint32{0x27bdffe0, 0x7fa40000, 0x0000202d, 0x7ba40000, 0x8c820000, 0x03e00008, 0x27bd0020},
+				summarized: 1},
+			{name: "a load through a pointer that is no frame address cannot read the spill", words: []uint32{0x3c040010, 0x0c040064, 0x24840080},
+				callee:     []uint32{0x27bdffe0, 0x7fa40000, 0x8c690000, 0x7ba40000, 0x8c820000, 0x03e00008, 0x27bd0020},
+				summarized: 1},
+			{name: "a load through untracked arithmetic on $sp may read the spill", words: []uint32{0x3c040010, 0x0c040064, 0x24840080},
+				callee:    []uint32{0x27bdffe0, 0x7fa40000, 0x03a34021, 0x8d090000, 0x7ba40000, 0x8c820000, 0x03e00008, 0x27bd0020},
+				remaining: []string{"escape ($a0): stack_alias_unknown"}},
+			{name: "a callee that saves $ra and calls on keeps the summary", words: []uint32{0x3c040010, 0x0c040064, 0x24840080},
+				callee:     []uint32{0x27bdfff0, 0xffbf0000, 0x0c04006c, 0, 0xdfbf0000, 0x03e00008, 0x27bd0010, 0, 0x8c820000, 0x03e00008, 0},
+				summarized: 1},
+			{name: "a callee that returns through a rewritten $ra", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x0c04006c, 0, 0x03e00008, 0, 0, 0, 0, 0, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): ra_written"}},
+			{name: "a tail jump to a known entry is a call (M1)", words: []uint32{0x3c040010, 0x08040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0, 0x0c040064}, summarized: 1},
+			{name: "a linking branch is a call (M1)", words: []uint32{0x3c040010, 0x04110062, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "$a4 to $a7 are arguments too (M1)", words: []uint32{0x3c080010, 0x0c040064, 0x25080080}, callee: []uint32{0x8d020000, 0x03e00008, 0}, summarized: 1},
+			{name: "a syscall with a tracked argument", words: []uint32{0x3c040010, 0x0000000c}, remaining: []string{"escape ($a0): syscall"}},
+			{name: "an indirect jump with a tracked argument", words: []uint32{0x3c040010, 0x03200008, 0}, remaining: []string{"escape ($a0): indirect transfer"}},
+			{name: "a base returned to the caller", words: []uint32{0x3c020010, 0x03e00008, 0x24420040}, remaining: []string{"escape ($v0): returned to the caller"}},
+			{name: "a callee syscall leaves the summary incomplete", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x0000000c, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): unsupported_instruction"}},
 		} {
-			words := make([]uint32, 64)
+			words := make([]uint32, 128)
 			copy(words, row.words)
+			copy(words[100:], row.callee)
+			if row.gp == 0 {
+				row.gp = 0x108000
+			}
 			image, err := newZoneImage(tinyELF(words, row.gp))
 			if err != nil {
 				t.Fatal(err)
@@ -190,7 +241,7 @@ func TestZoneBattery(t *testing.T) {
 				strict = append(strict, threat.Kind)
 			}
 			for _, finding := range zone.Remaining {
-				remaining = append(remaining, finding.Kind)
+				remaining = append(remaining, strings.TrimSuffix(finding.Kind+": "+finding.Reason, ": "))
 			}
 			status := "PASS"
 			switch {
@@ -199,14 +250,54 @@ func TestZoneBattery(t *testing.T) {
 			case len(remaining) != 0:
 				status = "UNKNOWN"
 			}
-			if err != nil || !slices.Equal(strict, row.strict) || len(zone.Cleared) != row.cleared || !slices.Equal(remaining, row.remaining) || len(zone.GPAccesses) != row.gpHits || zone.Status != status {
+			if err != nil || !slices.Equal(strict, row.strict) || len(zone.Cleared) != row.cleared || len(zone.Summarized) != row.summarized || !slices.Equal(remaining, row.remaining) || len(zone.GPAccesses) != row.gpHits || zone.Status != status {
 				out, _ := json.Marshal(zone)
 				t.Fatalf("%s: %v %s", row.name, err, out)
 			}
 		}
+		// Every load or store opcode the address forms do not model leaves a
+		// callee summary incomplete rather than reading as no access (H3).
+		for op := uint32(0x20); op <= 0x3f; op++ {
+			if _, modelled := instructionAddressForms[op]; modelled {
+				continue
+			}
+			words := make([]uint32, 128)
+			copy(words, []uint32{0x3c040010, 0x0c040064, 0x24840080})
+			copy(words[100:], []uint32{op<<26 | 4<<21 | 2<<16, 0x03e00008, 0})
+			image, err := newZoneImage(tinyELF(words, 0x108000))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if zone, err := image.scanZone("zone", 0x100040, 0x100044, nil); err != nil || len(zone.Summarized) != 0 || len(zone.Remaining) != 1 || zone.Remaining[0].Reason == "" {
+				t.Fatalf("opcode 0x%02x in a callee: %v %+v", op, err, zone.Remaining)
+			}
+		}
+		// Summaries do not depend on the order they are asked for (M2): F at
+		// word 100 calls G at word 110 with the pointer, G calls F back (a
+		// cycle, never memoized), and H at word 120 reads 4($a0).
+		words := make([]uint32, 128)
+		copy(words[100:], []uint32{0x0c04006e, 0, 0x8c820000, 0x03e00008, 0})
+		copy(words[110:], []uint32{0x0c040064, 0, 0x03e00008, 0})
+		copy(words[120:], []uint32{0x8c820004, 0x03e00008, 0})
+		requests := [][2]uint32{{0x100190, 4}, {0x1001b8, 4}, {0x1001e0, 4}, {0x100190, 5}, {0x1001e0, 5}}
+		var orders [2]map[[2]uint32]pointerReach
+		for i := range orders {
+			image, err := newZoneImage(tinyELF(words, 0x108000))
+			if err != nil {
+				t.Fatal(err)
+			}
+			orders[i] = map[[2]uint32]pointerReach{}
+			for _, request := range requests {
+				orders[i][request] = image.reaches.reach(request[0], uint32(1)<<request[1])
+			}
+			slices.Reverse(requests)
+		}
+		if !reflect.DeepEqual(orders[0], orders[1]) || !slices.Contains(orders[0][[2]uint32{0x100190, 4}].reasons, "call_cycle") || len(orders[0][[2]uint32{0x1001e0, 4}].events) != 1 {
+			t.Fatalf("summaries depend on query order: %+v %+v", orders[0], orders[1])
+		}
 		// The review's exact Z1 shape at its real address: lui $at,0x53;
 		// sw $v0,0x7434($at) writes 0x537434.
-		words := make([]uint32, 272)
+		words = make([]uint32, 272)
 		words[0], words[1] = 0x3c010053, 0xac227434
 		image := zoneImage{base: 0x537000, code: make([]byte, 4*len(words)), words: words}
 		for i, word := range words {
