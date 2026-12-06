@@ -178,7 +178,7 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a load from $ra does not end the walk (Z4)", words: []uint32{0x3c080010, 0x25080000, 0x8fe90008, 0xad020040}, strict: []string{"exact"}},
 			{name: "andi does not add, as the historical walk did (Z4)", words: []uint32{0x3c080010, 0x25080000, 0x31080040, 0x8d020000}},
 			{name: "a $gp-relative load (Z2)", words: []uint32{0x8f82ff40}, gp: 0x100100, strict: []string{"exact"}, gpHits: 1},
-			{name: "a base passed to a call that runs off the image (Z4)", words: []uint32{0x3c040010, 0x0c040020, 0x24840080}, remaining: []string{"escape ($a0): out_of_scope_direct_target"}},
+			{name: "a base passed to a call that runs off the image (Z4)", words: []uint32{0x3c040010, 0x0c04005a, 0x24840080}, remaining: []string{"escape ($a0): out_of_scope_direct_target"}},
 			{name: "a base read by an MMI word (Z4)", words: []uint32{0x3c080010, 0x25080080, 0x71001008}, remaining: []string{"escape (MMI operand $a4)"}},
 			{name: "andi bounds the index before each sll, so the scale stays 8", words: []uint32{0x3c0e0010, 0x25cef000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000}},
 			{name: "an index table above the zone is cleared", words: []uint32{0x3c020010, 0x00451021, 0x8c430080}, cleared: 1},
@@ -273,8 +273,13 @@ func TestZoneBattery(t *testing.T) {
 				remaining: []string{"escape ($a0): a loop changes it"}},
 			{name: "a loop that leaves the base alone passes", words: []uint32{0x3c040010, 0x8c820000, 0x2508ffff, 0x1500fffd, 0, 0x03e00008, 0}},
 			{name: "a loop whose only write to the base is the identity passes", words: []uint32{0x3c040010, 0x8c820000, 0x00802021, 0x1500fffd, 0, 0x03e00008, 0}},
+			// The walk reads 80 words from the base; what it still tracks then
+			// goes on to words it never reads.
+			{name: "a base used past the walk window escapes where the window ends", words: append(append([]uint32{0x3c040010}, make([]uint32, 80)...), 0xac800040, 0x03e00008, 0),
+				remaining: []string{"escape ($a0): the walk window ends"}},
+			{name: "a base that dies before the walk window ends passes", words: append(append([]uint32{0x3c040010, 0x24040001}, make([]uint32, 80)...), 0xac800040, 0x03e00008, 0)},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
-			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000040, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000058, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an addiu of the pointer in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x24840004, 0x8c820000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): pointer_arithmetic"}},
 			{name: "a pointer-advancing loop in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x24840004, 0x1440fffd, 0, 0x03e00008, 0},
@@ -307,6 +312,11 @@ func TestZoneBattery(t *testing.T) {
 		} {
 			words := make([]uint32, 128)
 			copy(words, row.words)
+			if len(row.words) <= 76 {
+				// The caller returns nothing before the walk window ends, so a
+				// row tests only its own words (the window rows are longer).
+				copy(words[76:], []uint32{0x24020000, 0x24030000, 0x03e00008, 0})
+			}
 			copy(words[100:], row.callee)
 			if row.gp == 0 {
 				row.gp = 0x108000
@@ -421,7 +431,7 @@ func TestZoneBattery(t *testing.T) {
 				continue
 			}
 			words := make([]uint32, 128)
-			copy(words, []uint32{0x3c040010, 0x0c040064, 0x24840080})
+			copy(words, []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x03e00008, 0})
 			copy(words[100:], []uint32{op<<26 | 4<<21 | 2<<16, 0x03e00008, 0})
 			image, err := newZoneImage(tinyELF(words, 0x108000))
 			if err != nil {

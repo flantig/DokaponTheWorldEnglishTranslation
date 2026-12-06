@@ -691,7 +691,8 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 // skips, a changed offset or index range widens to cover the value the path
 // around it brings, and a value a loop (a backward branch or jump to an
 // earlier walked word) changes, other than by an identity write, escapes at
-// the backward branch.
+// the backward branch. What a walk still tracks when its window runs out
+// before a jr $ra escapes at its last word.
 func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryStride, []ZoneBatteryRef) {
 	findings := &zoneFindings{threats: []ZoneBatteryStride{}, escapes: []ZoneBatteryRef{}, reported: map[uint32]bool{}}
 	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
@@ -1054,6 +1055,16 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					first = k + 1
 				}
 				skips = append(skips, [2]int{first, int(target-image.base) / 4})
+			}
+		}
+		// A walk that runs out of window before a jr $ra and its delay slot
+		// leaves what it still tracks to words it never reads.
+		if returned := ret >= 0 && last == ret+2; strict && !returned && last == from.start+zoneStrideWindow {
+			for register := uint32(1); register < 32; register++ {
+				if walk.escaping(register) {
+					findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(last-1)), Word: fmt.Sprintf("0x%08x", words[last-1]), Target: fmt.Sprintf("0x%x", from.base),
+						Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "the walk window ends"})
+				}
 			}
 		}
 	}

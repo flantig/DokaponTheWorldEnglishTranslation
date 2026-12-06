@@ -2329,10 +2329,12 @@ Behavior details:
   there escapes as `escape ($<register>)` at that word. A backward branch
   or jump to an earlier walked word runs a loop the walk passes once, so a
   tracked register the loop writes (other than an identity write) escapes
-  at the branch ("a loop changes it"); no stride is computed. An escape is
-  summarized when the target's summary (the register-flow pointer trace in
-  summary mode, memoized per entry and register, composed bottom-up, never
-  memoized when cut by a call cycle or the depth limit) is
+  at the branch ("a loop changes it"); no stride is computed. A tracked
+  register still held when the 80-word walk ends before a jr $ra and its
+  delay slot escapes at the last walked word ("the walk window ends"). An
+  escape is summarized when the target's summary (the register-flow pointer
+  trace in summary mode, memoized per entry and register, composed
+  bottom-up, never memoized when cut by a call cycle or the depth limit) is
   complete and the walked value is exact (no path joins the walked words
   after the base, no jump, likely or always-taken branch lies between, and
   no call since the base left it shaken): each accessed interval, with its
