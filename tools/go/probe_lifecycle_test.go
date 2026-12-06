@@ -5345,15 +5345,26 @@ func TestProbeLifecycle(t *testing.T) {
 		if len(entries) != beforeEntries {
 			t.Error("replay created effects")
 		}
-		pendingPath := filepath.Join(root, "receipts", "5-warm-00-quiescent.pending.json")
-		if err := os.WriteFile(pendingPath, []byte(`{"phase":"pending"}`), 0600); err != nil {
+		// A continuation carries every durable nonce (the root rebuild), so the
+		// warm whose effect crashed follows the whole replayed list, and a
+		// bounded slice still ends with a stop. The stop after the ambiguous
+		// warm must neither complete nor run an effect.
+		pendingRequest := ProbeLifecycleRequest{Session: profile.Session, Operation: "warm", Phase: "requested", Nonce: "5-warm"}
+		pendingRequestRaw, _ := json.Marshal(pendingRequest)
+		pendingEffect, _ := json.Marshal(ProbeLifecycleEffect{Version: 1, Session: profile.Session, Segment: profile.Segment, Nonce: "5-warm", RequestSHA256: fmt.Sprintf("%x", sha256.Sum256(pendingRequestRaw)), Action: "quiescent", Phase: "pending"})
+		if err := os.WriteFile(filepath.Join(root, "receipts", "5-warm-00-quiescent.pending.json"), pendingEffect, 0600); err != nil {
 			t.Fatal(err)
 		}
-		profile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "warm", Phase: "requested", Nonce: "5-warm"}, fixture.Requests[len(fixture.Requests)-1]}
+		profile.Requests = append(slices.Clone(fixture.Requests), pendingRequest, ProbeLifecycleRequest{Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "6-stop"})
 		pendingRaw, _ := json.Marshal(profile)
 		pendingReport, err := runProbeLifecycle(pendingRaw, time.Now())
-		if err != nil || pendingReport.Steps[0].Status != "UNKNOWN" || pendingReport.Steps[0].Reason != "durable pending effect prevents replay" || !pendingReport.Steps[1].Replayed {
-			t.Errorf("pending cannot retry: %+v %v", pendingReport, err)
+		pendingIndex := len(fixture.Requests)
+		if err != nil || len(pendingReport.Steps) != pendingIndex+2 || pendingReport.Steps[pendingIndex].Status != "UNKNOWN" || pendingReport.Steps[pendingIndex].Reason != "durable pending effect prevents replay" || !pendingReport.Steps[1].Replayed {
+			t.Fatalf("pending cannot retry: %+v %v", pendingReport, err)
+		}
+		stopEffects, _ := filepath.Glob(filepath.Join(root, "receipts", "6-stop*"))
+		if stop := pendingReport.Steps[pendingIndex+1]; stop.Status == "COMPLETED" || len(stopEffects) != 0 {
+			t.Errorf("stop after an ambiguous warm ran: %s %q effects=%v", stop.Status, stop.Reason, stopEffects)
 		}
 		// C-global source/header oracle comparisons use only an owned event file.
 		for _, row := range []struct {
@@ -7346,6 +7357,11 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		{name: "a second recovery past the budget is refused", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "7-recover", "8-stop"}}, refusal: "lifecycle continuation leaves out durable nonce 4-recover"},
 		{name: "an ambiguous pending receipt is never ignored", first: []string{"initial", "watch", "stop"}, ambiguous: "4-cold-00-terminate.pending.json", continuations: [][]string{{"initial", "watch", "stop", "recover", "stop"}}, refusal: "lifecycle continuation leaves out durable nonce 4-cold"},
 		{name: "a reordered continuation is refused", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"initial", "3-stop", "2-watch", "recover", "stop"}}, refusal: "lifecycle continuation reorders durable nonce 2-watch"},
+		// A repeated durable nonce is a replay and keeps its first place, so a
+		// repeat is accepted wherever it falls but cannot hide a reorder.
+		{name: "a continuation that repeats a durable nonce is accepted", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"1-initial", "1-initial", "2-watch", "3-stop", "4-recover", "5-stop"}}, statuses: []string{"COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED"}},
+		{name: "a non-adjacent repeat of a durable nonce is accepted", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"1-initial", "2-watch", "1-initial", "3-stop", "4-recover", "5-stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED"}},
+		{name: "a repeat does not hide a reorder", first: []string{"initial", "watch", "stop"}, continuations: [][]string{{"1-initial", "3-stop", "2-watch", "3-stop", "4-recover", "5-stop"}}, refusal: "lifecycle continuation reorders durable nonce 2-watch"},
 		// A crash inside recover leaves its launch unknown: the phase is
 		// unknown and this invocation owns no process, so the stop and the second
 		// recover both refuse and nothing launches.
