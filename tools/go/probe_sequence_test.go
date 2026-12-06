@@ -729,6 +729,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		confirmed                 []string
 		file                      []byte
 		outcome                   string
+		copy                      string // the rig's test binary copy as found; its pin is for "MZ copy"
 	}{
 		{revision: clean.Revision, release: release},
 		{revision: "fedcba98", release: release, reason: "different or modified source revisions"},
@@ -736,6 +737,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background", "on AC power"}, file: confirmFile, outcome: "the index owner confirmations differ from the pinned owner-confirm.json"},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, outcome: "the index owner confirmations differ from the pinned owner-confirm.json"},
+		{revision: clean.Revision, release: release, copy: "MZ copy"},
+		{revision: clean.Revision, release: release, copy: "MZ changed", reason: "campaign index output differs from its hash"},
 	} {
 		windowsSpec.ReleaseImageSHA256 = row.release
 		windowsRaw, _ := json.Marshal(windowsSpec)
@@ -745,6 +748,13 @@ func TestProbeCampaignChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 			windowsEntry.Evidence = []RegistryInput{{Path: `C:\campaign\owner-confirm.json`, Size: int64(len(row.file)), SHA256: fmt.Sprintf("%x", sha256.Sum256(row.file))}}
+		}
+		if row.copy != "" {
+			_ = os.Remove(filepath.Join(windowsRoot, "W-rig.test.exe")) // read-only from the previous row
+			if err := os.WriteFile(filepath.Join(windowsRoot, "W-rig.test.exe"), []byte(row.copy), 0400); err != nil {
+				t.Fatal(err)
+			}
+			windowsEntry.Evidence = append(windowsEntry.Evidence, RegistryInput{Path: `C:\campaign\W-rig.test.exe`, Size: 7, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte("MZ copy")))})
 		}
 		line, _ := json.Marshal(windowsEntry)
 		if os.WriteFile(filepath.Join(windowsRoot, "sequence.pending.json"), windowsRaw, 0600) != nil || os.WriteFile(filepath.Join(windowsRoot, "campaign-index.jsonl"), append(line, '\n'), 0600) != nil {

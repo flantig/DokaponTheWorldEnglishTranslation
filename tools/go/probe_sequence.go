@@ -972,9 +972,10 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 	// The binary is read once, checked against its pin and copied into the
 	// private campaign root; each run re-hashes and executes that copy, so
 	// the kit's file can change without effect. The working folder stays
-	// the kit's, where the tests find testdata.
+	// the kit's, where the tests find testdata. The binary is read with the
+	// 64 MiB cap the verdict uses for pinned outputs (it is 30 to 40 MB).
 	binary := *segment.TestBinary
-	program, err := readInput(binary.Path, 128<<20)
+	program, err := readInput(binary.Path, 64<<20)
 	if err != nil {
 		return fmt.Errorf("native test binary: %w", err)
 	}
@@ -988,6 +989,8 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 	if err != nil {
 		return err
 	}
+	// The verdict re-hashes the copy offline, like every pinned output.
+	entry.Evidence = append(entry.Evidence, copied)
 	// The tests see only the variables Windows needs to run a program and
 	// find its temporary folder, never the controller's own settings.
 	environment := []string{}
