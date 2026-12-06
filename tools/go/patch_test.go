@@ -4269,13 +4269,14 @@ func TestCLIDryRunAndApply(t *testing.T) {
 		// reserves, so modelling more of the ISA can never change them:
 		// word-cop1_nonbranch uses 0x47e00000 (COP1 with rs 0x1f; the COP1 rs
 		// table defines only MFC1, CFC1, MTC1, CTC1, BC1, S and W),
-		// or-nonmove-unknown uses 0x012a4805, and likely-unknown-retains-held and
+		// reserved-special-unknown (named or-nonmove-unknown before it held a
+		// reserved word) uses 0x012a4805, and likely-unknown-retains-held and
 		// unmodelled-word-empty-held (pointer-consumers.json) use 0x00000005
 		// (SPECIAL function 0x05, undefined in the SPECIAL table).
 		// They held add.s, a non-move OR and DSRA32 before: real instructions
 		// the index may model.
 		{"testdata/instruction-index-fixture.zip", "75274030d746563bf1eeb42fb70301dcfc0a37a8a89bc2e7760a6884383e7255"},
-		{"testdata/instruction-addu-fixture.zip", "ef0258e09001dd9345f4fe5dc0dbd946c4a2b6dbbc816ac3ba3147a8f443b3bb"},
+		{"testdata/instruction-addu-fixture.zip", "68fe6557baa6abe51cc122f97d05ac01471cfbad7591d397b485b3373bea4ba8"},
 		{"testdata/register-flow-fixture.zip", "c747ab1007b8706216264e4f58f848c4e537c6b30af0005e42b82808a7e3b9a2"},
 		{"testdata/future-register-read-fixture.zip", "7890de1c6eb4d0b67226188b0d55991f3f1bbc1fdbd8388a49c412f518619381"},
 		{"testdata/native-ink-fixture.zip", "eb4be8a3bd9d0f1cdb88a1606c8cdf58fc39674a87224c635c0436f7413ee003"},
