@@ -80,6 +80,8 @@ type ZoneBatteryZone struct {
 	// Clean is the historical verdict, checks (a) to (h) with (g), as the
 	// Python battery's "safe"; fall-through is separate, as there, because
 	// a data zone may follow code.
+	// Clean can be true while alias findings leave the zone UNKNOWN: it does
+	// not mean "no findings".
 	Clean bool `json:"clean"`
 	// Status is PASS only when the zone is clean and every added pass finds
 	// nothing; Reasons say why it is not.
@@ -1443,7 +1445,7 @@ func (image zoneImage) class4(zone zoneSpan) (hits, aliasOnly []ZoneBatteryClass
 			direct = direct || numeric.meets(span[0], span[1])
 		}
 		switch {
-		case len(hit.Touched) == 0 && !zone.meets(int64(value), int64(value)):
+		case len(hit.Touched) == 0 && !zone.meets(int64(value), int64(value)): // meets nowhere: not a finding
 		case direct:
 			hits = append(hits, hit)
 		default:
@@ -1508,7 +1510,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s needs the escape's kind, as in allow escape ($a0) %s %s: name the register", key, match[2], match[2], match[3])
 			}
 			// u32 words and class-4 slots are found at any byte alignment.
-			unaligned := site%4 != 0 && !strings.HasSuffix(match[1], "(alias)")
+			unaligned := site%4 != 0 && match[1] != "u32 (alias)" && match[1] != "class-4 (alias)"
 			if _, repeated := entry.allowed[allowed]; repeated || unaligned || site < uint64(image.base) || site+4 > uint64(image.base)+uint64(len(image.code)) {
 				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s (%s) is repeated, unaligned or outside the segment", key, match[2], match[1])
 			}

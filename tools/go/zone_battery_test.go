@@ -237,6 +237,7 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a lui chain to the kseg1 copy", words: []uint32{0x3c08a010, 0x25080040}, want: expect{chainSites: []string{"0x100004"}, class4: -1}, status: "FAIL"},
 			{name: "a j to the zone's 32 MiB repeat", words: []uint32{0x08840010}, want: expect{branchSites: []string{"0x100000"}, class4: -1}, status: "FAIL"},
 			{name: "a class-4 field through a kseg0 struct pointer", words: classFour, slot: 0x80100060, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "UNKNOWN"},
+			{name: "an allowlisted class-4 slot", words: classFour, slot: 0x80100060, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100040, "class-4 (alias)"}: {0x80100060, "a checked struct pointer"}}, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "PASS"},
 		} {
 			words := make([]uint32, 64)
 			copy(words, row.words)
@@ -746,6 +747,24 @@ func TestZoneBattery(t *testing.T) {
 				words[40], words[41] = 0x10004000, 0x00000080
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Counter. allow u32 (alias) 0x1000a1 0x80100040: test colour word"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a repeated alias allow line is refused", "", "", "is repeated", func(words []uint32, recipes Recipes) {
+				words[40], words[41] = 0x10004000, 0x00000080
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow u32 (alias) 0x1000a1 0x80100040: test colour word; allow u32 (alias) 0x1000a1 0x80100040: test colour word"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"an alias allow line whose word changed refuses", "", "", "recheck it", func(words []uint32, recipes Recipes) {
+				words[40], words[41] = 0x10004000, 0x00000080
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow u32 (alias) 0x1000a1 0x80100041: test colour word"
+				recipes.Entries["0x100040"] = counter
+			}},
+			// Only the two alias kinds are found at any byte alignment.
+			{"an unaligned escape (alias) line is refused", "", "", "unaligned", func(words []uint32, recipes Recipes) {
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow escape (alias) 0x1000a1 0x80100040: test hand-written kind"
 				recipes.Entries["0x100040"] = counter
 			}},
 			{"a bare allow escape line is refused", "", "", "name the register", func(words []uint32, recipes Recipes) {

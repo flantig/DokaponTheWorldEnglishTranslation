@@ -2327,7 +2327,6 @@ Behavior details:
   percent of all 4-byte zones and 9.6 percent of 20-byte zones. A lui chain
   that builds an alias address stays a FAIL (code constructing it; 21 of
   1.1 million zones). A j or jal target keeps the top four bits
-
   of its own address, so from kuseg code only the zone's 32 MiB repeats in
   kuseg can alias it. Each 512 MiB segment folds whole, a sound superset:
   whether RAM repeats past 32 MiB inside a window is not settled, and the
