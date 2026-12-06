@@ -190,7 +190,19 @@ func TestZoneBattery(t *testing.T) {
 			{name: "$a0=p and $a1=p+4 keep their own values (M3)", words: []uint32{0x3c040010, 0x2484003c, 0x24850004, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x8ca30000, 0x03e00008, 0}, strict: []string{"summary"}, summarized: 1},
 			{name: "a branch around an add leaves the value inexact (H1)", words: []uint32{0x3c040010, 0x11000002, 0, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
-			{name: "a loop head between the base and the call (H1)", words: []uint32{0x3c040010, 0x2508ffff, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
+			{name: "a loop that leaves the argument alone keeps it exact over the flow graph (H1-CFG)", words: []uint32{0x3c040010, 0x2508ffff, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "two paths that build the same argument are exact over the flow graph (H1-CFG)", words: []uint32{0x11000003, 0x3c040010, 0x10000002, 0x24840020, 0x24840020, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "two paths that build different arguments stay inexact (H1-CFG)", words: []uint32{0x11000003, 0x3c040010, 0x10000002, 0x24840040, 0x24840020, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			{name: "a $gp argument past a branch target is exact over the flow graph (H1-CFG)", words: []uint32{0x27848080, 0x11000001, 0, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "the census drops caller-saved registers after a call", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "a read of $a0 after a call keeps it across the function's calls", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8c890000, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
+				summarized: 1, remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			{name: "the census does not follow a call into the span's own entry", words: []uint32{0x00a04821, 0x3c040010, 0x0c040064, 0x24840080, 0x0c040000, 0, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "the census takes a complementary LWL/LWR pair as a write", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8a050003, 0x9a050000, 0xae250000, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
+			{name: "the census keeps a non-complementary LWL/LWR pair as a read", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8a050003, 0x9a050004, 0xae250000, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
+				summarized: 1, remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			{name: "a loop head that advances the argument (H1)", words: []uint32{0x3c040010, 0x24840004, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
 			{name: "a call between the base and the call (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
 				summarized: 1, remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
@@ -338,7 +350,7 @@ func TestZoneBattery(t *testing.T) {
 		}
 		words, recipes := hook()
 		found, err := statuses(words, recipes)
-		if err != nil || len(found) != 11 {
+		if err != nil || len(found) != 12 {
 			t.Fatal("hook checks", err, found)
 		}
 		for name, status := range found {
@@ -500,7 +512,7 @@ func TestZoneBattery(t *testing.T) {
 				t.Fatal(err)
 			}
 			zones, checks, err := checkZoneHook(image, recipes)
-			if err != nil || len(checks) != 11 {
+			if err != nil || len(checks) != 12 {
 				t.Fatal("hook checks", err, checks)
 			}
 			// Until the hand-checked allowlist is in the recipe, the zones keep

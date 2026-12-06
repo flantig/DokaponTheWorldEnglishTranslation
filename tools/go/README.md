@@ -2322,7 +2322,18 @@ Behavior details:
   width and the aligned unit of LWL, LWR, LDL, LDR, LQ, SQ, LQC2 and SQC2,
   is then checked against the zone and FAILs if it meets it, and a summary
   that misses is cleared, the walk following the value into the registers
-  that may hold it at the return. Every other escape keeps its reason. The
+  that may hold it at the return. When the walk cannot call a value exact,
+  it is still exact when every definition of the argument register that
+  reaches the call over the function's flow graph (register-flow
+  `reaching_defs`, entries at the function start, call returns and outside
+  transfer targets) yields one constant through lui, addiu, ori, addu and
+  or chains or the image's `$gp`, and the query is complete. After a call
+  the walk drops what `$at`, `$v0`, `$v1`, `$a0` to `$a7` and `$t4` to `$t9`
+  held, but only in functions where a caller-saved census, run on the
+  judged image every time, shows no such register read before it is
+  written after any call; a violating, incomplete or oversized function
+  keeps every register. The census totals are a check of their own.
+  Every other escape keeps its reason. The
   stub is entered only by the hook's jump, never called, so no summary
   stands for it; its zone checks are about other code reaching its words.
   Every other index access and escape needs a
