@@ -662,6 +662,22 @@ func TestProbeCampaignChecks(t *testing.T) {
 	if err := os.RemoveAll(smokeRun.Profile.Root); err != nil {
 		t.Fatal(err)
 	}
+	// A zone trip is mapped on both platforms and adds the criterion the
+	// tripwire serves to the segment's own: a trip in a story is tagged
+	// with the story's criterion and .03 (zone credit plan 3e).
+	criteria, err := loadProbeCriteria()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for tag, want := range map[ProbeSegmentTag][]string{
+		{ID: "L-06a", Kind: "story", Platform: "linux"}:        {"probe_orchestration_evidence.03", "probe_orchestration_evidence.06"},
+		{ID: "W-06a", Kind: "story", Platform: "windows"}:      {"probe_orchestration_evidence.windows.05", "probe_orchestration_evidence.windows.08"},
+		{ID: "L-03", Kind: "diagnostic-03", Platform: "linux"}: {"probe_orchestration_evidence.03"},
+	} {
+		if ids, mapped, err := criteria.union(tag, "go-zone-tripwire"); err != nil || !mapped || !slices.Equal(ids, want) {
+			t.Fatalf("zone trip criteria on %s/%s: %v %v %v", tag.Platform, tag.Kind, ids, mapped, err)
+		}
+	}
 	// Refusals: an unmapped event kind, an output off its hash, an unknown
 	// index segment and a spec pinning another criteria map.
 	smokeEntry.Journal = writePinned("L-06s.events.jsonl", journal(smokeTag, 1, "go-frame-capture", "unmapped-kind"))
