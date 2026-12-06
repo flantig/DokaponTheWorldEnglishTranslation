@@ -41,7 +41,7 @@ func TestDecideProbeWatch(t *testing.T) {
 	}
 	com := []uint64{1, 2, 1, 3}
 	// The zone rows watch the site word and the counter between the two
-	// guards, with the words of build3 3f79. A trip lists the word as read.
+	// guards, with the words of build3 3f79.
 	guards := [2]ProbeZoneWord{{Address: 0x100008, Word: 0x70000c28}, {Address: 0x5374f0, Word: 0x27bdffe0}}
 	loaded := [2]uint32{0x70000c28, 0x27bdffe0}
 	release := &ProbeZoneWatch{Guards: guards, Words: []ProbeZoneWord{{Address: 0x366930, Word: 0x8fa200b0}, {Address: 0x537434}}}
@@ -53,9 +53,11 @@ func TestDecideProbeWatch(t *testing.T) {
 		outcomes []string
 		warnings []bool
 		reflips  [][]int
-		// checked and trips are per poll; nil expects no zone comparison.
-		checked []bool
-		trips   [][]ProbeZoneWord
+		// zone and trips are per poll. zone is the poll's zone answer: "",
+		// "checked", "guard lost" or "invalid". A nil zone column (the rows
+		// before the zone rows) expects "" and no trips on every poll.
+		zone  []string
+		trips [][]ProbeZoneTrip
 	}{
 		{
 			name:     "stall marks then stall end",
@@ -134,10 +136,12 @@ func TestDecideProbeWatch(t *testing.T) {
 			reflips:  [][]int{{0, 1, 2, 3}, {0, 1, 2, 3}},
 		},
 		{
+			// The first poll's guards and words are all zero, as before the
+			// ELF is loaded; then one guard at a time; then both.
 			name:   "zone: no poll is compared before both guards hold their image words",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: release},
 			samples: []ProbeWatchSample{
-				{Zone: []uint32{1, 2}},
+				{Zone: []uint32{0, 0}},
 				{ZoneGuards: [2]uint32{0x70000c28, 0}, Zone: []uint32{1, 2}},
 				{ZoneGuards: [2]uint32{0, 0x27bdffe0}, Zone: []uint32{1, 2}},
 				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
@@ -145,8 +149,8 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"", "", "", ""},
 			warnings: []bool{false, false, false, false},
 			reflips:  [][]int{nil, nil, nil, nil},
-			checked:  []bool{false, false, false, true},
-			trips:    [][]ProbeZoneWord{nil, nil, nil, nil},
+			zone:     []string{"", "", "", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, nil, nil, nil},
 		},
 		{
 			name:     "zone: a poll without the zone words is not compared",
@@ -155,22 +159,50 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{""},
 			warnings: []bool{false},
 			reflips:  [][]int{nil},
-			checked:  []bool{false},
-			trips:    [][]ProbeZoneWord{nil},
+			zone:     []string{""},
+			trips:    [][]ProbeZoneTrip{nil},
 		},
 		{
-			name:   "zone: once guarded, the step stays guarded",
+			name:   "zone: a zone slice of the wrong length is invalid, not compared",
+			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: release},
+			samples: []ProbeWatchSample{
+				{ZoneGuards: loaded, Zone: []uint32{0}},
+				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
+			},
+			outcomes: []string{"", ""},
+			warnings: []bool{false, false},
+			reflips:  [][]int{nil, nil},
+			zone:     []string{"invalid", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, nil},
+		},
+		{
+			// A reset inside the step: the guards and words read zero again.
+			name:   "zone: guards lost after a compared poll are reported, not judged",
 			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: release},
 			samples: []ProbeWatchSample{
 				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
-				{Zone: []uint32{0x8fa200b0, 0}},
 				{Zone: []uint32{0, 0}},
+				{ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
 			},
 			outcomes: []string{"", "", ""},
 			warnings: []bool{false, false, false},
 			reflips:  [][]int{nil, nil, nil},
-			checked:  []bool{true, true, true},
-			trips:    [][]ProbeZoneWord{nil, nil, {{Address: 0x366930}}},
+			zone:     []string{"checked", "guard lost", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, nil, nil},
+		},
+		{
+			name:   "zone: a lost guard does not end a hook watch, and the floor survives it",
+			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: hook},
+			samples: []ProbeWatchSample{
+				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 9}},
+				{Zone: []uint32{0, 0}},
+				{ZoneGuards: loaded, Zone: []uint32{0x08048d2b, 5}},
+			},
+			outcomes: []string{"", "", "TRIPPED"},
+			warnings: []bool{false, false, false},
+			reflips:  [][]int{nil, nil, nil},
+			zone:     []string{"checked", "guard lost", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, nil, {{Address: 0x537434, Expected: 9, Read: 5}}},
 		},
 		{
 			name:   "zone: on the release image any change fails and the watch goes on",
@@ -182,8 +214,8 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"", ""},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
-			checked:  []bool{true, true},
-			trips:    [][]ProbeZoneWord{{{Address: 0x537434, Word: 1}}, {{Address: 0x366930, Word: 0x8fa200b1}}},
+			zone:     []string{"checked", "checked"},
+			trips:    [][]ProbeZoneTrip{{{Address: 0x537434, Read: 1}}, {{Address: 0x366930, Expected: 0x8fa200b0, Read: 0x8fa200b1}}},
 		},
 		{
 			name:   "zone: the hook counter may rise and never fall",
@@ -198,8 +230,34 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"", "", "", "", "TRIPPED"},
 			warnings: []bool{false, false, false, false, false},
 			reflips:  [][]int{nil, nil, nil, nil, nil},
-			checked:  []bool{true, true, true, true, true},
-			trips:    [][]ProbeZoneWord{nil, nil, nil, nil, {{Address: 0x537434, Word: 7}}},
+			zone:     []string{"checked", "checked", "checked", "checked", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, nil, nil, nil, {{Address: 0x537434, Expected: 9, Read: 7}}},
+		},
+		{
+			// Without stop_on_trip the floor stays at 9: every poll below it
+			// trips again until the word is back at or above it.
+			name:   "zone: a rising word below its floor trips until it recovers",
+			policy: ProbeLifecyclePolicy{WarnRepeats: 99, TerminalRepeats: 99, Zone: &ProbeZoneWatch{Guards: guards, Words: []ProbeZoneWord{{Address: 0x537434, Rises: true}}}},
+			samples: []ProbeWatchSample{
+				{ZoneGuards: loaded, Zone: []uint32{9}},
+				{ZoneGuards: loaded, Zone: []uint32{7}},
+				{ZoneGuards: loaded, Zone: []uint32{7}},
+				{ZoneGuards: loaded, Zone: []uint32{8}},
+				{ZoneGuards: loaded, Zone: []uint32{9}},
+				{ZoneGuards: loaded, Zone: []uint32{10}},
+			},
+			outcomes: []string{"", "", "", "", "", ""},
+			warnings: []bool{false, false, false, false, false, false},
+			reflips:  [][]int{nil, nil, nil, nil, nil, nil},
+			zone:     []string{"checked", "checked", "checked", "checked", "checked", "checked"},
+			trips: [][]ProbeZoneTrip{
+				nil,
+				{{Address: 0x537434, Expected: 9, Read: 7}},
+				{{Address: 0x537434, Expected: 9, Read: 7}},
+				{{Address: 0x537434, Expected: 9, Read: 8}},
+				nil,
+				nil,
+			},
 		},
 		{
 			name:   "zone: a u32 wrap of the hook counter is a decrease",
@@ -211,8 +269,8 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"", "TRIPPED"},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
-			checked:  []bool{true, true},
-			trips:    [][]ProbeZoneWord{nil, {{Address: 0x537434, Word: 2}}},
+			zone:     []string{"checked", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x537434, Expected: 0xffffffff, Read: 2}}},
 		},
 		{
 			// The image word is the floor of the step's first compared poll.
@@ -222,8 +280,8 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"TRIPPED"},
 			warnings: []bool{false},
 			reflips:  [][]int{nil},
-			checked:  []bool{true},
-			trips:    [][]ProbeZoneWord{{{Address: 0x537434, Word: 1}}},
+			zone:     []string{"checked"},
+			trips:    [][]ProbeZoneTrip{{{Address: 0x537434, Expected: 2, Read: 1}}},
 		},
 		{
 			name:   "zone: a hook trip wins over the target and the stall end",
@@ -235,8 +293,8 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"TARGET", "TRIPPED"},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
-			checked:  []bool{true, true},
-			trips:    [][]ProbeZoneWord{nil, {{Address: 0x366930}}},
+			zone:     []string{"checked", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x366930, Expected: 0x08048d2b}}},
 		},
 		{
 			name:   "zone: a hook trip wins over the finale",
@@ -248,8 +306,21 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"", "TRIPPED"},
 			warnings: []bool{false, false},
 			reflips:  [][]int{nil, nil},
-			checked:  []bool{true, true},
-			trips:    [][]ProbeZoneWord{nil, {{Address: 0x366930}}},
+			zone:     []string{"checked", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x366930, Expected: 0x08048d2b}}},
+		},
+		{
+			name:   "zone: a release trip during the finale hold is reported and the finale still ends the watch",
+			policy: ProbeLifecyclePolicy{WarnRepeats: 9, TerminalRepeats: 9, UntilStory: 50, Zone: release},
+			samples: []ProbeWatchSample{
+				{At: start, Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []uint32{0x8fa200b0, 0}},
+				{At: start.Add(60 * time.Second), Story: 49, Mode: 0x280, Controls: make([]uint64, 4), Progress: []uint64{49, 1}, ZoneGuards: loaded, Zone: []uint32{0, 0}},
+			},
+			outcomes: []string{"", "FINALE"},
+			warnings: []bool{false, false},
+			reflips:  [][]int{nil, nil},
+			zone:     []string{"checked", "checked"},
+			trips:    [][]ProbeZoneTrip{nil, {{Address: 0x366930, Expected: 0x8fa200b0}}},
 		},
 		{
 			name:     "zone: without stop_on_trip a trip is reported and the target still ends the watch",
@@ -258,8 +329,8 @@ func TestDecideProbeWatch(t *testing.T) {
 			outcomes: []string{"TARGET"},
 			warnings: []bool{false},
 			reflips:  [][]int{nil},
-			checked:  []bool{true},
-			trips:    [][]ProbeZoneWord{{{Address: 0x537434, Word: 1}}},
+			zone:     []string{"checked"},
+			trips:    [][]ProbeZoneTrip{{{Address: 0x537434, Read: 1}}},
 		},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -267,11 +338,22 @@ func TestDecideProbeWatch(t *testing.T) {
 			for index, sample := range row.samples {
 				verdict := decideProbeWatch(state, sample, row.policy, finale)
 				state = verdict.State
-				checked, trips := false, []ProbeZoneWord(nil)
-				if row.checked != nil {
-					checked, trips = row.checked[index], row.trips[index]
+				wantZone, wantTrips := "", []ProbeZoneTrip(nil)
+				if row.zone != nil {
+					wantZone, wantTrips = row.zone[index], row.trips[index]
 				}
-				if verdict.Outcome != row.outcomes[index] || verdict.Warning != row.warnings[index] || !slices.Equal(verdict.Reflip, row.reflips[index]) || verdict.ZoneChecked != checked || !slices.Equal(verdict.Trips, trips) {
+				zone := ""
+				switch {
+				case verdict.ZoneChecked && !verdict.ZoneGuardLost && !verdict.ZoneInvalid:
+					zone = "checked"
+				case verdict.ZoneGuardLost && !verdict.ZoneChecked && !verdict.ZoneInvalid:
+					zone = "guard lost"
+				case verdict.ZoneInvalid && !verdict.ZoneChecked && !verdict.ZoneGuardLost:
+					zone = "invalid"
+				case verdict.ZoneChecked || verdict.ZoneGuardLost || verdict.ZoneInvalid:
+					zone = "several flags"
+				}
+				if verdict.Outcome != row.outcomes[index] || verdict.Warning != row.warnings[index] || !slices.Equal(verdict.Reflip, row.reflips[index]) || zone != wantZone || !slices.Equal(verdict.Trips, wantTrips) {
 					t.Fatalf("poll %d: %+v", index, verdict)
 				}
 			}

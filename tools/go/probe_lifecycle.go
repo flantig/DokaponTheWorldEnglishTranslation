@@ -5482,43 +5482,21 @@ func (journal *ProbeEventJournal) event(index int) (ProbeEvidenceEvent, error) {
 // Re-flip applies only with policy.UntilStory set: scenario watches hand a
 // player to the human on purpose and must never have that undone here.
 //
-// The zone tripwire (policy.Zone) is judged first, before the finale hold,
-// so no other outcome can hide a trip. A poll is compared only once the step
-// has seen both guards hold their image words, and only when it carries the
-// zone words; a poll without them is not compared (ZoneChecked false). A trip
-// with StopOnTrip ends the watch TRIPPED on that poll, ahead of TARGET, FINALE
-// and STALLED; without it the trip is only reported and the poll is decided
-// as usual. A rising word is held to its image word on the step's first
-// compared poll and to the previous compared value after that, so a u32 wrap
-// counts as a decrease.
+// The zone tripwire (policy.Zone, judgeProbeZone) is judged before all of
+// that, so no other outcome can hide a trip. A trip with StopOnTrip ends the
+// watch TRIPPED on that poll, ahead of TARGET, FINALE and STALLED; without
+// it the trip is only reported and the poll is decided as usual.
 func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy ProbeLifecyclePolicy, finale ProbeWatchFinale) ProbeWatchVerdict {
-	var verdict ProbeWatchVerdict
-	if zone := policy.Zone; zone != nil && len(sample.Zone) == len(zone.Words) {
-		if !state.ZoneGuarded {
-			state.ZoneGuarded = sample.ZoneGuards[0] == zone.Guards[0].Word && sample.ZoneGuards[1] == zone.Guards[1].Word
-		}
-		if state.ZoneGuarded {
-			verdict.ZoneChecked = true
-			for index, word := range zone.Words {
-				read := sample.Zone[index]
-				broken := read != word.Word
-				if word.Rises {
-					floor := word.Word
-					if state.ZoneLast != nil {
-						floor = state.ZoneLast[index]
-					}
-					broken = read < floor
-				}
-				if broken {
-					verdict.Trips = append(verdict.Trips, ProbeZoneWord{Address: word.Address, Word: read})
-				}
-			}
-			state.ZoneLast = slices.Clone(sample.Zone)
-		}
-		if len(verdict.Trips) > 0 && zone.StopOnTrip {
-			verdict.State, verdict.Outcome = state, "TRIPPED"
+	verdict := ProbeWatchVerdict{State: state}
+	if policy.Zone != nil {
+		verdict = judgeProbeZone(state, sample, *policy.Zone)
+		if len(verdict.Trips) > 0 && policy.Zone.StopOnTrip {
+			// The stall count and finale hold are deliberately not
+			// advanced: the watch ends on this poll.
+			verdict.Outcome = "TRIPPED"
 			return verdict
 		}
+		state = verdict.State
 	}
 	allHuman := len(sample.Controls) > 0
 	for _, control := range sample.Controls {
@@ -5557,6 +5535,66 @@ func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy Pro
 	case state.Repeated >= policy.TerminalRepeats:
 		verdict.Outcome = "STALLED"
 	}
+	return verdict
+}
+
+// judgeProbeZone judges one watch poll against the zone tripwire (zone
+// credit plan 3d) and returns the verdict's zone fields with the updated
+// state. The outcome is left to decideProbeWatch.
+//
+// sample.Zone is nil when the poll carries no zone reads; otherwise it holds
+// one value per zone word, in the policy's order. The read loop passes the
+// words only when every read decoded, so a full slice stands in for "reads
+// decoded without error". Any other length is a caller error, reported as
+// ZoneInvalid and never compared.
+//
+// A poll is compared only when both guards hold their image words in that
+// same poll. Once a step has had a compared poll, a later poll whose guards
+// no longer match (an emulator reset or a game reboot inside the step) is
+// reported as ZoneGuardLost: not a trip, but the step's zone coverage is
+// UNKNOWN at credit time.
+func judgeProbeZone(state ProbeWatchState, sample ProbeWatchSample, zone ProbeZoneWatch) ProbeWatchVerdict {
+	verdict := ProbeWatchVerdict{State: state}
+	switch {
+	case sample.Zone == nil:
+		return verdict
+	case len(sample.Zone) != len(zone.Words):
+		verdict.ZoneInvalid = true
+		return verdict
+	}
+	firstCompared := state.ZoneFloor == nil
+	guarded := sample.ZoneGuards[0] == zone.Guards[0].Word && sample.ZoneGuards[1] == zone.Guards[1].Word
+	if !guarded {
+		verdict.ZoneGuardLost = !firstCompared
+		return verdict
+	}
+	floors := make([]uint32, len(zone.Words))
+	for index, word := range zone.Words {
+		floors[index] = word.Word
+	}
+	if !firstCompared {
+		copy(floors, state.ZoneFloor)
+	}
+	verdict.ZoneChecked = true
+	for index, word := range zone.Words {
+		read := sample.Zone[index]
+		if !word.Rises {
+			if read != word.Word {
+				verdict.Trips = append(verdict.Trips, ProbeZoneTrip{Address: word.Address, Expected: word.Word, Read: read})
+			}
+			continue
+		}
+		// A rising word may only grow. Its floor starts at the image word,
+		// rises with every higher read and never falls, so a value below it
+		// trips on every compared poll until the word is back at or above
+		// it. A u32 wrap is therefore a decrease.
+		if read < floors[index] {
+			verdict.Trips = append(verdict.Trips, ProbeZoneTrip{Address: word.Address, Expected: floors[index], Read: read})
+		} else {
+			floors[index] = read
+		}
+	}
+	verdict.State.ZoneFloor = floors
 	return verdict
 }
 
