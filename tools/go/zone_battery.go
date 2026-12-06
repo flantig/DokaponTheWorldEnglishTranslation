@@ -254,16 +254,18 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 	content := image.code[z0-image.base : z1-image.base]
 	zone.AllZero = !slices.ContainsFunc(content, func(b byte) bool { return b != 0 })
 	zone.GlyphLikeQuads = glyphQuads(content)
+	// The reference checks count the zone through every RAM window (meets).
+	span := zoneSpan{z0, z1, true}
 	// (b) any word at any byte alignment whose value points into the zone.
 	for at := 0; at+4 <= len(image.code); at++ {
-		if value := binary.LittleEndian.Uint32(image.code[at:]); value >= z0 && value < z1 {
+		if value := binary.LittleEndian.Uint32(image.code[at:]); span.meets(int64(value), int64(value)) {
 			zone.U32Refs = append(zone.U32Refs, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.base+uint32(at)), Target: fmt.Sprintf("0x%x", value)})
 		}
 	}
 	// (c) lui chains completing inside the zone.
 	var chains luiChains
 	for i, word := range image.words {
-		if target, _, ok := chains.step(uint64(image.vma(i)), word, word>>26, word>>21&31, word>>16&31); ok && target >= z0 && target < z1 {
+		if target, _, ok := chains.step(uint64(image.vma(i)), word, word>>26, word>>21&31, word>>16&31); ok && span.meets(int64(target), int64(target)) {
 			zone.ChainRefs = append(zone.ChainRefs, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(i)), Target: fmt.Sprintf("0x%x", target)})
 		}
 	}
@@ -278,12 +280,21 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 			unbounded = append(unbounded, escape)
 		}
 	}
+	// An index access whose table starts above the zone is cleared, assuming
+	// indexes are not negative. Through the RAM windows "above" means above
+	// the zone's copy in the table's own window and 32 MiB period, so a table
+	// at 0x80100020 is not cleared for a zone at 0x100040.
+	zoneOffset, zoneRAM := zoneRAMOffset(int64(z0))
 	for _, threat := range strict {
 		table, _ := number(threat.Table)
+		above := table > uint64(z1)-1
+		if offset, ram := zoneRAMOffset(int64(table)); ram && zoneRAM {
+			above = offset > zoneOffset+int64(z1-z0)-1
+		}
 		switch {
 		case threat.Kind != "index":
 			zone.StrictStrideThreats = append(zone.StrictStrideThreats, threat)
-		case table > uint64(z1)-1:
+		case above:
 			zone.Cleared = append(zone.Cleared, threat)
 		default:
 			unbounded = append(unbounded, ZoneBatteryRef{VMA: threat.VMA, Word: threat.Word, Target: threat.Table, Kind: "index"})
@@ -318,15 +329,14 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 		}
 	}
 	// The $gp-relative accesses and addresses, through the shared GP index.
-	// Its queries match computed addresses, so the query starts 15 bytes
-	// early (the widest access is 16) and the access width decides.
+	// Every row carries its computed address ($gp plus the displacement),
+	// which meets folds like the other references; the access width decides.
 	if image.elf != nil {
 		sha := fmt.Sprintf("%x", sha256.Sum256(image.elf))
 		for first := uint64(0); first < uint64(len(image.code)); first += 4 << 20 {
 			last := min(first+4<<20, uint64(len(image.code)))
 			report, err := indexInstructions(image.elf, Recipes{Operation: "reference_gp_index", SourceSize: int64(len(image.elf)), SourceSHA256: sha, Evidence: "zone battery",
-				AddressRanges: map[string]AddressRange{"zone": {Start: fmt.Sprintf("0x%x", z0-15), End: fmt.Sprintf("0x%x", z1)}},
-				References:    &ReferenceScan{FileRange: AddressRange{Start: fmt.Sprintf("0x%x", image.fileBase+first), End: fmt.Sprintf("0x%x", image.fileBase+last)}}})
+				References: &ReferenceScan{FileRange: AddressRange{Start: fmt.Sprintf("0x%x", image.fileBase+first), End: fmt.Sprintf("0x%x", image.fileBase+last)}}})
 			if err != nil {
 				return zone, err
 			}
@@ -334,23 +344,25 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 				return zone, fmt.Errorf("zone %s: %s", name, report.GPIndex.MetadataError)
 			}
 			for _, row := range report.GPIndex.Instructions {
-				if len(row.MatchedQueries) == 0 || row.ComputedAddress == nil {
+				if row.ComputedAddress == nil {
 					continue
 				}
-				if address, width := *row.ComputedAddress, uint32(max(instructionAddressForms[row.Opcode].Width, 1)); address < z1 && address+width > z0 {
+				if address, width := *row.ComputedAddress, int64(max(instructionAddressForms[row.Opcode].Width, 1)); span.meets(int64(address), int64(address)+width-1) {
 					zone.GPAccesses = append(zone.GPAccesses, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", row.VMA), Target: fmt.Sprintf("0x%x", address), Kind: row.Kind})
 				}
 			}
 		}
 	}
 	// (h) direct jumps and branches (including likely, REGIMM and coprocessor
-	// branches) landing inside the zone; indirect jumps are (c) and (d2).
+	// branches) landing inside the zone; indirect jumps are (c) and (d2). A j
+	// or jal target keeps the top four bits of its own address, so from kuseg
+	// code only the zone and its 32 MiB repeats in kuseg are reachable.
 	for i := range image.words {
-		if target, kind, _ := image.branchTarget(i); kind != "" && target >= z0 && target < z1 {
+		if target, kind, _ := image.branchTarget(i); kind != "" && span.meets(int64(target), int64(target)) {
 			zone.BranchTargets = append(zone.BranchTargets, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(i)), Target: fmt.Sprintf("0x%x", target), Kind: kind})
 		}
 	}
-	zone.Class4Hits = image.class4(z0, z1)
+	zone.Class4Hits = image.class4(span)
 	zone.FallthroughReachable, zone.FallthroughReason = image.fallthroughReachable(z0)
 	zone.Clean = zone.AllZero && zone.GlyphLikeQuads == 0 && len(zone.U32Refs) == 0 && len(zone.ChainRefs) == 0 && len(zone.StrideThreats) == 0 && len(zone.BranchTargets) == 0 && len(zone.Class4Hits) == 0
 	verdict := ProbeSegmentVerdict{Status: "PASS"}
@@ -444,18 +456,17 @@ type zoneSeed struct {
 // zoneWalk is one walk of strideThreats from a seed: the registers derived
 // from the base as offset intervals, those holding the base plus an index,
 // and the scales a traced sll gives untracked registers. Every walk of one
-// strideThreats call adds to the same findings. aliases says meets counts
-// the zone through every RAM window (the strict pass).
+// strideThreats call adds to the same findings. Its zoneSpan has aliases
+// set in the strict pass.
 type zoneWalk struct {
+	zoneSpan
 	image    zoneImage
-	z0, z1   uint32
 	seed     zoneSeed
 	base     int64
 	derived  map[uint32]zoneOffsets
 	indexed  map[uint32]zoneIndex
 	shift    map[uint32]int64
 	findings *zoneFindings
-	aliases  bool
 }
 
 // zoneFindings are strideThreats' results: the threats, the escapes, and
@@ -478,15 +489,34 @@ var zoneValuelessSpecials = []uint32{0x08, 0x09, 0x0c, 0x0d, 0x0f, 0x2a, 0x2b, 0
 // zoneRAMSize is the EE's main RAM, and zoneRAMSegments are the 512 MiB
 // segments whose windows reach it: kuseg 0x00000000 (cached), 0x20000000
 // (uncached at 0x20000000, uncached accelerated at 0x30000000), kseg0
-// 0x80000000 and kseg1 0xa0000000. The scratchpad at 0x70000000 is not RAM.
+// 0x80000000 and kseg1 0xa0000000. The scratchpad at 0x70000000 is not RAM,
+// and 0x40000000 to 0x7fffffff and kseg2 and kseg3 (0xc0000000 up) are
+// TLB-mapped, assumed not to map onto RAM, so they are left out on purpose.
 const zoneRAMSize = 32 << 20
 
 var zoneRAMSegments = []int64{0x00000000, 0x20000000, 0x80000000, 0xa0000000}
 
+// zoneSpan is a zone [z0, z1) as the checks test it. aliases says meets
+// counts the zone through every RAM window; the historical stride walk
+// leaves it off, as the recorded runs did.
+type zoneSpan struct {
+	z0, z1  uint32
+	aliases bool
+}
+
+// zoneRAMOffset folds an address, taken mod 2^32, onto main RAM: its offset
+// mod 32 MiB in the zoneRAMSegments segment holding it. ram is false
+// outside those segments. It is the one fold meets and the index clearing
+// rule share.
+func zoneRAMOffset(address int64) (offset int64, ram bool) {
+	address &= 1<<32 - 1
+	segment := address &^ (1<<29 - 1)
+	return (address - segment) % zoneRAMSize, slices.Contains(zoneRAMSegments, segment)
+}
+
 // meets reports whether code touching the addresses [lo, hi] may touch the
-// zone. The historical walk compares numerically, as the recorded runs did.
-// The strict pass (aliases) also counts the zone's physical bytes through
-// every RAM window: an address meets when, taken mod 2^32, it lies in one of
+// zone. With aliases it also counts the zone's physical bytes through every
+// RAM window: an address meets when, taken mod 2^32, it lies in one of
 // zoneRAMSegments at an offset that is the zone's offset mod 32 MiB. So
 // lui 0x2010 and lui 0xa010 reach a zone at 0x100040 as lui 0x0010 does.
 //
@@ -498,25 +528,25 @@ var zoneRAMSegments = []int64{0x00000000, 0x20000000, 0x80000000, 0xa0000000}
 // reaches physical 0 to 2 is no threat; only an interval spanning 2^32 or
 // more meets by width. A zone outside the RAM segments meets numerically
 // only.
-func (walk *zoneWalk) meets(lo, hi int64) bool {
-	z0, z1 := int64(walk.z0), int64(walk.z1)
+func (span zoneSpan) meets(lo, hi int64) bool {
+	z0, z1 := int64(span.z0), int64(span.z1)
 	if lo <= z1-1 && hi >= z0 {
 		return true
 	}
-	segment := z0 &^ (1<<29 - 1)
+	first, ram := zoneRAMOffset(z0)
 	switch {
-	case !walk.aliases || hi < lo || !slices.Contains(zoneRAMSegments, segment):
+	// An empty interval (hi < lo, an empty reach) meets nothing. The fold
+	// below would also find nothing for it; the guard says so up front.
+	case !span.aliases || hi < lo || !ram:
 		return false
 	case hi-lo >= 1<<32:
 		return true
 	}
-	first, size := (z0-segment)%zoneRAMSize, z1-z0
-	start := (lo%(1<<32) + 1<<32) % (1 << 32)
+	size := z1 - z0
+	start := lo & (1<<32 - 1)
 	end := start + hi - lo
-	parts := [][2]int64{{start, min(end, 1<<32-1)}}
-	if end >= 1<<32 {
-		parts = append(parts, [2]int64{0, end - 1<<32})
-	}
+	// The second part is empty unless the interval wraps past 2^32.
+	parts := [2][2]int64{{start, min(end, 1<<32-1)}, {0, end - 1<<32}}
 	for _, part := range parts {
 		for _, window := range zoneRAMSegments {
 			from, to := max(part[0], window), min(part[1], window+1<<29-1)
@@ -529,8 +559,8 @@ func (walk *zoneWalk) meets(lo, hi int64) bool {
 			// The offsets mod 32 MiB run from at to at+(to-from), below 64
 			// MiB, and a zone that crosses a 32 MiB boundary also has a copy
 			// one period down, so three copies cover every meeting.
-			at := (from - window) % zoneRAMSize
-			for _, zone := range []int64{first - zoneRAMSize, first, first + zoneRAMSize} {
+			at, _ := zoneRAMOffset(from)
+			for _, zone := range [3]int64{first - zoneRAMSize, first, first + zoneRAMSize} {
 				if at <= zone+size-1 && at+to-from >= zone {
 					return true
 				}
@@ -812,8 +842,8 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		}
 	}
 	for _, from := range seeds {
-		walk := &zoneWalk{image: image, z0: z0, z1: z1, seed: from, base: int64(from.base), derived: map[uint32]zoneOffsets{from.register: {}},
-			indexed: map[uint32]zoneIndex{}, shift: map[uint32]int64{}, findings: findings, aliases: strict}
+		walk := &zoneWalk{zoneSpan: zoneSpan{z0, z1, strict}, image: image, seed: from, base: int64(from.base), derived: map[uint32]zoneOffsets{from.register: {}},
+			indexed: map[uint32]zoneIndex{}, shift: map[uint32]int64{}, findings: findings}
 		// indexed holds the stride a traced sll gives an index added to a base
 		// (0 when unknown) and, in the strict walk, the base's own offsets,
 		// which the historical walk drops.
@@ -1194,7 +1224,8 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 
 // class4 is check (g), runtime pointer indirection: a static pointer slot
 // (any word at any alignment) whose value V lies within zoneClass4Near of
-// the zone points at a struct whose fields code may write through a
+// the zone or of its copy in any RAM window (meets, so V need not lie in
+// the image) points at a struct whose fields code may write through a
 // register. From each lui plus addiu or ori that builds the slot's address
 // (and each lui plus lw that reads the slot without an addiu), it walks
 // zoneClass4Window words tracking registers that hold the slot address and
@@ -1207,13 +1238,13 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 // rounded %hi, slots read only through such roots are walked, jr $ra is
 // opcode-checked and its delay slot runs, and a copy of the address
 // register is kept rather than dropped in the same step.
-func (image zoneImage) class4(z0, z1 uint32) []ZoneBatteryClass4 {
-	words, end := image.words, image.base+uint32(len(image.code))
+func (image zoneImage) class4(zone zoneSpan) []ZoneBatteryClass4 {
+	words := image.words
 	slots := map[uint32]uint32{} // slot VMA -> value
 	var order []uint32
 	for at := 0; at+4 <= len(image.code); at++ {
 		value := binary.LittleEndian.Uint32(image.code[at:])
-		if value >= image.base && value < end && int64(value) >= int64(z0)-zoneClass4Near && int64(value) < int64(z1)+zoneClass4Near {
+		if zone.meets(int64(value)-zoneClass4Near, int64(value)+zoneClass4Near) {
 			slots[image.base+uint32(at)] = value
 			order = append(order, image.base+uint32(at))
 		}
@@ -1373,11 +1404,11 @@ func (image zoneImage) class4(z0, z1 uint32) []ZoneBatteryClass4 {
 		}
 		hit := ZoneBatteryClass4{Slot: fmt.Sprintf("0x%x", slot), Value: fmt.Sprintf("0x%x", value), Touched: [][2]string{}}
 		for _, span := range touched {
-			if span[0] < int64(z1) && span[1] >= int64(z0) && len(hit.Touched) < 8 {
+			if zone.meets(span[0], span[1]) && len(hit.Touched) < 8 {
 				hit.Touched = append(hit.Touched, [2]string{fmt.Sprintf("0x%x", span[0]), fmt.Sprintf("0x%x", span[1])})
 			}
 		}
-		if len(hit.Touched) != 0 || value >= z0 && value < z1 {
+		if len(hit.Touched) != 0 || zone.meets(int64(value), int64(value)) {
 			hits = append(hits, hit)
 		}
 	}

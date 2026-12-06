@@ -2314,14 +2314,25 @@ Behavior details:
   and, in the segments at `0x00000000`, `0x20000000` (uncached, and
   uncached accelerated at `0x30000000`), `0x80000000` (kseg0) and
   `0xa0000000` (kseg1), compared with the zone mod 32 MiB, so `lui 0xa010`
-  meets a zone at `0x100040`. Each 512 MiB segment folds whole, a sound
-  superset: whether RAM repeats past 32 MiB inside a window is not
-  settled, and the fold counts it as if it did. The scratchpad
-  (`0x70000000`) is not RAM and does not fold. An access that wraps past
-  2^32 is split at the wrap, not counted as meeting. The historical pass
-  still compares addresses numerically, as the recorded runs did. An
-  index access of unknown stride whose table starts above the zone is
-  cleared, assuming indexes are not negative.
+  meets a zone at `0x100040`. The reference checks use the same fold: u32
+  words, lui chains, `$gp`-relative accesses, branch and jump targets, and
+  class-4 slot values and fields. A j or jal target keeps the top four bits
+  of its own address, so from kuseg code only the zone's 32 MiB repeats in
+  kuseg can alias it. Each 512 MiB segment folds whole, a sound superset:
+  whether RAM repeats past 32 MiB inside a window is not settled, and the
+  fold counts it as if it did. The superset also folds the I/O space below
+  `0x20000000`, so a zone whose offset mod 32 MiB equals the offset of a GS
+  or EE I/O register, IOP RAM or VU memory can FAIL falsely on a register
+  address; check this for each new zone. The scratchpad (`0x70000000`) is
+  not RAM, and `0x40000000` to `0x7fffffff` and kseg2 and kseg3
+  (`0xc0000000` up) are TLB-mapped and assumed not to map onto RAM, so
+  none of them folds. An access that wraps past 2^32 is split at the wrap,
+  not counted as meeting. The historical stride walk still compares
+  addresses numerically, as the recorded runs did. An index access of
+  unknown stride whose table starts above the zone is cleared, assuming
+  indexes are not negative; through the RAM windows "above" means above
+  the zone's copy in the table's own window and 32 MiB period, so a table
+  at `0x80100020` is not cleared for a zone at `0x100040`.
   A tracked base escapes, as `escape ($<register>)`, in every register but
   `$gp` (the image's constant, whose accesses the pass seeds everywhere),
   `$sp` and `$ra` when a call, a linking branch, a jump or branch out of the
@@ -2421,8 +2432,8 @@ Behavior details:
   name their register (`escape ($s0)`, not only `$a0` to `$a3`) and add
   `escape (unmodelled operand $<register>)`, `escape (MMI operand
   $<register>)` and `escape (stored $<register>)`, each base at a site is
-  its own finding; strict threats count every RAM
-  window (above); the checks add
+  its own finding; the strict threats and the reference checks count the
+  zone through every RAM window; the checks add
   `caller-saved census` (PASS as a report, UNKNOWN when the image has no
   flow summaries); and an
   allowlist entry that matches nothing is reported with its kind. The

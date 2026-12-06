@@ -163,6 +163,76 @@ func TestZoneBattery(t *testing.T) {
 		check(t, handMade(words), expect{start: 0x10009c, end: 0x1000a0, u32: 0, class4: 1, strides: []string{}, reachable: true})
 	})
 
+	t.Run("meets", func(t *testing.T) {
+		// zoneSpan.meets on hand-built spans; folded spans count every RAM
+		// window, the historical stride walk's do not.
+		zone := zoneSpan{0x100040, 0x100044, true}
+		for _, row := range []struct {
+			name   string
+			span   zoneSpan
+			lo, hi int64
+			meets  bool
+		}{
+			{"the zone itself", zone, 0x100040, 0x100040, true},
+			{"the kseg1 copy", zone, 0xa0100043, 0xa0100043, true},
+			{"beside the kseg1 copy", zone, 0xa010003c, 0xa010003f, false},
+			{"the historical walk does not fold", zoneSpan{0x100040, 0x100044, false}, 0xa0100040, 0xa0100040, false},
+			{"kseg2 is not folded", zone, 0xc0100040, 0xc0100040, false},
+			{"0x40000000 is not folded", zone, 0x40100040, 0x40100040, false},
+			{"the scratchpad is not folded", zone, 0x70100040, 0x70100040, false},
+			{"an empty interval", zone, 0x100044, 0x100040, false},
+			{"an interval past 2^32 that wraps onto the zone", zone, 0xfff00000, 1<<32 + 0x100040, true},
+			{"an interval past 2^32 that wraps short of the zone", zone, 0xffffffff, 1<<32 + 2, false},
+			{"a negative interval short of the zone", zone, -0x100, 0x3f, false},
+			{"32 MiB inside one window", zone, 0x80200000, 0x821fffff, true},
+			{"just under 32 MiB that misses every copy", zone, 0x80100044, 0x8210003f, false},
+			{"2^32 wide", zone, 0x200000, 1<<32 + 0x1fffff, true},
+			{"across a window boundary onto the uncached copy", zoneSpan{0x80, 0x84, true}, 0x1fffff00, 0x20000100, true},
+			{"across a window boundary, short of the copies", zone, 0x1fffff00, 0x20000100, false},
+			{"a zone crossing 32 MiB, its low bytes through kseg1", zoneSpan{0x1fffffe, 0x2000002, true}, 0xa0000001, 0xa0000001, true},
+			{"a zone crossing 32 MiB, past its end through kseg1", zoneSpan{0x1fffffe, 0x2000002, true}, 0xa0000002, 0xa0000002, false},
+		} {
+			if got := row.span.meets(row.lo, row.hi); got != row.meets {
+				t.Errorf("%s: meets(0x%x, 0x%x) = %v", row.name, row.lo, row.hi, got)
+			}
+		}
+	})
+
+	t.Run("references through RAM windows", func(t *testing.T) {
+		// Each row's words start at word 0 of a 64-word image with jr $ra at
+		// word 14 (so the word before 0x100040 is a delay slot). The zone is
+		// 0x100040..0x100048 unless the row's want says otherwise.
+		classFour := []uint32{0x3c080010, 0x25080040, 0x8d090000, 0xad20003c, 0x03e00008}
+		for _, row := range []struct {
+			name  string
+			words []uint32
+			slot  uint32 // a word at 0x100040 (the class-4 slot)
+			want  expect
+		}{
+			{name: "a kseg0 word", words: []uint32{0x80100040}, want: expect{u32: 1, class4: -1}},
+			{name: "a kseg1 word", words: []uint32{0xa0100040}, want: expect{u32: 1, class4: -1}},
+			{name: "an uncached word", words: []uint32{0x20100040}, want: expect{u32: 1, class4: -1}},
+			{name: "an uncached accelerated word", words: []uint32{0x30100040}, want: expect{u32: 1, class4: -1}},
+			{name: "a word 32 MiB up in kuseg (the superset fold)", words: []uint32{0x02100040}, want: expect{u32: 1, class4: -1}},
+			{name: "a kseg2 word", words: []uint32{0xc0100040}, want: expect{class4: -1, clean: true}},
+			{name: "a lui chain to the kseg1 copy", words: []uint32{0x3c08a010, 0x25080040}, want: expect{chainSites: []string{"0x100004"}, class4: -1}},
+			{name: "a j to the zone's 32 MiB repeat", words: []uint32{0x08840010}, want: expect{branchSites: []string{"0x100000"}, class4: -1}},
+			{name: "a class-4 slot holding a kseg0 struct pointer", words: classFour, slot: 0x80100060, want: expect{start: 0x10009c, end: 0x1000a0, class4: 1, reachable: true}},
+		} {
+			words := make([]uint32, 64)
+			copy(words, row.words)
+			if row.slot == 0 {
+				words[14] = 0x03e00008
+			}
+			words[16] = row.slot
+			want := row.want
+			if want.start == 0 {
+				want.start, want.end = 0x100040, 0x100048
+			}
+			t.Run(row.name, func(t *testing.T) { check(t, handMade(words), want) })
+		}
+	})
+
 	t.Run("strict pass", func(t *testing.T) {
 		// Each row puts one access shape at word 0, and a callee at word 100
 		// (0x100190, beyond the 80-word walk), in a 128-word image with $gp
@@ -309,6 +379,15 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a store through the scratchpad passes", words: []uint32{0x3c017010, 0xac200040}},
 			// lw at 0xffffffff wraps to physical 0 to 2, not to the zone.
 			{name: "a load that wraps past 2^32 is no threat", words: []uint32{0x3c01ffff, 0x3421ffff, 0x8c220000}},
+			{name: "a store through kseg2 passes (TLB-mapped, not folded)", words: []uint32{0x3c01c010, 0xac200040}},
+			{name: "a $gp-relative load through kseg0 (Z2)", words: []uint32{0x8f82ff40}, gp: 0x80100100, strict: []string{"exact"}, gpHits: 1},
+			// An index table clears only above the zone's copy in its own window.
+			{name: "an index table below the zone's kseg0 copy is UNKNOWN", words: []uint32{0x3c028010, 0x00451021, 0x8c430020}, remaining: []string{"index"}},
+			{name: "an index table below the zone's kseg1 copy is UNKNOWN", words: []uint32{0x3c02a010, 0x00451021, 0x8c430020}, remaining: []string{"index"}},
+			{name: "an index table below the zone's uncached copy is UNKNOWN", words: []uint32{0x3c022010, 0x00451021, 0x8c430020}, remaining: []string{"index"}},
+			{name: "an index table at a negative offset below the kseg0 copy is UNKNOWN", words: []uint32{0x3c028010, 0x00451021, 0x8c43ffe0}, remaining: []string{"index"}},
+			{name: "an index table below the zone's 32 MiB repeat is UNKNOWN (the superset fold)", words: []uint32{0x3c020210, 0x00451021, 0x8c430020}, remaining: []string{"index"}},
+			{name: "an index table above the zone's kseg0 copy is cleared", words: []uint32{0x3c028010, 0x00451021, 0x8c430080}, cleared: 1},
 			{name: "a walk that runs off the image escapes there", words: append(make([]uint32, 100), 0x3c040010), remaining: []string{"escape ($a0): the walk window ends"}},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000058, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
