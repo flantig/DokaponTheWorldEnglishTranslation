@@ -745,6 +745,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		purpose                   string // the Windows root's purpose, final when empty
 		notes                     []string
 		status                    string // the rig's status, when the row checks it
+		passing                   bool   // the rig is otherwise PASS: pinned preflight and passing runs of the spec's binary
 	}{
 		{revision: clean.Revision, release: release},
 		{revision: "fedcba98", release: release, reason: "different or modified source revisions"},
@@ -757,8 +758,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{revision: clean.Revision, release: release, outcome: "the index pins no test binary copy"},
 		{revision: clean.Revision, release: release, copy: "MZ other", outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
 		{revision: clean.Revision, release: release, copy: "MZ copy", second: true, outcome: `the index pins another or a second test binary copy: C:\campaign\W-rig.test.exe`, status: "FAIL"},
-		{revision: clean.Revision, release: release, copy: "MZ copy", notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open"},
-		{revision: clean.Revision, release: release, copy: "MZ copy", purpose: "rehearsal", notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open"},
+		// A rig that otherwise passes shows what a leftover-pipe note does:
+		// UNKNOWN on a final root, only a reason on a rehearsal.
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, status: "PASS"},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open", status: "UNKNOWN"},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, purpose: "rehearsal", notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open", status: "PASS"},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\owner-confirm.json`},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\W-rig\owner-confirm.json`},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index owner confirmations differ from the pinned owner-confirm.json`},
@@ -771,6 +775,25 @@ func TestProbeCampaignChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 			windowsEntry.Evidence = []RegistryInput{{Path: `C:\campaign\owner-confirm.json`, Size: int64(len(row.file)), SHA256: fmt.Sprintf("%x", sha256.Sum256(row.file))}}
+		}
+		if row.passing {
+			// The checks' passing rig, its runs naming the spec's binary,
+			// with each output pinned in the root as the scheduler does.
+			passing, pinnedBinary := windowsRig(), windowsSpec.Segments[0].TestBinary.SHA256
+			replace(&passing.NativeTests, binary, pinnedBinary)
+			replace(&passing.ScaleTest, binary, pinnedBinary)
+			preflight, _ := json.Marshal(passing.Preflight)
+			for _, output := range []struct {
+				name  string
+				raw   []byte
+				input **RegistryInput
+			}{{"W-rig.preflight.json", preflight, &windowsEntry.Preflight}, {"W-rig.native-tests.txt", passing.NativeTests, &windowsEntry.NativeTests}, {"W-rig.scale-test.txt", passing.ScaleTest, &windowsEntry.ScaleTest}} {
+				if err := os.WriteFile(filepath.Join(windowsRoot, output.name), output.raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				*output.input = &RegistryInput{Path: `C:\campaign\` + output.name, Size: int64(len(output.raw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(output.raw))}
+			}
+			windowsEntry.Run.TestBinarySHA256, windowsEntry.Verdict.Status = pinnedBinary, "PASS"
 		}
 		if row.extra != "" {
 			local := filepath.Join(windowsRoot, filepath.FromSlash(strings.ReplaceAll(strings.TrimPrefix(row.extra, `C:\campaign\`), `\`, "/")))
@@ -807,7 +830,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 				continue
 			}
 			evidence := slices.ContainsFunc(outcome.Reasons, func(reason string) bool {
-				return strings.Contains(reason, "owner-confirm.json") || strings.Contains(reason, "second test binary copy") || strings.Contains(reason, "output pipe")
+				return strings.Contains(reason, "pins another or a second") || strings.Contains(reason, "confirmations differ") || strings.Contains(reason, "output pipe")
 			})
 			if row.outcome == "" && evidence || row.outcome != "" && !slices.Contains(outcome.Reasons, row.outcome) || row.status != "" && outcome.Status != row.status {
 				t.Fatalf("owner confirmations %v with file %q and %q, copy %q: %s %v", row.confirmed, row.file, row.extra, row.copy, outcome.Status, outcome.Reasons)
