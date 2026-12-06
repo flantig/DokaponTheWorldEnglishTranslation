@@ -14,9 +14,10 @@ import (
 
 // TestZoneBattery checks each ported scan on hand-made words, then (when
 // DOKAPON_ZONE_BATTERY_ELF names the dfb9ffa2 ELF) the verdicts recorded by
-// the Python battery in the .03 landing-zone research of 2026-12-04, and
-// (when DOKAPON_ZONE_BATTERY_ORIGINAL_ELF names the original ELF) the
-// battery's own historical controls.
+// the Python battery in the .03 landing-zone research of 2026-12-04, the
+// D2 hook golden on that ELF and (DOKAPON_ZONE_BATTERY_HOOK_ELF) on the
+// recipe's 3f790935 ELF, and (when DOKAPON_ZONE_BATTERY_ORIGINAL_ELF names
+// the original ELF) the battery's own historical controls.
 func TestZoneBattery(t *testing.T) {
 	type expect struct {
 		start, end              uint32
@@ -353,56 +354,75 @@ func TestZoneBattery(t *testing.T) {
 		}
 	})
 
-	t.Run("dfb9ffa2 research verdicts and the D2 hook", func(t *testing.T) {
-		path := os.Getenv("DOKAPON_ZONE_BATTERY_ELF")
-		if path == "" {
-			t.Skip("DOKAPON_ZONE_BATTERY_ELF names no dfb9ffa2 ELF (SHA-256 6fd10746...)")
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		image, err := newZoneImage(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		shipped := []string{"0x12303c", "0x123044", "0x1320a4", "0x1321d4", "0x13788c", "0x13d460", "0x13d47c"}
-		for _, want := range []expect{
-			{start: 0x1234ac, end: 0x1234c0, strides: []string{}, clean: true},                                                    // row 6, the D2 stub
-			{start: 0x537434, end: 0x537440, strides: []string{}, clean: true},                                                    // row 13, the D2 counter tail
-			{start: 0x5373f0, end: 0x537410, class4: -1, strides: []string{}, branchSites: []string{"0x521ab0"}, reachable: true}, // row 14: "UVA_" read as a branch
-			{start: 0x39a390, end: 0x39a3b8, class4: -1, strides: shipped},                                                        // row 5, the historical D tail
-			{start: 0x399e7c, end: 0x399e80, class4: -1, strides: shipped},                                                        // row 8
-			{start: 0x539650, end: 0x539680, class4: -1, strides: []string{"0x131dd0", "0x131e2c"}, reachable: true},              // row 12
-			{start: 0x399d80, end: 0x399dc0, u32: -1, class4: -1, chainSites: []string{"0x116094"}, strides: shipped},             // row 9
-		} {
-			check(t, image, want)
-		}
-		recipeData, err := os.ReadFile("recipes/diagnostic/probe03-d2-hook.json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var recipes Recipes
-		if err := json.Unmarshal(recipeData, &recipes); err != nil {
-			t.Fatal(err)
-		}
-		zones, checks, err := checkZoneHook(image, recipes)
-		if err != nil || len(checks) != 11 {
-			t.Fatal("hook checks", err, checks)
-		}
-		// Until the hand-checked allowlist is in the recipe, the zones keep
-		// unbounded index accesses and escapes (UNKNOWN), but nothing fails.
-		for _, result := range checks {
-			if result.Status != "PASS" && !(strings.HasSuffix(result.Name, " zone") && result.Status == "UNKNOWN") {
-				t.Fatalf("hook check %s is %s: %s", result.Name, result.Status, result.Detail)
+	// The hook recipe pins the fixed-menus build 3 image 3f79, whose ELF
+	// differs from the research image dfb9's in 52 bytes: lui/addiu halves
+	// and data words that address the 0x04xxxxxx stream-blob (sentinel)
+	// region, at VMAs 0x266f74..0x4ed614. None lies in a hook zone or
+	// points at one, so the research verdicts recorded on dfb9 run there
+	// only, and the hook golden runs on both.
+	for _, pinned := range []struct {
+		name, env, sha256 string
+		research          bool
+	}{
+		{"dfb9ffa2 research verdicts and the D2 hook", "DOKAPON_ZONE_BATTERY_ELF", "6fd1074668ee66cfd2834b0dec9d7044d6bd952ca9c3f6ac156811099026a582", true},
+		{"3f790935 D2 hook (the recipe's image)", "DOKAPON_ZONE_BATTERY_HOOK_ELF", "c5990aed46f51a1ecfd6825806bf0cfb6e65d491452ea28994b66aa934816462", false},
+	} {
+		t.Run(pinned.name, func(t *testing.T) {
+			path := os.Getenv(pinned.env)
+			if path == "" {
+				t.Skipf("%s names no ELF (SHA-256 %s...)", pinned.env, pinned.sha256[:8])
 			}
-		}
-		for _, zone := range zones {
-			if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 || len(zone.Class4Hits) != 0 {
-				t.Fatalf("zone %s has an exact finding: %+v", zone.Name, zone)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
-	})
+			if sum := fmt.Sprintf("%x", sha256.Sum256(data)); sum != pinned.sha256 {
+				t.Fatalf("%s has SHA-256 %s, not the pinned %s", path, sum, pinned.sha256)
+			}
+			image, err := newZoneImage(data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if pinned.research {
+				shipped := []string{"0x12303c", "0x123044", "0x1320a4", "0x1321d4", "0x13788c", "0x13d460", "0x13d47c"}
+				for _, want := range []expect{
+					{start: 0x1234ac, end: 0x1234c0, strides: []string{}, clean: true},                                                    // row 6, the D2 stub
+					{start: 0x537434, end: 0x537440, strides: []string{}, clean: true},                                                    // row 13, the D2 counter tail
+					{start: 0x5373f0, end: 0x537410, class4: -1, strides: []string{}, branchSites: []string{"0x521ab0"}, reachable: true}, // row 14: "UVA_" read as a branch
+					{start: 0x39a390, end: 0x39a3b8, class4: -1, strides: shipped},                                                        // row 5, the historical D tail
+					{start: 0x399e7c, end: 0x399e80, class4: -1, strides: shipped},                                                        // row 8
+					{start: 0x539650, end: 0x539680, class4: -1, strides: []string{"0x131dd0", "0x131e2c"}, reachable: true},              // row 12
+					{start: 0x399d80, end: 0x399dc0, u32: -1, class4: -1, chainSites: []string{"0x116094"}, strides: shipped},             // row 9
+				} {
+					check(t, image, want)
+				}
+			}
+			recipeData, err := os.ReadFile("recipes/diagnostic/probe03-d2-hook.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var recipes Recipes
+			if err := json.Unmarshal(recipeData, &recipes); err != nil {
+				t.Fatal(err)
+			}
+			zones, checks, err := checkZoneHook(image, recipes)
+			if err != nil || len(checks) != 11 {
+				t.Fatal("hook checks", err, checks)
+			}
+			// Until the hand-checked allowlist is in the recipe, the zones keep
+			// unbounded index accesses and escapes (UNKNOWN), but nothing fails.
+			for _, result := range checks {
+				if result.Status != "PASS" && !(strings.HasSuffix(result.Name, " zone") && result.Status == "UNKNOWN") {
+					t.Fatalf("hook check %s is %s: %s", result.Name, result.Status, result.Detail)
+				}
+			}
+			for _, zone := range zones {
+				if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 || len(zone.Class4Hits) != 0 {
+					t.Fatalf("zone %s has an exact finding: %+v", zone.Name, zone)
+				}
+			}
+		})
+	}
 
 	t.Run("original ELF controls", func(t *testing.T) {
 		path := os.Getenv("DOKAPON_ZONE_BATTERY_ORIGINAL_ELF")
