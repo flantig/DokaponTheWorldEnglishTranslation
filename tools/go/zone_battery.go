@@ -283,12 +283,14 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 	}
 	// (g) class-4 pointer slots; one that meets the zone only through an alias
 	// is listed for review like an alias-only u32 word. A slot whose value
-	// itself meets the zone is that u32 finding already.
+	// itself meets the zone and that no code stores or loads through is that
+	// u32 finding already; with touched fields it is listed as well, so
+	// allowlisting the word as data cannot hide code that writes through it.
 	var aliasSlots []ZoneBatteryClass4
 	zone.Class4Hits, aliasSlots = image.class4(span)
 	for _, slot := range aliasSlots {
 		value, _ := number(slot.Value)
-		if span.meets(int64(value), int64(value)) {
+		if len(slot.Touched) == 0 && span.meets(int64(value), int64(value)) {
 			continue
 		}
 		aliasRefs = append(aliasRefs, ZoneBatteryRef{VMA: slot.Slot, Word: fmt.Sprintf("0x%08x", value), Target: slot.Value, Kind: "class-4 (alias)"})

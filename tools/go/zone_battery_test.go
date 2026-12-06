@@ -221,7 +221,13 @@ func TestZoneBattery(t *testing.T) {
 			status  string
 		}{
 			{name: "a numeric word", words: []uint32{0x00100040}, want: expect{u32: 1, class4: -1, remaining: []string{}}, status: "FAIL"},
+			// Pure data: the word is also a class-4 slot value, but no code goes
+			// through it, so it is listed once.
 			{name: "a kseg0 word", words: []uint32{0x80100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
+			// The slot 0x100050 holds 0x80100040 and code stores through it: the
+			// class-4 finding stays next to the u32 one, so allowlisting the word
+			// as data does not hide the store.
+			{name: "a store through an alias-valued slot is listed twice", words: []uint32{0x3c080010, 0x25080050, 0x8d090000, 0xad200000, 0x03e00008, 16: 0, 20: 0x80100040}, want: expect{clean: true, remaining: []string{"u32 (alias)", "class-4 (alias)"}}, status: "UNKNOWN"},
 			{name: "a kseg1 word", words: []uint32{0xa0100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
 			{name: "an uncached word", words: []uint32{0x20100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
 			{name: "an uncached accelerated word", words: []uint32{0x30100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
