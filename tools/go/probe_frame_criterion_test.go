@@ -94,7 +94,7 @@ func TestProbeCriterionFrame(t *testing.T) {
 	content, black := encode(board, 82), encode(scene(640, 480, func(int, int) uint8 { return 0 }), 82)
 	type soakFrame struct {
 		seconds string
-		raw     []byte // nil: listed but not written
+		raw     []byte // nil: listed but not written; empty: a link to a valid frame
 	}
 	for _, row := range []struct {
 		name     string
@@ -111,6 +111,8 @@ func TestProbeCriterionFrame(t *testing.T) {
 		{"linux frames", "linux", []soakFrame{{"0.00", content}, {"10.00", black}}, "", ""},
 		{"linux png frame", "linux", []soakFrame{{"0.00", content}, {"10.00", pngFrame.Bytes()}}, "", "a frame is not a 640x480 JPEG: part-001/f0002.jpg"},
 		{"linux missing frame", "linux", []soakFrame{{"0.00", content}, {"10.00", nil}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg"},
+		{"linux frame that is a link", "linux", []soakFrame{{"0.00", content}, {"10.00", []byte{}}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg"},
+		{"windows frame that is a link", "windows", []soakFrame{{"0.00", content}, {"10.00", []byte{}}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg"},
 	} {
 		root := t.TempDir()
 		if err := os.Mkdir(filepath.Join(root, "part-001"), 0700); err != nil {
@@ -119,8 +121,16 @@ func TestProbeCriterionFrame(t *testing.T) {
 		csv := "frame,t,mode,story,week\n"
 		for index, frame := range row.frames {
 			name := fmt.Sprintf("part-001/f%04d.jpg", index+1)
-			if frame.raw != nil {
-				if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(name)), frame.raw, 0600); err != nil {
+			path := filepath.Join(root, filepath.FromSlash(name))
+			switch {
+			case frame.raw == nil:
+			case len(frame.raw) == 0:
+				target := filepath.Join(root, "outside.jpg")
+				if err := os.WriteFile(target, content, 0600); err != nil || os.Symlink(target, path) != nil {
+					t.Fatal("link frame", err)
+				}
+			default:
+				if err := os.WriteFile(path, frame.raw, 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
