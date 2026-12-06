@@ -1013,7 +1013,7 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 		// (checkProbeWindowsRig: UNKNOWN). The kill deadline is the backstop
 		// for a binary that does not end even then.
 		args := append([]string{"-test.v=test2json", "-test.count", "1", "-test.timeout", output.timeout.String()}, output.args...)
-		stream, err := runProbeTestBinary(copied, identity, filepath.Dir(binary.Path), slices.Concat(environment, output.env), args, output.timeout+probeW0KillGrace, probeW0StreamBytes)
+		stream, note, err := runProbeTestBinary(copied, identity, filepath.Dir(binary.Path), slices.Concat(environment, output.env), args, output.timeout+probeW0KillGrace, probeW0StreamBytes)
 		if err != nil {
 			// What the run printed is kept for diagnosis but not pinned: it
 			// proves nothing, and the error leaves the rig UNKNOWN.
@@ -1027,6 +1027,9 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 			return err
 		}
 		*output.input, *output.stream = &pin, stream
+		if note != "" {
+			run.TestRunNotes = append(run.TestRunNotes, output.name+": "+note)
+		}
 	}
 	return nil
 }
@@ -1035,33 +1038,40 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 // printed (stdout and stderr together). It first re-hashes the copy, which
 // must still be the file identity names with the pinned hash. A nonzero
 // exit is no error: the output says why. It is an error when the program
-// cannot start, prints more than limit bytes, or still runs at the
-// deadline; the program is then killed and the output so far is returned
-// with the error. WaitDelay bounds the wait for output pipes a child
-// process of the program may still hold open.
-func runProbeTestBinary(program RegistryInput, identity os.FileInfo, dir string, env, args []string, deadline time.Duration, limit int) ([]byte, error) {
+// cannot start, prints nothing, prints more than limit bytes (it is killed
+// at the first write past the limit), or still runs at the deadline (it is
+// killed then); the output so far is returned with the error. A child
+// process the program left holding the output pipe is waited for only
+// probeW0PipeWait after a clean exit; the run then still counts, and note
+// says so.
+func runProbeTestBinary(program RegistryInput, identity os.FileInfo, dir string, env, args []string, deadline time.Duration, limit int) (stream []byte, note string, err error) {
 	digest, _, err := hashProbeFile(program.Path, 0, identity)
 	if err != nil || digest != program.SHA256 {
-		return nil, fmt.Errorf("the test binary copy %s no longer matches its pin", program.Path)
+		return nil, "", fmt.Errorf("the test binary copy %s no longer matches its pin", program.Path)
 	}
 	bounded, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 	command := exec.CommandContext(bounded, program.Path, args...)
 	command.Dir, command.Env = dir, env
-	stream := probeCodecOutput{limit: limit}
-	command.Stdout, command.Stderr = &stream, &stream
-	command.WaitDelay = 10 * time.Second
+	output := probeCodecOutput{limit: limit, onExceeded: cancel}
+	command.Stdout, command.Stderr = &output, &output
+	command.WaitDelay = probeW0PipeWait
 	err = command.Run()
 	var exit *exec.ExitError
 	switch {
+	case output.exceeded:
+		return output.data, "", fmt.Errorf("the test binary printed more than %d bytes and was killed", limit)
 	case bounded.Err() != nil:
-		return stream.data, fmt.Errorf("the test binary still ran after %s and was killed", deadline)
-	case stream.exceeded:
-		return stream.data, fmt.Errorf("the test binary printed more than %d bytes", limit)
+		return output.data, "", fmt.Errorf("the test binary still ran after %s and was killed", deadline)
+	case errors.Is(err, exec.ErrWaitDelay) && command.ProcessState.ExitCode() == 0:
+		note = "a child process kept the output pipe open"
 	case err != nil && !errors.As(err, &exit):
-		return stream.data, fmt.Errorf("the test binary did not run: %w", err)
+		return output.data, "", fmt.Errorf("the test binary did not run: %w", err)
 	}
-	return stream.data, nil
+	if len(output.data) == 0 {
+		return nil, "", fmt.Errorf("the test binary printed nothing")
+	}
+	return output.data, note, nil
 }
 
 // decodeProbeOwnerConfirm reads owner-confirm.json, which names the
@@ -1083,13 +1093,15 @@ func decodeProbeOwnerConfirm(raw []byte) ([]string, error) {
 // The W-0 test run bounds: about three times the expected duration (gate 2
 // on Linux reached 32,000 frames in about 45 minutes, so 60,000 frames take
 // about 85 minutes; the native tests take minutes), the extra time the
-// scheduler waits past a binary's own timeout before it kills it, and the
-// most output a run may print (the verdict reloads each pinned stream with
-// the same 64 MiB cap).
+// scheduler waits past a binary's own timeout before it kills it, how long
+// it waits for an output pipe a leftover child process holds after a clean
+// exit, and the most output a run may print (the verdict reloads each
+// pinned stream with the same 64 MiB cap).
 const (
 	probeW0NativeTimeout = 30 * time.Minute
 	probeW0ScaleTimeout  = 4 * time.Hour
 	probeW0KillGrace     = 10 * time.Minute
+	probeW0PipeWait      = 10 * time.Second
 	probeW0StreamBytes   = 64 << 20
 )
 

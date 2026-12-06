@@ -499,15 +499,19 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, row := range []struct {
-			name, script, output, reason string
-			limit                        int
-			deadline                     time.Duration
-			tamper                       bool
+			name, script, output, reason, note string
+			limit                              int
+			deadline                           time.Duration
+			tamper                             bool
 		}{
 			{name: "a failing run is no error", script: "echo ok; exit 3", output: "ok\n", limit: 1 << 10, deadline: time.Minute},
 			{name: "a changed copy does not run", script: "echo ok", tamper: true, reason: "no longer matches its pin", limit: 1 << 10, deadline: time.Minute},
-			{name: "too much output", script: "while :; do echo 0123456789; done", reason: "printed more than 1024 bytes", limit: 1 << 10, deadline: time.Minute},
+			// The shell ignores the broken pipe, so only the kill at the first
+			// write past the limit ends it well before the deadline.
+			{name: "too much output", script: "trap '' PIPE; while :; do echo 0123456789 2>/dev/null; done", reason: "printed more than 1024 bytes and was killed", limit: 1 << 10, deadline: time.Minute},
 			{name: "a run past the deadline is killed", script: "echo partial; exec sleep 30", output: "partial\n", reason: "still ran after 1s and was killed", limit: 1 << 10, deadline: time.Second},
+			{name: "a run that prints nothing", script: "exit 0", reason: "printed nothing", limit: 1 << 10, deadline: time.Minute},
+			{name: "a leftover child holding the pipe after a clean exit", script: "sleep 12 & echo ok; exit 0", output: "ok\n", note: "a child process kept the output pipe open", limit: 1 << 10, deadline: time.Minute},
 		} {
 			path := filepath.Join(t.TempDir(), "rig.test")
 			if err := os.WriteFile(path, shell, 0700); err != nil {
@@ -523,9 +527,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 				}
 			}
 			program := RegistryInput{Path: path, Size: int64(len(shell)), SHA256: fmt.Sprintf("%x", sha256.Sum256(shell))}
-			output, err := runProbeTestBinary(program, identity, t.TempDir(), nil, []string{"-c", row.script}, row.deadline, row.limit)
-			if row.reason == "" && err != nil || row.reason != "" && (err == nil || !strings.Contains(err.Error(), row.reason)) || row.output != "" && string(output) != row.output {
-				t.Fatalf("%s: %q %v", row.name, output, err)
+			started := time.Now()
+			output, note, err := runProbeTestBinary(program, identity, t.TempDir(), nil, []string{"-c", row.script}, row.deadline, row.limit)
+			if row.reason == "" && err != nil || row.reason != "" && (err == nil || !strings.Contains(err.Error(), row.reason)) || row.output != "" && string(output) != row.output || note != row.note || time.Since(started) > 30*time.Second {
+				t.Fatalf("%s: %q %q %v after %s", row.name, output, note, err, time.Since(started))
 			}
 		}
 	}

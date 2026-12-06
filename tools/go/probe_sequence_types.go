@@ -102,6 +102,10 @@ type ProbeSegmentRun struct {
 	// in owner-confirm.json in the campaign root (the Windows rig pins the
 	// file among its evidence). Nil when the owner wrote no such file.
 	OwnerConfirmed []string `json:"owner_confirmed,omitempty"`
+	// TestRunNotes records what the Windows rig noticed about its test runs
+	// that does not change their outcome, such as a leftover child process
+	// that kept the output pipe open after a clean exit.
+	TestRunNotes []string `json:"test_run_notes,omitempty"`
 	// recordedRoot and localRoot rebase recorded paths when the verdict
 	// reads a campaign root copied from where it ran.
 	recordedRoot, localRoot string

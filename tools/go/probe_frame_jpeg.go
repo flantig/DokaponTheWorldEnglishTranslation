@@ -33,16 +33,22 @@ var probeLinuxJPEG = ProbeJPEGEncoder{
 
 // probeCodecOutput caps one output stream of a child process. A write past
 // the limit is refused, which makes os/exec close the pipe, and exceeded
-// records it even when the child then exits on the broken pipe.
+// records it even when the child then exits on the broken pipe. When set,
+// onExceeded runs at that first refused write, for example to kill the
+// child at once.
 type probeCodecOutput struct {
-	data     []byte
-	limit    int
-	exceeded bool
+	data       []byte
+	limit      int
+	exceeded   bool
+	onExceeded func()
 }
 
 // Write caps stdout and diagnostics independently while os/exec drains both pipes.
 func (output *probeCodecOutput) Write(p []byte) (int, error) {
 	if len(p) > output.limit-len(output.data) {
+		if !output.exceeded && output.onExceeded != nil {
+			output.onExceeded()
+		}
 		output.exceeded = true
 		return 0, fmt.Errorf("process output exceeds %d bytes", output.limit)
 	}
