@@ -4,12 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -78,40 +75,19 @@ func probeTestZone(hook bool, addresses ...uint32) *ProbeZoneWatch {
 	return zone
 }
 
-// TestProbeZoneFixtureMatchesRecipe holds the shared zone fixture to the hook
-// recipe: the guards and every watched word are exactly the recipe's entry
-// words, each with the recipe's expected (release) and new (hook) value.
+// TestProbeZoneFixtureMatchesRecipe holds the shared zone fixture to the
+// embedded hook recipe through spec load's own zone check, the drift guard:
+// the fixture's release zone must pass on a soak segment and its hook zone
+// on diagnostic-03, so every recipe word, and only those, is in the fixture
+// with its release and hook value.
 func TestProbeZoneFixtureMatchesRecipe(t *testing.T) {
-	data, err := os.ReadFile("recipes/diagnostic/probe03-d2-hook.json")
-	var recipes Recipes
-	if err != nil || json.Unmarshal(data, &recipes) != nil {
-		t.Fatal("hook recipe", err)
-	}
-	type images struct{ release, hook uint32 }
-	recipeWords := map[uint32]images{}
-	for key, entry := range recipes.Entries {
-		vma, err := number(key)
-		expected, hexErr := hex.DecodeString(entry.ExpectedHex)
-		if err != nil || hexErr != nil || len(expected) != 4*len(entry.Words) {
-			t.Fatal("hook recipe entry", key)
+	for _, kind := range []string{"soak", "diagnostic-03"} {
+		zone := probeTestZone(kind == "diagnostic-03")
+		zone.StopOnTrip = kind == "diagnostic-03"
+		profile := &ProbeLifecycleProfile{Requests: []ProbeLifecycleRequest{{Operation: "watch"}}, Policy: &ProbeLifecyclePolicy{PollMS: 1000, Zone: zone}}
+		if err := checkProbeSegmentZone(ProbeSegmentSpec{ID: "zone", Kind: kind, Profile: profile}); err != nil {
+			t.Fatalf("the shared zone fixture differs from the hook recipe: %v", err)
 		}
-		for index, word := range entry.Words {
-			value, err := number(word.Hex)
-			if err != nil {
-				t.Fatal("hook recipe word", key, word.Hex)
-			}
-			recipeWords[uint32(vma)+uint32(4*index)] = images{binary.LittleEndian.Uint32(expected[4*index:]), uint32(value)}
-		}
-	}
-	fixture := map[uint32]images{}
-	for _, guard := range probeTestZoneGuards {
-		fixture[guard.Address] = images{guard.Word, guard.Word}
-	}
-	for _, row := range probeTestZoneWords {
-		fixture[row.Address] = images{row.Release, row.Hook}
-	}
-	if len(fixture) != len(probeTestZoneGuards)+len(probeTestZoneWords) || !maps.Equal(fixture, recipeWords) {
-		t.Fatalf("the shared zone fixture differs from the hook recipe:\nfixture %x\nrecipe  %x", fixture, recipeWords)
 	}
 }
 
@@ -984,7 +960,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			{"L-SOAK3", []string{"rig"}, true},
 			{"L-SOAK4", []string{"rig"}, true},
 		} {
-			profile, _ := probeLifecycleTestProfile(t, segment.id, "watch-campaign-target", "scenario-newgame")
+			profile, _ := probeLifecycleTestProfile(t, segment.id, "watch-campaign-target", "scenario-newgame", "zone-release-clean")
 			profile.Root = filepath.Join(root, segment.id)
 			if err := os.Mkdir(profile.Root, 0700); err != nil {
 				t.Fatal(err)
@@ -992,6 +968,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			policy := *profile.Policy
 			policy.PollMS, policy.MaxPolls, policy.UntilStory = 1000, 50, 3
 			policy.WarnRepeats, policy.TerminalRepeats = 10, 60
+			policy.Zone = probeTestZone(false) // spec load requires the zone on every watch segment
 			profile.Policy = &policy
 			if segment.frames {
 				zero := 0.0

@@ -21,6 +21,13 @@ import (
 //go:embed profiles/probe/criteria.json
 var probeCriteriaData []byte
 
+// probeHookRecipeData is the .03 counter hook recipe. Spec load checks every
+// segment's zone policy against it (zone credit plan 3c-pin); the same file
+// is pinned by testdata/runtime-tables.json.
+//
+//go:embed recipes/diagnostic/probe03-d2-hook.json
+var probeHookRecipeData []byte
+
 // ProbeCriteriaMap is the parsed criteria map. Kinds and Events are keyed
 // "<platform>/<kind>"; the same segment kind can serve different criteria on
 // Linux and Windows. Events lists every journal event kind the controller
@@ -599,7 +606,7 @@ func decodeProbeOwnerConfirm(raw []byte) ([]string, error) {
 }
 
 // probeSegmentJournaled names the kinds whose runs always write events.jsonl.
-var probeSegmentJournaled = map[string]bool{"bundle-s0": true, "story": true, "soak": true, "smoke": true, "cohort": true, "refused-capture": true}
+var probeSegmentJournaled = map[string]bool{"bundle-s0": true, "story": true, "soak": true, "smoke": true, "cohort": true, "refused-capture": true, "diagnostic-03": true}
 
 // bindProbeSegmentRun returns why a reloaded run does not belong to its spec
 // segment: the run-time profile must equal the declared one except the

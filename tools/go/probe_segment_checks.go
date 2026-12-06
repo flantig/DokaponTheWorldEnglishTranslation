@@ -106,8 +106,10 @@ func confirmProbeStopExit(root string, stop ProbeLifecycleStep) string {
 // recipe is fixed: the .05 packet Part 4 scenarios, the Part 2 S0 recipe and
 // the .06 packet 5.1 smoke. A cohort run is the text form or, for the image
 // row, the form with one frame (5.2). A refused capture restricts exactly one
-// capture (plan 1.7a).
+// capture (plan 1.7a). The .03 diagnostic runs its single zone tripwire watch
+// from a new game (zone credit plan 3b).
 var probeSegmentOperations = map[string][][]string{
+	"diagnostic-03":   {{"initial", "newgame", "watch", "stop"}},
 	"lifecycle-a":     {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
 	"lifecycle-d":     {{"resume", "cold", "pause", "unpause", "unpause", "stop"}},
 	"lifecycle-b":     {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},

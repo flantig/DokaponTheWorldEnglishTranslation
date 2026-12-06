@@ -960,6 +960,87 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("spec refusal %q: %v", change.reason, err)
 		}
 	}
+	// The zone tripwire at spec load (zone credit plan 3c-pin): a segment
+	// with a watch step declares the shared zone fixture, release words with
+	// the watch going on, or on diagnostic-03 the hook words and the stop.
+	// Each row changes one fact of that segment; reason "" passes.
+	for _, row := range []struct {
+		reason, kind string
+		watch        bool
+		pollMS       int
+		zone         func(zone *ProbeZoneWatch) *ProbeZoneWatch
+	}{
+		{"", "soak", true, 20000, nil},
+		{"", "diagnostic-03", true, 1000, nil},
+		{"is a soak segment and needs a watch step", "soak", false, 20000, func(*ProbeZoneWatch) *ProbeZoneWatch { return nil }},
+		{"is a story segment and needs a watch step", "story", false, 20000, func(*ProbeZoneWatch) *ProbeZoneWatch { return nil }},
+		{"needs a go_policy poll_ms", "diagnostic-03", true, 0, nil},
+		{"needs a go_policy poll_ms", "story", true, 0, nil},
+		{"declares a zone if and only if it has a watch step", "soak", true, 20000, func(*ProbeZoneWatch) *ProbeZoneWatch { return nil }},
+		{"declares a zone if and only if it has a watch step", "smoke", false, 0, nil},
+		{"stop_on_trip is set exactly on diagnostic-03", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch { zone.StopOnTrip = true; return zone }},
+		{"stop_on_trip is set exactly on diagnostic-03", "diagnostic-03", true, 1000, func(zone *ProbeZoneWatch) *ProbeZoneWatch { zone.StopOnTrip = false; return zone }},
+		{"declares a zone with no words", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch { zone.Words = nil; return zone }},
+		{"has a zero zone guard word", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch { zone.Guards[1].Word = 0; return zone }},
+		{"the zone guards do not bracket every watched word", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch {
+			zone.Guards[0] = zone.Words[0]
+			return zone
+		}},
+		{"the zone guards do not bracket every watched word", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch {
+			zone.Guards[0], zone.Guards[1] = zone.Guards[1], zone.Guards[0]
+			return zone
+		}},
+		{"zone words must ascend by address, at 0x001234b8", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch {
+			zone.Words[5], zone.Words[6] = zone.Words[6], zone.Words[5]
+			return zone
+		}},
+		{"zone word 0x8fa200b0 at 0x001234ac is not the hook recipe's word for this image", "soak", true, 20000, func(*ProbeZoneWatch) *ProbeZoneWatch { return probeTestZone(true) }},
+		{"zone word 0x00000000 at 0x001234ac is not the hook recipe's word for this image", "diagnostic-03", true, 1000, func(*ProbeZoneWatch) *ProbeZoneWatch {
+			zone := probeTestZone(false)
+			zone.StopOnTrip = true
+			return zone
+		}},
+		{"zone word 0x70000c29 at 0x00100008 is not the hook recipe's word for this image", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch { zone.Guards[0].Word++; return zone }},
+		{"zone word 0x00000000 at 0x00537438 is not the hook recipe's word for this image", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch {
+			zone.Words = append(zone.Words, ProbeZoneWord{Address: 0x537438})
+			return zone
+		}},
+		{"the zone watches 14 of the hook recipe's 15 words", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch {
+			zone.Words = slices.Delete(zone.Words, 0, 1)
+			return zone
+		}},
+		{"zone word at 0x00100008: the hook image's zero counter, and only it, rises", "diagnostic-03", true, 1000, func(zone *ProbeZoneWatch) *ProbeZoneWatch { zone.Guards[0].Rises = true; return zone }},
+		{"zone word at 0x00537434: the hook image's zero counter, and only it, rises", "diagnostic-03", true, 1000, func(zone *ProbeZoneWatch) *ProbeZoneWatch {
+			zone.Words[len(zone.Words)-1].Rises = false
+			return zone
+		}},
+		{"zone word at 0x00537434: the hook image's zero counter, and only it, rises", "soak", true, 20000, func(zone *ProbeZoneWatch) *ProbeZoneWatch {
+			zone.Words[len(zone.Words)-1].Rises = true
+			return zone
+		}},
+	} {
+		hookImage := row.kind == "diagnostic-03"
+		zoned := withProfile(spec, 1, row.kind, func(profile *ProbeLifecycleProfile) {
+			zone := probeTestZone(hookImage)
+			zone.StopOnTrip = hookImage
+			if row.zone != nil {
+				zone = row.zone(zone)
+			}
+			profile.Policy = &ProbeLifecyclePolicy{PollMS: row.pollMS, Zone: zone}
+			if row.kind == "story" {
+				profile.Scenario = &ProbeScenarioSpec{Recipe: "first-create"}
+			}
+			if row.watch {
+				profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "watch"})
+			}
+			if hookImage {
+				profile.Inputs["iso"] = RegistryInput{SHA256: hook}
+			}
+		})
+		if err := checkProbeCampaignSpec(zoned); row.reason == "" && err != nil || row.reason != "" && (err == nil || !strings.Contains(err.Error(), row.reason)) {
+			t.Fatalf("zone at spec load, %s %q: %v", row.kind, row.reason, err)
+		}
+	}
 	story := func(id, recipe, card string, dependsOn ...string) ProbeSegmentSpec {
 		profile := untaggedProfile
 		profile.Root = filepath.Join(root, id)
@@ -968,6 +1049,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 			profile.Inputs["card"] = RegistryInput{SHA256: card}
 		}
 		profile.Scenario = &ProbeScenarioSpec{Recipe: recipe}
+		profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "watch"})
+		profile.Policy = &ProbeLifecyclePolicy{PollMS: 20000, Zone: probeTestZone(false)}
 		return ProbeSegmentSpec{ID: id, Kind: "story", Profile: &profile, DependsOn: dependsOn}
 	}
 	for _, change := range []struct {

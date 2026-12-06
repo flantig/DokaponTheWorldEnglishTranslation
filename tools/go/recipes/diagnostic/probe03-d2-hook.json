@@ -36,14 +36,14 @@
     },
     "0x100008": {
       "expected_hex": "280c0070",
-      "evidence": "Watch-only, written unchanged: the zone tripwire's low guard (zone credit plan 3c), the first instruction at the ELF entry point, below every watched word. The pre-check read it 0 before the load and loaded about 2 s before the high guard.",
+      "evidence": "Low guard: the first instruction at the ELF entry point. The pre-check read it 0 before the load and loaded about 2 s before the high guard.",
       "words": [
         {"hex": "0x70000c28", "assembly": "padduw $at, $zero, $zero (crt0 register clear, unchanged)"}
       ]
     },
     "0x1234a4": {
       "expected_hex": "0800e0034000bd27",
-      "evidence": "Watch-only, written unchanged: the live epilogue before the stub, a neighbour the zone tripwire reads (zone credit plan 3c).",
+      "evidence": "Neighbour: the live epilogue before the stub.",
       "words": [
         {"hex": "0x03e00008", "assembly": "jr $ra (unchanged)"},
         {"hex": "0x27bd0040", "assembly": "addiu $sp, $sp, 0x40 (delay slot, unchanged)"}
@@ -51,14 +51,14 @@
     },
     "0x1234c0": {
       "expected_hex": "54001a3c",
-      "evidence": "Watch-only, written unchanged: the exception handler entry after the stub, a neighbour the zone tripwire reads (zone credit plan 3c).",
+      "evidence": "Neighbour: the exception handler entry after the stub.",
       "words": [
         {"hex": "0x3c1a0054", "assembly": "lui $k0, 0x54 (unchanged)"}
       ]
     },
     "0x53742c": {
       "expected_hex": "0800e0032588c000",
-      "evidence": "Watch-only, written unchanged: the SUBU/SRL helper's return before the counter, a neighbour the zone tripwire reads (zone credit plan 3c).",
+      "evidence": "Neighbour: the SUBU/SRL helper's return before the counter.",
       "words": [
         {"hex": "0x03e00008", "assembly": "jr $ra (unchanged)"},
         {"hex": "0x00c08825", "assembly": "or $s1, $a2, $zero (delay slot, unchanged)"}
@@ -66,7 +66,7 @@
     },
     "0x5374f0": {
       "expected_hex": "e0ffbd27",
-      "evidence": "Watch-only, written unchanged: the zone tripwire's high guard (zone credit plan 3c), the first instruction of the function after the counter, above every watched word and below the end of the file-backed segment at 0x539680.",
+      "evidence": "High guard: the first instruction of the function after the counter, below the end of the file-backed segment at 0x539680.",
       "words": [
         {"hex": "0x27bdffe0", "assembly": "addiu $sp, $sp, -32 (unchanged)"}
       ]
