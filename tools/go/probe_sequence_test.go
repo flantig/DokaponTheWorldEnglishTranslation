@@ -730,6 +730,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		file                      []byte
 		outcome                   string
 		copy                      string // the rig's test binary copy as found; its pin is for "MZ copy"
+		extra                     string // a further pinned copy of the file, at this recorded path
 	}{
 		{revision: clean.Revision, release: release},
 		{revision: "fedcba98", release: release, reason: "different or modified source revisions"},
@@ -739,6 +740,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, outcome: "the index owner confirmations differ from the pinned owner-confirm.json"},
 		{revision: clean.Revision, release: release, copy: "MZ copy"},
 		{revision: clean.Revision, release: release, copy: "MZ changed", reason: "campaign index output differs from its hash"},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\owner-confirm.json`},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\W-rig\owner-confirm.json`},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index owner confirmations differ from the pinned owner-confirm.json`},
 	} {
 		windowsSpec.ReleaseImageSHA256 = row.release
 		windowsRaw, _ := json.Marshal(windowsSpec)
@@ -748,6 +752,13 @@ func TestProbeCampaignChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 			windowsEntry.Evidence = []RegistryInput{{Path: `C:\campaign\owner-confirm.json`, Size: int64(len(row.file)), SHA256: fmt.Sprintf("%x", sha256.Sum256(row.file))}}
+		}
+		if row.extra != "" {
+			local := filepath.Join(windowsRoot, filepath.FromSlash(strings.ReplaceAll(strings.TrimPrefix(row.extra, `C:\campaign\`), `\`, "/")))
+			if os.MkdirAll(filepath.Dir(local), 0700) != nil || os.WriteFile(local, confirmFile, 0600) != nil {
+				t.Fatal("extra owner-confirm.json")
+			}
+			windowsEntry.Evidence = append(windowsEntry.Evidence, RegistryInput{Path: row.extra, Size: int64(len(confirmFile)), SHA256: fmt.Sprintf("%x", sha256.Sum256(confirmFile))})
 		}
 		if row.copy != "" {
 			_ = os.Remove(filepath.Join(windowsRoot, "W-rig.test.exe")) // read-only from the previous row
@@ -769,8 +780,12 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("two roots from different revisions admitted: %v", err)
 		}
 		for _, outcome := range report.Segments {
-			if outcome.Segment.ID == "W-rig" && slices.Contains(outcome.Reasons, "the index owner confirmations differ from the pinned owner-confirm.json") != (row.outcome != "") {
-				t.Fatalf("owner confirmations %v with file %q: %v", row.confirmed, row.file, outcome.Reasons)
+			if outcome.Segment.ID != "W-rig" {
+				continue
+			}
+			owner := slices.ContainsFunc(outcome.Reasons, func(reason string) bool { return strings.Contains(reason, "owner-confirm.json") })
+			if row.outcome == "" && owner || row.outcome != "" && !slices.Contains(outcome.Reasons, row.outcome) {
+				t.Fatalf("owner confirmations %v with file %q and %q: %v", row.confirmed, row.file, row.extra, outcome.Reasons)
 			}
 		}
 	}

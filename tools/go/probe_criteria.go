@@ -453,20 +453,28 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 		*output.stream = raw
 	}
 	pinnedEvidence := map[string]bool{}
-	// The owner confirmations come from the pinned owner-confirm.json, not
-	// from the index line alone, which must agree with it.
+	// The owner confirmations come from the pinned owner-confirm.json at the
+	// campaign root, not from the index line alone, which must agree with
+	// it. Any other or a second owner-confirm.json is FAIL.
 	indexed := run.OwnerConfirmed
 	run.OwnerConfirmed = nil
+	confirmPath, confirmed := filepath.Join(root, "owner-confirm.json"), false
 	for _, input := range entry.Evidence {
 		raw, err := pinned(&input)
 		if err != nil {
 			return run, err
 		}
-		pinnedEvidence[run.localPath(input.Path)] = true
-		if tag.Kind == "rig" && filepath.Base(run.localPath(input.Path)) == "owner-confirm.json" {
+		local := run.localPath(input.Path)
+		pinnedEvidence[local] = true
+		switch {
+		case tag.Kind != "rig" || filepath.Base(local) != "owner-confirm.json":
+		case local != confirmPath || confirmed:
+			checked.add("FAIL", "the index pins another or a second owner-confirm.json: "+input.Path)
+		default:
 			if run.OwnerConfirmed, err = decodeProbeOwnerConfirm(raw); err != nil {
 				return run, fmt.Errorf("campaign index output %s: %w", input.Path, err)
 			}
+			confirmed = true
 		}
 	}
 	if !slices.Equal(indexed, run.OwnerConfirmed) {
@@ -547,6 +555,22 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, root
 		checked.add("FAIL", "journal events are not tagged with the segment's criteria")
 	}
 	return run, nil
+}
+
+// decodeProbeOwnerConfirm reads owner-confirm.json, which names the
+// preflight owner_confirm items the owner checked by hand. The Windows rig
+// and the verdict read it with this one decoder.
+func decodeProbeOwnerConfirm(raw []byte) ([]string, error) {
+	var confirm struct {
+		Version   int      `json:"version"`
+		Confirmed []string `json:"confirmed"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&confirm); err != nil || confirm.Version != 1 || confirm.Confirmed == nil {
+		return nil, fmt.Errorf(`want {"version": 1, "confirmed": [item names]}`)
+	}
+	return confirm.Confirmed, nil
 }
 
 // probeSegmentJournaled names the kinds whose runs always write events.jsonl.

@@ -965,7 +965,7 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 		return fmt.Errorf("owner-confirm.json: %w", err)
 	default:
 		if run.OwnerConfirmed, err = decodeProbeOwnerConfirm(confirmRaw); err != nil {
-			return err
+			return fmt.Errorf("owner-confirm.json: %w", err)
 		}
 		entry.Evidence = append(entry.Evidence, RegistryInput{Path: confirmPath, Size: int64(len(confirmRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(confirmRaw))})
 	}
@@ -1075,22 +1075,6 @@ func runProbeTestBinary(program RegistryInput, identity os.FileInfo, dir string,
 		return nil, "", fmt.Errorf("the test binary printed nothing")
 	}
 	return output.data, note, nil
-}
-
-// decodeProbeOwnerConfirm reads owner-confirm.json, which names the
-// preflight owner_confirm items the owner checked by hand. The Windows rig
-// and the verdict read it with this one decoder.
-func decodeProbeOwnerConfirm(raw []byte) ([]string, error) {
-	var confirm struct {
-		Version   int      `json:"version"`
-		Confirmed []string `json:"confirmed"`
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&confirm); err != nil || confirm.Version != 1 || confirm.Confirmed == nil {
-		return nil, fmt.Errorf("owner-confirm.json must be {\"version\": 1, \"confirmed\": [item names]}")
-	}
-	return confirm.Confirmed, nil
 }
 
 // The W-0 test run bounds: about three times the expected duration (gate 2
