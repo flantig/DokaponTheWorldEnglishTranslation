@@ -27,6 +27,7 @@ func TestZoneBattery(t *testing.T) {
 		strides                 []string // threat VMAs, in order
 		chainSites, branchSites []string
 		clean, reachable        bool
+		remaining               []string // the strict findings' kinds; nil: not checked
 	}
 	vmas := func(refs []ZoneBatteryRef) []string {
 		out := []string{}
@@ -45,6 +46,10 @@ func TestZoneBattery(t *testing.T) {
 		for _, threat := range zone.StrideThreats {
 			strides = append(strides, threat.VMA)
 		}
+		remaining := []string{}
+		for _, finding := range zone.Remaining {
+			remaining = append(remaining, finding.Kind)
+		}
 		switch {
 		case want.u32 >= 0 && len(zone.U32Refs) != want.u32,
 			want.chainSites == nil && len(zone.ChainRefs) != want.chains,
@@ -53,6 +58,7 @@ func TestZoneBattery(t *testing.T) {
 			want.branchSites != nil && !slices.Equal(vmas(zone.BranchTargets), want.branchSites),
 			want.class4 >= 0 && len(zone.Class4Hits) != want.class4,
 			want.strides != nil && !slices.Equal(strides, want.strides),
+			want.remaining != nil && !slices.Equal(remaining, want.remaining),
 			zone.Clean != want.clean,
 			zone.FallthroughReachable != want.reachable:
 			out, _ := json.Marshal(zone)
@@ -201,23 +207,30 @@ func TestZoneBattery(t *testing.T) {
 	t.Run("references through RAM windows", func(t *testing.T) {
 		// Each row's words start at word 0 of a 64-word image with jr $ra at
 		// word 14 (so the word before 0x100040 is a delay slot). The zone is
-		// 0x100040..0x100048 unless the row's want says otherwise.
+		// 0x100040..0x100048 unless the row's want says otherwise. A data word
+		// or class-4 slot that meets the zone only through an alias is an
+		// UNKNOWN finding for review; a numeric one and an alias chain FAIL.
 		classFour := []uint32{0x3c080010, 0x25080040, 0x8d090000, 0xad20003c, 0x03e00008}
+		alias := []string{"u32 (alias)"}
 		for _, row := range []struct {
-			name  string
-			words []uint32
-			slot  uint32 // a word at 0x100040 (the class-4 slot)
-			want  expect
+			name    string
+			words   []uint32
+			slot    uint32 // a word at 0x100040 (the class-4 slot)
+			allowed map[zoneAllowanceKey]zoneAllowance
+			want    expect
+			status  string
 		}{
-			{name: "a kseg0 word", words: []uint32{0x80100040}, want: expect{u32: 1, class4: -1}},
-			{name: "a kseg1 word", words: []uint32{0xa0100040}, want: expect{u32: 1, class4: -1}},
-			{name: "an uncached word", words: []uint32{0x20100040}, want: expect{u32: 1, class4: -1}},
-			{name: "an uncached accelerated word", words: []uint32{0x30100040}, want: expect{u32: 1, class4: -1}},
-			{name: "a word 32 MiB up in kuseg (the superset fold)", words: []uint32{0x02100040}, want: expect{u32: 1, class4: -1}},
-			{name: "a kseg2 word", words: []uint32{0xc0100040}, want: expect{class4: -1, clean: true}},
-			{name: "a lui chain to the kseg1 copy", words: []uint32{0x3c08a010, 0x25080040}, want: expect{chainSites: []string{"0x100004"}, class4: -1}},
-			{name: "a j to the zone's 32 MiB repeat", words: []uint32{0x08840010}, want: expect{branchSites: []string{"0x100000"}, class4: -1}},
-			{name: "a class-4 slot holding a kseg0 struct pointer", words: classFour, slot: 0x80100060, want: expect{start: 0x10009c, end: 0x1000a0, class4: 1, reachable: true}},
+			{name: "a numeric word", words: []uint32{0x00100040}, want: expect{u32: 1, class4: -1, remaining: []string{}}, status: "FAIL"},
+			{name: "a kseg0 word", words: []uint32{0x80100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
+			{name: "a kseg1 word", words: []uint32{0xa0100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
+			{name: "an uncached word", words: []uint32{0x20100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
+			{name: "an uncached accelerated word", words: []uint32{0x30100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
+			{name: "a word 32 MiB up in kuseg (the superset fold)", words: []uint32{0x02100040}, want: expect{class4: -1, clean: true, remaining: alias}, status: "UNKNOWN"},
+			{name: "an allowlisted kseg0 word", words: []uint32{0x80100040}, allowed: map[zoneAllowanceKey]zoneAllowance{{0x100000, "u32 (alias)"}: {0x80100040, "a colour word"}}, want: expect{class4: -1, clean: true, remaining: alias}, status: "PASS"},
+			{name: "a kseg2 word", words: []uint32{0xc0100040}, want: expect{class4: -1, clean: true, remaining: []string{}}, status: "PASS"},
+			{name: "a lui chain to the kseg1 copy", words: []uint32{0x3c08a010, 0x25080040}, want: expect{chainSites: []string{"0x100004"}, class4: -1}, status: "FAIL"},
+			{name: "a j to the zone's 32 MiB repeat", words: []uint32{0x08840010}, want: expect{branchSites: []string{"0x100000"}, class4: -1}, status: "FAIL"},
+			{name: "a class-4 field through a kseg0 struct pointer", words: classFour, slot: 0x80100060, want: expect{start: 0x10009c, end: 0x1000a0, clean: true, reachable: true, remaining: []string{"class-4 (alias)"}}, status: "UNKNOWN"},
 		} {
 			words := make([]uint32, 64)
 			copy(words, row.words)
@@ -229,7 +242,19 @@ func TestZoneBattery(t *testing.T) {
 			if want.start == 0 {
 				want.start, want.end = 0x100040, 0x100048
 			}
-			t.Run(row.name, func(t *testing.T) { check(t, handMade(words), want) })
+			t.Run(row.name, func(t *testing.T) {
+				image := handMade(words)
+				zone := check(t, image, want)
+				if row.allowed != nil {
+					var err error
+					if zone, err = image.scanZone("zone", want.start, want.end, row.allowed); err != nil || len(zone.Allowlisted) != 1 || len(zone.Remaining) != 0 {
+						t.Fatalf("allowlisted: %v %+v", err, zone)
+					}
+				}
+				if zone.Status != row.status {
+					t.Fatalf("status %s, want %s: %v", zone.Status, row.status, zone.Reasons)
+				}
+			})
 		}
 	})
 
@@ -388,6 +413,7 @@ func TestZoneBattery(t *testing.T) {
 			{name: "an index table at a negative offset below the kseg0 copy is UNKNOWN", words: []uint32{0x3c028010, 0x00451021, 0x8c43ffe0}, remaining: []string{"index"}},
 			{name: "an index table below the zone's 32 MiB repeat is UNKNOWN (the superset fold)", words: []uint32{0x3c020210, 0x00451021, 0x8c430020}, remaining: []string{"index"}},
 			{name: "an index table above the zone's kseg0 copy is cleared", words: []uint32{0x3c028010, 0x00451021, 0x8c430080}, cleared: 1},
+			{name: "an index table outside RAM never meets a RAM zone", words: []uint32{0x3c027010, 0x00451021, 0x8c430020}},
 			{name: "a walk that runs off the image escapes there", words: append(make([]uint32, 100), 0x3c040010), remaining: []string{"escape ($a0): the walk window ends"}},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000058, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
@@ -704,6 +730,16 @@ func TestZoneBattery(t *testing.T) {
 				words[24], words[26], words[27] = 0x3c0a0010, 0x01494021, 0x01005826
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Counter. allow escape (unmodelled operand $a4) 0x10006c 0x01005826: test xor checked for one base"
+				recipes.Entries["0x100040"] = counter
+			}},
+			// Bytes 0x1000a1..0x1000a4 hold 0x80100040, the counter through kseg0.
+			{"an alias-only data word is UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
+				words[40], words[41] = 0x10004000, 0x00000080
+			}},
+			{"an allowlisted unaligned alias-only data word passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+				words[40], words[41] = 0x10004000, 0x00000080
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow u32 (alias) 0x1000a1 0x80100040: test colour word"
 				recipes.Entries["0x100040"] = counter
 			}},
 			{"a bare allow escape line is refused", "", "", "name the register", func(words []uint32, recipes Recipes) {

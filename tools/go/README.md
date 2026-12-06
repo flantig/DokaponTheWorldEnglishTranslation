@@ -2316,7 +2316,18 @@ Behavior details:
   `0xa0000000` (kseg1), compared with the zone mod 32 MiB, so `lui 0xa010`
   meets a zone at `0x100040`. The reference checks use the same fold: u32
   words, lui chains, `$gp`-relative accesses, branch and jump targets, and
-  class-4 slot values and fields. A j or jal target keeps the top four bits
+  class-4 slot values and fields. A u32 word or class-4 slot that meets a
+  zone only through an alias is not a FAIL: it is listed with the strict
+  findings as `u32 (alias)` or `class-4 (alias)`, UNKNOWN unless an
+  allowlist entry names its site and word (`allow u32 (alias) <site>
+  <word>: <reason>;`, at any byte alignment). Data such as a colour word
+  cannot be told apart from a pointer, and fold-only hits are common:
+  measured in review on the retail ELF, about 3.2 million words fold into a
+  RAM segment outside the image, and a fold-only u32 hit appears for 2.8
+  percent of all 4-byte zones and 9.6 percent of 20-byte zones. A lui chain
+  that builds an alias address stays a FAIL (code constructing it; 21 of
+  1.1 million zones). A j or jal target keeps the top four bits
+
   of its own address, so from kuseg code only the zone's 32 MiB repeats in
   kuseg can alias it. Each 512 MiB segment folds whole, a sound superset:
   whether RAM repeats past 32 MiB inside a window is not settled, and the
@@ -2332,7 +2343,10 @@ Behavior details:
   unknown stride whose table starts above the zone is cleared, assuming
   indexes are not negative; through the RAM windows "above" means above
   the zone's copy in the table's own window and 32 MiB period, so a table
-  at `0x80100020` is not cleared for a zone at `0x100040`.
+  at `0x80100020` is not cleared for a zone at `0x100040`. It also assumes
+  an index never carries a table past the end of that period into the next
+  copy, which a table near the end could reach when the zone's offset is
+  small. A table outside the RAM segments is compared numerically.
   A tracked base escapes, as `escape ($<register>)`, in every register but
   `$gp` (the image's constant, whose accesses the pass seeds everywhere),
   `$sp` and `$ra` when a call, a linking branch, a jump or branch out of the

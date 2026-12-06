@@ -63,7 +63,9 @@ type ZoneBatteryZone struct {
 	// are not negative. An escape whose callee summary is complete and misses
 	// the zone is Summarized (see resolveEscape). Every other index access and
 	// escape needs a hand-checked allowlist entry (Allowlisted); the rest are
-	// Remaining (UNKNOWN), each with the reason it was not summarized.
+	// Remaining (UNKNOWN), each with the reason it was not summarized. A u32
+	// word or class-4 slot that meets the zone only through a RAM window alias
+	// joins them as kind "u32 (alias)" or "class-4 (alias)".
 	StrictStrideThreats  []ZoneBatteryStride `json:"strict_stride_threats"`
 	Cleared              []ZoneBatteryStride `json:"cleared"`
 	Summarized           []ZoneBatteryRef    `json:"summarized"`
@@ -94,10 +96,11 @@ type ZoneBatteryReview struct {
 }
 
 // zoneAllowancePattern finds allowlist entries in a hook entry's evidence:
-// "allow index 0x29a560 0x8c420000: reason" or "allow escape ($a0) ...",
-// each ending at a semicolon or the end of the text. An escape names its
-// kind exactly, as the finding does; a bare "allow escape" is refused.
-var zoneAllowancePattern = regexp.MustCompile(`allow (index|escape(?: \([^)]*\))?) (0x[0-9a-f]+) (0x[0-9a-f]{8}): ([^;]+)`)
+// "allow index 0x29a560 0x8c420000: reason", "allow escape ($a0) ...",
+// "allow u32 (alias) ..." or "allow class-4 (alias) ...", each ending at a
+// semicolon or the end of the text. An escape names its kind exactly, as the
+// finding does; a bare "allow escape" is refused.
+var zoneAllowancePattern = regexp.MustCompile(`allow (index|u32 \(alias\)|class-4 \(alias\)|escape(?: \([^)]*\))?) (0x[0-9a-f]+) (0x[0-9a-f]{8}): ([^;]+)`)
 
 // zoneAllowanceKey is what an allowlist entry matches: a finding's site and
 // its exact kind ("index", "escape ($a0)", "escape (MMI operand)" and so
@@ -256,10 +259,19 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 	zone.GlyphLikeQuads = glyphQuads(content)
 	// The reference checks count the zone through every RAM window (meets).
 	span := zoneSpan{z0, z1, true}
-	// (b) any word at any byte alignment whose value points into the zone.
+	// (b) any word at any byte alignment whose value points into the zone. A
+	// word that meets it only through a RAM window alias is listed for review
+	// (UNKNOWN, kind "u32 (alias)") instead: data such as a colour word cannot
+	// be told apart from a pointer, and fold-only hits are common (README).
+	numeric := zoneSpan{z0, z1, false}
+	aliasRefs := []ZoneBatteryRef{}
 	for at := 0; at+4 <= len(image.code); at++ {
-		if value := binary.LittleEndian.Uint32(image.code[at:]); span.meets(int64(value), int64(value)) {
+		value := binary.LittleEndian.Uint32(image.code[at:])
+		switch {
+		case numeric.meets(int64(value), int64(value)):
 			zone.U32Refs = append(zone.U32Refs, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.base+uint32(at)), Target: fmt.Sprintf("0x%x", value)})
+		case span.meets(int64(value), int64(value)):
+			aliasRefs = append(aliasRefs, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.base+uint32(at)), Word: fmt.Sprintf("0x%08x", value), Target: fmt.Sprintf("0x%x", value), Kind: "u32 (alias)"})
 		}
 	}
 	// (c) lui chains completing inside the zone.
@@ -268,6 +280,18 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 		if target, _, ok := chains.step(uint64(image.vma(i)), word, word>>26, word>>21&31, word>>16&31); ok && span.meets(int64(target), int64(target)) {
 			zone.ChainRefs = append(zone.ChainRefs, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(i)), Target: fmt.Sprintf("0x%x", target)})
 		}
+	}
+	// (g) class-4 pointer slots; one that meets the zone only through an alias
+	// is listed for review like an alias-only u32 word. A slot whose value
+	// itself meets the zone is that u32 finding already.
+	var aliasSlots []ZoneBatteryClass4
+	zone.Class4Hits, aliasSlots = image.class4(span)
+	for _, slot := range aliasSlots {
+		value, _ := number(slot.Value)
+		if span.meets(int64(value), int64(value)) {
+			continue
+		}
+		aliasRefs = append(aliasRefs, ZoneBatteryRef{VMA: slot.Slot, Word: fmt.Sprintf("0x%08x", value), Target: slot.Value, Kind: "class-4 (alias)"})
 	}
 	zone.StrideThreats, _ = image.strideThreats(z0, z1, false)
 	strict, escapes := image.strideThreats(z0, z1, true)
@@ -283,7 +307,10 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 	// An index access whose table starts above the zone is cleared, assuming
 	// indexes are not negative. Through the RAM windows "above" means above
 	// the zone's copy in the table's own window and 32 MiB period, so a table
-	// at 0x80100020 is not cleared for a zone at 0x100040.
+	// at 0x80100020 is not cleared for a zone at 0x100040. It also assumes an
+	// index never carries a table past the end of that period into the next
+	// copy, which a table near the end could reach when the zone's offset is
+	// small. A table outside the RAM segments is compared numerically.
 	zoneOffset, zoneRAM := zoneRAMOffset(int64(z0))
 	for _, threat := range strict {
 		table, _ := number(threat.Table)
@@ -300,6 +327,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 			unbounded = append(unbounded, ZoneBatteryRef{VMA: threat.VMA, Word: threat.Word, Target: threat.Table, Kind: "index"})
 		}
 	}
+	unbounded = append(unbounded, aliasRefs...)
 	// One allowlist line covers one finding: a line whose site and kind
 	// match findings from more than one base covers none of them.
 	matched := map[zoneAllowanceKey]int{}
@@ -362,7 +390,6 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 			zone.BranchTargets = append(zone.BranchTargets, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(i)), Target: fmt.Sprintf("0x%x", target), Kind: kind})
 		}
 	}
-	zone.Class4Hits = image.class4(span)
 	zone.FallthroughReachable, zone.FallthroughReason = image.fallthroughReachable(z0)
 	zone.Clean = zone.AllZero && zone.GlyphLikeQuads == 0 && len(zone.U32Refs) == 0 && len(zone.ChainRefs) == 0 && len(zone.StrideThreats) == 0 && len(zone.BranchTargets) == 0 && len(zone.Class4Hits) == 0
 	verdict := ProbeSegmentVerdict{Status: "PASS"}
@@ -376,7 +403,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 		verdict.add("FAIL", "a $gp-relative access or address meets the zone")
 	}
 	if len(zone.Remaining) != 0 {
-		verdict.add("UNKNOWN", fmt.Sprintf("%d unbounded index accesses or escapes are not on the allowlist", len(zone.Remaining)))
+		verdict.add("UNKNOWN", fmt.Sprintf("%d unbounded index accesses, escapes or alias-only references are not on the allowlist", len(zone.Remaining)))
 	}
 	if image.elf == nil {
 		verdict.add("UNKNOWN", "no ELF to index the $gp-relative accesses")
@@ -1237,8 +1264,10 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 // (at least 4 bytes, the Python span), the lui for an lw root is the
 // rounded %hi, slots read only through such roots are walked, jr $ra is
 // opcode-checked and its delay slot runs, and a copy of the address
-// register is kept rather than dropped in the same step.
-func (image zoneImage) class4(zone zoneSpan) []ZoneBatteryClass4 {
+// register is kept rather than dropped in the same step. A hit that meets
+// the zone only through a RAM window alias is returned in aliasOnly, for
+// review rather than a FAIL (see scanZone).
+func (image zoneImage) class4(zone zoneSpan) (hits, aliasOnly []ZoneBatteryClass4) {
 	words := image.words
 	slots := map[uint32]uint32{} // slot VMA -> value
 	var order []uint32
@@ -1282,7 +1311,8 @@ func (image zoneImage) class4(zone zoneSpan) []ZoneBatteryClass4 {
 		sites   map[int]uint32
 		structs map[uint32]bool
 	}
-	hits := []ZoneBatteryClass4{}
+	hits, aliasOnly = []ZoneBatteryClass4{}, []ZoneBatteryClass4{}
+	numeric := zoneSpan{zone.z0, zone.z1, false}
 	for _, slot := range order {
 		value := slots[slot]
 		var work []walk
@@ -1403,16 +1433,22 @@ func (image zoneImage) class4(zone zoneSpan) []ZoneBatteryClass4 {
 			}
 		}
 		hit := ZoneBatteryClass4{Slot: fmt.Sprintf("0x%x", slot), Value: fmt.Sprintf("0x%x", value), Touched: [][2]string{}}
+		direct := numeric.meets(int64(value), int64(value))
 		for _, span := range touched {
 			if zone.meets(span[0], span[1]) && len(hit.Touched) < 8 {
 				hit.Touched = append(hit.Touched, [2]string{fmt.Sprintf("0x%x", span[0]), fmt.Sprintf("0x%x", span[1])})
 			}
+			direct = direct || numeric.meets(span[0], span[1])
 		}
-		if len(hit.Touched) != 0 || zone.meets(int64(value), int64(value)) {
+		switch {
+		case len(hit.Touched) == 0 && !zone.meets(int64(value), int64(value)):
+		case direct:
 			hits = append(hits, hit)
+		default:
+			aliasOnly = append(aliasOnly, hit)
 		}
 	}
-	return hits
+	return hits, aliasOnly
 }
 
 // zoneInstructions decodes the words [first, last) of an ELF with the
@@ -1469,7 +1505,9 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			if match[1] == "escape" {
 				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s needs the escape's kind, as in allow escape ($a0) %s %s: name the register", key, match[2], match[2], match[3])
 			}
-			if _, repeated := entry.allowed[allowed]; repeated || site%4 != 0 || site < uint64(image.base) || site+4 > uint64(image.base)+uint64(len(image.code)) {
+			// u32 words and class-4 slots are found at any byte alignment.
+			unaligned := site%4 != 0 && !strings.HasSuffix(match[1], "(alias)")
+			if _, repeated := entry.allowed[allowed]; repeated || unaligned || site < uint64(image.base) || site+4 > uint64(image.base)+uint64(len(image.code)) {
 				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s (%s) is repeated, unaligned or outside the segment", key, match[2], match[1])
 			}
 			if actual := image.word(uint32(site)); actual != uint32(word) {
@@ -1690,7 +1728,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 // pins: the ISO must match the recipe's size and hash, and its ELF is read
 // at the recipe's ISO offset.
 func runZoneBattery(recipeData []byte, source *os.File) (ZoneBatteryReport, error) {
-	report := ZoneBatteryReport{Limits: "Ported checks (a), (b), (c), (d2), (g), (h) and (i) of the historical battery, plus a strict stride pass whose unbounded index accesses and call or MMI escapes need a hand-checked allowlist entry in the zone's evidence (index tables above a zone are cleared, assuming indexes are not negative); the informational table and density scans are not ported. Liveness holds inside the decoded window of 32768 words around the site."}
+	report := ZoneBatteryReport{Limits: "Ported checks (a), (b), (c), (d2), (g), (h) and (i) of the historical battery, plus a strict stride pass whose unbounded index accesses and call or MMI escapes need a hand-checked allowlist entry in the zone's evidence, as do u32 words and class-4 slots that meet a zone only through a RAM window alias (an index table above the zone's copy in its own RAM window and 32 MiB period is cleared, assuming indexes are not negative and do not carry the table past that period into the next copy); the informational table and density scans are not ported. Liveness holds inside the decoded window of 32768 words around the site."}
 	var recipes Recipes
 	decoder := json.NewDecoder(bytes.NewReader(recipeData))
 	decoder.DisallowUnknownFields()
