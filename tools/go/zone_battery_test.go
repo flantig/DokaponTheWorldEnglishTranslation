@@ -195,17 +195,50 @@ func TestZoneBattery(t *testing.T) {
 			{name: "two paths that build different arguments stay inexact (H1-CFG)", words: []uint32{0x11000003, 0x3c040010, 0x10000002, 0x24840040, 0x24840020, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
 			{name: "a $gp argument past a branch target is exact over the flow graph (H1-CFG)", words: []uint32{0x27848080, 0x11000001, 0, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
-			{name: "the census drops caller-saved registers after a call", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
-			{name: "a read of $a0 after a call keeps it across the function's calls", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8c890000, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
-				summarized: 1, remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
-			{name: "the census does not follow a call into the span's own entry", words: []uint32{0x00a04821, 0x3c040010, 0x0c040064, 0x24840080, 0x0c040000, 0, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
-			{name: "the census takes a complementary LWL/LWR pair as a write", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8a050003, 0x9a050000, 0xae250000, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
-			{name: "the census keeps a non-complementary LWL/LWR pair as a read", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8a050003, 0x9a050004, 0xae250000, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
-				summarized: 1, remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			// Calls consume their arguments, so the census keeps $a0 for the
+			// second call, which gets the value the first call's summary
+			// returns in it (review F-H1).
+			{name: "a second call gets the argument the first call's summary returns", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
+			{name: "a second callee that writes the zone fails (F-H1)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c04006e, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0, 0, 0, 0, 0, 0, 0, 0, 0xac80ffc0, 0x03e00008, 0},
+				strict: []string{"summary"}, summarized: 1},
+			{name: "a tail jump to a second callee that writes the zone fails (F-H1)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0804006e, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0, 0, 0, 0, 0, 0, 0, 0, 0xac80ffc0, 0x03e00008, 0},
+				strict: []string{"summary"}, summarized: 1},
+			{name: "a second callee that writes the zone through $a4 fails (F-H1)", words: []uint32{0x3c080010, 0x0c040064, 0x25080080, 0x0c04006e, 0}, callee: []uint32{0x8d020000, 0x03e00008, 0, 0, 0, 0, 0, 0, 0, 0, 0xad00ffc0, 0x03e00008, 0},
+				strict: []string{"summary"}, summarized: 1},
+			{name: "a read of $a0 after a call keeps it for the next call", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8c890000, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
+			{name: "a callee that writes $a0 ends its tracking", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0x0000202d}, summarized: 1},
+			{name: "a callee with an incomplete summary leaves $a0 shaken for the next call", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c04006e, 0}, callee: []uint32{0x0000000c, 0x03e00008, 0, 0, 0, 0, 0, 0, 0, 0, 0x8c820000, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): unsupported_instruction", "escape ($a0): a call between the base and the transfer"}},
+			{name: "a shaken $a0 is cleared by a callee that never uses it", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c04006e, 0}, callee: []uint32{0x0000000c, 0x03e00008, 0, 0, 0, 0, 0, 0, 0, 0, 0x03e00008, 0},
+				summarized: 1, remaining: []string{"escape ($a0): unsupported_instruction"}},
+			{name: "an inexact value is cleared by a callee that never uses it", words: []uint32{0x3c040010, 0x11000002, 0, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c020000, 0x03e00008, 0}, summarized: 1},
+			// $v0 is not dropped after a call without the census (F-H2).
+			{name: "a base kept in $v0 across a call is still followed (F-H2)", words: []uint32{0x3c020010, 0x0c040064, 0, 0xac400040, 0x03e00008, 0}, callee: []uint32{0x03e00008, 0},
+				strict: []string{"exact"}, summarized: 1, remaining: []string{"escape ($v0): returned to the caller"}},
+			{name: "a base kept in $v1 across a call is still followed (F-H2)", words: []uint32{0x3c030010, 0x0c040064, 0, 0xac600040, 0x03e00008, 0}, callee: []uint32{0x03e00008, 0},
+				strict: []string{"exact"}, summarized: 1, remaining: []string{"escape ($v1): returned to the caller"}},
+			// Every tracked register but $gp, $sp and $ra reaches the callee (F-H3).
+			{name: "a callee that writes the zone through $s0 fails (F-H3)", words: []uint32{0x3c100010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xae000040, 0x03e00008, 0}, strict: []string{"summary"}},
+			{name: "a callee that writes the zone through $t4 fails (F-H3)", words: []uint32{0x3c0c0010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xad800040, 0x03e00008, 0}, strict: []string{"summary"}},
+			{name: "a callee that writes the zone through $v0 fails (F-H3)", words: []uint32{0x3c020010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac400040, 0x03e00008, 0},
+				strict: []string{"summary"}, remaining: []string{"escape ($v0): returned to the caller"}},
+			{name: "a callee that writes the zone through $t9 fails (F-H3)", words: []uint32{0x3c190010, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xaf200040, 0x03e00008, 0}, strict: []string{"summary"}},
+			// A word that reads a tracked register into something the walk
+			// does not follow is UNKNOWN, never dropped (F-M3).
+			{name: "a dsll32 and dsrl32 round trip is an unmodelled operand (F-M3)", words: []uint32{0x3c040010, 0x0004203c, 0x0004203e, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
+				remaining: []string{"escape (unmodelled operand)"}},
+			{name: "an MTC1 and MFC1 round trip is an unmodelled operand (F-M3)", words: []uint32{0x3c080010, 0x44880000, 0x44040000, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
+				summarized: 1, remaining: []string{"escape (unmodelled operand)"}},
+			{name: "an sll by 0 copies the base", words: []uint32{0x3c080010, 0x00084800, 0xad200040}, strict: []string{"exact"}},
+			{name: "a subu of the base is an unmodelled operand", words: []uint32{0x3c080010, 0x01094823, 0xad200040}, remaining: []string{"escape (unmodelled operand)"}},
+			{name: "a slt of the base is no escape", words: []uint32{0x3c080010, 0x0109482a, 0xad200040}},
+			// A word only a computed pointer reaches, falling into the call
+			// with another value, makes the argument inexact (E-M2).
+			{name: "a word no entry reaches that falls into the call keeps the argument inexact (E-M2)", words: []uint32{0x3c040010, 0x10000003, 0x24840020, 0x3c040010, 0x24840040, 0x0c040064, 0}, callee: []uint32{0xac800000, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
 			{name: "a loop head that advances the argument (H1)", words: []uint32{0x3c040010, 0x24840004, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
-			{name: "a call between the base and the call (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
-				summarized: 1, remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
 			{name: "an ordinary branch that leaves the walked words keeps the value exact", words: []uint32{0x3c040010, 0x11000040, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
 			{name: "an addiu of the pointer in the callee (M4)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x24840004, 0x8c820000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): pointer_arithmetic"}},
@@ -267,6 +300,85 @@ func TestZoneBattery(t *testing.T) {
 				t.Fatalf("%s: %v %s", row.name, err, out)
 			}
 		}
+		// The census of the function at word 0, with a callee at word 100 that
+		// only returns: the registers a call's return reads before writing,
+		// and whether every query was complete.
+		for _, row := range []struct {
+			name     string
+			words    []uint32
+			reads    []uint32
+			complete bool
+			stray    bool // a call word at word 60 into word 6 ends the span there
+		}{
+			{name: "a call reads its arguments (F-H1)", words: []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x0c040064, 0, 0x03e00008, 0}, reads: []uint32{4, 5, 6, 7, 8, 9, 10, 11}, complete: true},
+			{name: "a delay slot write before the next call is no read", words: []uint32{0x0c040064, 0, 0x0c040064, 0x0000202d, 0x03e00008, 0}, reads: []uint32{5, 6, 7, 8, 9, 10, 11}, complete: true},
+			{name: "a tail jump out of the span reads the arguments and leaves it (F-H1)", words: []uint32{0x0c040064, 0, 0x0804006e, 0}, reads: []uint32{4, 5, 6, 7, 8, 9, 10, 11}},
+			{name: "a jalr reads the arguments and its target (F-H1)", words: []uint32{0x0c040064, 0, 0x0320f809, 0, 0x03e00008, 0}, reads: []uint32{4, 5, 6, 7, 8, 9, 10, 11, 25}, complete: true},
+			{name: "a complementary LWL/LWR pair writes its register", words: []uint32{0x0c040064, 0, 0x8a040003, 0x9a040000, 0x03e00008, 0}, complete: true},
+			{name: "a complementary LWR/LWL pair writes its register", words: []uint32{0x0c040064, 0, 0x9a040000, 0x8a040003, 0x03e00008, 0}, complete: true},
+			{name: "a complementary LDL/LDR pair writes its register", words: []uint32{0x0c040064, 0, 0x6a040007, 0x6e040000, 0x03e00008, 0}, complete: true},
+			{name: "a swapped LWL/LWR pair reads its register (F-M2, E-H2)", words: []uint32{0x0c040064, 0, 0x8a040000, 0x9a040003, 0x03e00008, 0}, reads: []uint32{4}, complete: true},
+			{name: "a swapped LWL/LWR pair on $a1 reads it (E-H2)", words: []uint32{0x0c040064, 0, 0x8a050000, 0x9a050003, 0x03e00008, 0}, reads: []uint32{5}, complete: true},
+			{name: "a pair offset by more than the width reads its register", words: []uint32{0x0c040064, 0, 0x8a040003, 0x9a040004, 0x03e00008, 0}, reads: []uint32{4}, complete: true},
+			{name: "a syscall after a call leaves it incomplete", words: []uint32{0x0c040064, 0, 0x0000000c, 0x03e00008, 0}},
+			{name: "a jr other than $ra leaves it incomplete", words: []uint32{0x0c040064, 0, 0x03200008, 0}, reads: []uint32{25}},
+			{name: "a fall-through off the span leaves it incomplete", words: []uint32{0x0c040064, 0, 0x0c040064, 0x0000202d}, reads: []uint32{5, 6, 7, 8, 9, 10, 11}, stray: true},
+		} {
+			words := make([]uint32, 128)
+			copy(words, row.words)
+			copy(words[100:], []uint32{0x03e00008, 0})
+			if row.stray {
+				words[60] = 0x0c040006
+			}
+			image, err := newZoneImage(tinyELF(words, 0x108000))
+			if err != nil {
+				t.Fatal(err)
+			}
+			census := image.reaches.census(0)
+			var reads []uint32
+			for _, violation := range census.violations {
+				var register uint32
+				fmt.Sscanf(violation[strings.Index(violation, "reads $"):], "reads $%d", &register)
+				reads = append(reads, register)
+			}
+			slices.Sort(reads)
+			if reads = slices.Compact(reads); !slices.Equal(reads, row.reads) || census.complete != row.complete {
+				t.Fatalf("census, %s: %v complete %v", row.name, census.violations, census.complete)
+			}
+		}
+		// A stray word that decodes as a call into the function ends its span
+		// at that word; the call before it then has no return in the span, so
+		// the census keeps $a0 and the store after the call is still found
+		// (F-M1).
+		for _, stray := range []int{0, 60, 120} {
+			words := make([]uint32, 128)
+			copy(words, []uint32{0x3c040010, 0x0c040064, 0x24840080, 0xac80ffc0, 0})
+			copy(words[100:], []uint32{0x03e00008, 0})
+			if stray != 0 {
+				words[stray] = 0x0c040003
+			}
+			image, err := newZoneImage(tinyELF(words, 0x108000))
+			if err != nil {
+				t.Fatal(err)
+			}
+			zone, err := image.scanZone("zone", 0x100040, 0x100044, nil)
+			if err != nil || len(zone.StrictStrideThreats) != 1 || zone.StrictStrideThreats[0].VMA != "0x10000c" || zone.Status != "FAIL" {
+				t.Fatalf("stray call word at %d: %v %+v", stray, err, zone)
+			}
+		}
+		// The same stray word with a read of $a0 and a second call into a
+		// callee that writes the zone is not a PASS (F-M1 with F-H1).
+		words := make([]uint32, 128)
+		copy(words, []uint32{0x3c040010, 0x0c040064, 0x24840080, 0x8c890000, 0x0c04006e, 0})
+		copy(words[100:], []uint32{0x03e00008, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xac80ffc0, 0x03e00008, 0})
+		words[60] = 0x0c040003
+		image, err := newZoneImage(tinyELF(words, 0x108000))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if zone, err := image.scanZone("zone", 0x100040, 0x100044, nil); err != nil || zone.Status == "PASS" {
+			t.Fatalf("stray call word with a second call: %v %+v", err, zone)
+		}
 		// Every load or store opcode the address forms do not model leaves a
 		// callee summary incomplete rather than reading as no access (H3).
 		for op := uint32(0x20); op <= 0x3f; op++ {
@@ -287,7 +399,7 @@ func TestZoneBattery(t *testing.T) {
 		// Summaries do not depend on the order they are asked for (M2): F at
 		// word 100 calls G at word 110 with the pointer, G calls F back (a
 		// cycle, never memoized), and H at word 120 reads 4($a0).
-		words := make([]uint32, 128)
+		words = make([]uint32, 128)
 		copy(words[100:], []uint32{0x0c04006e, 0, 0x8c820000, 0x03e00008, 0})
 		copy(words[110:], []uint32{0x0c040064, 0, 0x03e00008, 0})
 		copy(words[120:], []uint32{0x8c820004, 0x03e00008, 0})
@@ -311,7 +423,7 @@ func TestZoneBattery(t *testing.T) {
 		// sw $v0,0x7434($at) writes 0x537434.
 		words = make([]uint32, 272)
 		words[0], words[1] = 0x3c010053, 0xac227434
-		image := zoneImage{base: 0x537000, code: make([]byte, 4*len(words)), words: words}
+		image = zoneImage{base: 0x537000, code: make([]byte, 4*len(words)), words: words}
 		for i, word := range words {
 			binary.LittleEndian.PutUint32(image.code[4*i:], word)
 		}
@@ -398,6 +510,26 @@ func TestZoneBattery(t *testing.T) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430034
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Counter. allow index 0x100068 0x8c430030: test table of 4 entries, bounded by an sltiu guard"
+				recipes.Entries["0x100040"] = counter
+			}},
+			// $a0 and $s0 both escape at the call at 0x100068 to code off the
+			// image; an allow line covers one exact kind.
+			{"an $a0 allow line does not cover an $s0 escape at the same site", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow escape ($a0) 0x100068 0x0c0400f0: test callee checked for $a0 only"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"two kinds at one site each need their own line", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow escape ($a0) 0x100068 0x0c0400f0: test callee checked for $a0; allow escape ($s0) 0x100068 0x0c0400f0: test callee checked for $s0"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"a bare allow escape line is refused", "", "", "name the register", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow escape 0x100068 0x0c0400f0: test callee"
 				recipes.Entries["0x100040"] = counter
 			}},
 			{"the counter overlaps the stub", "", "", "overlap", func(_ []uint32, recipes Recipes) {

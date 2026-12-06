@@ -2310,35 +2310,50 @@ Behavior details:
   accesses come from the shared GP index. Exact and known-stride accesses
   that meet a zone FAIL. An index access of unknown stride whose table
   starts above the zone is cleared, assuming indexes are not negative.
-  A tracked base in an argument register (`$a0` to `$a7`, the EABI's eight)
-  when a call, a linking branch, a tail jump to a known function entry, an
-  indirect jump or a syscall hands it on is an escape, and so is one in
-  `$v0` or `$v1` at a return. A call escape is summarized when the walked
-  value is exact (no path joins the walked words after the base, and no
-  call, jump, likely or always-taken branch lies between) and the callee's
-  summary (the register-flow pointer trace in summary mode, memoized per
-  entry and register, composed bottom-up, never memoized when cut by a call
-  cycle or the depth limit) is complete: each accessed interval, with its
+  A tracked base escapes, as `escape ($<register>)`, in every register but
+  `$gp` (the image's constant, whose accesses the pass seeds everywhere),
+  `$sp` and `$ra` when a call, a linking branch, a jump or branch out of the
+  walked words (a tail call among them), an indirect jump or a syscall
+  hands it on, and in `$v0` or `$v1` at a return. A word that reads a
+  tracked base into something the walk does not follow is an
+  `escape (unmodelled operand)` (shifts other than sll by 0, xori,
+  subtraction, and, HI and LO, coprocessor moves) or an
+  `escape (MMI operand)`; slt, slti, sltiu and andi end the base. An
+  escape is summarized when the target's summary (the register-flow
+  pointer trace in summary mode, memoized per entry and register, composed
+  bottom-up, never memoized when cut by a call cycle or the depth limit) is
+  complete and the walked value is exact (no path joins the walked words
+  after the base, no jump, likely or always-taken branch lies between, and
+  no call since the base left it shaken): each accessed interval, with its
   width and the aligned unit of LWL, LWR, LDL, LDR, LQ, SQ, LQC2 and SQC2,
   is then checked against the zone and FAILs if it meets it, and a summary
-  that misses is cleared, the walk following the value into the registers
-  that may hold it at the return. When the walk cannot call a value exact,
-  it is still exact when every definition of the argument register that
-  reaches the call over the function's flow graph (register-flow
-  `reaching_defs`, entries at the function start, call returns and outside
-  transfer targets) yields one constant through lui, addiu, ori, addu and
-  or chains or the image's `$gp`, and the query is complete. After a call
-  the walk drops what `$at`, `$v0`, `$v1`, `$a0` to `$a7` and `$t4` to `$t9`
-  held, but only in functions where a caller-saved census, run on the
-  judged image every time, shows no such register read before it is
-  written after any call; a violating, incomplete or oversized function
-  keeps every register. The census totals are a check of their own.
-  Every other escape keeps its reason. The
+  that misses is cleared. A complete summary with no access through the
+  register at all clears even an inexact value. After a cleared call the
+  walk keeps the value where the summary shows it coming back and drops it
+  where it shows it gone; a register whose summary is not complete is
+  shaken, so a later escape of it is inexact. When the walk cannot call a
+  value exact, it is still exact when every definition of the register that
+  reaches the transfer over the function's flow graph (register-flow
+  `reaching_defs`, entries at the function start, call returns, outside
+  transfer targets and words only a computed pointer reaches) yields one
+  constant through lui, addiu, ori, addu and or chains or the image's
+  `$gp`, and the query is complete. After a call the walk drops what `$at`,
+  `$a0` to `$a7` and `$t4` to `$t9` held (never `$v0` or `$v1`), but only
+  in functions where a caller-saved census, run on the judged image every
+  time, shows no such register read before it is written after any call; a
+  later call reads `$a0` to `$a7`, and a call whose return lies past the
+  function's span, a transfer out of it, a syscall or an indirect jump
+  makes the census incomplete. A violating, incomplete or oversized
+  function keeps every register. The census totals are a check of their
+  own. Every other escape keeps its reason. The
   stub is entered only by the hook's jump, never called, so no summary
   stands for it; its zone checks are about other code reaching its words.
   Every other index access and escape needs a
   hand-checked entry in the zone entry's `evidence`, written
-  `allow index|escape <site vma> <word at the site>: <reason>;`. An entry
+  `allow index <site vma> <word at the site>: <reason>;` or with the
+  escape's exact kind, `allow escape ($a0) <site vma> <word>: <reason>;`.
+  An entry covers that one kind at that site, so two registers escaping at
+  one site need two entries, and a bare `allow escape` is refused. An entry
   whose word no longer matches the image is refused, so moved or rebuilt
   code cannot inherit a stale reason. Each zone reports its cleared,
   summarized, allowlisted and remaining counts, and is PASS only when none
@@ -2358,6 +2373,14 @@ Behavior details:
   ends with the worst as `status`, and anything but PASS exits nonzero. The
   informational table and density scans are not ported. Rerun it whenever
   the recipe is rebound to a new image.
+  Report changes against the first port, for anyone comparing runs: each
+  zone has a `summarized` list and `review.summarized` count; escape kinds
+  name their register (`escape ($s0)`, not only `$a0` to `$a3`) and add
+  `escape (unmodelled operand)`; the checks add `caller-saved census`
+  (PASS as a report, UNKNOWN when the image has no flow summaries); and an
+  allowlist entry that matches nothing is reported with its kind. The
+  instruction index models more words (above), which changes the battery's
+  flow results only through those words.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs

@@ -105,12 +105,13 @@ func (reaches *zoneReaches) reach(target, aliases uint32) pointerReach {
 }
 
 // resolveEscape decides a strict-pass escape: register holds value (exact
-// unless inexact says why: see strideThreats) as
-// control passes to target, or to code the walk cannot name (blocked says
-// why). An accessed interval of the callee's summary that meets the zone is
-// a FAIL threat; a complete summary that misses it clears the escape;
-// anything else leaves it UNKNOWN with the reason. The mask says which
-// registers may hold the value after a cleared call.
+// unless inexact says why: see escapeAt) as control passes to target, or to
+// code the walk cannot name (blocked says why). An accessed interval of the
+// callee's summary that meets the zone is a FAIL threat; a complete summary
+// that misses it clears the escape; anything else leaves it UNKNOWN with the
+// reason. An inexact value is cleared only by a complete summary with no
+// access through the register at all, which holds whatever its value. The
+// mask says which registers may hold the value after a cleared call.
 func (reaches *zoneReaches) resolveEscape(ref ZoneBatteryRef, target uint32, blocked, inexact string, value int64, register uint32, meets func(lo, hi int64) bool) (ZoneBatteryRef, []ZoneBatteryStride, uint32) {
 	switch {
 	case reaches == nil:
@@ -118,11 +119,16 @@ func (reaches *zoneReaches) resolveEscape(ref ZoneBatteryRef, target uint32, blo
 	case blocked != "":
 		ref.Reason = blocked
 		return ref, nil, 0
-	case inexact != "":
-		ref.Reason = inexact
-		return ref, nil, 0
 	}
 	summary := reaches.reach(target, uint32(1)<<register)
+	if inexact != "" {
+		if len(summary.events) != 0 || len(summary.reasons) != 0 {
+			ref.Reason = inexact
+			return ref, nil, 0
+		}
+		ref.Summarized = true
+		return ref, nil, summary.atReturn
+	}
 	var threats []ZoneBatteryStride
 	for _, event := range summary.events {
 		// Merging loads and stores touch the aligned unit; LQ, SQ, LQC2 and
@@ -168,10 +174,10 @@ func (reaches *zoneReaches) rowsFor(first, last int) ([]InstructionObservation, 
 
 // zoneFunction is the span of words [first, last) the flow engine queries
 // for the function holding a word, and the words code may enter it at.
-// returnsOnly says every register jump in the span is jr $ra or a linking
-// jalr, so the engine's unresolved_indirect_exit frontiers there only leave
-// the function (a return, or a call whose return is an entry). rows are the
-// span's decoded words as the queries see them (see function).
+// returnsOnly says every register jump in the span is jr $ra, so the
+// engine's unresolved_indirect_exit frontiers there only leave the function.
+// rows are the span's decoded words as the queries see them, followed by the
+// two sentinel rows (see function).
 type zoneFunction struct {
 	first, last int
 	entries     []string
@@ -183,33 +189,28 @@ type zoneFunction struct {
 // is looked for.
 const zoneFunctionReach = 8192
 
+// zoneCallSentinel and zoneExitSentinel are the VMAs, outside every image, of
+// the two rows function appends to a span; zoneSentinelExit, the word both
+// continue at, is in no span.
+const (
+	zoneCallSentinel uint32 = 0xfffffff0
+	zoneExitSentinel uint32 = 0xfffffff4
+	zoneSentinelExit uint32 = 0xfffffff8
+)
+
 // function bounds the function holding word index: from the nearest known
 // function entry at or before it (else zoneFunctionReach words back) to the
-// next one after it, at most the engine's 32768 words. Its entries are the
-// span's first word, the word after each call's delay slot (the engine does
-// not model a call's return) and every word a transfer from outside the span
-// or an image pointer may reach. Words no entry reaches are not part of the
-// queried graph, so a span that runs long is safe; one that ends early is
-// covered by the outside-transfer entries.
+// next one after it, at most 32766 words (the engine's limit, less the two
+// sentinel rows). Its entries are the span's first word, the word after each
+// call's delay slot (where the caller resumes), every word a transfer from
+// outside the span or an image pointer may reach, and every word no other
+// entry reaches that passes control into words one does (zoneJoins). A span
+// that runs long is safe; one that ends early leaves the span through the
+// exit sentinel or a fall-through off its end, which makes the queries that
+// get there incomplete.
 //
-// The rows are a copy the queries alone use, changed in two ways, both sound
-// for the queries run on them (reaching_defs and reads_before_kill):
-//
-//   - A call's taken path leaves the rows (to VMA 0, outside every image).
-//     What the callee reads is its own business, not a read by the caller,
-//     and the caller resumes at the word after the delay slot, which is an
-//     entry: a value live there counts as entering from outside, so no
-//     definition or read of the caller is lost. Without this, a call to the
-//     span's own first word would run the callee's argument reads as the
-//     caller's.
-//   - An LWL/LWR or LDL/LDR pair on one register, with another base and
-//     offsets width-1 apart (either order), loads one whole unaligned word or
-//     doubleword: between them the halves write every byte, and the upper
-//     bits come from the sign extension of the half that holds the top byte.
-//     The result does not depend on the register's old value, so the first
-//     half kills it, as a plain load does (the engine keeps a merge load's
-//     read). Not when the second half is a transfer target or the first is a
-//     delay slot, where a path can run one half alone.
+// The rows are a copy the queries alone use (zoneSpanRows, zoneMergePairs),
+// changed only in ways sound for reaching_defs and reads_before_kill.
 func (reaches *zoneReaches) function(index int) (zoneFunction, bool) {
 	words := reaches.image.words
 	first := index
@@ -220,11 +221,11 @@ func (reaches *zoneReaches) function(index int) (zoneFunction, bool) {
 		return function, function.rows != nil
 	}
 	last := index + 1
-	for last < min(first+32768, len(words)) && !reaches.called[last] {
+	for last < min(first+32766, len(words)) && !reaches.called[last] {
 		last++
 	}
 	function := zoneFunction{first: first, last: last, returnsOnly: true}
-	entered := map[int]bool{}
+	entered := map[int]bool{first: true}
 	for j := first; j < last; j++ {
 		word := words[j]
 		if _, _, links := reaches.image.branchTarget(j); (links || word>>26 == 0 && word&0x3f == 0x09) && j+2 < last {
@@ -237,45 +238,186 @@ func (reaches *zoneReaches) function(index int) (zoneFunction, bool) {
 			function.returnsOnly = false
 		}
 	}
-	entered[first] = true
+	if rows, ok := reaches.rowsFor(first, last); ok {
+		function.rows = slices.Clone(rows)
+		zoneMergePairs(function.rows, reaches.entered[first:last])
+		function.rows = zoneSpanRows(function.rows, reaches.image.vma(first), reaches.image.vma(last))
+		for _, join := range zoneJoins(function.rows[:last-first], first, entered) {
+			entered[join] = true
+		}
+	}
+	if len(entered) > 256 {
+		function.rows = nil
+	}
 	for _, j := range slices.Sorted(maps.Keys(entered)) {
 		function.entries = append(function.entries, fmt.Sprintf("0x%x", reaches.image.vma(j)))
-	}
-	if rows, ok := reaches.rowsFor(first, last); ok && len(function.entries) <= 256 {
-		function.rows = slices.Clone(rows)
-	}
-	pairs := map[uint32]uint32{0x22: 0x26, 0x26: 0x22, 0x1a: 0x1b, 0x1b: 0x1a}
-	for j := range function.rows {
-		row := &function.rows[j]
-		if control := row.Control; control != nil && control.LinkRegister != nil && control.Kind != "register_jump" {
-			leave := *control
-			leave.PossiblePaths = slices.Clone(leave.PossiblePaths)
-			for path := range leave.PossiblePaths {
-				if leave.Kind != "conditional_branch" || leave.PossiblePaths[path].ConditionTaken {
-					leave.PossiblePaths[path].NextAfterDelay = 0
-				}
-			}
-			row.Control = &leave
-		}
-		word, next := words[first+j], words[min(first+j+1, len(words)-1)]
-		rt, gap := word>>16&31, int32(int16(word))-int32(int16(next))
-		width := int32(3)
-		if word>>26 == 0x1a || word>>26 == 0x1b {
-			width = 7
-		}
-		if j == 0 || j+1 == len(function.rows) || pairs[word>>26] != next>>26 || next>>16&0x3ff != word>>16&0x3ff || rt == word>>21&31 ||
-			reaches.entered[first+j+1] || function.rows[j-1].Control != nil || gap != width && gap != -width {
-			continue
-		}
-		row.Operands.GPRReads = slices.DeleteFunc(slices.Clone(row.Operands.GPRReads), func(register uint32) bool { return register == rt })
-		row.Operands.IncomingPreservation = slices.DeleteFunc(slices.Clone(row.Operands.IncomingPreservation), func(register uint32) bool { return register == rt })
 	}
 	reaches.functions[first] = function
 	return function, function.rows != nil
 }
 
+// zoneSpanRows redirects the transfers of a span's rows [lo, hi) and appends
+// the two sentinel rows they now reach:
+//
+//   - A call's taken path (jal, jalr, a linking branch) goes to the call
+//     sentinel, which reads $a0 to $a7 (the callee's arguments) and then
+//     writes $at, $v0, $v1, $a0 to $a7 and $t4 to $t9, as the callee may.
+//     The caller resumes at the word after the delay slot, an entry, so a
+//     value live there counts as entering from outside and no definition or
+//     read of the caller is lost; and what the callee reads is not a read by
+//     the caller, even when it is the span's own first word. The writes end
+//     a reads_before_kill path at the next call, which is sound for the
+//     census: a read after that call is a read after its own return.
+//   - Any other transfer path that leaves the span (a tail jump, a branch
+//     out, the not-taken path past the last word) goes to the exit sentinel,
+//     which reads $a0 to $a7, as a tail call would, and writes nothing.
+//
+// Both continue at zoneSentinelExit, outside the rows, so every query path
+// that passes the exit sentinel, or the call sentinel for a register it does
+// not write, is incomplete (out_of_scope_direct_target). A plain word that
+// falls through off the end is left as it is and does the same. jr other
+// than $ra stays unresolved (see zoneFunction.returnsOnly).
+func zoneSpanRows(rows []InstructionObservation, lo, hi uint32) []InstructionObservation {
+	for j := range rows {
+		control := rows[j].Control
+		calls := control != nil && control.LinkRegister != nil
+		if control == nil || control.Kind == "exception_or_conditional_trap" || control.Kind == "register_jump" && !calls {
+			continue
+		}
+		redirected := *control
+		redirected.PossiblePaths = slices.Clone(control.PossiblePaths)
+		if control.Kind == "register_jump" {
+			redirected.Kind, redirected.PossiblePaths = "direct_jump", []InstructionPath{{ConditionTaken: true, ExecuteDelay: true}}
+		}
+		for path := range redirected.PossiblePaths {
+			outcome := &redirected.PossiblePaths[path]
+			switch {
+			case calls && (redirected.Kind != "conditional_branch" || outcome.ConditionTaken):
+				outcome.NextAfterDelay = zoneCallSentinel
+			case outcome.NextAfterDelay < lo || outcome.NextAfterDelay >= hi:
+				outcome.NextAfterDelay = zoneExitSentinel
+			}
+		}
+		rows[j].Control = &redirected
+	}
+	arguments := []uint32{4, 5, 6, 7, 8, 9, 10, 11}
+	clobbered := append([]uint32{2, 3}, zoneCallerSaved...)
+	exit := zoneSentinelExit
+	sentinel := func(vma uint32, writes []uint32) InstructionObservation {
+		return InstructionObservation{InstructionWord: InstructionWord{VMA: uint64(vma)}, NextVMA: &exit, Operands: InstructionOperands{Status: "known_finite_GPR_operands",
+			GPRReads: arguments, GPRMayWrite: writes, GPRMustWrite: writes, IncomingPreservation: []uint32{}, OtherBanks: []InstructionBankOperand{}, OtherEffects: []string{}}}
+	}
+	return append(rows, sentinel(zoneCallSentinel, clobbered), sentinel(zoneExitSentinel, []uint32{}))
+}
+
+// The unaligned load halves zoneMergePairs pairs.
+const (
+	opLDL = 0x1a
+	opLDR = 0x1b
+	opLWL = 0x22
+	opLWR = 0x26
+)
+
+// zoneMergePairs takes a complementary LWL/LWR or LDL/LDR pair in a span's
+// rows as a write of its register. The pair loads one register, through
+// another base, with the high half (LWL, LDL) addressing the byte width
+// above the low half (LWR, LDR): on the little-endian R5900 that is one whole
+// unaligned word or doubleword, in either instruction order. Between them
+// the halves write every byte, and the upper bits come from the sign
+// extension of the half that holds the top byte, so the result does not
+// depend on the register's old value and the first half kills it, as a plain
+// load does (the engine keeps a merge load's read). Not when the second half
+// is a transfer target (entered is indexed like rows) or the first is a delay
+// slot, where a path can run one half alone, and not in the swapped
+// orientation, which keeps old bytes.
+func zoneMergePairs(rows []InstructionObservation, entered []bool) {
+	halves := map[uint32]struct {
+		partner uint32
+		high    bool
+		width   int32
+	}{opLWL: {opLWR, true, 3}, opLWR: {opLWL, false, 3}, opLDL: {opLDR, true, 7}, opLDR: {opLDL, false, 7}}
+	for j := 1; j+1 < len(rows); j++ {
+		word, next := rows[j].Word, rows[j+1].Word
+		half, ok := halves[word>>26]
+		rt := word >> 16 & 31
+		if !ok || next>>26 != half.partner || next>>16&0x3ff != word>>16&0x3ff || rt == word>>21&31 || entered[j+1] || rows[j-1].Control != nil {
+			continue
+		}
+		high, low := int32(int16(word)), int32(int16(next))
+		if !half.high {
+			high, low = low, high
+		}
+		if high-low != half.width {
+			continue
+		}
+		rows[j].Operands.GPRReads = slices.DeleteFunc(slices.Clone(rows[j].Operands.GPRReads), func(register uint32) bool { return register == rt })
+		rows[j].Operands.IncomingPreservation = slices.DeleteFunc(slices.Clone(rows[j].Operands.IncomingPreservation), func(register uint32) bool { return register == rt })
+	}
+}
+
+// zoneJoins returns the words of a span (rows from word first) that no entry
+// in entered reaches but that pass control into a word one does, as a
+// function reached only through a computed pointer would. The flow graph
+// holds only what its entries reach, so without them as entries a
+// definition such a word makes would be missing from reaching_defs. A word
+// reached only as a delay slot does not fall through on its own.
+func zoneJoins(rows []InstructionObservation, first int, entered map[int]bool) []int {
+	lo := uint64(rows[0].VMA)
+	at := func(vma uint32) (int, bool) {
+		i := int((uint64(vma) - lo) / 4)
+		return i, uint64(vma) >= lo && i < len(rows)
+	}
+	successors := func(row InstructionObservation) []uint32 {
+		switch {
+		case row.Control != nil:
+			var next []uint32
+			for _, outcome := range row.Control.PossiblePaths {
+				next = append(next, outcome.NextAfterDelay)
+			}
+			return next
+		case row.NextVMA != nil:
+			return []uint32{*row.NextVMA}
+		}
+		return nil
+	}
+	reached, delayed := make([]bool, len(rows)), make([]bool, len(rows))
+	var work []int
+	for j := range entered {
+		work = append(work, j-first)
+	}
+	for len(work) != 0 {
+		i := work[len(work)-1]
+		work = work[:len(work)-1]
+		if reached[i] {
+			continue
+		}
+		reached[i] = true
+		if control := rows[i].Control; control != nil && control.DelayVMA != nil {
+			if delay, ok := at(*control.DelayVMA); ok {
+				delayed[delay] = true
+			}
+		}
+		for _, vma := range successors(rows[i]) {
+			if next, ok := at(vma); ok {
+				work = append(work, next)
+			}
+		}
+	}
+	var joins []int
+	for i := range rows {
+		if !reached[i] && !delayed[i] && slices.ContainsFunc(successors(rows[i]), func(vma uint32) bool {
+			next, ok := at(vma)
+			return ok && (reached[next] || delayed[next])
+		}) {
+			joins = append(joins, first+i)
+		}
+	}
+	return joins
+}
+
 // query runs register-flow queries over the rows of function and returns
-// their results, complete apart from frontiers that only leave the function.
+// their results, complete apart from frontiers that only leave the function
+// through jr $ra.
 func (reaches *zoneReaches) query(function zoneFunction, queries map[string]RegisterFlowQuery) map[string]RegisterFlowResult {
 	report, err := queryRegisterFlow(function.rows, RegisterFlowSpec{EntryVMAs: function.entries, Queries: queries}, nil)
 	if err != nil {
@@ -283,7 +425,7 @@ func (reaches *zoneReaches) query(function zoneFunction, queries map[string]Regi
 	}
 	for label, result := range report.Queries {
 		result.IncompleteReasons = slices.DeleteFunc(result.IncompleteReasons, func(reason string) bool {
-			return reason == "out_of_scope_direct_target" || function.returnsOnly && reason == "unresolved_indirect_exit"
+			return function.returnsOnly && reason == "unresolved_indirect_exit"
 		})
 		report.Queries[label] = result
 	}
@@ -401,20 +543,21 @@ type zoneCensus struct {
 	complete   bool
 }
 
-// zoneCallerSaved are the EABI caller-saved registers the census checks:
-// $at, $a0 to $a7 and $t4 to $t9. $v0 and $v1 carry return values.
+// zoneCallerSaved are the registers the census checks, the EABI's
+// caller-saved registers other than the return values $v0 and $v1: $at, $a0
+// to $a7 and $t4 to $t9.
 var zoneCallerSaved = []uint32{1, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25}
 
 // census runs, once per function, the caller-saved census for the function
 // holding word index (nil when it is oversized). The strict walk takes the
-// caller-saved registers ($at, $v0, $v1, $a0 to $a7, $t4 to $t9) as dead
-// after a call only when its function's census is complete and clean. That
-// is a census fact, not an assumption: on every path in the function from
-// the return of each of its calls, up to the next call or return, no
+// registers of zoneCallerSaved as dead after a call only when its
+// function's census is complete and clean. That is a census fact, not an
+// assumption: on every path in the function from the return of each of its
+// calls, up to the next call (whose arguments count as read) or return, no
 // register of zoneCallerSaved is read before it is written
 // (reads_before_kill from the return). A function with a call that breaks
-// this, or whose queries are incomplete, keeps every register across its
-// calls.
+// this, whose queries are incomplete, or with a call whose return lies
+// past the span keeps every register across its calls.
 func (reaches *zoneReaches) census(index int) *zoneCensus {
 	function, ok := reaches.function(index)
 	if !ok {
@@ -428,16 +571,35 @@ func (reaches *zoneReaches) census(index int) *zoneCensus {
 	var returns []int
 	for j := function.first; j < function.last; j++ {
 		word := image.words[j]
-		if _, _, links := image.branchTarget(j); (links || word>>26 == 0 && word&0x3f == 0x09) && j+2 < function.last {
+		if _, _, links := image.branchTarget(j); links || word>>26 == 0 && word&0x3f == 0x09 {
+			if j+2 >= function.last {
+				census.complete = false
+				continue
+			}
 			returns = append(returns, j+2)
 		}
 	}
+	site := func(vma uint32) string {
+		switch vma {
+		case zoneCallSentinel:
+			return "a call's arguments"
+		case zoneExitSentinel:
+			return "a transfer out"
+		}
+		return fmt.Sprintf("0x%x", vma)
+	}
+	type asked struct {
+		back     int
+		register uint32
+	}
 	// Four returns of fifteen registers stay within the engine's 64 queries.
 	for start := 0; start < len(returns); start += 4 {
+		var batch []asked
 		queries := map[string]RegisterFlowQuery{}
 		for _, back := range returns[start:min(start+4, len(returns))] {
 			for _, register := range zoneCallerSaved {
-				queries[fmt.Sprintf("%d/%d", back, register)] = RegisterFlowQuery{Kind: "reads_before_kill", Register: register, VMA: fmt.Sprintf("0x%x", image.vma(back)), Context: "normal", MaxVisitedStates: 100000}
+				queries[fmt.Sprint(len(batch))] = RegisterFlowQuery{Kind: "reads_before_kill", Register: register, VMA: fmt.Sprintf("0x%x", image.vma(back)), Context: "normal", MaxVisitedStates: 100000}
+				batch = append(batch, asked{back, register})
 			}
 		}
 		results := reaches.query(function, queries)
@@ -445,16 +607,17 @@ func (reaches *zoneReaches) census(index int) *zoneCensus {
 			census.complete = false
 			continue
 		}
-		for _, label := range slices.Sorted(maps.Keys(results)) {
-			result := results[label]
-			var back int
-			var register uint32
-			fmt.Sscanf(label, "%d/%d", &back, &register)
+		for i, query := range batch {
+			result := results[fmt.Sprint(i)]
 			if len(result.IncompleteReasons) != 0 {
 				census.complete = false
 			}
 			if len(result.KnownFactSites) != 0 {
-				census.violations = append(census.violations, fmt.Sprintf("call 0x%x (0x%08x) reads $%d at %v", image.vma(back-2), image.words[back-2], register, result.KnownFactSites))
+				var sites []string
+				for _, vma := range result.KnownFactSites {
+					sites = append(sites, site(vma))
+				}
+				census.violations = append(census.violations, fmt.Sprintf("call 0x%x (0x%08x) reads $%d at %s", image.vma(query.back-2), image.words[query.back-2], query.register, strings.Join(sites, ", ")))
 			}
 		}
 	}

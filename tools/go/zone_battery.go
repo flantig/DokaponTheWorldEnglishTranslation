@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"debug/elf"
 	"encoding/binary"
@@ -93,15 +94,24 @@ type ZoneBatteryReview struct {
 }
 
 // zoneAllowancePattern finds allowlist entries in a hook entry's evidence:
-// "allow index 0x29a560 0x8c420000: reason" or "allow escape ...", each
-// ending at a semicolon or the end of the text.
-var zoneAllowancePattern = regexp.MustCompile(`allow (index|escape) (0x[0-9a-f]+) (0x[0-9a-f]{8}): ([^;]+)`)
+// "allow index 0x29a560 0x8c420000: reason" or "allow escape ($a0) ...",
+// each ending at a semicolon or the end of the text. An escape names its
+// kind exactly, as the finding does; a bare "allow escape" is refused.
+var zoneAllowancePattern = regexp.MustCompile(`allow (index|escape(?: \([^)]*\))?) (0x[0-9a-f]+) (0x[0-9a-f]{8}): ([^;]+)`)
 
-// zoneAllowance is one hand-checked site from a hook entry's evidence: the
-// finding's kind (index or escape), the word that must still be at the
-// site, and why it cannot reach the zone.
+// zoneAllowanceKey is what an allowlist entry matches: a finding's site and
+// its exact kind ("index", "escape ($a0)", "escape (MMI operand)" and so
+// on), so an entry checked for one register never covers another one
+// escaping at the same site.
+type zoneAllowanceKey struct {
+	vma  uint32
+	kind string
+}
+
+// zoneAllowance is one hand-checked finding from a hook entry's evidence:
+// the word that must still be at the site, and why it cannot reach the
+// zone.
 type zoneAllowance struct {
-	kind   string
 	word   uint32
 	reason string
 }
@@ -233,7 +243,7 @@ func (image zoneImage) word(vma uint32) uint32 {
 }
 
 // scanZone runs checks (a) to (i) on the VMA range [z0, z1).
-func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[uint32]zoneAllowance) (ZoneBatteryZone, error) {
+func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllowanceKey]zoneAllowance) (ZoneBatteryZone, error) {
 	if z0 < image.base || z0 >= z1 || uint64(z1-image.base) > uint64(len(image.code)) {
 		return ZoneBatteryZone{}, fmt.Errorf("zone %s 0x%x..0x%x is not inside the loaded segment", name, z0, z1)
 	}
@@ -276,12 +286,12 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[uint32]z
 			unbounded = append(unbounded, ZoneBatteryRef{VMA: threat.VMA, Word: threat.Word, Target: threat.Table, Kind: "index"})
 		}
 	}
-	used := map[uint32]bool{}
+	used := map[zoneAllowanceKey]bool{}
 	for _, finding := range unbounded {
 		vma, _ := number(finding.VMA)
-		allowance, ok := allowed[uint32(vma)]
-		if ok && strings.HasPrefix(finding.Kind, allowance.kind) {
-			used[uint32(vma)] = true
+		key := zoneAllowanceKey{uint32(vma), finding.Kind}
+		if allowance, ok := allowed[key]; ok {
+			used[key] = true
 			finding.Reason = allowance.reason
 			zone.Allowlisted = append(zone.Allowlisted, finding)
 		} else {
@@ -289,9 +299,11 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[uint32]z
 		}
 	}
 	zone.Review = ZoneBatteryReview{Cleared: len(zone.Cleared), Summarized: len(zone.Summarized), Allowlisted: len(zone.Allowlisted), Remaining: len(zone.Remaining)}
-	for _, vma := range slices.Sorted(maps.Keys(allowed)) {
-		if !used[vma] {
-			zone.Reasons = append(zone.Reasons, fmt.Sprintf("allowlist entry 0x%x matches no finding", vma))
+	for _, key := range slices.SortedFunc(maps.Keys(allowed), func(a, b zoneAllowanceKey) int {
+		return cmp.Or(cmp.Compare(a.vma, b.vma), strings.Compare(a.kind, b.kind))
+	}) {
+		if !used[key] {
+			zone.Reasons = append(zone.Reasons, fmt.Sprintf("allowlist entry %s 0x%x matches no finding", key.kind, key.vma))
 		}
 	}
 	// The $gp-relative accesses and addresses, through the shared GP index.
@@ -394,14 +406,241 @@ func (image zoneImage) fallthroughReachable(z0 uint32) (bool, string) {
 }
 
 // zoneOffsets is the [lo, hi] offset interval of a register derived from a
-// stride base.
-type zoneOffsets struct{ lo, hi int64 }
+// stride base. shaken says a call since the base may have changed the
+// register: the call's summary did not show the value coming back in it.
+type zoneOffsets struct {
+	lo, hi int64
+	shaken bool
+}
 
 // zoneIndex is a base plus an index register: the index's stride (0 when
 // unknown) and the base's offsets.
 type zoneIndex struct {
 	stride  int64
 	offsets zoneOffsets
+}
+
+// zoneSeed is a register holding base at word start. A $gp seed (once)
+// tracks $gp for that one word only, so only what the word derives from it
+// is followed.
+type zoneSeed struct {
+	start    int
+	register uint32
+	base     uint32
+	once     bool
+}
+
+// zoneWalk is one walk of strideThreats from a seed: the registers derived
+// from the base as offset intervals, those holding the base plus an index,
+// and the scales a traced sll gives untracked registers. Every walk of one
+// strideThreats call adds to the same findings.
+type zoneWalk struct {
+	image    zoneImage
+	z0, z1   uint32
+	seed     zoneSeed
+	base     int64
+	derived  map[uint32]zoneOffsets
+	indexed  map[uint32]zoneIndex
+	shift    map[uint32]int64
+	findings *zoneFindings
+}
+
+// zoneFindings are strideThreats' results: the threats, the escapes, and
+// the access sites already listed.
+type zoneFindings struct {
+	threats  []ZoneBatteryStride
+	escapes  []ZoneBatteryRef
+	reported map[uint32]bool
+}
+
+// zoneRegisterNames are the EABI register names escape kinds use.
+var zoneRegisterNames = [32]string{"zero", "at", "v0", "v1", "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "t4", "t5", "t6", "t7",
+	"s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "t8", "t9", "k0", "k1", "gp", "sp", "fp", "ra"}
+
+// zoneValuelessSpecials are the SPECIAL functions whose register reads put
+// no value anywhere the walk loses it: jr and jalr (transfers, see escapeAt),
+// syscall, break, sync, slt and sltu (a 0 or 1), and the traps.
+var zoneValuelessSpecials = []uint32{0x08, 0x09, 0x0c, 0x0d, 0x0f, 0x2a, 0x2b, 0x30, 0x31, 0x32, 0x33, 0x34, 0x36}
+
+func (walk *zoneWalk) meets(lo, hi int64) bool { return lo <= int64(walk.z1)-1 && hi >= int64(walk.z0) }
+
+// escaping reports whether code the walk cannot follow could reach the zone
+// through register: at any 16-bit displacement from a tracked value, and
+// across the index range from an indexed one.
+func (walk *zoneWalk) escaping(register uint32) bool {
+	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
+	b := walk.base
+	if register == 0 {
+		return false
+	}
+	if offsets, ok := walk.derived[register]; ok {
+		return walk.meets(b+offsets.lo-0x8000, b+offsets.hi+0x7fff)
+	}
+	index, ok := walk.indexed[register]
+	switch {
+	case !ok:
+		return false
+	case index.stride > 0:
+		return walk.meets(b+index.offsets.lo-0x8000, b+index.offsets.hi+0x7fff+zoneIndexRange*index.stride)
+	}
+	return walk.meets(b+index.offsets.lo-0x8000-limit, b+index.offsets.hi+0x7fff+limit)
+}
+
+// escapeOperands lists the word at k as an escape of kind for each of
+// registers that could reach the zone: the word reads it into something the
+// walk does not follow.
+func (walk *zoneWalk) escapeOperands(k int, kind string, registers ...uint32) {
+	for _, register := range registers {
+		if walk.escaping(register) {
+			walk.findings.escapes = append(walk.findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", walk.image.vma(k)), Word: fmt.Sprintf("0x%08x", walk.image.words[k]),
+				Target: fmt.Sprintf("0x%x", walk.seed.base), Kind: "escape (" + kind + ")"})
+		}
+	}
+}
+
+// escapeAt hands the tracked registers on to the code the transfer at site
+// reaches (after its delay slot; a syscall's at once). Each register but
+// $gp, $sp and $ra that could reach the zone escapes, unless the target's
+// summary clears it (resolveEscape); $gp holds the image's constant $gp,
+// whose accesses the strict pass seeds everywhere, and $sp and $ra hold no
+// base. After a call that returns, a cleared register keeps its exact value
+// where the summary shows it coming back, and is dropped where it shows it
+// gone; any other tracked register may have changed (shaken). Where the
+// census shows the caller-saved registers dead after the call, the walk
+// drops them.
+func (walk *zoneWalk) escapeAt(site int, syscall bool) {
+	image, words, from := walk.image, walk.image.words, walk.seed
+	target, kind, links := image.branchTarget(site)
+	returns := links || words[site]&0xfc00003f == 0x09
+	blocked := ""
+	switch {
+	case syscall:
+		blocked = "syscall"
+	case kind == "":
+		blocked = "indirect transfer"
+	}
+	// The walked value is exact when every path reaching the site runs the
+	// walked words from the base in order. A path can only join them at a
+	// word another word may transfer to, so none may follow the base.
+	// Between the base and the site there may be no jump, syscall or
+	// exception return (the word after a jump starts a new path), no
+	// always-taken branch and no likely branch (its delay slot is skipped
+	// when not taken). A call that returns is allowed, as its return comes
+	// back to the next word: what the callee may change is marked shaken.
+	// An ordinary conditional branch is allowed: its taken path leaves the
+	// walked words, and a path can come back into them only at a transfer
+	// target, which is refused above, so every path that reaches the site
+	// still ran the walked words in order. When the walk cannot say, the
+	// value may still be one constant on every path over the function's flow
+	// graph (zoneReaches.constant).
+	straight := image.reaches != nil
+	start := from.start
+	if from.once {
+		start++ // $gp is the same on every path into its word
+	}
+	for j := start; straight && j <= min(site+1, len(words)-1); j++ {
+		word := words[j]
+		op, rs, rt := word>>26, word>>21&31, word>>16&31
+		_, kind, links := image.branchTarget(j)
+		conditional := kind == "branch" && !links && (op == 0x04 && rs != rt || op == 0x05 || op == 0x06 && rs != 0 || op == 0x07 ||
+			op == 0x01 && (rt == 0 || rt == 1 && rs != 0) || op >= 0x10 && op <= 0x12 && rt <= 1)
+		call := links || op == 0 && word&0x3f == 0x09
+		transfers := kind != "" && !conditional && !call || op == 0 && slices.Contains([]uint32{0x08, 0x0c, 0x0d}, word&0x3f) || word == 0x42000018
+		straight = !(j < site && transfers) && !image.reaches.entered[j]
+	}
+	shake := func(register uint32) {
+		if offsets, ok := walk.derived[register]; ok && returns {
+			offsets.shaken = true
+			walk.derived[register] = offsets
+		}
+	}
+	type returned struct {
+		register uint32
+		offsets  zoneOffsets
+	}
+	var back []returned
+	for register := uint32(1); register < 32; register++ {
+		offsets, tracked := walk.derived[register]
+		if _, indexed := walk.indexed[register]; register == 28 || register == 29 || register == 31 || !tracked && !indexed {
+			continue
+		}
+		if !walk.escaping(register) {
+			shake(register)
+			continue
+		}
+		inexact := ""
+		switch {
+		case !tracked:
+			inexact = "an index value"
+		case offsets.lo != offsets.hi || offsets.lo <= -zoneOffsetCap || offsets.lo >= zoneOffsetCap:
+			inexact = "a value range"
+		case offsets.shaken:
+			inexact = "a call between the base and the transfer"
+		case !straight:
+			inexact = "control flow between the base and the transfer"
+		}
+		ref := ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(site)), Word: fmt.Sprintf("0x%08x", words[site]), Target: fmt.Sprintf("0x%x", from.base), Kind: "escape ($" + zoneRegisterNames[register] + ")"}
+		value := walk.base + offsets.lo
+		if inexact != "" && blocked == "" && image.reaches != nil {
+			if argument := image.reaches.constant(site+1, site, register, 0); argument.ok {
+				inexact, value = "", int64(argument.value)
+			}
+		}
+		ref, hits, mask := image.reaches.resolveEscape(ref, target, blocked, inexact, value, register, walk.meets)
+		for _, hit := range hits {
+			if vma, _ := number(hit.VMA); !walk.findings.reported[uint32(vma)] {
+				walk.findings.reported[uint32(vma)] = true
+				walk.findings.threats = append(walk.findings.threats, hit)
+			}
+		}
+		if len(hits) != 0 {
+			continue
+		}
+		// A cleared value comes back where its summary says; the walk then
+		// follows it there: exact when the escape was, else as the range or
+		// shaken value it was. An index value is followed only in place.
+		carried := offsets
+		if inexact == "" {
+			carried = zoneOffsets{lo: value - walk.base, hi: value - walk.base}
+		}
+		for other := uint32(1); ref.Summarized && other < 32; other++ {
+			if mask&(uint32(1)<<other) == 0 || other == register {
+				continue
+			}
+			if _, ok := walk.indexed[other]; ok || !tracked {
+				ref.Summarized, ref.Reason = false, "the value returns in another register with an index"
+				break
+			}
+			back = append(back, returned{other, carried})
+		}
+		switch {
+		case !returns:
+		case ref.Summarized && mask&(uint32(1)<<register) != 0 && tracked:
+			walk.derived[register] = carried
+		case ref.Summarized && mask&(uint32(1)<<register) == 0:
+			delete(walk.derived, register)
+			delete(walk.indexed, register)
+		default:
+			shake(register)
+		}
+		walk.findings.escapes = append(walk.findings.escapes, ref)
+	}
+	if returns && image.reaches != nil {
+		if census := image.reaches.census(site); census != nil && census.complete && len(census.violations) == 0 {
+			for _, register := range zoneCallerSaved {
+				delete(walk.derived, register)
+				delete(walk.indexed, register)
+			}
+			back = slices.DeleteFunc(back, func(value returned) bool { return slices.Contains(zoneCallerSaved, value.register) })
+		}
+	}
+	for _, value := range back {
+		if old, ok := walk.derived[value.register]; ok {
+			walk.derived[value.register] = zoneOffsets{lo: min(old.lo, value.offsets.lo), hi: max(old.hi, value.offsets.hi), shaken: old.shaken}
+		} else {
+			walk.derived[value.register] = value.offsets
+		}
+	}
 }
 
 // strideThreats is check (d2). For every base B a lui with an addiu or ori
@@ -422,39 +661,32 @@ type zoneIndex struct {
 // word that reads it, with no reach window; it walks 80 words from the
 // base. jr $ra is opcode-checked and its delay slot runs; addi, addiu,
 // daddi, daddiu and ori carry a base into any register (ori as the range
-// [x, x+imm] unless exact); add, addu, dadd, daddu and or propagate; andi,
-// xori, slt and lui end it; every load and store form of
-// instructionAddressForms counts with its width; a write ends an earlier
-// sll scale. Each access is listed once, with its kind: exact, stride, or
-// index (stride unknown, with its table start, which scanZone clears when
-// it is above the zone). A base that could meet the zone at some 16-bit
-// displacement (plus the index range, for an indexed base) escapes when it
-// is read by an MMI word, is in $v0 or $v1 at a return, or is in an
-// argument register as a call, tail jump, indirect jump or syscall hands it
-// on; each site and kind is returned once. With the image's summaries, a
-// call escape of an exact value is resolved by resolveEscape.
+// [x, x+imm] unless exact); add, addu, dadd, daddu and or propagate, and sll
+// by 0 copies; slt, slti, sltiu and andi (below 0x10000) end it; every load
+// and store form of instructionAddressForms counts with its width; a write
+// ends an earlier sll scale. Each access is listed once, with its kind:
+// exact, stride, or index (stride unknown, with its table start, which
+// scanZone clears when it is above the zone). A base that could meet the
+// zone at some 16-bit displacement (plus the index range, for an indexed
+// base) escapes when it is read by an MMI word or by any other word that
+// writes something the walk does not follow (an unmodelled operand: other
+// shifts, xori, subtraction, HI and LO, coprocessor moves), is in $v0 or $v1
+// at a return, or is in a register as a call, a jump or branch out of the
+// walked words, an indirect jump or a syscall hands it on (see escapeAt);
+// each site and kind is returned once.
 func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryStride, []ZoneBatteryRef) {
-	threats, escapes := []ZoneBatteryStride{}, []ZoneBatteryRef{}
+	findings := &zoneFindings{threats: []ZoneBatteryStride{}, escapes: []ZoneBatteryRef{}, reported: map[uint32]bool{}}
 	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
 	words := image.words
-	// A seed is a register holding base at word start; a $gp seed tracks
-	// $gp for that one word only, so only what the word derives from it
-	// is followed.
-	type seed struct {
-		start    int
-		register uint32
-		base     uint32
-		once     bool
-	}
-	var seeds []seed
+	var seeds []zoneSeed
 	reachLo, reachHi := z0-0x8000-zoneMaxStride*zoneIndexRange, z1+0x8000
 	for i, word := range words {
 		op, rs, rt := word>>26, word>>21&31, word>>16&31
 		switch {
 		case strict && op == 0x0f:
-			seeds = append(seeds, seed{start: i + 1, register: rt, base: word << 16})
+			seeds = append(seeds, zoneSeed{start: i + 1, register: rt, base: word << 16})
 		case strict && op != 0x02 && op != 0x03 && (rs == 28 || op == 0 && rt == 28):
-			seeds = append(seeds, seed{start: i, register: 28, base: image.gp, once: true})
+			seeds = append(seeds, zoneSeed{start: i, register: 28, base: image.gp, once: true})
 		case !strict && op == 0x0f:
 			for j := i + 1; j < min(i+9, len(words)); j++ {
 				pair := words[j]
@@ -462,44 +694,22 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					continue
 				}
 				if base := luiAddress(word&0xffff, pair>>26, pair); base >= reachLo && base < reachHi {
-					seeds = append(seeds, seed{start: j + 1, register: rt, base: base})
+					seeds = append(seeds, zoneSeed{start: j + 1, register: rt, base: base})
 					break
 				}
 			}
 		}
 	}
-	reported := map[uint32]bool{}
 	for _, from := range seeds {
-		b := int64(from.base)
-		derived := map[uint32]zoneOffsets{from.register: {}}
+		walk := &zoneWalk{image: image, z0: z0, z1: z1, seed: from, base: int64(from.base), derived: map[uint32]zoneOffsets{from.register: {}},
+			indexed: map[uint32]zoneIndex{}, shift: map[uint32]int64{}, findings: findings}
 		// indexed holds the stride a traced sll gives an index added to a base
 		// (0 when unknown) and, in the strict walk, the base's own offsets,
 		// which the historical walk drops.
-		indexed := map[uint32]zoneIndex{}
-		shift := map[uint32]int64{}
+		b, derived, indexed, shift, reported := walk.base, walk.derived, walk.indexed, walk.shift, findings.reported
 		last, call, ret := min(from.start+zoneStrideWindow-1, len(words)), -2, -2
 		if strict {
 			last = min(from.start+zoneStrideWindow, len(words))
-		}
-		meets := func(lo, hi int64) bool { return lo <= int64(z1)-1 && hi >= int64(z0) }
-		// escaping reports whether code the walk cannot follow could reach
-		// the zone through register: at any 16-bit displacement from a
-		// tracked value, and across the index range from an indexed one.
-		escaping := func(register uint32) bool {
-			if register == 0 {
-				return false
-			}
-			if offsets, ok := derived[register]; ok {
-				return meets(b+offsets.lo-0x8000, b+offsets.hi+0x7fff)
-			}
-			index, ok := indexed[register]
-			switch {
-			case !ok:
-				return false
-			case index.stride > 0:
-				return meets(b+index.offsets.lo-0x8000, b+index.offsets.hi+0x7fff+zoneIndexRange*index.stride)
-			}
-			return meets(b+index.offsets.lo-0x8000-limit, b+index.offsets.hi+0x7fff+limit)
 		}
 		for k := from.start; k < last; k++ {
 			w := words[k]
@@ -515,6 +725,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			}
 			_, rsDerived := derived[rs]
 			_, rtDerived := derived[rtp]
+			_, rtIndexed := indexed[rtp]
 			form := instructionAddressForms[op]
 			memory := op == 0x1a || op == 0x1b || op >= 0x20 && op <= 0x2b || op == 0x2e
 			if strict {
@@ -525,8 +736,8 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				// add, addu, daddu; strictly also dadd and or.
 				switch {
 				case rsDerived && rtDerived && rs != rd && rtp != rd:
-					sum := zoneOffsets{derived[rs].lo + derived[rtp].lo, derived[rs].hi + derived[rtp].hi}
-					derived[rd] = zoneOffsets{max(-zoneOffsetCap, min(sum.lo, zoneOffsetCap)), max(-zoneOffsetCap, min(sum.hi, zoneOffsetCap))}
+					sum := zoneOffsets{lo: derived[rs].lo + derived[rtp].lo, hi: derived[rs].hi + derived[rtp].hi}
+					derived[rd] = zoneOffsets{lo: max(-zoneOffsetCap, min(sum.lo, zoneOffsetCap)), hi: max(-zoneOffsetCap, min(sum.hi, zoneOffsetCap)), shaken: derived[rs].shaken || derived[rtp].shaken}
 				case rs == 0 && !rtDerived, rtp == 0 && !rsDerived:
 					delete(derived, rd)
 					delete(indexed, rd)
@@ -576,8 +787,18 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				}
 				_, rdDerived := derived[rd]
 				switch {
+				case strict && sa == 0 && rtDerived:
+					derived[rd] = derived[rtp] // sign-extends a 32-bit value: a copy
+					delete(indexed, rd)
+				case strict && sa == 0 && rtIndexed:
+					indexed[rd] = indexed[rtp]
+					delete(derived, rd)
+				case strict && (rtDerived || rtIndexed):
+					walk.escapeOperands(k, "unmodelled operand", rtp)
+					delete(derived, rd)
+					delete(indexed, rd)
 				case rdDerived && rtDerived:
-					derived[rd] = zoneOffsets{shifted(derived[rtp].lo), shifted(derived[rtp].hi)}
+					derived[rd] = zoneOffsets{lo: shifted(derived[rtp].lo), hi: shifted(derived[rtp].hi)}
 				case rdDerived:
 					delete(derived, rd)
 				case !rtDerived:
@@ -588,11 +809,14 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					shift[rd] = shifted(scale)
 				}
 			case op == 0x00:
+				if strict && !slices.Contains(zoneValuelessSpecials, function) {
+					walk.escapeOperands(k, "unmodelled operand", rs, rtp)
+				}
 				delete(derived, rd)
 				delete(indexed, rd)
 			case !strict && (op == 0x09 || op == 0x0c) && rtDerived && rs == rtp:
 				// The historical walk also adds an andi immediate.
-				derived[rtp] = zoneOffsets{derived[rtp].lo + imm, derived[rtp].hi + imm}
+				derived[rtp] = zoneOffsets{lo: derived[rtp].lo + imm, hi: derived[rtp].hi + imm}
 			case !strict && (op == 0x09 || op == 0x0c):
 				delete(derived, rtp)
 				delete(indexed, rtp)
@@ -604,13 +828,13 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				delete(indexed, rtp)
 				switch {
 				case tracked && op == 0x0d && offsets.lo == offsets.hi && (b+offsets.lo)&0xffff == 0:
-					derived[rtp] = zoneOffsets{offsets.lo + int64(w&0xffff), offsets.lo + int64(w&0xffff)}
+					derived[rtp] = zoneOffsets{lo: offsets.lo + int64(w&0xffff), hi: offsets.lo + int64(w&0xffff), shaken: offsets.shaken}
 				case tracked && op == 0x0d:
-					derived[rtp] = zoneOffsets{offsets.lo, offsets.hi + int64(w&0xffff)} // x|i lies in [x, x+i]
+					derived[rtp] = zoneOffsets{lo: offsets.lo, hi: offsets.hi + int64(w&0xffff), shaken: offsets.shaken} // x|i lies in [x, x+i]
 				case tracked:
-					derived[rtp] = zoneOffsets{offsets.lo + imm, offsets.hi + imm}
+					derived[rtp] = zoneOffsets{lo: offsets.lo + imm, hi: offsets.hi + imm, shaken: offsets.shaken}
 				case wasIndexed:
-					indexed[rtp] = zoneIndex{index.stride, zoneOffsets{index.offsets.lo + imm, index.offsets.hi + imm}}
+					indexed[rtp] = zoneIndex{index.stride, zoneOffsets{lo: index.offsets.lo + imm, hi: index.offsets.hi + imm}}
 				}
 			case memory:
 				var reach *[2]int64
@@ -628,7 +852,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				}
 				// The strict pass lists each access once; the historical walk
 				// keeps its repeats, as the recorded runs counted them.
-				if reach != nil && meets(reach[0], reach[1]) && !(strict && reported[image.vma(k)]) {
+				if reach != nil && walk.meets(reach[0], reach[1]) && !(strict && reported[image.vma(k)]) {
 					reported[image.vma(k)] = true
 					threat := ZoneBatteryStride{VMA: fmt.Sprintf("0x%x", image.vma(k)), Base: fmt.Sprintf("0x%x", from.base), Reach: [2]string{fmt.Sprintf("0x%x", reach[0]), fmt.Sprintf("0x%x", reach[1])}}
 					if strict {
@@ -639,7 +863,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 							threat.Kind, threat.Table = "index", fmt.Sprintf("0x%x", b+index.offsets.lo+imm)
 						}
 					}
-					threats = append(threats, threat)
+					findings.threats = append(findings.threats, threat)
 				}
 				if strict && form.Kind == "load" && form.ValueBank == "GPR" {
 					delete(derived, rtp)
@@ -648,15 +872,18 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			case strict && op == 0x1c:
 				// MMI words are not modelled: a tracked operand that could
 				// reach the zone escapes.
-				for _, register := range []uint32{rs, rtp} {
-					if escaping(register) {
-						escapes = append(escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(k)), Word: fmt.Sprintf("0x%08x", w), Target: fmt.Sprintf("0x%x", from.base), Kind: "escape (MMI operand)"})
-					}
-				}
+				walk.escapeOperands(k, "MMI operand", rs, rtp)
 				delete(derived, rd)
 				delete(indexed, rd)
+			case strict && op >= 0x10 && op <= 0x12 && rs >= 4 && rs <= 6:
+				// A move to a coprocessor register (MTC, DMTC, CTC).
+				walk.escapeOperands(k, "unmodelled operand", rtp)
 			case strict && (op >= 0x0a && op <= 0x0f || op >= 0x10 && op <= 0x12 && rs <= 2):
-				// slti, sltiu, andi, xori, lui, and coprocessor moves to rt.
+				// slti, sltiu, andi, xori, lui, and coprocessor moves to rt. An
+				// xori result can still be near the base.
+				if op == 0x0e {
+					walk.escapeOperands(k, "unmodelled operand", rs)
+				}
 				delete(derived, rtp)
 				delete(indexed, rtp)
 			}
@@ -677,133 +904,30 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			case op >= 0x08 && op <= 0x0f, op == 0x18, op == 0x19, op >= 0x10 && op <= 0x12 && rs <= 2, form.Kind == "load" && form.ValueBank == "GPR":
 				delete(shift, rtp)
 			}
-			// A call, a tail jump to a known function entry, an indirect jump
-			// other than jr $ra, or a syscall hands the argument registers
-			// ($a0 to $a7 in the EABI) to other code: after the transfer's
-			// delay slot (a syscall's at once) each tracked one escapes,
-			// unless the callee's summary clears it (resolveEscape).
-			if site, syscall := call, op == 0x00 && function == 0x0c; k == call+1 || syscall {
+			if syscall := op == 0x00 && function == 0x0c; k == call+1 || syscall {
+				site := call
 				if syscall {
 					site = k
 				}
-				target, kind, _ := image.branchTarget(site)
-				blocked := ""
-				switch {
-				case syscall:
-					blocked = "syscall"
-				case kind == "":
-					blocked = "indirect transfer"
-				}
-				// The walked value is exact when every path reaching the site
-				// runs the walked words from the base in order. A path can only
-				// join them at a word another word may transfer to, so none may
-				// follow the base. Between the base and the site there may be
-				// no call, jump, syscall or exception return (a callee may
-				// change any register, and the word after a jump starts a new
-				// path), no always-taken branch and no likely branch (its delay
-				// slot is skipped when not taken). An ordinary conditional
-				// branch is allowed: its taken path leaves the walked words, and
-				// a path can come back into them only at a transfer target,
-				// which is refused above, so every path that reaches the site
-				// still ran the walked words in order. When the walk cannot say,
-				// the value may still be one constant on every path over the
-				// function's flow graph (zoneReaches.constant).
-				straight := image.reaches != nil
-				start := from.start
-				if from.once {
-					start++ // $gp is the same on every path into its word
-				}
-				for j := start; straight && j <= min(site+1, len(words)-1); j++ {
-					word := words[j]
-					op, rs, rt := word>>26, word>>21&31, word>>16&31
-					_, kind, links := image.branchTarget(j)
-					conditional := kind == "branch" && !links && (op == 0x04 && rs != rt || op == 0x05 || op == 0x06 && rs != 0 || op == 0x07 ||
-						op == 0x01 && (rt == 0 || rt == 1 && rs != 0) || op >= 0x10 && op <= 0x12 && rt <= 1)
-					transfers := kind != "" && !conditional || op == 0 && slices.Contains([]uint32{0x08, 0x09, 0x0c, 0x0d}, word&0x3f) || word == 0x42000018
-					straight = !(j < site && transfers) && !image.reaches.entered[j]
-				}
-				type returned struct {
-					register uint32
-					offsets  zoneOffsets
-				}
-				var returns []returned
-				for register := uint32(4); register <= 11; register++ {
-					if !escaping(register) {
-						continue
-					}
-					offsets, tracked := derived[register]
-					inexact := ""
-					switch {
-					case !tracked:
-						inexact = "an index value"
-					case offsets.lo != offsets.hi || offsets.lo <= -zoneOffsetCap || offsets.lo >= zoneOffsetCap:
-						inexact = "a value range"
-					case !straight:
-						inexact = "control flow between the base and the transfer"
-					}
-					ref := ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(site)), Word: fmt.Sprintf("0x%08x", words[site]), Target: fmt.Sprintf("0x%x", from.base), Kind: fmt.Sprintf("escape ($a%d)", register-4)}
-					value := b + offsets.lo
-					if inexact != "" && blocked == "" && image.reaches != nil {
-						if argument := image.reaches.constant(site+1, site, register, 0); argument.ok {
-							inexact, value = "", int64(argument.value)
-						}
-					}
-					ref, hits, mask := image.reaches.resolveEscape(ref, target, blocked, inexact, value, register, meets)
-					for _, hit := range hits {
-						if vma, _ := number(hit.VMA); !reported[uint32(vma)] {
-							reported[uint32(vma)] = true
-							threats = append(threats, hit)
-						}
-					}
-					if len(hits) != 0 {
-						continue
-					}
-					// A cleared value may come back in other registers; the walk
-					// then follows it there too.
-					for other := uint32(1); ref.Summarized && other < 32; other++ {
-						if mask&(uint32(1)<<other) == 0 || other == register {
-							continue
-						}
-						if _, ok := indexed[other]; ok {
-							ref.Summarized, ref.Reason = false, "the value returns in a register holding an index"
-							break
-						}
-						returns = append(returns, returned{other, zoneOffsets{value - b, value - b}})
-					}
-					escapes = append(escapes, ref)
-				}
-				// Where the census shows the caller-saved registers dead after
-				// a call, the walk drops what they held; then a cleared value
-				// comes back where its summary says.
-				if _, _, links := image.branchTarget(site); (links || words[site]&0xfc00003f == 0x09) && image.reaches != nil {
-					if census := image.reaches.census(site); census != nil && census.complete && len(census.violations) == 0 {
-						for _, register := range append([]uint32{2, 3}, zoneCallerSaved...) {
-							delete(derived, register)
-							delete(indexed, register)
-						}
-						returns = slices.DeleteFunc(returns, func(back returned) bool { return slices.Contains(zoneCallerSaved, back.register) })
-					}
-				}
-				for _, back := range returns {
-					if old, ok := derived[back.register]; ok {
-						derived[back.register] = zoneOffsets{min(old.lo, back.offsets.lo), max(old.hi, back.offsets.hi)}
-					} else {
-						derived[back.register] = back.offsets
-					}
-				}
+				walk.escapeAt(site, syscall)
 			}
 			// A base still tracked in $v0 or $v1 at a return reaches the
 			// caller, which no walk follows.
 			for register := uint32(2); k == ret+1 && register <= 3; register++ {
-				if escaping(register) {
-					escapes = append(escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(ret)), Word: fmt.Sprintf("0x%08x", words[ret]), Target: fmt.Sprintf("0x%x", from.base),
-						Kind: fmt.Sprintf("escape ($v%d)", register-2), Reason: "returned to the caller"})
+				if walk.escaping(register) {
+					findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(ret)), Word: fmt.Sprintf("0x%08x", words[ret]), Target: fmt.Sprintf("0x%x", from.base),
+						Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "returned to the caller"})
 				}
 			}
+			// A call, a jump or branch out of the walked words (a tail call
+			// among them), or an indirect jump other than jr $ra hands the
+			// registers on after its delay slot.
 			switch target, kind, links := image.branchTarget(k); {
 			case links, op == 0x00 && function == 0x09:
 				call = k
 			case op == 0x00 && function == 0x08 && rs != 31:
+				call = k
+			case kind != "" && (target < image.vma(from.start) || target >= image.vma(last)):
 				call = k
 			case kind == "j" && image.reaches != nil && target >= image.base && int(target-image.base)/4 < len(words) && image.reaches.called[(target-image.base)/4]:
 				call = k // a tail call
@@ -816,6 +940,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 	}
 	// A call can be reached from several bases; list each site and kind once,
 	// summarized only when every base's escape there is.
+	escapes := findings.escapes
 	slices.SortStableFunc(escapes, func(a, b ZoneBatteryRef) int {
 		if order := strings.Compare(a.VMA+" "+a.Kind, b.VMA+" "+b.Kind); order != 0 {
 			return order
@@ -828,7 +953,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		}
 		return 1
 	})
-	return threats, slices.CompactFunc(escapes, func(a, b ZoneBatteryRef) bool { return a.VMA == b.VMA && a.Kind == b.Kind })
+	return findings.threats, slices.CompactFunc(escapes, func(a, b ZoneBatteryRef) bool { return a.VMA == b.VMA && a.Kind == b.Kind })
 }
 
 // class4 is check (g), runtime pointer indirection: a static pointer slot
@@ -1046,7 +1171,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		vma      uint32
 		expected []byte
 		words    []uint32
-		allowed  map[uint32]zoneAllowance // for the zone the entry writes
+		allowed  map[zoneAllowanceKey]zoneAllowance // for the zone the entry writes
 	}
 	entries := map[uint32]hookEntry{}
 	checks := []ZoneBatteryCheck{}
@@ -1066,19 +1191,24 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		if err != nil || hexErr != nil || vma > 0xffffffff || len(expected) != 4*len(recipe.Words) || len(expected) == 0 {
 			return nil, nil, fmt.Errorf("hook entry %s needs expected bytes for exactly its words", key)
 		}
-		entry := hookEntry{vma: uint32(vma), expected: expected, allowed: map[uint32]zoneAllowance{}}
-		// The allowlist is matched by site and word, so moved or rebuilt
-		// code refuses a stale entry rather than inheriting its reason.
+		entry := hookEntry{vma: uint32(vma), expected: expected, allowed: map[zoneAllowanceKey]zoneAllowance{}}
+		// The allowlist is matched by site, kind and word, so moved or
+		// rebuilt code refuses a stale entry rather than inheriting its
+		// reason, and an entry covers one finding, not every escape at a site.
 		for _, match := range zoneAllowancePattern.FindAllStringSubmatch(recipe.Evidence, -1) {
 			site, _ := number(match[2])
 			word, _ := number(match[3])
-			if _, repeated := entry.allowed[uint32(site)]; repeated || site%4 != 0 || site < uint64(image.base) || site+4 > uint64(image.base)+uint64(len(image.code)) {
-				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s is repeated, unaligned or outside the segment", key, match[2])
+			allowed := zoneAllowanceKey{uint32(site), match[1]}
+			if match[1] == "escape" {
+				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s needs the escape's kind, as in allow escape ($a0) %s %s: name the register", key, match[2], match[2], match[3])
+			}
+			if _, repeated := entry.allowed[allowed]; repeated || site%4 != 0 || site < uint64(image.base) || site+4 > uint64(image.base)+uint64(len(image.code)) {
+				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s (%s) is repeated, unaligned or outside the segment", key, match[2], match[1])
 			}
 			if actual := image.word(uint32(site)); actual != uint32(word) {
 				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s names word %s but the image has 0x%08x: recheck it", key, match[2], match[3], actual)
 			}
-			entry.allowed[uint32(site)] = zoneAllowance{kind: match[1], word: uint32(word), reason: strings.TrimSpace(match[4])}
+			entry.allowed[allowed] = zoneAllowance{word: uint32(word), reason: strings.TrimSpace(match[4])}
 		}
 		for _, word := range recipe.Words {
 			value, err := number(word.Hex)
@@ -1261,7 +1391,12 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	// The caller-saved census (zoneReaches.census) runs on this image every
 	// time, over every known function entry, so a rebuilt image re-verifies
 	// it. It is a report, not a verdict: a violating, incomplete or oversized
-	// function only keeps every register across its calls.
+	// function only keeps every register across its calls. An image without
+	// flow summaries has no census and drops nothing.
+	if image.reaches == nil {
+		checks = append(checks, ZoneBatteryCheck{Name: "caller-saved census", Status: "UNKNOWN", Detail: "no flow summaries for this image, so every register is kept across calls"})
+		return zones, checks, nil
+	}
 	var clean, incomplete, oversized int
 	var violating []string
 	for index, entry := range image.reaches.called {
