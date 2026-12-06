@@ -722,6 +722,9 @@ func TestProbeCampaignScale(t *testing.T) {
 	// once; at the cap it lets the fixture reach the story target.
 	run := func(t *testing.T, injectAt int, tamper func(root string)) (ProbeLifecycleReport, string, []float64, int) {
 		profile, _ := probeLifecycleTestProfile(t, "offline-campaign-scale", "watch-campaign-target", "campaign-scale")
+		// The Windows rig (W-0) requires this line in its scale run: the
+		// binary that ran, hashed by the profile builder.
+		t.Logf("%s%s", probeW0BinaryLine, profile.Program.SHA256)
 		profile.Root = privateProbeTestRoot(t)
 		// A campaign soak is tagged, so the projection counts the spliced tags.
 		profile.Segment = &ProbeSegmentTag{ID: "L-SOAK", Kind: "soak", Platform: "linux"}

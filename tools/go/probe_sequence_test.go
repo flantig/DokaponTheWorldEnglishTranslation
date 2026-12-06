@@ -407,7 +407,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			tests += "\x16--- PASS: " + name + " (0.01s)\n"
 		}
 		tests += "\x16PASS\n"
-		scale := "\x16=== RUN   TestProbeCampaignScale\n    probe_watch_test.go:824: frames=60000 end=story_target_reached\n\x16--- PASS: TestProbeCampaignScale (900.00s)\n\x16PASS\n"
+		scale := "\x16=== RUN   TestProbeCampaignScale\n    probe_watch_test.go:727: " + probeW0BinaryLine + binary + "\n    probe_watch_test.go:824: frames=60000 end=story_target_reached\n\x16--- PASS: TestProbeCampaignScale (900.00s)\n\x16PASS\n"
 		return ProbeSegmentRun{FreeBytes: 41 << 30, Residual: []string{}, Preflight: &preflight, NativeTests: []byte(tests), ScaleTest: []byte(scale), TestBinarySHA256: binary, OwnerConfirmed: []string{"PCSX2 reads the pad in the background"}}
 	}
 	// replace edits one stream in place.
@@ -471,6 +471,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a native run stopped by its timeout is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) {
 			replace(&run.NativeTests, "\x16PASS\n", "panic: test timed out after 30m0s\n")
 		}, status: "UNKNOWN", reason: "native tests: the run timed out after 30m0s"},
+		{name: "a scale run that does not name the pinned binary is FAIL", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { replace(&run.ScaleTest, binary, strings.Repeat("c", 64)) }, status: "FAIL", reason: `scale test: the run does not log "test binary sha256=bbbb`},
 		{name: "a Windows rig without its test runs is UNKNOWN", platform: "windows", run: windowsRig(), change: func(run *ProbeSegmentRun) { run.NativeTests, run.ScaleTest = nil, nil }, status: "UNKNOWN", reason: "the rig pinned no native tests run"},
 	} {
 		if row.change != nil {
@@ -479,6 +480,46 @@ func TestProbeCampaignChecks(t *testing.T) {
 		verdict := checkProbeSegment(row.platform, ProbeSegmentSpec{Kind: "rig", TestBinary: &RegistryInput{Path: `C:\Dokapon\kit\dokapon-go-tools.test.exe`, Size: 1, SHA256: binary}}, row.run)
 		if verdict.Status != row.status || row.reason != "" && !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
 			t.Fatalf("%s: %+v", row.name, verdict)
+		}
+	}
+	// The rig runs its test binary copy through runProbeTestBinary: a shell
+	// stands in for it here. The copy is re-hashed first; a nonzero exit is
+	// no error; too much output and a run past the deadline are errors that
+	// keep what was printed.
+	if runtime.GOOS == "linux" {
+		shell, err := os.ReadFile("/bin/sh")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range []struct {
+			name, script, output, reason string
+			limit                        int
+			deadline                     time.Duration
+			tamper                       bool
+		}{
+			{name: "a failing run is no error", script: "echo ok; exit 3", output: "ok\n", limit: 1 << 10, deadline: time.Minute},
+			{name: "a changed copy does not run", script: "echo ok", tamper: true, reason: "no longer matches its pin", limit: 1 << 10, deadline: time.Minute},
+			{name: "too much output", script: "while :; do echo 0123456789; done", reason: "printed more than 1024 bytes", limit: 1 << 10, deadline: time.Minute},
+			{name: "a run past the deadline is killed", script: "echo partial; exec sleep 30", output: "partial\n", reason: "still ran after 1s and was killed", limit: 1 << 10, deadline: time.Second},
+		} {
+			path := filepath.Join(t.TempDir(), "rig.test")
+			if err := os.WriteFile(path, shell, 0700); err != nil {
+				t.Fatal(err)
+			}
+			identity, err := os.Lstat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if row.tamper {
+				if err := os.WriteFile(path, append(slices.Clone(shell), 0), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			program := RegistryInput{Path: path, Size: int64(len(shell)), SHA256: fmt.Sprintf("%x", sha256.Sum256(shell))}
+			output, err := runProbeTestBinary(program, identity, t.TempDir(), nil, []string{"-c", row.script}, row.deadline, row.limit)
+			if row.reason == "" && err != nil || row.reason != "" && (err == nil || !strings.Contains(err.Error(), row.reason)) || row.output != "" && string(output) != row.output {
+				t.Fatalf("%s: %q %v", row.name, output, err)
+			}
 		}
 	}
 	next := 7

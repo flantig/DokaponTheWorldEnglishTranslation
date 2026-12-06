@@ -100,7 +100,7 @@ The owner runs no tests by hand. The rig segment (W-0) runs them itself at the s
 - `tests\dokapon-go-tools.test.exe`, the test binary. The spec pins its hash, and the rig refuses any other file.
 - `tests\testdata\`, the files the tests read. The rig runs the binary with `tests` as its working folder, so keep both exactly where the bundle put them.
 
-The rig first checks the binary's hash and that it is a Windows program, then runs it twice with `-test.v=test2json` (the testing package's own framed output) and a fixed set of environment variables:
+The rig first checks the binary's hash and that it is a Windows program, copies it into the campaign root, and runs that copy twice with `-test.v=test2json` (the testing package's own framed output) and a fixed set of environment variables:
 
 1. the eight W-0 native tests: TestProbeRecords, TestProbeArtifactIncremental, TestPlatformFiles, TestProbeLocalPadTransport, TestProbeVirtualPad, TestWindowsProcessObservation, TestWindowsPINEPeer and TestProbePreflight;
 2. the gate 2 scale test, TestProbeCampaignScale, with `DOKAPON_CAMPAIGN_SCALE_FRAMES=60000`, which the rig sets itself.

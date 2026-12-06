@@ -919,14 +919,15 @@ func assembleProbeBundle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, direc
 // scheduler hands the same pin to that smoke), the owner's
 // owner-confirm.json when the campaign root holds one (pinned in place),
 // then the runs of the native test binary the segment pins. The binary must
-// match its pin and be a PE file; the scheduler runs it itself, from its
-// own folder (the bundle ships the fixtures the tests read in testdata/
-// beside it), with -test.v=test2json and a fixed environment: the native
-// tests (probeW0NativeTests) and then the gate 2 scale test at
-// probeSoakFrameCap frames. Each output is published as it is
-// (<id>.native-tests.txt, <id>.scale-test.txt). It judges nothing;
-// checkProbeSegment does. A missing item is an error, so the rig fails and
-// the machine halts.
+// match its pin and be a PE file; the scheduler copies it into the root
+// (<id>.test.exe) and runs that copy itself (runProbeTestBinary), from the
+// kit's folder (the bundle ships the fixtures the tests read in testdata/
+// there), with -test.v=test2json and a fixed environment: the native tests
+// (probeW0NativeTests) and then the gate 2 scale test at probeSoakFrameCap
+// frames. Each output is published as it is (<id>.native-tests.txt,
+// <id>.scale-test.txt). It judges nothing; checkProbeSegment does. A
+// missing item or a run that could not finish is an error, so the rig is
+// UNKNOWN and the machine halts.
 func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.File, root os.FileInfo, entry *ProbeCampaignIndexEntry) error {
 	segment, run := spec.Segments[position], &entry.Run
 	// The preflight checks the smoke (W-1) exactly as the scheduler will run
@@ -963,34 +964,30 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 	case err != nil:
 		return fmt.Errorf("owner-confirm.json: %w", err)
 	default:
-		var confirm struct {
-			Version   int      `json:"version"`
-			Confirmed []string `json:"confirmed"`
-		}
-		decoder := json.NewDecoder(bytes.NewReader(confirmRaw))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&confirm); err != nil || confirm.Version != 1 || confirm.Confirmed == nil {
-			return fmt.Errorf("owner-confirm.json must be {\"version\": 1, \"confirmed\": [item names]}")
+		if run.OwnerConfirmed, err = decodeProbeOwnerConfirm(confirmRaw); err != nil {
+			return err
 		}
 		entry.Evidence = append(entry.Evidence, RegistryInput{Path: confirmPath, Size: int64(len(confirmRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(confirmRaw))})
-		run.OwnerConfirmed = confirm.Confirmed
 	}
+	// The binary is read once, checked against its pin and copied into the
+	// private campaign root; each run re-hashes and executes that copy, so
+	// the kit's file can change without effect. The working folder stays
+	// the kit's, where the tests find testdata.
 	binary := *segment.TestBinary
-	info, err := os.Stat(binary.Path)
-	if err == nil {
-		run.TestBinarySHA256, _, err = hashProbeFile(binary.Path, 0, info)
-	}
+	program, err := readInput(binary.Path, 128<<20)
 	if err != nil {
 		return fmt.Errorf("native test binary: %w", err)
 	}
-	if run.TestBinarySHA256 != binary.SHA256 || info.Size() != binary.Size {
+	if run.TestBinarySHA256 = fmt.Sprintf("%x", sha256.Sum256(program)); run.TestBinarySHA256 != binary.SHA256 || int64(len(program)) != binary.Size {
 		return fmt.Errorf("native test binary %s differs from its pin", binary.Path)
 	}
-	executable, err := pe.Open(binary.Path)
-	if err != nil {
+	if _, err := pe.NewFile(bytes.NewReader(program)); err != nil {
 		return fmt.Errorf("native test binary is not a PE file: %w", err)
 	}
-	executable.Close()
+	copied, identity, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, segment.ID+".test.exe"), program)
+	if err != nil {
+		return err
+	}
 	// The tests see only the variables Windows needs to run a program and
 	// find its temporary folder, never the controller's own settings.
 	environment := []string{}
@@ -1013,44 +1010,87 @@ func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.
 		{segment.ID + ".scale-test.txt", &entry.ScaleTest, &run.ScaleTest, []string{"-test.run", "^TestProbeCampaignScale$"}, []string{"DOKAPON_CAMPAIGN_SCALE_FRAMES=" + strconv.Itoa(probeSoakFrameCap)}, probeW0ScaleTimeout},
 	} {
 		// The binary panics at its own -test.timeout, and its output says so
-		// (checkProbeWindowsRig: UNKNOWN). The context is the backstop for a
-		// binary that does not end even then: the run is killed and is an
-		// error, so the rig is UNKNOWN and the campaign halts.
-		limit, cancel := context.WithTimeout(context.Background(), output.timeout+probeW0KillGrace)
+		// (checkProbeWindowsRig: UNKNOWN). The kill deadline is the backstop
+		// for a binary that does not end even then.
 		args := append([]string{"-test.v=test2json", "-test.count", "1", "-test.timeout", output.timeout.String()}, output.args...)
-		command := exec.CommandContext(limit, binary.Path, args...)
-		command.Dir, command.Env = filepath.Dir(binary.Path), slices.Concat(environment, output.env)
-		var stream bytes.Buffer
-		command.Stdout, command.Stderr = &stream, &stream
-		// A failing test exits nonzero; the stream says which. Only a run
-		// that could not start or finish is an error here.
-		var exit *exec.ExitError
-		err := command.Run()
-		killed := limit.Err() != nil
-		cancel()
-		switch {
-		case killed:
-			return fmt.Errorf("native test binary run %s did not end within %s", output.name, output.timeout+probeW0KillGrace)
-		case err != nil && !errors.As(err, &exit):
-			return fmt.Errorf("native test binary run: %w", err)
+		stream, err := runProbeTestBinary(copied, identity, filepath.Dir(binary.Path), slices.Concat(environment, output.env), args, output.timeout+probeW0KillGrace, probeW0StreamBytes)
+		if err != nil {
+			// What the run printed is kept for diagnosis but not pinned: it
+			// proves nothing, and the error leaves the rig UNKNOWN.
+			if len(stream) != 0 {
+				_, _, _ = publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, output.name), stream)
+			}
+			return fmt.Errorf("%s: %w", output.name, err)
 		}
-		pin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, output.name), stream.Bytes())
+		pin, _, err := publishProbeSequenceOutput(directory, root, filepath.Join(spec.Root, output.name), stream)
 		if err != nil {
 			return err
 		}
-		*output.input, *output.stream = &pin, stream.Bytes()
+		*output.input, *output.stream = &pin, stream
 	}
 	return nil
 }
 
+// runProbeTestBinary runs one pinned program copy and returns what it
+// printed (stdout and stderr together). It first re-hashes the copy, which
+// must still be the file identity names with the pinned hash. A nonzero
+// exit is no error: the output says why. It is an error when the program
+// cannot start, prints more than limit bytes, or still runs at the
+// deadline; the program is then killed and the output so far is returned
+// with the error. WaitDelay bounds the wait for output pipes a child
+// process of the program may still hold open.
+func runProbeTestBinary(program RegistryInput, identity os.FileInfo, dir string, env, args []string, deadline time.Duration, limit int) ([]byte, error) {
+	digest, _, err := hashProbeFile(program.Path, 0, identity)
+	if err != nil || digest != program.SHA256 {
+		return nil, fmt.Errorf("the test binary copy %s no longer matches its pin", program.Path)
+	}
+	bounded, cancel := context.WithTimeout(context.Background(), deadline)
+	defer cancel()
+	command := exec.CommandContext(bounded, program.Path, args...)
+	command.Dir, command.Env = dir, env
+	stream := probeCodecOutput{limit: limit}
+	command.Stdout, command.Stderr = &stream, &stream
+	command.WaitDelay = 10 * time.Second
+	err = command.Run()
+	var exit *exec.ExitError
+	switch {
+	case bounded.Err() != nil:
+		return stream.data, fmt.Errorf("the test binary still ran after %s and was killed", deadline)
+	case stream.exceeded:
+		return stream.data, fmt.Errorf("the test binary printed more than %d bytes", limit)
+	case err != nil && !errors.As(err, &exit):
+		return stream.data, fmt.Errorf("the test binary did not run: %w", err)
+	}
+	return stream.data, nil
+}
+
+// decodeProbeOwnerConfirm reads owner-confirm.json, which names the
+// preflight owner_confirm items the owner checked by hand. The Windows rig
+// and the verdict read it with this one decoder.
+func decodeProbeOwnerConfirm(raw []byte) ([]string, error) {
+	var confirm struct {
+		Version   int      `json:"version"`
+		Confirmed []string `json:"confirmed"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&confirm); err != nil || confirm.Version != 1 || confirm.Confirmed == nil {
+		return nil, fmt.Errorf("owner-confirm.json must be {\"version\": 1, \"confirmed\": [item names]}")
+	}
+	return confirm.Confirmed, nil
+}
+
 // The W-0 test run bounds: about three times the expected duration (gate 2
 // on Linux reached 32,000 frames in about 45 minutes, so 60,000 frames take
-// about 85 minutes; the native tests take minutes), and the extra time the
-// scheduler waits past a binary's own timeout before it kills it.
+// about 85 minutes; the native tests take minutes), the extra time the
+// scheduler waits past a binary's own timeout before it kills it, and the
+// most output a run may print (the verdict reloads each pinned stream with
+// the same 64 MiB cap).
 const (
 	probeW0NativeTimeout = 30 * time.Minute
 	probeW0ScaleTimeout  = 4 * time.Hour
 	probeW0KillGrace     = 10 * time.Minute
+	probeW0StreamBytes   = 64 << 20
 )
 
 // startProbeDisplay starts one private Xephyr exactly as the .05 packet step

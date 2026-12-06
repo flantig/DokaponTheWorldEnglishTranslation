@@ -379,8 +379,8 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 		name     string
 		raw      []byte
 		required map[string]int
-		line     string // the run must log this
-	}{{"native tests", run.NativeTests, probeW0NativeTests, binaryLine}, {"scale test", run.ScaleTest, map[string]int{"TestProbeCampaignScale": 0}, fmt.Sprintf("frames=%d ", probeSoakFrameCap)}} {
+		lines    []string // the run must log each
+	}{{"native tests", run.NativeTests, probeW0NativeTests, []string{binaryLine}}, {"scale test", run.ScaleTest, map[string]int{"TestProbeCampaignScale": 0}, []string{binaryLine, fmt.Sprintf("frames=%d ", probeSoakFrameCap)}}} {
 		if len(stream.raw) == 0 {
 			verdict.add("UNKNOWN", "the rig pinned no "+stream.name+" run")
 			continue
@@ -410,8 +410,10 @@ func checkProbeWindowsRig(spec ProbeSegmentSpec, run ProbeSegmentRun, verdict *P
 				verdict.add("FAIL", fmt.Sprintf("%s: %s ran, but only the required tests may", stream.name, name))
 			}
 		}
-		if !bytes.Contains(stream.raw, []byte(stream.line)) {
-			verdict.add("FAIL", fmt.Sprintf("%s: the run does not log %q", stream.name, strings.TrimSpace(stream.line)))
+		for _, line := range stream.lines {
+			if !bytes.Contains(stream.raw, []byte(line)) {
+				verdict.add("FAIL", fmt.Sprintf("%s: the run does not log %q", stream.name, strings.TrimSpace(line)))
+			}
 		}
 	}
 }
