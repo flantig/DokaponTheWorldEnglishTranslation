@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 )
@@ -17,18 +18,20 @@ import (
 // workspace ran as tools/zone_safety.py: (a) zero content, (b) u32 words
 // pointing into the zone at any alignment, (c) lui/addiu chains building an
 // address in it, (d2) instruction-level stride reach, (h) branch and jump
-// targets, and (i) fall-through from the word before it. The class-4
-// pointer-slot walk and the informational table and density scans are not
-// ported. On top of the zones it checks the .03 counter hook itself: the
-// site, the displaced instruction, the stub words, the counter word, $t0
-// liveness and the stub's register writes. It reads one image and changes
-// nothing.
+// targets, (g) class-4 pointer slots, and (i) fall-through from the word
+// before it. The informational table and density scans are not ported. On
+// top of the zones it checks the .03 counter hook itself: the site, the
+// displaced instruction, the stub words, the counter word, $t0 liveness and
+// the stub's register writes. Every check and zone is PASS, FAIL or UNKNOWN;
+// the report takes the worst. It reads one image and changes nothing.
 
 const (
 	zoneMaxStride    = 512     // largest S in base+idx*S
 	zoneIndexRange   = 256     // conservative largest index
 	zoneStrideWindow = 80      // words walked after a base is built
 	zoneOffsetCap    = 1 << 40 // offsets saturate here; reach is clamped far below it
+	zoneClass4Near   = 0x800   // pointer slots valued this close to the zone are walked
+	zoneClass4Window = 4000    // words walked from each slot materialisation
 )
 
 type ZoneBatteryReport struct {
@@ -51,11 +54,25 @@ type ZoneBatteryZone struct {
 	ChainRefs            []ZoneBatteryRef    `json:"chain_refs"`
 	StrideThreats        []ZoneBatteryStride `json:"stride_threats"`
 	BranchTargets        []ZoneBatteryRef    `json:"branch_targets"`
+	Class4Hits           []ZoneBatteryClass4 `json:"class4_hits"`
 	FallthroughReachable bool                `json:"fallthrough_reachable"`
 	FallthroughReason    string              `json:"fallthrough_reason"`
-	// Clean is checks (a) to (h) as ported; fall-through is separate, as in
-	// the original battery, because a data zone may follow code.
+	// Clean is the historical verdict, checks (a) to (h) with (g), as the
+	// Python battery's "safe"; fall-through is separate, as there, because
+	// a data zone may follow code.
 	Clean bool `json:"clean"`
+	// Status is PASS only when the zone is clean and every added pass finds
+	// nothing; Reasons say why it is not.
+	Status  string   `json:"status"`
+	Reasons []string `json:"reasons"`
+}
+
+// ZoneBatteryClass4 is a pointer slot whose value is in or near the zone,
+// with the field ranges code reached through it that meet the zone.
+type ZoneBatteryClass4 struct {
+	Slot    string      `json:"slot"`
+	Value   string      `json:"value"`
+	Touched [][2]string `json:"touched_in_zone"`
 }
 
 type ZoneBatteryRef struct {
@@ -72,7 +89,7 @@ type ZoneBatteryStride struct {
 
 type ZoneBatteryCheck struct {
 	Name   string `json:"name"`
-	Pass   bool   `json:"pass"`
+	Status string `json:"status"` // PASS, FAIL or UNKNOWN
 	Detail string `json:"detail"`
 }
 
@@ -126,7 +143,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32) (ZoneBatteryZone, er
 	if z0 < image.base || z0 >= z1 || uint64(z1-image.base) > uint64(len(image.code)) {
 		return ZoneBatteryZone{}, fmt.Errorf("zone %s 0x%x..0x%x is not inside the loaded segment", name, z0, z1)
 	}
-	zone := ZoneBatteryZone{Name: name, Start: fmt.Sprintf("0x%x", z0), End: fmt.Sprintf("0x%x", z1), U32Refs: []ZoneBatteryRef{}, ChainRefs: []ZoneBatteryRef{}, StrideThreats: []ZoneBatteryStride{}, BranchTargets: []ZoneBatteryRef{}}
+	zone := ZoneBatteryZone{Name: name, Start: fmt.Sprintf("0x%x", z0), End: fmt.Sprintf("0x%x", z1), U32Refs: []ZoneBatteryRef{}, ChainRefs: []ZoneBatteryRef{}, StrideThreats: []ZoneBatteryStride{}, BranchTargets: []ZoneBatteryRef{}, Reasons: []string{}}
 	content := image.code[z0-image.base : z1-image.base]
 	zone.AllZero = !slices.ContainsFunc(content, func(b byte) bool { return b != 0 })
 	// (a) four consecutive u16 in the glyph ranges suggest a live text stream.
@@ -172,8 +189,14 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32) (ZoneBatteryZone, er
 			zone.BranchTargets = append(zone.BranchTargets, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", va), Target: fmt.Sprintf("0x%x", target), Kind: kind})
 		}
 	}
+	zone.Class4Hits = image.class4(z0, z1)
 	zone.FallthroughReachable, zone.FallthroughReason = image.fallthroughReachable(z0)
-	zone.Clean = zone.AllZero && zone.GlyphLikeQuads == 0 && len(zone.U32Refs) == 0 && len(zone.ChainRefs) == 0 && len(zone.StrideThreats) == 0 && len(zone.BranchTargets) == 0
+	zone.Clean = zone.AllZero && zone.GlyphLikeQuads == 0 && len(zone.U32Refs) == 0 && len(zone.ChainRefs) == 0 && len(zone.StrideThreats) == 0 && len(zone.BranchTargets) == 0 && len(zone.Class4Hits) == 0
+	verdict := ProbeSegmentVerdict{Status: "PASS"}
+	if !zone.Clean {
+		verdict.add("FAIL", "the historical checks (a) to (h) find content or a reference")
+	}
+	zone.Status, zone.Reasons = verdict.Status, append(zone.Reasons, verdict.Reasons...)
 	return zone, nil
 }
 
@@ -341,6 +364,198 @@ func (image zoneImage) strideThreats(z0, z1 uint32) []ZoneBatteryStride {
 	return threats
 }
 
+// class4 is check (g), runtime pointer indirection: a static pointer slot
+// (any word at any alignment) whose value V lies within zoneClass4Near of
+// the zone points at a struct whose fields code may write through a
+// register. From each lui plus addiu or ori that builds the slot's address
+// (and each lui plus lw that reads the slot without an addiu), it walks
+// zoneClass4Window words tracking registers that hold the slot address and
+// registers loaded from it (struct pointers to V), following struct
+// pointers passed in $a0-$a3 into a called function once. Every load or
+// store through either kind touches V plus its offset. A slot is a hit when
+// V is inside the zone or a touched field meets it. Changes from the Python
+// walk, each only adding coverage: touches are ranges of the access width
+// (at least 4 bytes, the Python span), the lui for an lw root is the
+// rounded %hi, slots read only through such roots are walked, jr $ra is
+// opcode-checked and its delay slot runs, and a copy of the address
+// register is kept rather than dropped in the same step.
+func (image zoneImage) class4(z0, z1 uint32) []ZoneBatteryClass4 {
+	words, end := image.words, image.base+uint32(len(image.code))
+	slots := map[uint32]uint32{} // slot VMA -> value
+	var order []uint32
+	for at := 0; at+4 <= len(image.code); at++ {
+		value := binary.LittleEndian.Uint32(image.code[at:])
+		if value >= image.base && value < end && int64(value) >= int64(z0)-zoneClass4Near && int64(value) < int64(z1)+zoneClass4Near {
+			slots[image.base+uint32(at)] = value
+			order = append(order, image.base+uint32(at))
+		}
+	}
+	slotted := func(address uint32) bool {
+		_, ok := slots[address]
+		return ok
+	}
+	// Materialisations: the addiu or ori completing the slot address, with
+	// the register it lands in.
+	sites := map[uint32]map[int]uint32{}
+	for i, word := range words {
+		if word>>26 != 0x0f {
+			continue
+		}
+		rt := word >> 16 & 31
+		for j := i + 1; j < min(i+9, len(words)); j++ {
+			pair := words[j]
+			if op := pair >> 26; op != 0x09 && op != 0x0d || pair>>21&31 != rt {
+				continue
+			}
+			if address := luiAddress(word&0xffff, pair>>26, pair); slotted(address) {
+				if sites[address] == nil {
+					sites[address] = map[int]uint32{}
+				}
+				sites[address][j] = pair >> 16 & 31
+			}
+			if pair>>16&31 == rt {
+				break
+			}
+		}
+	}
+	type walk struct {
+		start   int
+		sites   map[int]uint32
+		structs map[uint32]bool
+	}
+	hits := []ZoneBatteryClass4{}
+	for _, slot := range order {
+		value := slots[slot]
+		var work []walk
+		if found := sites[slot]; len(found) != 0 {
+			work = append(work, walk{start: slices.Min(slices.Collect(maps.Keys(found))), sites: found})
+		}
+		high, low := (slot+0x8000)>>16, int16(slot)
+		for i, word := range words {
+			if word>>26 != 0x0f || word&0xffff != high {
+				continue
+			}
+			rt := word >> 16 & 31
+			for j := i + 1; j < min(i+9, len(words)); j++ {
+				pair := words[j]
+				if pair>>26 == 0x23 && pair>>21&31 == rt && int16(pair) == low {
+					work = append(work, walk{start: i})
+					break
+				}
+				if op := pair >> 26; (op == 0x09 || op == 0x0d) && pair>>21&31 == rt {
+					break
+				}
+			}
+		}
+		var touched [][2]int64
+		seen := map[int]bool{}
+		for len(work) != 0 {
+			current := work[len(work)-1]
+			work = work[:len(work)-1]
+			if seen[current.start] {
+				continue
+			}
+			seen[current.start] = true
+			addresses, structs, highs := map[uint32]bool{}, maps.Clone(current.structs), map[uint32]uint32{}
+			if structs == nil {
+				structs = map[uint32]bool{}
+			}
+			stop := min(current.start+zoneClass4Window, len(words))
+			for k := current.start; k < stop; k++ {
+				w := words[k]
+				op, rs, rt, rd := w>>26, w>>21&31, w>>16&31, w>>11&31
+				imm := int64(int16(w))
+				if register, ok := current.sites[k]; ok {
+					addresses[register] = true
+				}
+				if op == 0 && w&0x3f == 0x08 && rs == 31 {
+					stop = min(stop, k+2)
+				}
+				form := instructionAddressForms[op]
+				switch {
+				case op == 0x0f:
+					highs[rt] = w & 0xffff
+					delete(addresses, rt)
+					delete(structs, rt)
+				case op == 0x09 || op == 0x0d:
+					if _, site := current.sites[k]; addresses[rs] && rs == rt && !site {
+						delete(addresses, rt)
+					} else if structs[rt] {
+						delete(structs, rt)
+					}
+					if base, ok := highs[rs]; ok {
+						if luiAddress(base, op, w) == slot {
+							addresses[rt] = true
+						}
+						delete(highs, rs)
+					}
+				case form.Kind == "load" || form.Kind == "store":
+					if op == 0x23 {
+						if addresses[rs] {
+							if imm == 0 || uint32(int64(value)+imm) == slot {
+								structs[rt] = true
+							} else {
+								delete(addresses, rs)
+							}
+						} else if base, ok := highs[rs]; ok && luiAddress(base, 0x09, w) == slot {
+							structs[rt] = true
+						}
+					}
+					if addresses[rs] || structs[rs] {
+						first := int64(value) + imm
+						touched = append(touched, [2]int64{first, first + int64(max(form.Width, 4)) - 1})
+					}
+				case op == 0x03:
+					args := map[uint32]bool{}
+					for register := uint32(4); register <= 7; register++ {
+						if structs[register] {
+							args[register] = true
+						}
+					}
+					// The delay slot may set the argument: addu $aN,$sX,$zero.
+					if k+1 < len(words) && words[k+1]>>26 == 0 {
+						delay := words[k+1]
+						drs, drt, drd := delay>>21&31, delay>>16&31, delay>>11&31
+						if function := delay & 0x3f; (function == 0x20 || function == 0x21 || function == 0x2d) && drd >= 4 && drd <= 7 && (structs[drs] && drt == 0 || structs[drt] && drs == 0) {
+							args[drd] = true
+						}
+					}
+					target := (w&0x3ffffff)<<2 | (image.vma(k)+4)&0xf0000000
+					if callee := int64(target) - int64(image.base); len(args) != 0 && callee >= 0 && callee/4 < int64(len(words)) {
+						work = append(work, walk{start: int(callee / 4), structs: args})
+					}
+				case op == 0:
+					if function := w & 0x3f; function == 0x20 || function == 0x21 || function == 0x2d {
+						copied := addresses[rs] && rt == 0 && rd != rs || addresses[rt] && rs == 0 && rd != rt
+						if structs[rs] && rt == 0 || structs[rt] && rs == 0 {
+							structs[rd] = true
+						}
+						switch {
+						case copied:
+							addresses[rd] = true
+						case rd != rs && rd != rt:
+							delete(addresses, rd)
+						}
+					} else {
+						delete(addresses, rd)
+						delete(structs, rd)
+					}
+				}
+			}
+		}
+		hit := ZoneBatteryClass4{Slot: fmt.Sprintf("0x%x", slot), Value: fmt.Sprintf("0x%x", value), Touched: [][2]string{}}
+		for _, span := range touched {
+			if span[0] < int64(z1) && span[1] >= int64(z0) && len(hit.Touched) < 8 {
+				hit.Touched = append(hit.Touched, [2]string{fmt.Sprintf("0x%x", span[0]), fmt.Sprintf("0x%x", span[1])})
+			}
+		}
+		if len(hit.Touched) != 0 || value >= z0 && value < z1 {
+			hits = append(hits, hit)
+		}
+	}
+	return hits
+}
+
 // zoneInstructions decodes the words [first, last) of an ELF with the
 // shared instruction index, for register effects and control facts.
 func (image zoneImage) zoneInstructions(data []byte, first, last uint32) ([]InstructionObservation, error) {
@@ -367,8 +582,14 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	}
 	entries := map[uint32]hookEntry{}
 	checks := []ZoneBatteryCheck{}
+	// add records a check that holds (PASS) or not (FAIL); a check that can
+	// also be UNKNOWN appends its own status.
 	add := func(name string, pass bool, detail string) {
-		checks = append(checks, ZoneBatteryCheck{Name: name, Pass: pass, Detail: detail})
+		status := "FAIL"
+		if pass {
+			status = "PASS"
+		}
+		checks = append(checks, ZoneBatteryCheck{Name: name, Status: status, Detail: detail})
 	}
 	expectedOK := true
 	for key, recipe := range recipes.Entries {
@@ -494,7 +715,11 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 			return nil, nil, err
 		}
 		zones = append(zones, scanned)
-		add(zone.name+" zone", scanned.Clean && (!zone.dead || !scanned.FallthroughReachable), fmt.Sprintf("%d u32, %d chain, %d stride, %d branch; %s", len(scanned.U32Refs), len(scanned.ChainRefs), len(scanned.StrideThreats), len(scanned.BranchTargets), scanned.FallthroughReason))
+		verdict := ProbeSegmentVerdict{Status: scanned.Status}
+		if zone.dead && scanned.FallthroughReachable {
+			verdict.add("FAIL", "")
+		}
+		checks = append(checks, ZoneBatteryCheck{Name: zone.name + " zone", Status: verdict.Status, Detail: fmt.Sprintf("%d u32, %d chain, %d stride, %d branch, %d class-4; %s; %v", len(scanned.U32Refs), len(scanned.ChainRefs), len(scanned.StrideThreats), len(scanned.BranchTargets), len(scanned.Class4Hits), scanned.FallthroughReason, scanned.Reasons)})
 	}
 	return zones, checks, nil
 }
@@ -503,7 +728,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 // pins: the ISO must match the recipe's size and hash, and its ELF is read
 // at the recipe's ISO offset.
 func runZoneBattery(recipeData []byte, source *os.File) (ZoneBatteryReport, error) {
-	report := ZoneBatteryReport{Limits: "Ported checks (a), (b), (c), (d2), (h) and (i) of the historical battery; class-4 pointer slots and the informational table and density scans are not ported. Liveness holds inside the decoded window of 32768 words around the site."}
+	report := ZoneBatteryReport{Limits: "Ported checks (a), (b), (c), (d2), (g), (h) and (i) of the historical battery; the informational table and density scans are not ported. Liveness holds inside the decoded window of 32768 words around the site."}
 	var recipes Recipes
 	decoder := json.NewDecoder(bytes.NewReader(recipeData))
 	decoder.DisallowUnknownFields()
@@ -551,11 +776,10 @@ func runZoneBattery(recipeData []byte, source *os.File) (ZoneBatteryReport, erro
 	if report.Zones, report.Checks, err = checkZoneHook(image, recipes); err != nil {
 		return report, err
 	}
-	report.Status = "PASS"
+	verdict := ProbeSegmentVerdict{Status: "PASS"}
 	for _, check := range report.Checks {
-		if !check.Pass {
-			report.Status = "FAIL"
-		}
+		verdict.add(check.Status, "")
 	}
+	report.Status = verdict.Status
 	return report, nil
 }

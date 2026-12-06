@@ -2273,16 +2273,19 @@ Behavior details:
   landing-zone battery the mod workspace ran in Python
   (`tools/zone_safety.py`): for the stub and counter zones, zero content,
   u32 words pointing in at any alignment, lui/addiu chains, instruction
-  stride reach, branch and jump targets, and fall-through from the word
-  before. For the hook it checks the site jump and kept delay slot, the
-  replayed displaced instruction (no control transfer, independent of the
+  stride reach, branch and jump targets, class-4 pointer slots (fields
+  written through a pointer loaded from a slot valued near the zone, one
+  call level deep), and fall-through from the word before. For the hook it
+  checks the site jump and kept delay slot, the replayed displaced
+  instruction (no control transfer, independent of the
   delay slot), the stub words and their `$gp` counter address from
   `.reginfo`, the zero counter, `$t0` written before any read on every path
   from the return (register flow over 32768 words around the site), and that
-  the stub writes only `$t0` and the displaced destination. The JSON report
-  ends with `status` PASS or FAIL, and a FAIL exits nonzero. Class-4 pointer
-  slots and the informational table and density scans are not ported. Rerun
-  it whenever the recipe is rebound to a new image.
+  the stub writes only `$t0` and the displaced destination. Every check and
+  zone is PASS, FAIL or UNKNOWN, the JSON report ends with the worst as
+  `status`, and anything but PASS exits nonzero. The informational table and
+  density scans are not ported. Rerun it whenever the recipe is rebound to a
+  new image.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs
