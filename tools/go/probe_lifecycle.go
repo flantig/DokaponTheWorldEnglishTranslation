@@ -5481,7 +5481,45 @@ func (journal *ProbeEventJournal) event(index int) (ProbeEvidenceEvent, error) {
 //
 // Re-flip applies only with policy.UntilStory set: scenario watches hand a
 // player to the human on purpose and must never have that undone here.
+//
+// The zone tripwire (policy.Zone) is judged first, before the finale hold,
+// so no other outcome can hide a trip. A poll is compared only once the step
+// has seen both guards hold their image words, and only when it carries the
+// zone words; a poll without them is not compared (ZoneChecked false). A trip
+// with StopOnTrip ends the watch TRIPPED on that poll, ahead of TARGET, FINALE
+// and STALLED; without it the trip is only reported and the poll is decided
+// as usual. A rising word is held to its image word on the step's first
+// compared poll and to the previous compared value after that, so a u32 wrap
+// counts as a decrease.
 func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy ProbeLifecyclePolicy, finale ProbeWatchFinale) ProbeWatchVerdict {
+	var verdict ProbeWatchVerdict
+	if zone := policy.Zone; zone != nil && len(sample.Zone) == len(zone.Words) {
+		if !state.ZoneGuarded {
+			state.ZoneGuarded = sample.ZoneGuards[0] == zone.Guards[0].Word && sample.ZoneGuards[1] == zone.Guards[1].Word
+		}
+		if state.ZoneGuarded {
+			verdict.ZoneChecked = true
+			for index, word := range zone.Words {
+				read := sample.Zone[index]
+				broken := read != word.Word
+				if word.Rises {
+					floor := word.Word
+					if state.ZoneLast != nil {
+						floor = state.ZoneLast[index]
+					}
+					broken = read < floor
+				}
+				if broken {
+					verdict.Trips = append(verdict.Trips, ProbeZoneWord{Address: word.Address, Word: read})
+				}
+			}
+			state.ZoneLast = slices.Clone(sample.Zone)
+		}
+		if len(verdict.Trips) > 0 && zone.StopOnTrip {
+			verdict.State, verdict.Outcome = state, "TRIPPED"
+			return verdict
+		}
+	}
 	allHuman := len(sample.Controls) > 0
 	for _, control := range sample.Controls {
 		allHuman = allHuman && control == 0
@@ -5491,14 +5529,13 @@ func decideProbeWatch(state ProbeWatchState, sample ProbeWatchSample, policy Pro
 		if state.ClearedSince.IsZero() {
 			state.ClearedSince = sample.At
 		}
-		verdict := ProbeWatchVerdict{State: state, Holding: true}
+		verdict.State, verdict.Holding = state, true
 		if sample.At.Sub(state.ClearedSince) >= time.Duration(finale.HoldMS)*time.Millisecond {
 			verdict.Outcome = "FINALE"
 		}
 		return verdict
 	}
 	state.ClearedSince = time.Time{}
-	var verdict ProbeWatchVerdict
 	if policy.UntilStory != 0 {
 		for player, control := range sample.Controls {
 			if control == 0 {
