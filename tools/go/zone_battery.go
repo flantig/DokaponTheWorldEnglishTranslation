@@ -181,6 +181,9 @@ func newZoneImage(data []byte) (zoneImage, error) {
 		return zoneImage{}, fmt.Errorf("zone battery requires one file-backed LOAD segment of whole words")
 	case layout.RegisterInfo == nil || layout.RegisterInfo.GlobalPointer == nil:
 		return zoneImage{}, fmt.Errorf("zone battery requires the ELF register-info $gp")
+	case loads[0].Vaddr+loads[0].Filesz > uint64(zoneCallSentinel):
+		// The flow rows put their call and exit sentinels at these VMAs.
+		return zoneImage{}, fmt.Errorf("zone battery requires the LOAD segment to end below the flow sentinels at 0x%x", zoneCallSentinel)
 	}
 	load := loads[0]
 	image := zoneImage{elf: data, code: data[load.Off : load.Off+load.Filesz], base: uint32(load.Vaddr), fileBase: load.Off, gp: *layout.RegisterInfo.GlobalPointer}
@@ -286,12 +289,17 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 			unbounded = append(unbounded, ZoneBatteryRef{VMA: threat.VMA, Word: threat.Word, Target: threat.Table, Kind: "index"})
 		}
 	}
-	used := map[zoneAllowanceKey]bool{}
+	// One allowlist line covers one finding: a line whose site and kind
+	// match findings from more than one base covers none of them.
+	matched := map[zoneAllowanceKey]int{}
+	for _, finding := range unbounded {
+		vma, _ := number(finding.VMA)
+		matched[zoneAllowanceKey{uint32(vma), finding.Kind}]++
+	}
 	for _, finding := range unbounded {
 		vma, _ := number(finding.VMA)
 		key := zoneAllowanceKey{uint32(vma), finding.Kind}
-		if allowance, ok := allowed[key]; ok {
-			used[key] = true
+		if allowance, ok := allowed[key]; ok && matched[key] == 1 {
 			finding.Reason = allowance.reason
 			zone.Allowlisted = append(zone.Allowlisted, finding)
 		} else {
@@ -302,8 +310,11 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 	for _, key := range slices.SortedFunc(maps.Keys(allowed), func(a, b zoneAllowanceKey) int {
 		return cmp.Or(cmp.Compare(a.vma, b.vma), strings.Compare(a.kind, b.kind))
 	}) {
-		if !used[key] {
+		switch {
+		case matched[key] == 0:
 			zone.Reasons = append(zone.Reasons, fmt.Sprintf("allowlist entry %s 0x%x matches no finding", key.kind, key.vma))
+		case matched[key] > 1:
+			zone.Reasons = append(zone.Reasons, fmt.Sprintf("allowlist entry %s 0x%x matches %d findings from different bases, so it covers none", key.kind, key.vma, matched[key]))
 		}
 	}
 	// The $gp-relative accesses and addresses, through the shared GP index.
@@ -493,7 +504,7 @@ func (walk *zoneWalk) escapeOperands(k int, kind string, registers ...uint32) {
 	for _, register := range registers {
 		if walk.escaping(register) {
 			walk.findings.escapes = append(walk.findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", walk.image.vma(k)), Word: fmt.Sprintf("0x%08x", walk.image.words[k]),
-				Target: fmt.Sprintf("0x%x", walk.seed.base), Kind: "escape (" + kind + ")"})
+				Target: fmt.Sprintf("0x%x", walk.seed.base), Kind: "escape (" + kind + " $" + zoneRegisterNames[register] + ")"})
 		}
 	}
 }
@@ -519,6 +530,7 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 	case kind == "":
 		blocked = "indirect transfer"
 	}
+	// straight: no other path can join the walked words before the site.
 	// The walked value is exact when every path reaching the site runs the
 	// walked words from the base in order. A path can only join them at a
 	// word another word may transfer to, so none may follow the base.
@@ -670,11 +682,14 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 // zone at some 16-bit displacement (plus the index range, for an indexed
 // base) escapes when it is read by an MMI word or by any other word that
 // writes something the walk does not follow (an unmodelled operand: other
-// shifts, xori, subtraction, HI and LO, coprocessor moves), is stored to
-// memory (a spill among them; the walk does not follow a reload), is in
-// $v0 or $v1 at a return, or is in a register as a call, a jump or branch
-// out of the walked words, an indirect jump or a syscall hands it on (see
-// escapeAt); each site and kind is returned once.
+// shifts, xori, subtraction, HI and LO, coprocessor moves, merge loads), is
+// stored to memory (a spill among them; the walk does not follow a reload),
+// is in $v0 or $v1 at a return, is ended by a word a forward branch skips,
+// or is in a register as a call, a jump or branch out of the walked words,
+// an indirect jump or a syscall hands it on (see escapeAt); each site, kind
+// and base is returned once. The walk is linear: at a word a forward branch
+// skips, a changed offset or index range widens to cover the value the path
+// around it brings.
 func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryStride, []ZoneBatteryRef) {
 	findings := &zoneFindings{threats: []ZoneBatteryStride{}, escapes: []ZoneBatteryRef{}, reported: map[uint32]bool{}}
 	const limit = 0x8000 + zoneIndexRange*zoneMaxStride
@@ -709,6 +724,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		// which the historical walk drops.
 		b, derived, indexed, shift, reported := walk.base, walk.derived, walk.indexed, walk.shift, findings.reported
 		last, call, ret := min(from.start+zoneStrideWindow-1, len(words)), -2, -2
+		var skips [][2]int // the word ranges forward branches in the walk skip
 		if strict {
 			last = min(from.start+zoneStrideWindow, len(words))
 		}
@@ -724,10 +740,33 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				last = k // the historical test, which reads no opcode
 				continue
 			}
+			// A word a forward branch skips (see skips below) keeps what it
+			// changes in a tracked register only alongside the value from
+			// before it, which the path around it brings to the target.
+			skipped := slices.ContainsFunc(skips, func(skip [2]int) bool { return skip[0] <= k && k < skip[1] })
+			var held []uint32
+			var heldDerived map[uint32]zoneOffsets
+			var heldIndexed map[uint32]zoneIndex
+			if skipped {
+				for register := uint32(1); register < 32; register++ {
+					if walk.escaping(register) {
+						held = append(held, register)
+					}
+				}
+				heldDerived, heldIndexed = maps.Clone(derived), maps.Clone(indexed)
+			}
 			_, rsDerived := derived[rs]
 			_, rtDerived := derived[rtp]
 			_, rtIndexed := indexed[rtp]
 			form := instructionAddressForms[op]
+			if strict && (op == 0x38 || op == 0x3c) {
+				// SC and SCD are not in the address-form table, but they
+				// store rt (and then write a success flag to it).
+				form = instructionAddressForm{Kind: "store", ValueBank: "GPR", Width: 4}
+				if op == 0x3c {
+					form.Width = 8
+				}
+			}
 			memory := op == 0x1a || op == 0x1b || op >= 0x20 && op <= 0x2b || op == 0x2e
 			if strict {
 				memory = form.Kind == "load" || form.Kind == "store"
@@ -866,15 +905,25 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					}
 					findings.threats = append(findings.threats, threat)
 				}
-				if strict && form.Kind == "load" && form.ValueBank == "GPR" {
+				// A load ends what rt held, but a merge load (LWL, LWR, LDL,
+				// LDR) keeps part of it, which the walk does not model. A
+				// stored value (a spill to the stack among them) leaves the
+				// registers the walk follows, and a later reload or a callee
+				// may read it back, so it escapes at the store.
+				switch {
+				case !strict || form.ValueBank != "GPR":
+				case form.Kind == "load":
+					if form.Merge {
+						walk.escapeOperands(k, "unmodelled operand", rtp)
+					}
 					delete(derived, rtp)
 					delete(indexed, rtp)
-				}
-				// A stored value (a spill to the stack among them) leaves
-				// the registers the walk follows, and a later reload or a
-				// callee may read it back, so it escapes at the store.
-				if strict && form.Kind == "store" && form.ValueBank == "GPR" {
+				case form.Kind == "store":
 					walk.escapeOperands(k, "stored", rtp)
+					if op == 0x38 || op == 0x3c { // SC and SCD then write a flag to rt
+						delete(derived, rtp)
+						delete(indexed, rtp)
+					}
 				}
 			case strict && op == 0x1c:
 				// MMI words are not modelled: a tracked operand that could
@@ -908,7 +957,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			switch {
 			case op == 0x00 && function != 0x00, op == 0x1c:
 				delete(shift, rd)
-			case op >= 0x08 && op <= 0x0f, op == 0x18, op == 0x19, op >= 0x10 && op <= 0x12 && rs <= 2, form.Kind == "load" && form.ValueBank == "GPR":
+			case op >= 0x08 && op <= 0x0f, op == 0x18, op == 0x19, op >= 0x10 && op <= 0x12 && rs <= 2, form.Kind == "load" && form.ValueBank == "GPR", op == 0x38, op == 0x3c:
 				delete(shift, rtp)
 			}
 			if syscall := op == 0x00 && function == 0x0c; k == call+1 || syscall {
@@ -943,13 +992,45 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				delete(derived, 28)
 				delete(indexed, 28)
 			}
+			// Join the path around a skipped word: a base offset or index
+			// range widens to cover the value from before the word, and a
+			// value the word ends or turns into another kind escapes there.
+			for _, register := range held {
+				old, wasDerived := heldDerived[register]
+				oldIndex, wasIndexed := heldIndexed[register]
+				now, isDerived := derived[register]
+				nowIndex, isIndexed := indexed[register]
+				switch {
+				case wasDerived && isDerived:
+					derived[register] = zoneOffsets{lo: min(old.lo, now.lo), hi: max(old.hi, now.hi), shaken: old.shaken || now.shaken}
+				case wasIndexed && isIndexed:
+					if nowIndex.stride != oldIndex.stride {
+						nowIndex.stride = 0
+					}
+					nowIndex.offsets = zoneOffsets{lo: min(oldIndex.offsets.lo, nowIndex.offsets.lo), hi: max(oldIndex.offsets.hi, nowIndex.offsets.hi), shaken: oldIndex.offsets.shaken || nowIndex.offsets.shaken}
+					indexed[register] = nowIndex
+				default:
+					findings.escapes = append(findings.escapes, ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(k)), Word: fmt.Sprintf("0x%08x", w), Target: fmt.Sprintf("0x%x", from.base),
+						Kind: "escape ($" + zoneRegisterNames[register] + ")", Reason: "a forward branch skips the word that ends it"})
+				}
+			}
+			// A forward branch or jump to a later walked word skips the words
+			// after its delay slot (a likely branch its delay slot too).
+			if target, kind, links := image.branchTarget(k); strict && kind != "" && !links && target > image.vma(k+1) && target < image.vma(last) {
+				first := k + 2
+				if kind == "branch" && (op >= 0x14 && op <= 0x17 || (op == 0x01 || op >= 0x10 && op <= 0x12) && rtp&2 != 0) {
+					first = k + 1
+				}
+				skips = append(skips, [2]int{first, int(target-image.base) / 4})
+			}
 		}
 	}
-	// A call can be reached from several bases; list each site and kind once,
-	// summarized only when every base's escape there is.
+	// A call can be reached from several walks; list each site, kind and
+	// base once, summarized only when every walk's escape there is. Distinct
+	// bases stay distinct findings, so one allowlist line covers one finding.
 	escapes := findings.escapes
 	slices.SortStableFunc(escapes, func(a, b ZoneBatteryRef) int {
-		if order := strings.Compare(a.VMA+" "+a.Kind, b.VMA+" "+b.Kind); order != 0 {
+		if order := strings.Compare(a.VMA+" "+a.Kind+" "+a.Target, b.VMA+" "+b.Kind+" "+b.Target); order != 0 {
 			return order
 		}
 		switch {
@@ -960,7 +1041,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		}
 		return 1
 	})
-	return findings.threats, slices.CompactFunc(escapes, func(a, b ZoneBatteryRef) bool { return a.VMA == b.VMA && a.Kind == b.Kind })
+	return findings.threats, slices.CompactFunc(escapes, func(a, b ZoneBatteryRef) bool { return a.VMA == b.VMA && a.Kind == b.Kind && a.Target == b.Target })
 }
 
 // class4 is check (g), runtime pointer indirection: a static pointer slot

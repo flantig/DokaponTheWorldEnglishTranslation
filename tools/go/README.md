@@ -2316,15 +2316,19 @@ Behavior details:
   walked words (a tail call among them), an indirect jump or a syscall
   hands it on, and in `$v0` or `$v1` at a return. A word that reads a
   tracked base into something the walk does not follow is an
-  `escape (unmodelled operand)` (shifts other than sll by 0, xori,
-  subtraction, and, HI and LO, coprocessor moves) or an
-  `escape (MMI operand)`; a store of a tracked base (a stack spill among
-  them) is an `escape (stored)` at the store, since the walk does not
-  follow memory and a reload or a callee may read it back; slt, slti,
-  sltiu and andi end the base. An escape is summarized when the target's
+  `escape (unmodelled operand $<register>)` (shifts other than sll by 0,
+  xori, subtraction, and, HI and LO, coprocessor moves, and a merge load
+  LWL, LWR, LDL or LDR into the register) or an
+  `escape (MMI operand $<register>)`; a store of a tracked base (a stack
+  spill among them, and SC and SCD) is an `escape (stored $<register>)` at
+  the store, since the walk does not follow memory and a reload or a callee
+  may read it back; slt, slti, sltiu and andi end the base. The walk is
+  linear, so a forward branch or jump to a later walked word joins it with
+  the values from before the words it skips: a tracked offset or index
+  range changed there widens to cover both, and a tracked value ended
+  there escapes as `escape ($<register>)` at that word. An escape is summarized when the target's
   summary (the register-flow pointer trace in summary mode, memoized per
-  entry and register, composed
-  bottom-up, never memoized when cut by a call cycle or the depth limit) is
+  entry and register, composed bottom-up, never memoized when cut by a call cycle or the depth limit) is
   complete and the walked value is exact (no path joins the walked words
   after the base, no jump, likely or always-taken branch lies between, and
   no call since the base left it shaken): each accessed interval, with its
@@ -2356,7 +2360,10 @@ Behavior details:
   `allow index <site vma> <word at the site>: <reason>;` or with the
   escape's exact kind, `allow escape ($a0) <site vma> <word>: <reason>;`.
   An entry covers that one kind at that site, so two registers escaping at
-  one site need two entries, and a bare `allow escape` is refused. An entry
+  one site need two entries, and a bare `allow escape` is refused. Each
+  base reaching a site is its own finding, and an entry whose site and kind
+  match findings from more than one base covers none of them (it is
+  reported). An entry
   whose word no longer matches the image is refused, so moved or rebuilt
   code cannot inherit a stale reason. Each zone reports its cleared,
   summarized, allowlisted and remaining counts, and is PASS only when none
@@ -2379,12 +2386,15 @@ Behavior details:
   Report changes against the first port, for anyone comparing runs: each
   zone has a `summarized` list and `review.summarized` count; escape kinds
   name their register (`escape ($s0)`, not only `$a0` to `$a3`) and add
-  `escape (unmodelled operand)` and `escape (stored)`; the checks add
+  `escape (unmodelled operand $<register>)`, `escape (MMI operand
+  $<register>)` and `escape (stored $<register>)`, each base at a site is
+  its own finding; the checks add
   `caller-saved census` (PASS as a report, UNKNOWN when the image has no
   flow summaries); and an
   allowlist entry that matches nothing is reported with its kind. The
   instruction index models more words (above), which changes the battery's
-  flow results only through those words.
+  flow results only through those words; a branch or jump row whose delay
+  word becomes modelled also loses its `delay_error`.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs

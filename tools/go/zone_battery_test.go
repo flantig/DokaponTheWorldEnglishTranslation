@@ -179,7 +179,7 @@ func TestZoneBattery(t *testing.T) {
 			{name: "andi does not add, as the historical walk did (Z4)", words: []uint32{0x3c080010, 0x25080000, 0x31080040, 0x8d020000}},
 			{name: "a $gp-relative load (Z2)", words: []uint32{0x8f82ff40}, gp: 0x100100, strict: []string{"exact"}, gpHits: 1},
 			{name: "a base passed to a call that runs off the image (Z4)", words: []uint32{0x3c040010, 0x0c040020, 0x24840080}, remaining: []string{"escape ($a0): out_of_scope_direct_target"}},
-			{name: "a base read by an MMI word (Z4)", words: []uint32{0x3c080010, 0x25080080, 0x71001008}, remaining: []string{"escape (MMI operand)"}},
+			{name: "a base read by an MMI word (Z4)", words: []uint32{0x3c080010, 0x25080080, 0x71001008}, remaining: []string{"escape (MMI operand $a4)"}},
 			{name: "andi bounds the index before each sll, so the scale stays 8", words: []uint32{0x3c0e0010, 0x25cef000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000, 0x304200ff, 0x000210c0, 0x004e1021, 0xdc430000}},
 			{name: "an index table above the zone is cleared", words: []uint32{0x3c020010, 0x00451021, 0x8c430080}, cleared: 1},
 			{name: "an index table below the zone is UNKNOWN", words: []uint32{0x3c020010, 0x00451021, 0x8c430020}, remaining: []string{"index"}},
@@ -189,11 +189,11 @@ func TestZoneBattery(t *testing.T) {
 			{name: "a callee access that meets the zone fails", words: []uint32{0x3c040010, 0x0c040064, 0x24840080}, callee: []uint32{0x8c82ffc0, 0x03e00008, 0}, strict: []string{"summary"}},
 			{name: "$a0=p and $a1=p+4 keep their own values (M3)", words: []uint32{0x3c040010, 0x2484003c, 0x24850004, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x8ca30000, 0x03e00008, 0}, strict: []string{"summary"}, summarized: 1},
 			{name: "a branch around an add leaves the value inexact (H1)", words: []uint32{0x3c040010, 0x11000002, 0, 0x24840080, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
-				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+				remaining: []string{"escape ($a0): a value range"}},
 			{name: "a loop that leaves the argument alone keeps it exact over the flow graph (H1-CFG)", words: []uint32{0x3c040010, 0x2508ffff, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
 			{name: "two paths that build the same argument are exact over the flow graph (H1-CFG)", words: []uint32{0x11000003, 0x3c040010, 0x10000002, 0x24840020, 0x24840020, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
 			{name: "two paths that build different arguments stay inexact (H1-CFG)", words: []uint32{0x11000003, 0x3c040010, 0x10000002, 0x24840040, 0x24840020, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0},
-				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+				remaining: []string{"escape ($a0): a value range"}},
 			{name: "a $gp argument past a branch target is exact over the flow graph (H1-CFG)", words: []uint32{0x27848080, 0x11000001, 0, 0x0c040064, 0}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 1},
 			// Calls consume their arguments, so the census keeps $a0 for the
 			// second call, which gets the value the first call's summary
@@ -226,21 +226,43 @@ func TestZoneBattery(t *testing.T) {
 			// A word that reads a tracked register into something the walk
 			// does not follow is UNKNOWN, never dropped (F-M3).
 			{name: "a dsll32 and dsrl32 round trip is an unmodelled operand (F-M3)", words: []uint32{0x3c040010, 0x0004203c, 0x0004203e, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
-				remaining: []string{"escape (unmodelled operand)"}},
+				remaining: []string{"escape (unmodelled operand $a0)"}},
 			{name: "an MTC1 and MFC1 round trip is an unmodelled operand (F-M3)", words: []uint32{0x3c080010, 0x44880000, 0x44040000, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
-				summarized: 1, remaining: []string{"escape (unmodelled operand)"}},
+				summarized: 1, remaining: []string{"escape (unmodelled operand $a4)"}},
 			{name: "an sll by 0 copies the base", words: []uint32{0x3c080010, 0x00084800, 0xad200040}, strict: []string{"exact"}},
-			{name: "a subu of the base is an unmodelled operand", words: []uint32{0x3c080010, 0x01094823, 0xad200040}, remaining: []string{"escape (unmodelled operand)"}},
+			{name: "a subu of the base is an unmodelled operand", words: []uint32{0x3c080010, 0x01094823, 0xad200040}, remaining: []string{"escape (unmodelled operand $a4)"}},
 			{name: "a slt of the base is no escape", words: []uint32{0x3c080010, 0x0109482a, 0xad200040}},
 			// A stored base leaves the registers the walk follows; a reload
 			// is not followed, so the store itself is UNKNOWN.
 			{name: "a spill reloaded into the argument of a zone-writing callee is a stored escape", words: []uint32{0x3c100010, 0xafb00000, 0x8fa40000, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
-				summarized: 1, remaining: []string{"escape (stored)"}},
-			{name: "a base stored through another pointer is a stored escape", words: []uint32{0x3c100010, 0x3c080020, 0xad100000}, remaining: []string{"escape (stored)"}},
+				summarized: 1, remaining: []string{"escape (stored $s0)"}},
+			{name: "a base stored through another pointer is a stored escape", words: []uint32{0x3c100010, 0x3c080020, 0xad100000}, remaining: []string{"escape (stored $s0)"}},
+			{name: "an SC of the base is a stored escape", words: []uint32{0x3c100010, 0x3c080020, 0xe1100000}, remaining: []string{"escape (stored $s0)"}},
+			// A merge load keeps part of a tracked register (L1).
+			{name: "an LWR into the base is an unmodelled operand (L1)", words: []uint32{0x3c040010, 0x99040003, 0xac800000, 0x03e00008, 0}, remaining: []string{"escape (unmodelled operand $a0)"}},
+			// The walk is linear: a forward branch skips the words that end
+			// or change a value, which reaches its target unchanged (J1).
+			{name: "a lui a forward branch skips ends the argument (J1)", words: []uint32{0x3c040010, 0x11000002, 0, 0x3c040020, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): a forward branch skips the word that ends it"}},
+			{name: "a move a forward branch skips ends the argument (J1)", words: []uint32{0x3c040010, 0x11000002, 0, 0x01002021, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): a forward branch skips the word that ends it"}},
+			{name: "a load a forward branch skips ends the argument (J1)", words: []uint32{0x3c040010, 0x11000002, 0, 0x8d040000, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): a forward branch skips the word that ends it"}},
+			{name: "a lui a forward branch skips ends $s0 (J1)", words: []uint32{0x3c100010, 0x11000002, 0, 0x3c100020, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xae000040, 0x03e00008, 0},
+				remaining: []string{"escape ($s0): a forward branch skips the word that ends it"}},
+			{name: "a likely branch skips its delay slot when not taken (J1)", words: []uint32{0x3c040010, 0x51000002, 0x3c040020, 0, 0x0c040064, 0, 0x03e00008, 0}, callee: []uint32{0xac800040, 0x03e00008, 0},
+				remaining: []string{"escape ($a0): a forward branch skips the word that ends it"}},
+			{name: "an addiu a forward branch skips widens the base to both values (J1)", words: []uint32{0x3c040010, 0x11000002, 0, 0x24841000, 0xac800040}, strict: []string{"exact"}},
+			// One finding per register and per base, so one allow line covers one.
+			{name: "an xor of two tracked registers is two findings", words: []uint32{0x3c080010, 0x01004821, 0x01095026},
+				remaining: []string{"escape (unmodelled operand $a4)", "escape (unmodelled operand $a5)"}},
+			{name: "one register holding two bases is two findings", words: []uint32{0x3c0a0010, 0x3c090011, 0x01494021, 0x01005826},
+				remaining: []string{"escape (unmodelled operand $a4)", "escape (unmodelled operand $a4)"}},
 			// A word only a computed pointer reaches, falling into the call
-			// with another value, makes the argument inexact (E-M2).
+			// with another value, makes the argument inexact (E-M2); the lui the
+			// jump skips also ends the value the jump carries to the call.
 			{name: "a word no entry reaches that falls into the call keeps the argument inexact (E-M2)", words: []uint32{0x3c040010, 0x10000003, 0x24840020, 0x3c040010, 0x24840040, 0x0c040064, 0}, callee: []uint32{0xac800000, 0x03e00008, 0},
-				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
+				remaining: []string{"escape ($a0): a forward branch skips the word that ends it", "escape ($a0): control flow between the base and the transfer"}},
 			{name: "a loop head that advances the argument (H1)", words: []uint32{0x3c040010, 0x24840004, 0x1500fffe, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0},
 				remaining: []string{"escape ($a0): control flow between the base and the transfer"}},
 			{name: "a call between the base and the call keeps the value its summary returns (H1)", words: []uint32{0x3c040010, 0x0c040064, 0, 0x0c040064, 0x24840080}, callee: []uint32{0x8c820000, 0x03e00008, 0}, summarized: 2},
@@ -529,6 +551,20 @@ func TestZoneBattery(t *testing.T) {
 				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Counter. allow escape ($a0) 0x100068 0x0c0400f0: test callee checked for $a0; allow escape ($s0) 0x100068 0x0c0400f0: test callee checked for $s0"
+				recipes.Entries["0x100040"] = counter
+			}},
+			// $a4 holds 0x100000 plus an index on one walk and 0x110000 plus
+			// an index on the other when the xor reads it: two findings.
+			{"an allow line matching findings from two bases covers neither", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+				words[24], words[25], words[26], words[27] = 0x3c0a0010, 0x3c090011, 0x01494021, 0x01005826
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow escape (unmodelled operand $a4) 0x10006c 0x01005826: test xor checked for one base"
+				recipes.Entries["0x100040"] = counter
+			}},
+			{"the same allow line covers the finding of one base", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+				words[24], words[26], words[27] = 0x3c0a0010, 0x01494021, 0x01005826
+				counter := recipes.Entries["0x100040"]
+				counter.Evidence = "Counter. allow escape (unmodelled operand $a4) 0x10006c 0x01005826: test xor checked for one base"
 				recipes.Entries["0x100040"] = counter
 			}},
 			{"a bare allow escape line is refused", "", "", "name the register", func(words []uint32, recipes Recipes) {
