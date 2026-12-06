@@ -100,12 +100,12 @@ The owner runs no tests by hand. The rig segment (W-0) runs them itself at the s
 - `tests\dokapon-go-tools.test.exe`, the test binary. The spec pins its hash, and the rig refuses any other file.
 - `tests\testdata\`, the files the tests read. The rig runs the binary with `tests` as its working folder, so keep both exactly where the bundle put them.
 
-The rig first checks the binary's hash and that it is a Windows program, copies it into the campaign root, and runs that copy twice with `-test.v=test2json` (the testing package's own framed output) and a fixed set of environment variables:
+The rig first checks the binary's hash (it reads at most 64 MiB; the binary is 30 to 40 MB) and that it is a Windows program, copies it into the campaign root (Linux re-checks that copy's hash later), and runs that copy twice with `-test.v=test2json` (the testing package's own framed output) and a fixed set of environment variables:
 
 1. the eight W-0 native tests: TestProbeRecords, TestProbeArtifactIncremental, TestPlatformFiles, TestProbeLocalPadTransport, TestProbeVirtualPad, TestWindowsProcessObservation, TestWindowsPINEPeer and TestProbePreflight;
 2. the gate 2 scale test, TestProbeCampaignScale, with `DOKAPON_CAMPAIGN_SCALE_FRAMES=60000`, which the rig sets itself.
 
-It saves each output in the root (`<rig id>.native-tests.txt`, `<rig id>.scale-test.txt`) and pins it. W-0 passes only if each run ends in PASS, runs only those tests, passes every one with all its subtests, skips nothing, names the pinned binary's hash, and the scale test ran 60,000 frames. The scale test runs for one to two hours (it is stopped at 4 hours, and the native tests at 30 minutes; a stopped run leaves W-0 UNKNOWN), so the campaign spends its first hours there. Close other heavy programs before step 8.
+It saves each output in the root (`<rig id>.native-tests.txt`, `<rig id>.scale-test.txt`) and pins it. W-0 passes only if each run ends in PASS, runs only those tests, passes every one with all its first-level subtests, skips nothing, names the pinned binary's hash, and the scale test ran 60,000 frames. The scale test runs for one to two hours (it is stopped at 4 hours, and the native tests at 30 minutes; a stopped run leaves W-0 UNKNOWN, or FAIL when a test it already finished failed or skipped), so the campaign spends its first hours there. Close other heavy programs before step 8.
 
 ## 6. Run the preflight
 
