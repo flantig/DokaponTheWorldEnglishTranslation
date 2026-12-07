@@ -495,6 +495,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "diagnostic-03 with a battery check status the battery never gives is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `the pinned zone battery check "caller-saved census" has the status "SKIP"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Checks[1].Status = "SKIP"
 		}},
+		{name: "diagnostic-03 with a FAIL zone marked UNKNOWN for its remaining findings alone is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the pinned zone battery's stub zone is FAIL yet marked UNKNOWN for its remaining findings alone", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[0].Status = "FAIL"
+		}},
 		{name: "diagnostic-03 with a battery zone status the battery never gives is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `the pinned zone battery's counter zone has the status "WARN"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Zones[1].Status = "WARN"
 		}},
@@ -567,7 +570,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			// A zone UNKNOWN for its remaining findings alone adds no reason.
 			if run.ZoneBattery != nil {
 				for _, zone := range run.ZoneBattery.Zones {
-					if zone.RemainingOnly && slices.ContainsFunc(verdict.Reasons, func(reason string) bool {
+					if zone.RemainingOnly && zone.Status == "UNKNOWN" && slices.ContainsFunc(verdict.Reasons, func(reason string) bool {
 						return strings.HasPrefix(reason, "the pinned zone battery's "+zone.Name+" zone is")
 					}) {
 						t.Fatalf("%s: the %s zone, UNKNOWN for its remaining findings alone, adds a reason: %q", row.name, zone.Name, verdict.Reasons)

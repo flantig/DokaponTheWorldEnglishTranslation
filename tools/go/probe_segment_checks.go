@@ -1146,6 +1146,11 @@ func judgeProbeZoneBattery(battery *ZoneBatteryReport, verdict *ProbeSegmentVerd
 		case !slices.Contains(statuses, zone.Status):
 			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery's %s zone has the status %q, not PASS, FAIL or UNKNOWN", zone.Name, zone.Status))
 			continue
+		case zone.RemainingOnly && zone.Status != "UNKNOWN":
+			// The battery marks only an UNKNOWN zone; the mark on any other
+			// would skip its reasons below.
+			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery's %s zone is %s yet marked UNKNOWN for its remaining findings alone", zone.Name, zone.Status))
+			continue
 		}
 		if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 {
 			verdict.add("FAIL", "the pinned zone battery finds a reference, strict threat or $gp access in the "+zone.Name+" zone")

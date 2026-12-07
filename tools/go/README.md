@@ -2300,7 +2300,10 @@ must PASS; any failing check, reference hit, strict threat or `$gp`
 access FAILs. A zone may be UNKNOWN only for its remaining findings,
 which the battery marks with `remaining_only`; any other zone gives
 each reason with its status (such as UNKNOWN for a battery run with no
-ELF to index).
+ELF to index). A zone marked so with any other status FAILs. A
+report made before the `remaining_only` field existed must be regenerated;
+in practice the battery-revision check already refuses such an older
+report.
 The stub's loop findings ("a loop changes it"), its findings cleared by a
 record and those listed as not cleared are accepted and counted; a stub
 finding never reviewed leaves the rule UNKNOWN; the counter zone's
@@ -2357,6 +2360,10 @@ The review loop for the stub's findings (plan 4d and 4e), end to end:
 6. Rerun the battery with the new allowlist; a stale or refused record
    shows here. Commit, then produce and pin the campaign's report again
    (above), as it binds the allowlist and the revision.
+
+   A finding's own callee that is not a function start (a tail jump into
+   the middle of a function) is not refused by the merge; the battery
+   reports its record as stale in step 6, with the function to list.
 
 Adding or moving a zone word or guard:
 
