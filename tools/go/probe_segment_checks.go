@@ -1259,17 +1259,32 @@ func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport,
 	// the read was bound to and the plan the step built, give the same
 	// observations and decoded values; each packet cut short at every read
 	// boundary (probeReplayCuts), the others whole, is refused with its exact
-	// text and no report. An admission this host cannot admit leaves the
-	// rule UNKNOWN, not FAIL.
+	// text and no report. An admission this host cannot admit, or one bound
+	// to another step, epoch or image, leaves the rule UNKNOWN, not FAIL.
+	// The lifecycle builds a read's admission from the last completed owned
+	// step before it (lastOwnedStep), so that step's nonce is the one the
+	// admission names, not the read's own.
 	admission, admissionErr := readInput(filepath.Join(run.localPath(profile.Root), "go-records-"+step.Request.Nonce+".json"), 1<<20)
-	_, admitErr := admitProbeRecords(admission, probeRecordsSaved)
+	admitted, admitErr := admitProbeRecords(admission, probeRecordsSaved)
+	owner := ""
+	for index := read - 1; index >= 0 && owner == ""; index-- {
+		if report.Steps[index].Status == "COMPLETED" && report.Steps[index].Owned != nil {
+			owner = report.Steps[index].Request.Nonce
+		}
+	}
 	base, planErr := planProbeDiagnosticRead(ProbeMemoryBundle{Version: 1, SourceSHA256: memory.SourceSHA256, Admission: admission, BuildSHA256: memory.BuildSHA256, ImageSHA256: memory.ImageSHA256}, zone)
-	whole, wholeErr := replayProbeMemoryObservations(base, memory.Observations)
+	var whole ProbeMemoryReport
+	var wholeErr error
+	if planErr == nil {
+		whole, wholeErr = replayProbeMemoryObservations(base, memory.Observations)
+	}
 	switch {
 	case admissionErr != nil || fmt.Sprintf("%x", sha256.Sum256(admission)) != memory.SessionEvidenceSHA256:
 		verdict.add("UNKNOWN", replayUnjudged+"the read's admission is missing or differs from its report")
 	case admitErr != nil:
 		verdict.add("UNKNOWN", replayUnjudged+"the read's admission is not admitted on this host: "+admitErr.Error())
+	case admitted.Nonce != owner || admitted.Epoch != step.Epoch || admitted.ISOSHA256 != iso:
+		verdict.add("UNKNOWN", replayUnjudged+"the read's admission is bound to another step, epoch or image")
 	case planErr != nil:
 		verdict.add("UNKNOWN", replayUnjudged+planErr.Error())
 	case wholeErr != nil || !reflect.DeepEqual(whole.Observations, memory.Observations) || !reflect.DeepEqual(whole.Decoded, memory.Decoded):

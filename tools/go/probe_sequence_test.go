@@ -156,20 +156,27 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}
 	}
 	// diagnosticAdmission builds the saved Go records an oracle read is bound
-	// to: the initial step's owner of a direct child on root, every path
-	// spelled with separator. windows adds the Windows block and tags the
-	// profile with the windows platform, whose path rules then judge it on
-	// any host.
-	diagnosticAdmission := func(root, separator string, windows bool) []byte {
+	// to: the owner of a direct child on root as the step before the read
+	// left it (the lifecycle builds the admission from that step), every path
+	// spelled with separator. ownerStep is that step's nonce: "3-watch" as a
+	// run writes it, "4-observe-diagnostic" after an earlier read, "1-initial"
+	// for an admission bound to another step. platform tags the profile ("" leaves it untagged, judged by this
+	// host's path rules); "windows" also adds the Windows block, whose path
+	// rules then judge it on any host.
+	diagnosticAdmission := func(root, separator, platform, ownerStep string) []byte {
 		join := func(parts ...string) string { return strings.Join(parts, separator) }
-		initial := ProbeLifecycleRequest{Session: "campaign", Operation: "initial", Phase: "requested", Nonce: "1-initial"}
-		owner := ProbeLifecycleProfile{Version: 1, SourceFormat: "go-owned-lifecycle-v1", Root: root, Session: "campaign", Program: RegistryInput{Path: join(root, "pcsx2-qt"), Size: 1, SHA256: program}, Requests: []ProbeLifecycleRequest{initial},
+		effects := map[string][]string{"1-initial": {"prepare", "pad", "launch", "verify"}, "3-watch": {"watch-progress"}, "4-observe-diagnostic": {"observe-diagnostic"}}[ownerStep]
+		request := ProbeLifecycleRequest{Session: "campaign", Operation: strings.SplitN(ownerStep, "-", 2)[1], Phase: "requested", Nonce: ownerStep}
+		owner := ProbeLifecycleProfile{Version: 1, SourceFormat: "go-owned-lifecycle-v1", Root: root, Session: "campaign", Program: RegistryInput{Path: join(root, "pcsx2-qt"), Size: 1, SHA256: program}, Requests: []ProbeLifecycleRequest{request},
 			Inputs: map[string]RegistryInput{"iso": {Path: join(root, "hook.iso"), Size: 1, SHA256: release}, "card": {Path: join(root, "card.ps2"), Size: 1, SHA256: "c"}, "settings": {Path: join(root, "PCSX2.ini"), Size: 1, SHA256: strings.Repeat("5", 64)}, "bios": {Path: join(root, "bios", "scph.bin"), Size: 1, SHA256: strings.Repeat("6", 64)}}}
 		epoch, private := 1, join(root, "profile")
 		owned := ProbeProcessRecord{PID: 100, Starttime: 1000, State: "S", Cmdline: []string{owner.Program.Path, "-datapath", private, "-batch", owner.Inputs["iso"].Path}, Session: "campaign", ISO: owner.Inputs["iso"].Path, ISOSHA256: release, Profile: private, Epoch: &epoch}
-		step := ProbeLifecycleStep{Request: initial, Status: "COMPLETED", Epoch: 1, Effects: []string{"prepare", "pad", "launch", "verify"}}
-		if windows {
-			owner.Windows, owner.Segment = &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}, &ProbeSegmentTag{ID: "segment", Kind: "diagnostic-03", Platform: "windows"}
+		step := ProbeLifecycleStep{Request: request, Status: "COMPLETED", Epoch: 1, Effects: effects}
+		if platform != "" {
+			owner.Segment = &ProbeSegmentTag{ID: "segment", Kind: "diagnostic-03", Platform: platform}
+		}
+		if platform == "windows" {
+			owner.Windows = &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}
 			owned.Windows = &ProbeWindowsProcess{CreationFILETIME: owned.Starttime, Assurance: "windows-owned-handle-creation-image"}
 			step.Startup = &RegistryInput{Path: join(root, "startup-epoch-1.json"), Size: 1, SHA256: strings.Repeat("7", 64)}
 		}
@@ -292,7 +299,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			// high guard in that (ascending) order, each the hook image
 			// word, the counter at 25, bound to the session, the image and
 			// its saved admission, each read with its scalar decoder.
-			admission := diagnosticAdmission(root, "/", false)
+			admission := diagnosticAdmission(root, "/", "", "3-watch")
 			if err := os.WriteFile(filepath.Join(root, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -574,6 +581,14 @@ func TestProbeCampaignChecks(t *testing.T) {
 			earlier := run.Report.Steps[3]
 			earlier.Memory, earlier.Evidence = nil, nil
 			run.Report.Steps = slices.Insert(run.Report.Steps, 3, earlier)
+			// The later read's admission is built from the earlier read.
+			admission := diagnosticAdmission(run.Profile.Root, "/", "", "4-observe-diagnostic")
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
+				t.Fatal(err)
+			}
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[4], func(memory *ProbeMemoryReport) {
+				memory.SessionEvidenceSHA256 = fmt.Sprintf("%x", sha256.Sum256(admission))
+			})
 		}},
 		{name: "a diagnostic-03 run without a rising counter does not judge its oracle reads", kind: "diagnostic-03", status: "FAIL", reason: "L-03 oracle reads are not judged: the run declares no rising counter", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Profile.Policy.Zone.Words[12].Rises = false
@@ -740,7 +755,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			local := run.Profile.Root
 			run.recordedRoot, run.localRoot = `C:\campaign`, filepath.Dir(local)
 			run.Profile.Root = `C:\campaign\` + filepath.Base(local)
-			admission := diagnosticAdmission(run.Profile.Root, `\`, true)
+			admission := diagnosticAdmission(run.Profile.Root, `\`, "windows", "3-watch")
 			if err := os.WriteFile(filepath.Join(local, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -751,7 +766,48 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Report.Steps[6].Reason = "stale session read refused: Windows process handle unavailable: OpenProcess: The parameter is incorrect."
 		}},
 		{name: "a Linux-form root tagged windows does not replay", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 truncated-packet replay is not judged: the read's admission is not admitted on this host: Go lifecycle owner/epoch/profile identity differs", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			admission := diagnosticAdmission(run.Profile.Root, "/", true)
+			admission := diagnosticAdmission(run.Profile.Root, "/", "windows", "3-watch")
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
+				t.Fatal(err)
+			}
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) {
+				memory.SessionEvidenceSHA256 = fmt.Sprintf("%x", sha256.Sum256(admission))
+			})
+		}},
+		// The tag names the path rules: a Windows-form root tagged linux is
+		// refused, and an untagged root is judged by this (Linux) host's
+		// rules, as a root tagged linux is.
+		{name: "a Windows-form root tagged linux does not replay", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 truncated-packet replay is not judged: the read's admission is not admitted on this host: Go lifecycle owner/epoch/profile identity differs", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			admission := diagnosticAdmission(`C:\campaign\`+filepath.Base(run.Profile.Root), `\`, "linux", "3-watch")
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
+				t.Fatal(err)
+			}
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) {
+				memory.SessionEvidenceSHA256 = fmt.Sprintf("%x", sha256.Sum256(admission))
+			})
+		}},
+		{name: "an untagged Windows-form root is judged by this host's rules", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 truncated-packet replay is not judged: the read's admission is not admitted on this host: Go lifecycle owner/epoch/profile identity differs", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			admission := diagnosticAdmission(`C:\campaign\`+filepath.Base(run.Profile.Root), `\`, "", "3-watch")
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
+				t.Fatal(err)
+			}
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) {
+				memory.SessionEvidenceSHA256 = fmt.Sprintf("%x", sha256.Sum256(admission))
+			})
+		}},
+		{name: "a Linux root tagged linux replays as an untagged one", kind: "diagnostic-03", status: "PASS", reason: "L-03 truncated-packet replay: 15 packets, 105 cuts, all refused", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			admission := diagnosticAdmission(run.Profile.Root, "/", "linux", "3-watch")
+			if err := os.WriteFile(filepath.Join(run.Profile.Root, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
+				t.Fatal(err)
+			}
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) {
+				memory.SessionEvidenceSHA256 = fmt.Sprintf("%x", sha256.Sum256(admission))
+			})
+		}},
+		// The report pins the admission's hash, but the admission must also
+		// name the step before the read, the read's epoch and the image.
+		{name: "a diagnostic-03 admission bound to another step leaves the replay UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 truncated-packet replay is not judged: the read's admission is bound to another step, epoch or image", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			admission := diagnosticAdmission(run.Profile.Root, "/", "", "1-initial")
 			if err := os.WriteFile(filepath.Join(run.Profile.Root, "go-records-4-observe-diagnostic.json"), admission, 0600); err != nil {
 				t.Fatal(err)
 			}

@@ -1679,6 +1679,13 @@ func TestProbeRecords(t *testing.T) {
 	if launchProgram, args, _, err := planProbeLaunch(windowsProfile); err != nil || (launchProgram != windowsProfile.Program || args[len(args)-1] != windowsProfile.Inputs["iso"].Path) {
 		t.Fatal("windows launch plan", err)
 	}
+	// Tagged windows, a Windows root gets the Windows argv on any host.
+	tagged := windowsProfile
+	tagged.Root, tagged.Segment, tagged.Inputs = `C:\campaign\run`, &ProbeSegmentTag{ID: "W-0", Kind: "diagnostic-03", Platform: "windows"}, maps.Clone(windowsProfile.Inputs)
+	tagged.Inputs["iso"] = RegistryInput{Path: `C:\campaign\game.iso`, Size: 1, SHA256: strings.Repeat("1", 64)}
+	if _, args, _, err := planProbeLaunch(tagged); err != nil || !slices.Equal(args, append(slices.Clone(tagged.ProgramArgs), "-datapath", `C:\campaign\run\profile`, "-batch", `C:\campaign\game.iso`)) {
+		t.Fatal("windows-tagged launch plan", args, err)
+	}
 	windowsProfile.Windows = &ProbeWindowsLaunch{WindowClass: "Notepad"}
 	if _, _, _, err := planProbeLaunch(windowsProfile); err == nil {
 		t.Fatal("windows launch plan accepted a non-Qt main-window class")
