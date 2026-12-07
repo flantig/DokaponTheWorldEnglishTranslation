@@ -2705,3 +2705,39 @@ Behavior details:
   the snapshot folders), or one that breaks the file rules, ends frame
   sampling with a `go-artifact-refusal` event; the run still finalizes. See
   [probe records](docs/probe-records.md) for the audit schedule.
+
+## Campaign kits
+
+A campaign kit is the ZIP an operator carries to the machine that runs one
+platform's final campaign. It is a kit for that run, never a release. One
+command builds the Linux and the Windows kit with the same checks:
+
+```bash
+tools -probe-kit kit.json                                   # check only
+tools -probe-kit kit.json --output /outside/the/repo/kit.zip --apply
+```
+
+The kit profile (`source_format` `go-probe-kit-v1`) pins every input by
+path, size and sha256: the controller built from a clean checkout
+(`-trimpath`, `-buildvcs=true`), the campaign spec, the source `PCSX2.ini`,
+the guide, the PCSX2 program hash and the release image hash. A Windows kit
+also pins the native test binary, its `testdata` files and the ViGEm files
+([Windows campaign guide](docs/windows-campaign-run.md#build-the-kit)). The
+command reads only those files and runs nothing. It refuses:
+
+- every field still empty, `FILL` or zeros, all listed in one message with
+  what each waits for (the Windows PC or the image freeze);
+- any file that differs from its pin, or a controller whose build
+  information has another platform, revision or a modified tree;
+- a spec that `checkProbeCampaignSpec` refuses, that pins another PCSX2 or
+  image, or that cannot satisfy every criterion of its platform even if each
+  segment passed;
+- a final kit before the criteria map's `emulators` holds the PCSX2 hash;
+- an output inside any repository, or an existing file.
+
+It derives `profiles/preflight.profile.json` (the smoke profile the rig
+preflights), `campaign/segment-roots.txt`, `kit-provenance.json` and
+`SHA256SUMS.txt`, and prints the kit's sha256. The same inputs always give
+the same ZIP. Rebuild the binaries from a clean checkout of the same commit
+and build the kit again: the kit hash must match. Profile admission and the
+settings contract are judged by `-probe-preflight` on the target machine.

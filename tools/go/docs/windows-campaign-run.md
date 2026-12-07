@@ -112,6 +112,7 @@ It saves each output in the root (`<rig id>.native-tests.txt`, `<rig id>.scale-t
 The preflight runs the same start validation the controller uses before a launch. It checks:
 
 - the source `PCSX2.ini` against the settings contract, including the Windows pins: confirm-shutdown and save-state-on-shutdown off, no update check, no pause on focus loss, and only SDL reading the pad;
+- that the game image, BIOS, memory card, `PCSX2.ini`, `pcsx2-qt.exe` and `ViGEmClient.dll` are at their pinned paths and match their pinned hashes (a multi-GiB image takes a few seconds);
 - the rig settings from step 1;
 - the run root and its free space;
 - that no PCSX2 process or PINE port is left over;
@@ -119,7 +120,7 @@ The preflight runs the same start validation the controller uses before a launch
 
 It writes nothing.
 
-`preflight.profile.json` is the W-1 smoke profile with its root set to the campaign root, so the root checks see the folder from step 4.
+`preflight.profile.json` is the W-1 smoke profile exactly as W-0 preflights it, so both report the same `profile_sha256`. Its root is the W-1 folder from step 4.
 
 ```powershell
 C:\Dokapon\kit\dokapon-go-tools.exe -probe-preflight C:\Dokapon\kit\profiles\preflight.profile.json > C:\Dokapon\logs\preflight.json
@@ -220,3 +221,18 @@ The verdict reads each root where it is now. The index records absolute paths as
 - any pinned output no longer matches its hash.
 
 Otherwise it re-checks each segment from its pinned outputs and reports PASS, FAIL or UNKNOWN for every criterion (`docs/probe-records.md`, "Segment checks and the criteria verdict"). Both runs must pin the same game image hash, Go commit and criteria map hash (plan section 5.3).
+
+## Build the kit
+
+This section is for the developer who prepares the kit on Linux. The owner skips it.
+
+Build both binaries from a clean checkout of the campaign commit, with no network:
+
+```sh
+GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=true -o kit-build/dokapon-go-tools.exe .
+GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -trimpath -o kit-build/dokapon-go-tools.test.exe .
+```
+
+Write a kit profile (`source_format` `go-probe-kit-v1`, `platform` `windows`, `purpose` `rehearsal` or `final`) that pins, by path, size and sha256: both binaries, the spec, the source `PCSX2.ini`, this guide, the W-0 `testdata` files, `ViGEmClient.dll`, its filled build record and the two licence texts. It also records the ViGEmBus 1.22.0 setup name and hash, the `pcsx2-qt.exe` hash and the release image hash. Then run `-probe-kit` ([Campaign kits](../README.md#campaign-kits)) with an `--output` outside the repository, named `dokapon-windows-campaign.zip`. Fields that need this PC (the DLL, its record, the ViGEmBus setup, the PCSX2 hash) or the image freeze are refused by name until they are filled. A final kit also needs the PCSX2 hash in the criteria map's `emulators`.
+
+Build the binaries a second time from another clean checkout of the same commit and run `-probe-kit` again. The printed `kit_sha256` must match. Send the owner that hash as the `<zip sha256>` of step 3. The kit's `kit-provenance.json` records the commit, the Go version and every pin.
