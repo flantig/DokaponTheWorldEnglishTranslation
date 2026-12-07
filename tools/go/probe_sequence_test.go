@@ -1595,30 +1595,45 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("required %+v: %q, want %q", row.required, missing, row.missing)
 		}
 	}
-	// Gate 4 rule 5 as proposed: the full soak profile only, frame count,
-	// mean gap and late drift; within the bounds it stays owner-pending.
-	pace := func(frames int, gap func(index int) float64) []float64 {
+	// Gate 4 rule 5 with the bounds the owner accepted on 2026-12-07: the full
+	// soak profile only, then the frame count, the mean gap and the late
+	// drift, each at its bound (PASS, no reason) and just beyond it (FAIL).
+	// pace gives frame times with one gap up to the last tenth of the gaps
+	// and lateGap in it. The gaps used at a bound (2.5 s, and 1.25 s with a
+	// late 1.375 s) are exact in binary, so those rows sit exactly on it.
+	pace := func(frames int, gap, lateGap float64) []float64 {
 		times := make([]float64, frames)
 		for index := 1; index < frames; index++ {
-			times[index] = times[index-1] + gap(index)
+			seconds := gap
+			if index >= frames-frames/10 {
+				seconds = lateGap
+			}
+			times[index] = times[index-1] + seconds
 		}
 		return times
 	}
-	steady := func(seconds float64) func(int) float64 { return func(int) float64 { return seconds } }
 	for _, row := range []struct {
 		capFrames      uint64
 		times          []float64
 		status, reason string
 	}{
-		{6000, pace(5000, steady(2)), "UNKNOWN", "applies only to the 60,000-frame soak profile"},
-		{60000, pace(50000, steady(2)), "UNKNOWN", "proposed and await the owner"},
-		{60000, pace(40000, steady(2)), "FAIL", "40000 frames after the COM handoff"},
-		{60000, pace(50000, steady(2.6)), "FAIL", "mean gap 2.60 s is above 2.5 s"},
-		{60000, pace(50000, func(index int) float64 { return 2 + 0.3*float64(index)/50000 }), "FAIL", "more than 10 percent above the early"},
+		{6000, pace(5000, 2, 2), "UNKNOWN", "applies only to the 60,000-frame soak profile, this one keeps at most 6000 frames"},
+		{60000, pace(50000, 2, 2), "PASS", ""},
+		{60000, nil, "FAIL", "0 frames after the COM handoff, outside 43000 to 60000"},
+		{60000, pace(42999, 2, 2), "FAIL", "42999 frames after the COM handoff, outside 43000 to 60000"},
+		{60000, pace(43000, 2, 2), "PASS", ""},
+		{60000, pace(60000, 2, 2), "PASS", ""},
+		{60000, pace(60001, 2, 2), "FAIL", "60001 frames after the COM handoff, outside 43000 to 60000"},
+		{60000, pace(50000, 2.5, 2.5), "PASS", ""},
+		{60000, pace(50000, 2.51, 2.51), "FAIL", "mean gap 2.51 s is above 2.5 s"},
+		{60000, pace(50000, 1.25, 1.375), "PASS", ""},
+		{60000, pace(50000, 1.25, 1.376), "FAIL", "late mean gap 1.38 s is more than 10 percent above the early 1.25 s"},
+		{60000, pace(50000, 2, 2.3), "FAIL", "late mean gap 2.30 s is more than 10 percent above the early 2.00 s"},
 	} {
 		verdict := ProbeSegmentVerdict{Status: "PASS"}
 		checkProbeSoakPace(row.capFrames, row.times, &verdict)
-		if verdict.Status != row.status || !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
+		reasons := strings.Join(verdict.Reasons, "; ")
+		if verdict.Status != row.status || !strings.Contains(reasons, row.reason) || (row.status == "PASS" && reasons != "") {
 			t.Fatalf("soak pace %d frames: %+v, want %s %q", len(row.times), verdict, row.status, row.reason)
 		}
 	}

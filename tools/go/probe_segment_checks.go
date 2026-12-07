@@ -777,11 +777,13 @@ func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict 
 // probeSoakFrameRow is the port packet rule 3 frames.csv row.
 var probeSoakFrameRow = regexp.MustCompile(`^part-[0-9]{3}/f[0-9]{4,}\.jpg,[0-9]+\.[0-9]{1,2},0x[0-9a-f]+,[0-9]+,[0-9]+$`)
 
-// The proposed gate 4 rule 5 bounds for the 60,000-frame cap (owner pending,
-// plan section 4): at least probeSoakFrameFloor frames after the COM
-// handoff and at most the cap, a mean gap of at most probeSoakMeanGapSeconds,
-// and a late-run mean gap at most probeSoakLateDrift above the early one,
-// each mean taken over a tenth of those frames.
+// The gate 4 rule 5 bounds for the 60,000-frame cap, proposed on 2026-12-05
+// and accepted by the owner on 2026-12-07 (campaign plan section 1.5): at
+// least probeSoakFrameFloor frames after the COM handoff and at most the cap,
+// a mean gap of at most probeSoakMeanGapSeconds, and a late-run mean gap at
+// most probeSoakLateDrift above the early one, each mean taken over a tenth
+// of those frames. The floor and the mean gap agree: the 30 h soak at 2.5 s
+// a frame is 43,200 frames.
 const (
 	probeSoakFrameCap       = 60000
 	probeSoakFrameFloor     = 43000
@@ -792,14 +794,15 @@ const (
 )
 
 // checkProbeSoakPace is gate 4 rule 5 over the frame times after the COM
-// handoff. It applies only to the full soak profile (the 60,000-frame cap); a
-// shorter run, such as a rehearsal soak, is UNKNOWN. Until the owner confirms
-// the proposed bounds, a run within them is UNKNOWN too, never PASS.
+// handoff. The bounds were set for the full soak profile (the 60,000-frame
+// cap), so a profile with another cap, such as a rehearsal soak, is UNKNOWN.
+// On the full profile each broken bound is a FAIL with its own reason, and a
+// run that keeps every bound leaves the verdict as it was.
 func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegmentVerdict) {
 	frames := len(times)
 	switch {
 	case capFrames != probeSoakFrameCap:
-		verdict.add("UNKNOWN", "gate 4 rule 5 applies only to the 60,000-frame soak profile")
+		verdict.add("UNKNOWN", fmt.Sprintf("gate 4 rule 5 applies only to the 60,000-frame soak profile, this one keeps at most %d frames", capFrames))
 		return
 	case frames < probeSoakFrameFloor || frames > probeSoakFrameCap:
 		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: %d frames after the COM handoff, outside %d to %d", frames, probeSoakFrameFloor, probeSoakFrameCap))
@@ -815,7 +818,6 @@ func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegment
 	if late > early*(1+probeSoakLateDrift) {
 		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: late mean gap %.2f s is more than 10 percent above the early %.2f s", late, early))
 	}
-	verdict.add("UNKNOWN", "gate 4 rule 5 bounds are proposed and await the owner")
 }
 
 // checkProbeSoak is the port packet gate 4 pass rules 1 to 6 for the soak:

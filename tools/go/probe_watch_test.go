@@ -928,8 +928,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		}
 	})
 	// The offline rehearsal (plan 3.5): a v2 campaign drives fixture soak
-	// segments through the scheduler. A full soak (UNKNOWN until the owner
-	// sets the rule 5 bounds), a soak without frame sampling (FAIL), a
+	// segments through the scheduler. A full soak (UNKNOWN: rule 5 judges
+	// only the 60,000-frame profile), a soak without frame sampling (FAIL), a
 	// dependent of that soak (skipped, UNKNOWN), an independent soak that
 	// leaves residue (FAIL, halts) and one segment the halt never reaches.
 	// The criteria verdict re-checks the same outcomes and, the root being a
@@ -1003,8 +1003,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		if err != nil || report.Status != "HALTED" || !strings.Contains(report.Reason, "L-SOAK3") || len(statuses) != len(want) || fmt.Sprint(statuses) != fmt.Sprint(want) {
 			t.Fatalf("campaign outcome %s %q: %v %v %v", report.Status, report.Reason, statuses, reasons, err)
 		}
-		// The full soak is UNKNOWN only for what is not yet encoded or not
-		// recorded offline: rule 5 and the emulator log.
+		// The full soak is UNKNOWN only for what a rehearsal cannot show: rule 5
+		// (its frame cap is not the 60,000 one) and the emulator log.
 		for _, reason := range reasons["L-SOAK1"] {
 			if !strings.HasPrefix(reason, "gate 4 rule 5") && reason != "the emulator log is unreadable" {
 				t.Fatalf("full soak reason %q", reason)
