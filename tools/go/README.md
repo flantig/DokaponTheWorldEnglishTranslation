@@ -2613,6 +2613,36 @@ Behavior details:
   instruction index models more words (above), which changes the battery's
   flow results only through those words; a branch or jump row whose delay
   word becomes modelled also loses its `delay_error`.
+  Each remaining finding also names its enclosing `function` and
+  `function_hash`, and a call or tail-jump escape its `callee` and
+  `callee_hash`, so a record can copy them from the report.
+- `-zone-findings <zone-battery.json>` writes `findings.csv` for the
+  two-agent review of the stub zone to standard output: one row per stub
+  finding that is neither a loop finding nor already reviewed, in site
+  order, with a stable id (site, kind and base), the battery's function,
+  callee and hashes, the reason group, the note that explains it
+  (`callees/<callee>.md`, else `sites/<function>.md`) and, for the spot
+  check, why it was picked (the first finding of each callee, and the
+  first, middle and last of each reason group). It refuses a report with
+  an `unpinnable_reason` or without the hashes.
+- `-zone-review <folder> -source <ELF>` merges `review-a.csv` and
+  `review-b.csv` in the review folder with its `findings.csv`. A review
+  row has the columns id, verdict, type, reason, followed, reviewer, date,
+  battery_commit and elf_sha256; `followed` lists the callees the agent
+  followed, separated by spaces, each with an optional call level
+  (`0x119780@2`). A finding is cleared only when both agents cleared it
+  with the same type; both leaving it open gives `not cleared` with
+  `open path`, anything else `not cleared` with `disagreed`, and the
+  reason keeps both agents' reasons. A record names the own callee and
+  every callee either agent followed, hashed on the source ELF, which
+  must be the findings file's ELF. It writes `index.md`, `spot-check.md`
+  and `disagreements.md` into the folder (refusing to overwrite one) and
+  the allowlist records to standard output, ready for
+  `recipes/diagnostic/probe03-d2-allowlist.jsonl`. It refuses a missing,
+  unknown or repeated id, a verdict or type outside the allowlist values
+  (a reviewer may not write `disagreed`), a call level beyond 3, a
+  followed address that is not a function start, a review against
+  another commit or ELF, and a missing note.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs

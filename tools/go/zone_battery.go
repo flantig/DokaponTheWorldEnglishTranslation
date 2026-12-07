@@ -315,8 +315,14 @@ type ZoneBatteryRef struct {
 	// reviewed and not cleared: the record's verdict and reason.
 	Review string `json:"review,omitempty"`
 	// Callee is the call or tail-jump target an escape hands the zone's
-	// base to (escapeAt); a record for the finding must list it.
-	Callee string `json:"callee,omitempty"`
+	// base to (escapeAt); a record for the finding must list it. On a
+	// remaining finding the battery also names the function holding the
+	// site and the hashes a record carries (codeHash), so the review
+	// tooling copies them from the report (zone_review.go).
+	Callee       string `json:"callee,omitempty"`
+	CalleeHash   string `json:"callee_hash,omitempty"`
+	Function     string `json:"function,omitempty"`
+	FunctionHash string `json:"function_hash,omitempty"`
 }
 
 type ZoneBatteryStride struct {
@@ -560,6 +566,18 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 		}
 		finding.Reason = allowance.verdict + ": " + allowance.reason
 		zone.Allowlisted = append(zone.Allowlisted, finding)
+	}
+	if image.reaches != nil {
+		for i := range zone.Remaining {
+			finding := &zone.Remaining[i]
+			site, _ := number(finding.VMA)
+			function, _ := image.reaches.function(int(uint32(site)-image.base) / 4)
+			finding.Function = fmt.Sprintf("0x%x", image.vma(function.first))
+			finding.FunctionHash = image.codeHash(image.vma(function.first))
+			if callee, err := number(finding.Callee); err == nil {
+				finding.CalleeHash = image.codeHash(uint32(callee))
+			}
+		}
 	}
 	zone.Review = ZoneBatteryReview{Cleared: len(zone.Cleared), Summarized: len(zone.Summarized), Allowlisted: len(zone.Allowlisted), Remaining: len(zone.Remaining), NotCleared: notCleared}
 	for _, key := range slices.SortedFunc(maps.Keys(allowed), func(a, b zoneAllowanceKey) int {

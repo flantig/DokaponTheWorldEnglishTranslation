@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -46,6 +49,8 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeVerdictRoot := flags.String("probe-criteria-verdict", "", "read-only criteria verdict over a campaign root; a second root (the other platform) may follow as an argument")
 	probePreflightPath := flags.String("probe-preflight", "", "read-only rig check for a lifecycle profile: run root, residue and, on Windows, power, lock, update, Defender, crash dialog and pad facts; changes nothing")
 	zoneBattery := flags.String("zone-battery", "", "read-only landing-zone battery for a guarded_words hook recipe, on the --source image the recipe pins; changes nothing")
+	zoneFindings := flags.String("zone-findings", "", "read-only: write findings.csv for the zone review to standard output from a pinnable zone battery report")
+	zoneReview := flags.String("zone-review", "", "merge the two zone reviews in this review folder against the --source ELF: writes index.md, spot-check.md and disagreements.md there and the allowlist records to standard output")
 	zoneAllowlist := flags.String("zone-allowlist", "", "the hook recipe's allowlist file of reviewed findings, one JSON object per line; required by --zone-battery")
 	snapshot := flags.String("snapshot", "", "artifact snapshot operation: create, list or restore")
 	snapshotDir := flags.String("snapshot-dir", "", "directory of immutable tagged snapshots")
@@ -108,6 +113,54 @@ func run(args []string, stdout io.Writer) (err error) {
 			return fmt.Errorf("zone battery: %s", report.Status)
 		}
 		return nil
+	}
+	if *zoneFindings != "" {
+		if flags.NFlag() != 1 || flags.NArg() != 0 {
+			return fmt.Errorf("zone findings takes one battery report; findings.csv goes to standard output")
+		}
+		raw, err := readInput(*zoneFindings, 128<<20)
+		if err != nil {
+			return err
+		}
+		var report ZoneBatteryReport
+		if err := json.Unmarshal(raw, &report); err != nil {
+			return fmt.Errorf("zone battery report %s: %w", *zoneFindings, err)
+		}
+		rows, err := zoneFindingRows(report)
+		if err != nil {
+			return err
+		}
+		writer := csv.NewWriter(stdout)
+		return writer.WriteAll(rows)
+	}
+	if *zoneReview != "" {
+		if flags.NFlag() != 2 || *sourcePath == "" || flags.NArg() != 0 {
+			return fmt.Errorf("zone review takes the review folder and the --source ELF the findings were listed on")
+		}
+		elf, err := readInput(*sourcePath, 128<<20)
+		if err != nil {
+			return err
+		}
+		records, files, err := mergeZoneReviews(*zoneReview, elf)
+		if err != nil {
+			return err
+		}
+		// Every file is new: one already there is refused before any is
+		// written.
+		names := slices.Sorted(maps.Keys(files))
+		for _, name := range names {
+			if _, err := os.Lstat(filepath.Join(*zoneReview, name)); !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("review folder file %s already exists", name)
+			}
+		}
+		for _, name := range names {
+			data := []byte(files[name])
+			if _, err := writeNewFile(filepath.Join(*zoneReview, name), nil, bytes.NewReader(data), int64(len(data)), fmt.Sprintf("%x", sha256.Sum256(data)), 0o644); err != nil {
+				return err
+			}
+		}
+		_, err = fmt.Fprintln(stdout, strings.Join(records, "\n"))
+		return err
 	}
 	if *probePreflightPath != "" {
 		if flags.NFlag() != 1 || flags.NArg() != 0 {
