@@ -501,28 +501,15 @@ func contactSheets(sourcePath, profilePath, output string, profile TextureProfil
 	for name, data := range previews {
 		payloads[name] = data.Encoded
 	}
-	names := make([]string, 0, len(payloads))
 	totalOutput := 0
-	for name, data := range payloads {
-		names = append(names, name)
+	for _, data := range payloads {
 		totalOutput += len(data)
 		if totalOutput > 128<<20 {
 			return fmt.Errorf("contacts payloads exceed 128MiB")
 		}
 	}
-	sort.Strings(names)
-	var bundle bytes.Buffer
-	archive := zip.NewWriter(&bundle)
-	for _, name := range names {
-		file, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
-		if err != nil {
-			return err
-		}
-		if _, err := file.Write(payloads[name]); err != nil {
-			return err
-		}
-	}
-	if err := archive.Close(); err != nil {
+	bundle, err := storedZip(payloads)
+	if err != nil {
 		return err
 	}
 	if bundle.Len() > 128<<20 {

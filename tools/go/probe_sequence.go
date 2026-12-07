@@ -1035,6 +1035,25 @@ func assembleProbeBundle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, direc
 	return bundle, &qualified, nil
 }
 
+// probeRigSmokeProfile is the profile a rig preflights: the first later smoke
+// that depends on the rig at position, exactly as the scheduler will run it
+// (the declared profile tagged with its segment; a smoke that depends only
+// on the rig gets nothing else filled in). The W-0 rig and the kit's
+// profiles/preflight.profile.json both use it, so the owner's manual
+// preflight and W-0 hash the same bytes. It returns nil when no smoke
+// depends on the rig.
+func probeRigSmokeProfile(spec ProbeSequenceSpec, position int) *ProbeLifecycleProfile {
+	for _, later := range spec.Segments[position+1:] {
+		if later.Kind == "smoke" && slices.Contains(later.DependsOn, spec.Segments[position].ID) {
+			tagged := *later.Profile
+			tagged.Inputs = maps.Clone(later.Profile.Inputs)
+			tagged.Segment = &ProbeSegmentTag{ID: later.ID, Kind: later.Kind, Platform: spec.Platform}
+			return &tagged
+		}
+	}
+	return nil
+}
+
 // observeProbeWindowsRig gathers the Windows rig's (W-0) evidence into the
 // index entry and its run: the preflight of the run-time profile of the
 // smoke (W-1) that depends on it (published as <id>.preflight.json; the
@@ -1052,19 +1071,7 @@ func assembleProbeBundle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, direc
 // UNKNOWN and the machine halts.
 func observeProbeWindowsRig(spec ProbeSequenceSpec, position int, directory *os.File, root os.FileInfo, entry *ProbeCampaignIndexEntry) error {
 	segment, run := spec.Segments[position], &entry.Run
-	// The preflight checks the smoke (W-1) exactly as the scheduler will run
-	// it: the declared profile tagged with its segment. A smoke that depends
-	// only on the rig gets nothing else filled in.
-	var profile *ProbeLifecycleProfile
-	for _, later := range spec.Segments[position+1:] {
-		if later.Kind == "smoke" && slices.Contains(later.DependsOn, segment.ID) {
-			tagged := *later.Profile
-			tagged.Inputs = maps.Clone(later.Profile.Inputs)
-			tagged.Segment = &ProbeSegmentTag{ID: later.ID, Kind: later.Kind, Platform: spec.Platform}
-			profile = &tagged
-			break
-		}
-	}
+	profile := probeRigSmokeProfile(spec, position)
 	if profile == nil {
 		return fmt.Errorf("the Windows rig has no smoke depending on it to preflight")
 	}

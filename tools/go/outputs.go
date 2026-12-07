@@ -1,15 +1,40 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 )
+
+// storedZip packs members into an uncompressed ZIP in sorted name order with
+// zero modification times, so the same members always give the same bytes.
+// Callers bound the member sizes; names are written as given (forward
+// slashes, no leading slash).
+func storedZip(members map[string][]byte) (*bytes.Buffer, error) {
+	var packed bytes.Buffer
+	archive := zip.NewWriter(&packed)
+	for _, name := range slices.Sorted(maps.Keys(members)) {
+		file, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := file.Write(members[name]); err != nil {
+			return nil, err
+		}
+	}
+	if err := archive.Close(); err != nil {
+		return nil, err
+	}
+	return &packed, nil
+}
 
 // writeNewFile streams a size/digest-bound artifact into an exclusive new file.
 // A nonnil parent anchors creation, entry readback and owned cleanup to that
