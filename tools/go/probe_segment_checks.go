@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,9 +110,10 @@ func confirmProbeStopExit(root string, stop ProbeLifecycleStep) string {
 // the .06 packet 5.1 smoke. A cohort run is the text form or, for the image
 // row, the form with one frame (5.2). A refused capture restricts exactly one
 // capture (plan 1.7a). The .03 diagnostic runs its single zone tripwire watch
-// from a new game (zone credit plan 3b).
+// from a new game (zone credit plan 3b), then the typed oracle read of the
+// zone (p03 checks plan 2.0).
 var probeSegmentOperations = map[string][][]string{
-	"diagnostic-03":   {{"initial", "newgame", "watch", "stop"}},
+	"diagnostic-03":   {{"initial", "newgame", "watch", "observe-diagnostic", "stop"}},
 	"lifecycle-a":     {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
 	"lifecycle-d":     {{"resume", "cold", "pause", "unpause", "unpause", "stop"}},
 	"lifecycle-b":     {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},
@@ -1002,11 +1006,10 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 }
 
 // probeDiagnostic03Unjudged names the L-03 rules (campaign plan, .03) that a
-// diagnostic-03 run of initial, newgame, watch and stop cannot show. Each
-// stays one UNKNOWN reason until the commit that encodes it removes it, so
-// the segment never passes on the tripwire alone.
+// diagnostic-03 run of initial, newgame, watch, observe-diagnostic and stop
+// cannot show. Each stays one UNKNOWN reason until the commit that encodes
+// it removes it, so the segment never passes on the tripwire alone.
 var probeDiagnostic03Unjudged = []string{
-	"L-03 oracle reads are not judged yet",
 	"L-03 native refusals with empty effects are not judged yet",
 	"L-03 truncated-packet replay over its own bytes is not judged yet",
 }
@@ -1017,12 +1020,14 @@ var probeDiagnostic03Unjudged = []string{
 // dispatcher ran and the board was reached; the tripwire already enforces
 // that it only rose), whether a compared poll read the counter at 0 before
 // the dispatcher ran (from the journal's raw rising reads; when none did,
-// that rule is UNKNOWN, not assumed), the pinned zone battery report passes
+// that rule is UNKNOWN, not assumed), the oracle reads pass
+// judgeProbeDiagnosticReads, the pinned zone battery report passes
 // judgeProbeZoneBattery's rule (its counts lead the result), and the card is
 // unchanged. A FAIL here outranks the unjudged rules' UNKNOWN reasons.
 func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	// The steps follow probeSegmentOperations["diagnostic-03"] (initial,
-	// newgame, watch, stop), so report.Steps[2] is the watch.
+	// newgame, watch, observe-diagnostic, stop), so report.Steps[2] is the
+	// watch and report.Steps[3] the oracle read.
 	profile, watch := *run.Profile, report.Steps[2]
 	var zone *ProbeZoneWatch
 	if profile.Policy != nil {
@@ -1059,6 +1064,9 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 			verdict.add("UNKNOWN", fmt.Sprintf("%s is not judged: the first compared poll read the counter at %d", rule, uint32(start)))
 		}
 	}
+	if counter >= 0 {
+		judgeProbeDiagnosticReads(run, report, *zone, counter, verdict)
+	}
 	judgeProbeZoneBattery(run.ZoneBattery, verdict)
 	// The card baseline is the pinned input card, as checkProbeSmoke,
 	// checkProbeCohort and checkRefusedCapture judge it. No native run has
@@ -1073,6 +1081,75 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 	}
 	for _, reason := range probeDiagnostic03Unjudged {
 		verdict.add("UNKNOWN", reason)
+	}
+}
+
+// judgeProbeDiagnosticReads judges the L-03 oracle reads (p03 checks plan
+// 2.1) from the observe-diagnostic step, report.Steps[3], and its memory
+// report artifact. The step itself compared the hook image with the recipe
+// (readback) and read the zone with every word but the counter guarded, so
+// a COMPLETED step already means the reads equalled the recipe words; this
+// judge rechecks that from the pinned artifact: the file is the step's
+// report, bound to this session, the hook image and the embedded recipe,
+// covers exactly the guards and zone words, and holds the zone's words. The
+// counter is a reader cross-check against the watch's own last read, not
+// proof the hook ran. A step that did not complete is left to the expect
+// rule (N1), which already FAILs it.
+func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport, zone ProbeZoneWatch, counter int, verdict *ProbeSegmentVerdict) {
+	const unjudged = "L-03 oracle reads are not judged: "
+	profile, watch, step := *run.Profile, report.Steps[2], report.Steps[3]
+	if step.Status != "COMPLETED" {
+		return
+	}
+	if step.Evidence == nil || step.Memory == nil {
+		verdict.add("UNKNOWN", unjudged+"the diagnostic read left no memory report")
+		return
+	}
+	raw, err := readInput(run.localPath(step.Evidence.Path), 4<<20)
+	if err != nil {
+		verdict.add("UNKNOWN", unjudged+"the memory report is unreadable")
+		return
+	}
+	var memory ProbeMemoryReport
+	if int64(len(raw)) != step.Evidence.Size || fmt.Sprintf("%x", sha256.Sum256(raw)) != step.Evidence.SHA256 || json.Unmarshal(raw, &memory) != nil || !reflect.DeepEqual(memory, *step.Memory) {
+		verdict.add("FAIL", "the diagnostic memory report differs from its step")
+		return
+	}
+	if memory.Provenance != "owned_go" || !memory.ProcessGuarded || memory.Session != profile.Session || memory.Epoch != step.Epoch || memory.ISOSHA256 != profile.Inputs["iso"].SHA256 || memory.ImageSHA256 == "" || memory.ImageSHA256 != memory.ISOSHA256 || memory.DiagnosticVersion != fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)) {
+		verdict.add("FAIL", "the diagnostic read is not bound to this session, image and recipe")
+		return
+	}
+	words := slices.Concat(zone.Guards[:], zone.Words)
+	slices.SortFunc(words, func(a, b ProbeZoneWord) int { return cmp.Compare(a.Address, b.Address) })
+	covered := len(memory.Observations) == len(words)
+	for index := 0; covered && index < len(words); index++ {
+		request, decodeErr := hex.DecodeString(memory.Observations[index].RequestHex)
+		covered = decodeErr == nil && len(request) == 9 && request[4] == 2 && binary.LittleEndian.Uint32(request[5:]) == words[index].Address && memory.Observations[index].ID == fmt.Sprintf("0x%08x", words[index].Address)
+	}
+	if !covered {
+		verdict.add("FAIL", "the diagnostic read does not cover the zone")
+		return
+	}
+	read := uint64(0)
+	for index, word := range words {
+		value := memory.Observations[index].Value
+		switch {
+		case word.Rises:
+			read = value
+		case value != uint64(word.Word):
+			verdict.add("FAIL", fmt.Sprintf("L-03 oracle read differs at 0x%08x", word.Address))
+			return
+		}
+	}
+	switch {
+	case read == 0:
+		verdict.add("FAIL", "L-03 counter read 0 after the watch (reader cross-check)")
+	case watch.Zone == nil || counter >= len(watch.Zone.Words):
+		verdict.add("UNKNOWN", unjudged+"the watch has no last counter read")
+	case read < uint64(watch.Zone.Words[counter]):
+		verdict.add("FAIL", "L-03 counter read below the watch's last read (reader cross-check)")
+	default:
+		verdict.add("PASS", fmt.Sprintf("L-03 oracle reads: %d words equal the recipe words read back from the hook image; counter at %d, not below the watch", len(words)-1, read))
 	}
 }
 

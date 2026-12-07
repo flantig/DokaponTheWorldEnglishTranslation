@@ -394,6 +394,9 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			if request.Operation == "refuse-capture" && segment.Kind != "refused-capture" {
 				return fmt.Errorf("campaign segment %s restricts a capture, which only a refused-capture segment may do", segment.ID)
 			}
+			if request.Operation == "observe-diagnostic" && segment.Kind != "diagnostic-03" {
+				return fmt.Errorf("campaign segment %s reads the diagnostic zone, which only a diagnostic-03 segment may do", segment.ID)
+			}
 		}
 	}
 	for index := 1; index < len(spec.Segments); index++ {

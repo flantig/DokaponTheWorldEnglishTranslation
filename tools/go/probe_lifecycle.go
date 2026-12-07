@@ -53,7 +53,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		}
 		for index, request := range profile.Requests {
 			switch request.Operation {
-			case "initial", "newgame", "scenario", "observe-frame", "watch", "stop", "warm", "cold", "pause", "unpause":
+			case "initial", "newgame", "scenario", "observe-frame", "observe-diagnostic", "watch", "stop", "warm", "cold", "pause", "unpause":
 			case "load-saved", "select-saved-file", "restore-saved":
 				if profile.Resume == nil || profile.Scenario == nil || profile.Seed == nil {
 					return launchProgram, nil, nil, fmt.Errorf("saved lifecycle actions require qualified resume inputs and a source scenario")
@@ -1328,6 +1328,10 @@ requests:
 			runErr = fmt.Errorf("storage request requires its pinned source recipe")
 			break requests
 		}
+		if request.Operation == "observe-diagnostic" && (profile.Scenario == nil || profile.Policy == nil || profile.Policy.Zone == nil) {
+			runErr = fmt.Errorf("diagnostic request requires its pinned glyph map and zone policy")
+			break requests
+		}
 		if slices.Contains([]string{"load", "prepare-load", "resave", "warm-load", "cold-load", "restore", "finish", "select-saved-file", "restore-saved"}, request.Operation) && (profile.Scenario == nil || scenarioSaved == nil) {
 			step.Reason = "checkpoint action lacks the source Save context"
 			report.Status = "INCOMPLETE"
@@ -1446,7 +1450,7 @@ requests:
 				effect = "emit-card-witness"
 			}
 			switch effect {
-			case "wait-board", "acquire-board", "qualify-load", "qualify-saved", "qualify-handoff", "qualify-newgame", "qualify-resave", "qualify-terminal", "observe-storage", "admit-frame":
+			case "wait-board", "acquire-board", "qualify-load", "qualify-saved", "qualify-handoff", "qualify-newgame", "qualify-resave", "qualify-terminal", "observe-storage", "observe-diagnostic", "admit-frame":
 				if processes.Native == nil || lastOwnedStep.Status != "COMPLETED" {
 					step.Reason = "scenario requires completed current ownership"
 					break actions
@@ -1564,15 +1568,27 @@ requests:
 					frameActor = int(*memory.Decoded[0].Value)
 					break
 				}
-				if effect == "observe-storage" {
-					row := observationData.Rows[profile.Storage.ID]
+				// The storage rows that read the ISO (capacity and image) and the
+				// diagnostic read's hook image readback share one source check:
+				// the pinned ISO is reopened, its identity and full hash checked,
+				// and it must not change while it is inspected.
+				if effect == "observe-storage" || effect == "observe-diagnostic" {
+					var row ProbeObservationRow
+					sourceKind := "hook"
+					if effect == "observe-storage" {
+						row = observationData.Rows[profile.Storage.ID]
+						switch row.Kind {
+						case "code":
+							sourceKind = "capacity"
+						case "image":
+							sourceKind = "image"
+						default:
+							sourceKind = ""
+						}
+					}
 					var capacityArtifact *ProbeCapacityArtifact
 					var imageData map[string]any
-					if row.Kind == "code" || row.Kind == "image" {
-						sourceKind := "capacity"
-						if row.Kind == "image" {
-							sourceKind = "image"
-						}
+					if sourceKind != "" {
 						input := profile.Inputs["iso"]
 						before, err := os.Lstat(input.Path)
 						file, openErr := os.Open(input.Path)
@@ -1592,12 +1608,41 @@ requests:
 							break actions
 						}
 						var inspectErr error
-						if row.Kind == "code" {
+						switch sourceKind {
+						case "hook":
+							// Plan 2.1 comparison 1: the ISO is the hook recipe's
+							// output and holds every recipe word, read back as
+							// patchCopy reads back its own output. plan takes no
+							// source for guarded words; its glyph map pin is held
+							// by the scenario glyph map the profile already pins.
+							var hook Recipes
+							var edits []Edit
+							var inspection Inspection
+							switch {
+							case json.Unmarshal(probeHookRecipeData, &hook) != nil || hook.OutputSHA256 != input.SHA256:
+								inspectErr = fmt.Errorf("hook image is not the recipe's output image")
+							case fmt.Sprintf("%x", sha256.Sum256(scenarioGlyphs)) != hook.GlyphmapSHA256:
+								inspectErr = fmt.Errorf("the scenario glyph map is not the hook recipe's glyph map")
+							default:
+								edits, inspectErr = plan([]Recipes{hook}, Registry{}, scenarioGlyphs, nil)
+								if inspectErr == nil {
+									inspection, inspectErr = inspect(file, edits, nil)
+								}
+								for index, state := range inspection.States {
+									if inspectErr == nil && state != "already patched" {
+										inspectErr = fmt.Errorf("%s: %s", edits[index].ID, state)
+									}
+								}
+								if inspectErr != nil {
+									inspectErr = fmt.Errorf("hook image words differ from the recipe: %w", inspectErr)
+								}
+							}
+						case "capacity":
 							facts := row.Capacity
 							var inspection Inspection
 							inspection, inspectErr = inspect(file, nil, &Recipes{Operation: "stream_capacity_observation", SourceSize: input.Size, SourceSHA256: input.SHA256, Evidence: row.Limits, ISOELFOffset: facts.ISOELFOffset, ELFVMADelta: facts.ELFVMADelta, Stream: &facts.Stream})
 							capacityArtifact = &ProbeCapacityArtifact{Source: input, Offset: inspection.BlobOffset, Bytes: int64(len(inspection.Blob)), SHA256: fmt.Sprintf("%x", sha256.Sum256(inspection.Blob)), Used: inspection.BlobUsed, Cursor: inspection.BlobCursor}
-						} else {
+						case "image":
 							facts := row.Image
 							archive, archiveErr := isoFileExtent(file, input.Size, facts.Archive)
 							var members map[string]fileSpan
@@ -1637,6 +1682,34 @@ requests:
 							step.Reason = inspectErr.Error()
 							break actions
 						}
+					}
+					if effect == "observe-diagnostic" {
+						// Plan 2.1 comparison 2: the reader under test reads the
+						// guards and zone words, guarded at the recipe words the
+						// image just held. The report is the L-03 oracle artifact.
+						base := ProbeMemoryBundle{Version: 1, SourceSHA256: table.SourceSHA256, Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, ImageSHA256: profile.Inputs["iso"].SHA256}
+						diagnostic, err := planProbeDiagnosticRead(base, *profile.Policy.Zone)
+						if err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						planRaw, _ := json.Marshal(diagnostic)
+						runtimeRaw, _ := json.Marshal(scenarioRuntime)
+						memory, err := readProbeMemory(planRaw, runtimeRaw)
+						if err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						step.Memory = &memory
+						memoryRaw, _ := json.Marshal(memory)
+						memoryPath := filepath.Join(profile.Root, "diagnostic-"+request.Nonce+".memory.json")
+						memorySHA := fmt.Sprintf("%x", sha256.Sum256(memoryRaw))
+						if err := writeProbeArtifact(artifactBudget, artifactClass, memoryPath, bytes.NewReader(memoryRaw), int64(len(memoryRaw)), memorySHA, 0600); err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						step.Evidence = &RegistryInput{Path: memoryPath, Size: int64(len(memoryRaw)), SHA256: memorySHA}
+						break
 					}
 					var memory ProbeMemoryReport
 					var actual []byte
@@ -5434,6 +5507,48 @@ func buildProbeGoAdmission(profile ProbeLifecycleProfile, step ProbeLifecycleSte
 	return raw, nil
 }
 
+// planProbeDiagnosticRead builds the L-03 typed read of the zone (plan 2.1):
+// one u32 read and one scalar decoder per guard and zone word, in ascending
+// address order, each ID the address as "0x%08x". Every word but the zone's
+// rising counter is guarded at the embedded hook recipe's hook image word,
+// and the plan is versioned by the recipe's hash. base carries the version,
+// source, admission, build and image hash; the image hash is required, so
+// every diagnostic plan is refused against a session on another image.
+// A zone word the recipe does not list is refused: spec load ties the zone
+// to the recipe, but a lifecycle profile run alone has no spec.
+func planProbeDiagnosticRead(base ProbeMemoryBundle, zone ProbeZoneWatch) (ProbeMemoryBundle, error) {
+	if base.ImageSHA256 == "" {
+		return ProbeMemoryBundle{}, fmt.Errorf("a diagnostic read must bind its image")
+	}
+	recipe, _, err := probeHookRecipeWords()
+	if err != nil {
+		return ProbeMemoryBundle{}, err
+	}
+	rising := map[uint32]bool{}
+	addresses := []uint32{zone.Guards[0].Address, zone.Guards[1].Address}
+	for _, word := range zone.Words {
+		addresses = append(addresses, word.Address)
+		rising[word.Address] = word.Rises
+	}
+	slices.Sort(addresses)
+	plan := base
+	plan.Requests, plan.Decoders, plan.WordGuards = nil, nil, map[string]uint32{}
+	plan.DiagnosticVersion = fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData))
+	for _, address := range addresses {
+		images, listed := recipe[address]
+		if !listed {
+			return ProbeMemoryBundle{}, fmt.Errorf("diagnostic zone word 0x%08x is not a hook recipe word", address)
+		}
+		id, opcode, at := fmt.Sprintf("0x%08x", address), uint8(2), address
+		plan.Requests = append(plan.Requests, ProbeMemoryRequest{ID: id, Opcode: &opcode, Address: &at})
+		plan.Decoders = append(plan.Decoders, ProbeMemoryDecoder{ID: id, Kind: "scalar", Requests: []string{id}})
+		if !rising[address] {
+			plan.WordGuards[id] = images[1]
+		}
+	}
+	return plan, nil
+}
+
 // publishProbeEvent appends to the serialized owner's admitted private journal.
 // A partial write or failed durability/readback is fatal to that owner: callers
 // must not retry or advance the all-event ordinal from an unacknowledged append.
@@ -5861,7 +5976,7 @@ func probeLifecycleFactsSHA(profile ProbeLifecycleProfile) string {
 
 // probeLifecycleOperations lists every request operation; a nonce is its
 // decimal ordinal, a hyphen and its operation.
-const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-frame|refuse-capture`
+const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-diagnostic|observe-frame|refuse-capture`
 
 var (
 	probeLifecycleNonce        = regexp.MustCompile(`^([1-9][0-9]*)-(` + probeLifecycleOperations + `)$`)

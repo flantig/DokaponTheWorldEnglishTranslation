@@ -311,6 +311,15 @@
       ],
       "to": "ready"
     },
+    "observe-diagnostic": {
+      "from": [
+        "ready"
+      ],
+      "effects": [
+        "observe-diagnostic"
+      ],
+      "to": "ready"
+    },
     "load-saved": {
       "from": [
         "ready"

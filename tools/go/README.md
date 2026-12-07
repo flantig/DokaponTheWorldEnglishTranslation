@@ -2278,8 +2278,11 @@ segment's own check passed, so the step ended the way the segment expects
 watch step leaves those criteria UNKNOWN. The `diagnostic-03` check judges
 what its run shows (zone clean, counter above 0, the first compared
 counter read, card unchanged against the pinned input card, a difference
-UNKNOWN until a native run shows it stable) and names every L-03 rule it
-cannot judge yet as its own UNKNOWN reason.
+UNKNOWN until a native run shows it stable, and the oracle read of its
+`observe-diagnostic` step: the ISO read back as the hook recipe's output,
+then the guards and zone words read through the typed reader equal to the
+recipe's hook words, the counter not below the watch's last read) and
+names every L-03 rule it cannot judge yet as its own UNKNOWN reason.
 
 The `diagnostic-03` check also judges the spec's pinned zone battery
 report (`zone_battery`, a file under the campaign root written at campaign

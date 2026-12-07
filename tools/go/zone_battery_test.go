@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -75,6 +76,50 @@ func TestZoneBattery(t *testing.T) {
 		}
 		return image
 	}
+
+	// The observe-diagnostic readback (p03 checks plan 2.1, R3): the embedded
+	// recipe plans with no source image, given the glyph map it pins (the
+	// project glyph map, a662eb2f, as testdata holds it), and inspect reads
+	// every edit back. A synthetic image holds only the bytes at the edits'
+	// offsets; patchCopy cannot build one, since it needs the release image.
+	t.Run("hook recipe readback without the source image", func(t *testing.T) {
+		var recipes Recipes
+		if err := json.Unmarshal(probeHookRecipeData, &recipes); err != nil {
+			t.Fatal(err)
+		}
+		glyphs, err := os.ReadFile("testdata/probe-storage-glyphmap.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := plan([]Recipes{recipes}, Registry{}, []byte(`{"1":"A"}`), nil); err == nil || err.Error() != "glyphmap hash mismatch" {
+			t.Fatalf("another glyph map planned the hook recipe: %v", err)
+		}
+		edits, err := plan([]Recipes{recipes}, Registry{}, glyphs, nil)
+		if err != nil {
+			t.Fatal("plan without the source image:", err)
+		}
+		for _, row := range []struct {
+			name   string
+			hook   bool
+			states []string // by edit offset: 0x100008, 0x1234a4, 0x1234ac, 0x1234c0, 0x366930, 0x53742c, 0x537434, 0x5374f0
+		}{
+			{"the hook image reads back every recipe word", true, []string{"already patched", "already patched", "already patched", "already patched", "already patched", "already patched", "already patched", "already patched"}},
+			{"the release image is pending at the stub and the site", false, []string{"already patched", "already patched", "pending", "already patched", "pending", "already patched", "already patched", "already patched"}},
+		} {
+			image := make([]byte, 0x4d6d80)
+			for _, edit := range edits {
+				words := edit.Old
+				if row.hook {
+					words = edit.New
+				}
+				copy(image[edit.Offset:], words)
+			}
+			inspection, err := inspect(bytes.NewReader(image), edits, nil)
+			if err != nil || !slices.Equal(inspection.States, row.states) {
+				t.Fatalf("%s: %v %v", row.name, inspection.States, err)
+			}
+		}
+	})
 
 	t.Run("hand-made words", func(t *testing.T) {
 		words := make([]uint32, 32)

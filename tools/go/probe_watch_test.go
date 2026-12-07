@@ -927,6 +927,103 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			t.Fatalf("refused profile wrote into the run root: %v", entries)
 		}
 	})
+	// The diagnostic-03 recipe against the test child (p03 checks plan 5.5):
+	// the child serves the hook zone words, and the ISO input is a synthetic
+	// image whose only bytes are the hook recipe's edits. The embedded recipe
+	// pins the real images and glyph map, so the row swaps in a copy that
+	// pins this image and the child's glyph map instead; its words, and so
+	// the zone, are unchanged. On the hook image the oracle read completes
+	// and the oracle judge passes; on the release image the readback refuses
+	// the step before any read.
+	for _, row := range []struct {
+		name   string
+		hook   bool
+		reason string // the observe-diagnostic step's reason when it does not complete
+	}{
+		{name: "diagnostic-03 reads the zone on the hook image and passes its oracle judge", hook: true},
+		{name: "diagnostic-03 refuses the oracle read on an image without the hook words", reason: "hook image words differ from the recipe: 0x1234ac: pending"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			profile, _ := probeLifecycleTestProfile(t, "offline-diagnostic", "watch-campaign-target", "scenario-newgame", "zone-clean")
+			profile.Root = privateProbeTestRoot(t)
+			policy := *profile.Policy
+			policy.PollMS, policy.MaxPolls, policy.UntilStory = 1000, 50, 3
+			policy.WarnRepeats, policy.TerminalRepeats = 10, 60
+			policy.Zone = probeTestZone(true)
+			policy.Zone.StopOnTrip = true
+			profile.Policy = &policy
+			for index, operation := range probeSegmentOperations["diagnostic-03"][0] {
+				profile.Requests = append(profile.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)})
+			}
+			glyphs, err := os.ReadFile(profile.Scenario.Glyphmap.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var recipe map[string]json.RawMessage
+			if err := json.Unmarshal(probeHookRecipeData, &recipe); err != nil {
+				t.Fatal(err)
+			}
+			image := make([]byte, 0x4d6d80)
+			recipe["source_size"], _ = json.Marshal(len(image))
+			recipe["glyphmap_sha256"], _ = json.Marshal(fmt.Sprintf("%x", sha256.Sum256(glyphs)))
+			var planned Recipes
+			raw, _ := json.Marshal(recipe)
+			if err := json.Unmarshal(raw, &planned); err != nil {
+				t.Fatal(err)
+			}
+			edits, err := plan([]Recipes{planned}, Registry{}, glyphs, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, edit := range edits {
+				words := edit.Old
+				if row.hook {
+					words = edit.New
+				}
+				copy(image[edit.Offset:], words)
+			}
+			isoPath := filepath.Join(t.TempDir(), "hook.iso")
+			if err := os.WriteFile(isoPath, image, 0400); err != nil {
+				t.Fatal(err)
+			}
+			isoSHA := fmt.Sprintf("%x", sha256.Sum256(image))
+			profile.Inputs["iso"] = RegistryInput{Path: isoPath, Size: int64(len(image)), SHA256: isoSHA}
+			recipe["output_sha256"], _ = json.Marshal(isoSHA)
+			shipped := probeHookRecipeData
+			t.Cleanup(func() { probeHookRecipeData = shipped })
+			probeHookRecipeData, _ = json.Marshal(recipe)
+
+			input, _ := json.Marshal(profile)
+			result, err := runProbeLifecycle(input, time.Now())
+			if err != nil || len(result.Steps) != 5 || result.Steps[2].Zone == nil || result.Steps[2].Zone.Result != "clean" || result.Steps[4].Status != "COMPLETED" {
+				t.Fatalf("diagnostic run: %v %+v", err, result.Steps)
+			}
+			read := result.Steps[3]
+			artifact := filepath.Join(profile.Root, "diagnostic-4-observe-diagnostic.memory.json")
+			if !row.hook {
+				if _, statErr := os.Lstat(artifact); read.Status == "COMPLETED" || read.Reason != row.reason || read.Memory != nil || read.Evidence != nil || !os.IsNotExist(statErr) {
+					t.Fatalf("a readback refusal still read or recorded: %+v %v", read, statErr)
+				}
+				return
+			}
+			memory := read.Memory
+			if read.Status != "COMPLETED" || memory == nil || read.Evidence == nil || read.Evidence.Path != artifact || memory.Provenance != "owned_go" || !memory.ProcessGuarded || memory.ImageSHA256 != isoSHA || memory.ISOSHA256 != isoSHA || len(memory.Observations) != 15 {
+				t.Fatalf("oracle read step: %+v memory %+v", read, memory)
+			}
+			// The guarded reads returned the hook words; the counter is above
+			// the watch's last read.
+			if memory.Observations[0].ID != "0x00100008" || memory.Observations[0].Value != 0x70000c28 || memory.Observations[3].ID != "0x001234ac" || memory.Observations[3].Value != 0x8fa200b0 || memory.Observations[13].ID != "0x00537434" || memory.Observations[13].Value <= uint64(result.Steps[2].Zone.Words[12]) {
+				t.Fatalf("oracle read values: %+v", memory.Observations)
+			}
+			verdict := &ProbeSegmentVerdict{Status: "PASS"}
+			judgeProbeDiagnosticReads(ProbeSegmentRun{Profile: &profile}, result, *policy.Zone, 12, verdict)
+			if verdict.Status != "PASS" || !slices.ContainsFunc(verdict.Reasons, func(reason string) bool {
+				return strings.HasPrefix(reason, "L-03 oracle reads: 14 words equal the recipe words read back from the hook image; counter at ")
+			}) {
+				t.Fatalf("oracle judge over the produced root: %s %q", verdict.Status, verdict.Reasons)
+			}
+		})
+	}
 	// The offline rehearsal (plan 3.5): a v2 campaign drives fixture soak
 	// segments through the scheduler. A full soak (UNKNOWN: rule 5 judges
 	// only the 60,000-frame profile), a soak without frame sampling (FAIL), a
