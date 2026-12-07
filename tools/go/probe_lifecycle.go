@@ -188,6 +188,85 @@ func (r probeLifecycleSourceReader) Read(p []byte) (int, error) {
 	return r.Reader.Read(p)
 }
 
+// probeLifecycleSourceRoles is the set of pinned launch inputs a lifecycle
+// run checks before every effect, and their check order: iso, settings,
+// bios, card, program, then the Flatpak launcher, the BIOS companions
+// (sorted) and the Flatpak portal ISO. The companions are pinned in the
+// profile's windows or flatpak block and must sit beside the BIOS with its
+// stem. runProbeLifecycle appends its other source roles (storage, scenario
+// glyph map, resume inputs) after these; -probe-preflight checks exactly
+// these plus the ViGEm client DLL.
+func probeLifecycleSourceRoles(profile ProbeLifecycleProfile) (inputs map[string]RegistryInput, order []string, err error) {
+	order = []string{"iso", "settings", "bios", "card", "program"}
+	inputs = maps.Clone(profile.Inputs)
+	if inputs == nil {
+		inputs = map[string]RegistryInput{}
+	}
+	inputs["program"] = profile.Program
+	if native := profile.Flatpak; native != nil {
+		inputs["launcher"] = native.Launcher
+		order = append(order, "launcher")
+	}
+	if biosCompanions, _, nativePCSX2 := profile.nativePCSX2(); nativePCSX2 {
+		companions := []string{}
+		mainStem := strings.TrimSuffix(filepath.Base(profile.Inputs["bios"].Path), filepath.Ext(profile.Inputs["bios"].Path))
+		for name, input := range biosCompanions {
+			if filepath.Base(name) != name || !strings.EqualFold(strings.TrimSuffix(name, filepath.Ext(name)), mainStem) || input.Path != filepath.Join(filepath.Dir(profile.Inputs["bios"].Path), name) || input.Path == profile.Inputs["bios"].Path {
+				return nil, nil, fmt.Errorf("BIOS companion is outside the pinned source stem")
+			}
+			role := "bios:" + name
+			inputs[role] = input
+			companions = append(companions, role)
+		}
+		sort.Strings(companions)
+		order = append(order, companions...)
+	}
+	if native := profile.Flatpak; native != nil && native.ISOAlias != "" {
+		input := profile.Inputs["iso"]
+		input.Path = native.ISOAlias
+		inputs["portal-iso"] = input
+		order = append(order, "portal-iso")
+	}
+	return inputs, order, nil
+}
+
+// checkProbeLifecycleInput checks one pinned source input as the prepare
+// step does and returns its refusal reason, or "" when the file is the pin:
+// a regular file at its canonical absolute path, of the pinned size (1 byte
+// to 8 GiB), an exclusive card (one link), and the streamed sha256 of an
+// unchanged file. Inputs other than the program, the launcher and the ViGEm
+// client DLL must be read-only: no write bits on Linux, the read-only
+// attribute on Windows (which Go reports as 0444). The same rule guards the
+// resume, startup and image inputs; the hash pins stay the integrity guard.
+// Hashing stops between reads once timing expires (nil never expires), which
+// reads as a hash refusal; the caller checks its own deadline.
+func checkProbeLifecycleInput(role string, input RegistryInput, timing *ProbeLifecycleTiming) string {
+	writable := role == "program" || role == "launcher" || role == "vigem-client"
+	info, statErr := os.Lstat(input.Path)
+	canonical, canonicalErr := filepath.EvalSymlinks(input.Path)
+	if statErr != nil || canonicalErr != nil || !filepath.IsAbs(input.Path) || canonical != input.Path || !info.Mode().IsRegular() || input.Size < 1 || input.Size > 8<<30 || info.Size() != input.Size || len(input.SHA256) != 64 || !writable && info.Mode().Perm()&0222 != 0 {
+		return "lifecycle input role identity differs: " + role
+	}
+	if role == "card" {
+		_, links, _, ownerErr := probeFileAuthority(input.Path, info, probeLinkCount)
+		if ownerErr != nil || links != 1 {
+			return "source card is not exclusive"
+		}
+	}
+	file, openErr := os.Open(input.Path)
+	if openErr != nil {
+		return "lifecycle input unavailable: " + role
+	}
+	hasher := sha256.New()
+	count, hashErr := io.Copy(hasher, probeLifecycleSourceReader{io.LimitReader(file, input.Size+1), timing})
+	after, afterErr := file.Stat()
+	_ = file.Close()
+	if hashErr != nil || afterErr != nil || count != input.Size || !os.SameFile(info, after) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || fmt.Sprintf("%x", hasher.Sum(nil)) != input.SHA256 {
+		return "lifecycle input hash differs: " + role
+	}
+	return ""
+}
+
 // probeLifecycleTable is the embedded lifecycle action table
 // (probeLifecycleActions).
 type probeLifecycleTable struct {
@@ -605,35 +684,9 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	}
 	report = ProbeLifecycleReport{Version: 1, SourceFormat: profile.SourceFormat, Session: profile.Session, Status: "COMPLETED", Steps: []ProbeLifecycleStep{}, SourceSHA256: map[string]string{}, PadLayoutSHA256: fmt.Sprintf("%x", sha256.Sum256(probePadLayout)), Limits: "Offline Go-owned direct-child/event-sink lifecycle and qualified saved-source resume. No native emulator/device/SDL/BIOS/card acceptance, legacy fixed-file IPC compatibility, Continue/restored-state proof, gameplay coverage or full.05 credit. Resource/soak agreement and native qualification remain pending."}
 	factsSHA := probeLifecycleFactsSHA(profile)
-	roleOrder := []string{"iso", "settings", "bios", "card", "program"}
-	sourceInputs := map[string]RegistryInput{}
-	for role, input := range profile.Inputs {
-		sourceInputs[role] = input
-	}
-	sourceInputs["program"] = profile.Program
-	if native := profile.Flatpak; native != nil {
-		sourceInputs["launcher"] = native.Launcher
-		roleOrder = append(roleOrder, "launcher")
-	}
-	if nativePCSX2 {
-		companions := []string{}
-		mainStem := strings.TrimSuffix(filepath.Base(profile.Inputs["bios"].Path), filepath.Ext(profile.Inputs["bios"].Path))
-		for name, input := range biosCompanions {
-			if filepath.Base(name) != name || !strings.EqualFold(strings.TrimSuffix(name, filepath.Ext(name)), mainStem) || input.Path != filepath.Join(filepath.Dir(profile.Inputs["bios"].Path), name) || input.Path == profile.Inputs["bios"].Path {
-				return report, fmt.Errorf("BIOS companion is outside the pinned source stem")
-			}
-			role := "bios:" + name
-			sourceInputs[role] = input
-			companions = append(companions, role)
-		}
-		sort.Strings(companions)
-		roleOrder = append(roleOrder, companions...)
-	}
-	if native := profile.Flatpak; native != nil && native.ISOAlias != "" {
-		input := profile.Inputs["iso"]
-		input.Path = native.ISOAlias
-		sourceInputs["portal-iso"] = input
-		roleOrder = append(roleOrder, "portal-iso")
+	sourceInputs, roleOrder, err := probeLifecycleSourceRoles(profile)
+	if err != nil {
+		return report, err
 	}
 	var scenarioGlyphs json.RawMessage
 	var storageGlyphs json.RawMessage
@@ -1128,39 +1181,9 @@ requests:
 				step.Reason, sourceOK = probeControllerCutoff, false
 				break
 			}
-			// Inputs other than the program and launcher must be read-only: no write
-			// bits on Linux, the read-only attribute on Windows (which Go reports as
-			// 0444). The same rule guards the resume, startup and image inputs; the
-			// hash pins stay the integrity guard.
 			input := sourceInputs[role]
-			info, statErr := os.Lstat(input.Path)
-			canonical, canonicalErr := filepath.EvalSymlinks(input.Path)
-			if statErr != nil || canonicalErr != nil || !filepath.IsAbs(input.Path) || canonical != input.Path || !info.Mode().IsRegular() || input.Size < 1 || input.Size > 8<<30 || info.Size() != input.Size || len(input.SHA256) != 64 || role != "program" && role != "launcher" && info.Mode().Perm()&0222 != 0 {
-				step.Reason = "lifecycle input role identity differs: " + role
-				sourceOK = false
-				break
-			}
-			if role == "card" {
-				_, links, _, ownerErr := probeFileAuthority(input.Path, info, probeLinkCount)
-				if ownerErr != nil || links != 1 {
-					step.Reason = "source card is not exclusive"
-					sourceOK = false
-					break
-				}
-			}
-			file, openErr := os.Open(input.Path)
-			if openErr != nil {
-				step.Reason = "lifecycle input unavailable: " + role
-				sourceOK = false
-				break
-			}
-			hasher := sha256.New()
-			count, hashErr := io.Copy(hasher, probeLifecycleSourceReader{io.LimitReader(file, input.Size+1), workTiming})
-			after, afterErr := file.Stat()
-			_ = file.Close()
-			if hashErr != nil || afterErr != nil || count != input.Size || !os.SameFile(info, after) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || fmt.Sprintf("%x", hasher.Sum(nil)) != input.SHA256 {
-				step.Reason = "lifecycle input hash differs: " + role
-				sourceOK = false
+			if reason := checkProbeLifecycleInput(role, input, workTiming); reason != "" {
+				step.Reason, sourceOK = reason, false
 				break
 			}
 			report.SourceSHA256[role] = input.SHA256

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // ProbePreflightReport is the read-only rig check before a campaign run. It
@@ -38,7 +39,7 @@ type ProbePreflightCheck struct {
 // requires each one. probePreflightViGEmChecks are added for the vigem-x360
 // pad. TestProbePreflight holds the Windows report to these lists.
 var (
-	probePreflightWindowsChecks = []string{"lifecycle launch contract", "source PCSX2.ini settings contract", "run root private and owned", "run root free space", "no PCSX2 process or PINE endpoint", "controller runs non-elevated", "run root on NTFS", "run root outside OneDrive", "on AC power", "sleep never on AC", "hibernate never on AC", "no lock on idle", "Windows Update paused through the run", "Defender excludes the run root", "crash dialog suppressed (WER DontShowUI)", "PCSX2 reads the pad in the background"}
+	probePreflightWindowsChecks = []string{"lifecycle launch contract", "source PCSX2.ini settings contract", "pinned inputs present and matching", "run root private and owned", "run root free space", "no PCSX2 process or PINE endpoint", "controller runs non-elevated", "run root on NTFS", "run root outside OneDrive", "on AC power", "sleep never on AC", "hibernate never on AC", "no lock on idle", "Windows Update paused through the run", "Defender excludes the run root", "crash dialog suppressed (WER DontShowUI)", "PCSX2 reads the pad in the background"}
 	probePreflightViGEmChecks   = []string{"no real controller and no known consumer", "ViGEmBus " + probeViGEmBusVersion + " installed"}
 )
 
@@ -47,10 +48,10 @@ const probePreflightMinFree = 40 << 30
 
 // preflightProbeRig checks the machine a lifecycle profile will run on: the
 // lifecycle start validation (admitProbeLifecycleStart), the source PCSX2.ini
-// settings contract, the run root (private, owned, free space), no PCSX2
-// residue, and the platform rig checks (preflightProbePlatform). Status is
-// PASS only when every check passes, FAIL when any fails, otherwise
-// UNOBSERVED.
+// settings contract, the pinned launch inputs (preflightProbeInputs), the run
+// root (private, owned, free space), no PCSX2 residue, and the platform rig
+// checks (preflightProbePlatform). Status is PASS only when every check
+// passes, FAIL when any fails, otherwise UNOBSERVED.
 func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 	report := ProbePreflightReport{Version: 1, Platform: runtime.GOOS, Checks: []ProbePreflightCheck{}, OwnerConfirm: []ProbePreflightCheck{}}
 	var profile ProbeLifecycleProfile
@@ -76,6 +77,8 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 		_, _, err = start.checkProbeSourceSettings()
 		add("source PCSX2.ini settings contract", err, profile.Inputs["settings"].Path)
 	}
+	detail, err := preflightProbeInputs(profile)
+	add("pinned inputs present and matching", err, detail)
 	info, err := os.Lstat(profile.Root)
 	if err == nil {
 		_, _, _, err = probeFileAuthority(profile.Root, info, probePrivateDirectory)
@@ -84,14 +87,14 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 	if root, err := openProbeDirectory(profile.Root, false); err != nil {
 		add("run root free space", err, "")
 	} else {
-		free, err := probeAvailableStorage(root)
+		free, err := probeCampaignFreeDisk(root)
 		root.Close()
 		if err == nil && free < probePreflightMinFree {
 			err = fmt.Errorf("%d GiB free, 40 GiB required", free>>30)
 		}
 		add("run root free space", err, fmt.Sprintf("%d GiB free", free>>30))
 	}
-	residue, err := observeProbeCampaignResidue(nil)
+	residue, err := probeCampaignResidue(nil)
 	if err == nil && len(residue) != 0 {
 		err = fmt.Errorf("PCSX2 residue: %v", residue)
 	}
@@ -113,4 +116,47 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 		}
 	}
 	return report, nil
+}
+
+// probePreflightInputNouns names each launch input role for the owner.
+var probePreflightInputNouns = map[string]string{"iso": "game image", "settings": "source PCSX2.ini", "bios": "BIOS file", "card": "memory card", "program": "PCSX2 program", "launcher": "Flatpak launcher", "portal-iso": "portal game image", "vigem-client": "ViGEmClient.dll"}
+
+// preflightProbeInputs is the "pinned inputs present and matching" check:
+// every launch input of the profile (probeLifecycleSourceRoles, then the
+// ViGEm client DLL), in the prepare step's order and through the prepare
+// step's own check (checkProbeLifecycleInput), so a wrong BIOS path or image
+// hash shows before launch and not hours into a campaign. The detail names
+// the first refused file and the fix; the prepare step's reasons stay as
+// they are. Every input is hashed in full: a multi-GiB image takes seconds.
+func preflightProbeInputs(profile ProbeLifecycleProfile) (detail string, err error) {
+	inputs, order, err := probeLifecycleSourceRoles(profile)
+	if err != nil {
+		return "", err
+	}
+	if profile.Windows != nil && profile.Windows.ViGEmClient != nil {
+		inputs["vigem-client"] = *profile.Windows.ViGEmClient
+		order = append(order, "vigem-client")
+	}
+	for _, role := range order {
+		input := inputs[role]
+		noun := probePreflightInputNouns[role]
+		if companion, ok := strings.CutPrefix(role, "bios:"); ok {
+			noun = "BIOS companion " + companion
+		}
+		switch reason := checkProbeLifecycleInput(role, input, nil); {
+		case reason == "":
+		case strings.HasPrefix(reason, "lifecycle input role identity differs"):
+			if _, statErr := os.Lstat(input.Path); os.IsNotExist(statErr) || input.Path == "" {
+				return "", fmt.Errorf("%s %q not found: copy the pinned file to exactly this path", noun, input.Path)
+			}
+			return "", fmt.Errorf("%s %q is not the pinned file: it must be a regular file of %d bytes at exactly this path, read-only unless it is a program or the DLL", noun, input.Path, input.Size)
+		case reason == "source card is not exclusive":
+			return "", fmt.Errorf("%s %q has another hard link: give the run its own copy", noun, input.Path)
+		case strings.HasPrefix(reason, "lifecycle input unavailable"):
+			return "", fmt.Errorf("%s %q cannot be opened: check that this account may read it", noun, input.Path)
+		default:
+			return "", fmt.Errorf("%s %q has another sha256 than its pin: copy the pinned file again", noun, input.Path)
+		}
+	}
+	return fmt.Sprintf("%d inputs match their pins", len(order)), nil
 }
