@@ -1626,16 +1626,29 @@ requests:
 				// and it must not change while it is inspected.
 				if effect == "observe-storage" || effect == "observe-diagnostic" {
 					var row ProbeObservationRow
-					sourceKind := "hook"
-					if effect == "observe-storage" {
+					var hook Recipes
+					sourceKind := "" // "" reads no ISO
+					switch {
+					case effect == "observe-diagnostic":
+						sourceKind = "hook image"
+						// The cheap refusals come before the full ISO hash:
+						// the pinned ISO must be the hook recipe's output and
+						// the scenario glyph map its pinned glyph map.
+						switch {
+						case json.Unmarshal(probeHookRecipeData, &hook) != nil || hook.OutputSHA256 != profile.Inputs["iso"].SHA256:
+							step.Reason = "hook image source is not the recipe's output image"
+							break actions
+						case fmt.Sprintf("%x", sha256.Sum256(scenarioGlyphs)) != hook.GlyphmapSHA256:
+							step.Reason = "the scenario glyph map is not the hook recipe's glyph map"
+							break actions
+						}
+					default:
 						row = observationData.Rows[profile.Storage.ID]
 						switch row.Kind {
 						case "code":
 							sourceKind = "capacity"
 						case "image":
 							sourceKind = "image"
-						default:
-							sourceKind = ""
 						}
 					}
 					var capacityArtifact *ProbeCapacityArtifact
@@ -1661,33 +1674,27 @@ requests:
 						}
 						var inspectErr error
 						switch sourceKind {
-						case "hook":
-							// Plan 2.1 comparison 1: the ISO is the hook recipe's
-							// output and holds every recipe word, read back as
-							// patchCopy reads back its own output. plan takes no
-							// source for guarded words; its glyph map pin is held
-							// by the scenario glyph map the profile already pins.
-							var hook Recipes
-							var edits []Edit
+						case "hook image":
+							// Plan 2.1 comparison 1: the ISO holds every recipe
+							// word, read back as patchCopy reads back its own
+							// output. plan takes no source for guarded words; its
+							// glyph map pin was checked above. One edit per recipe
+							// entry, so an empty plan cannot pass.
+							edits, planErr := plan([]Recipes{hook}, Registry{}, scenarioGlyphs, nil)
 							var inspection Inspection
 							switch {
-							case json.Unmarshal(probeHookRecipeData, &hook) != nil || hook.OutputSHA256 != input.SHA256:
-								inspectErr = fmt.Errorf("hook image is not the recipe's output image")
-							case fmt.Sprintf("%x", sha256.Sum256(scenarioGlyphs)) != hook.GlyphmapSHA256:
-								inspectErr = fmt.Errorf("the scenario glyph map is not the hook recipe's glyph map")
+							case planErr != nil:
+								inspectErr = planErr
+							case len(edits) != len(hook.Entries):
+								inspectErr = fmt.Errorf("the recipe planned %d of its %d entries", len(edits), len(hook.Entries))
 							default:
-								edits, inspectErr = plan([]Recipes{hook}, Registry{}, scenarioGlyphs, nil)
-								if inspectErr == nil {
-									inspection, inspectErr = inspect(file, edits, nil)
-								}
-								for index, state := range inspection.States {
-									if inspectErr == nil && state != "already patched" {
-										inspectErr = fmt.Errorf("%s: %s", edits[index].ID, state)
-									}
-								}
-								if inspectErr != nil {
-									inspectErr = fmt.Errorf("hook image words differ from the recipe: %w", inspectErr)
-								}
+								inspection, inspectErr = inspect(file, edits, nil)
+							}
+							if pending := slices.IndexFunc(inspection.States, func(state string) bool { return state != "already patched" }); inspectErr == nil && pending >= 0 {
+								inspectErr = fmt.Errorf("%s: %s", edits[pending].ID, inspection.States[pending])
+							}
+							if inspectErr != nil {
+								inspectErr = fmt.Errorf("hook image words differ from the recipe: %w", inspectErr)
 							}
 						case "capacity":
 							facts := row.Capacity
@@ -5583,6 +5590,9 @@ func planProbeDiagnosticRead(base ProbeMemoryBundle, zone ProbeZoneWatch) (Probe
 		rising[word.Address] = word.Rises
 	}
 	slices.Sort(addresses)
+	if len(slices.Compact(slices.Clone(addresses))) != len(addresses) {
+		return ProbeMemoryBundle{}, fmt.Errorf("diagnostic zone lists a word address twice")
+	}
 	plan := base
 	plan.Requests, plan.Decoders, plan.WordGuards = nil, nil, map[string]uint32{}
 	plan.DiagnosticVersion = fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData))

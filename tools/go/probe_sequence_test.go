@@ -260,7 +260,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			// Step 4's oracle read: the low guard, the zone words and the
 			// high guard in that (ascending) order, each the hook image
 			// word, the counter at 25, bound to the session and the image.
-			memory := ProbeMemoryReport{Version: 1, Session: "campaign", Epoch: 1, ISOSHA256: release, ImageSHA256: release, Provenance: "owned_go", ProcessGuarded: true, DiagnosticVersion: fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)), Observations: []ProbeMemoryObservation{}, Decoded: []ProbeMemoryDecoded{}}
+			memory := ProbeMemoryReport{Version: 1, SourceSHA256: "5439db31097c19d3b92969d5403c2c19dc3518cea4ed4c075df1a3830b8ef56f", BuildSHA256: program, Session: "campaign", Epoch: 1, ISOSHA256: release, ImageSHA256: release, Provenance: "owned_go", ProcessGuarded: true, DiagnosticVersion: fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)), Observations: []ProbeMemoryObservation{}, Decoded: []ProbeMemoryDecoded{}}
 			zone := probeTestZone(true)
 			for _, word := range slices.Concat(zone.Guards[:1], zone.Words, zone.Guards[1:]) {
 				value := word.Word
@@ -476,17 +476,46 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a diagnostic-03 counter read below the watch is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "L-03 counter read below the watch's last read (reader cross-check)", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.Observations[13].Value = 20 })
 		}},
-		{name: "a diagnostic-03 read without its image guard is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "a diagnostic-03 read without its image guard is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: image", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.ImageSHA256 = "" })
 		}},
-		{name: "a diagnostic-03 saved read is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "a diagnostic-03 saved read is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: provenance", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.Provenance = "saved" })
 		}},
-		{name: "a diagnostic-03 read on another image is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "a diagnostic-03 read on another image is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: image", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.ISOSHA256, memory.ImageSHA256 = hook, hook })
 		}},
-		{name: "a diagnostic-03 read under another recipe version is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "a diagnostic-03 read under another recipe version is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.DiagnosticVersion = "literal-v1" })
+		}},
+		{name: "a diagnostic-03 read without its process guard is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: provenance", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.ProcessGuarded = false })
+		}},
+		{name: "a diagnostic-03 read of another session is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: session", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.Session = "campaign-other" })
+		}},
+		{name: "a diagnostic-03 read of another epoch is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: epoch", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.Epoch = 2 })
+		}},
+		{name: "a diagnostic-03 read of another source is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: source", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.SourceSHA256 = strings.Repeat("6", 64) })
+		}},
+		{name: "a diagnostic-03 read by another build is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: build", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.BuildSHA256 = release })
+		}},
+		{name: "a diagnostic-03 memory report under another name is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: path", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			step := &run.Report.Steps[3]
+			moved := filepath.Join(run.Profile.Root, "storage-4-observe-diagnostic.memory.json")
+			if err := os.Rename(step.Evidence.Path, moved); err != nil {
+				t.Fatal(err)
+			}
+			step.Evidence.Path = moved
+		}},
+		{name: "a diagnostic-03 oracle report on another operation is FAIL", kind: "diagnostic-03", direct: true, status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: operation", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[3].Request.Operation = "observe-storage"
+		}},
+		{name: "a diagnostic-03 run without a rising counter does not judge its oracle reads", kind: "diagnostic-03", status: "FAIL", reason: "L-03 oracle reads are not judged: the run declares no rising counter", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Profile.Policy.Zone.Words[12].Rises = false
 		}},
 		{name: "a diagnostic-03 read missing the high guard is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read does not cover the zone", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			rewriteDiagnosticMemory(t, run.Profile.Root, &run.Report.Steps[3], func(memory *ProbeMemoryReport) { memory.Observations = memory.Observations[:14] })

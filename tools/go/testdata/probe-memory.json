@@ -2343,6 +2343,19 @@
       "error": "probe memory read failed"
     },
     {
+      "name": "failed packet status with a trailing byte",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": "0700000001780000"
+        }
+      ],
+      "error": "probe memory read failed"
+    },
+    {
       "name": "truncated packet",
       "changes": [
         {

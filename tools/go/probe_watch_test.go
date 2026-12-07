@@ -937,12 +937,19 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 	// read is refused on the gone process, and the judge passes both rules;
 	// on the release image the readback refuses the step before any read.
 	for _, row := range []struct {
-		name   string
-		hook   bool
-		reason string // the observe-diagnostic step's reason when it does not complete
+		name     string
+		hook     bool
+		reason   string // the observe-diagnostic step's reason when it does not complete
+		shipped  bool   // keep the embedded recipe's real pins (image and glyph map)
+		glyphPin bool   // keep only the embedded recipe's real glyph map pin
+		noZone   bool   // the profile declares no zone policy
+		runErr   string // the lifecycle's error
 	}{
 		{name: "diagnostic-03 reads the zone on the hook image and passes its oracle judge", hook: true},
 		{name: "diagnostic-03 refuses the oracle read on an image without the hook words", reason: "hook image words differ from the recipe: 0x1234ac: pending"},
+		{name: "the shipped recipe refuses an ISO that is not its output before hashing it", hook: true, shipped: true, reason: "hook image source is not the recipe's output image"},
+		{name: "a scenario glyph map other than the recipe's pin is refused before the ISO hash", hook: true, glyphPin: true, reason: "the scenario glyph map is not the hook recipe's glyph map"},
+		{name: "an oracle read without a zone policy ends the run", hook: true, noZone: true, runErr: "diagnostic request requires its pinned glyph map and zone policy"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			profile, _ := probeLifecycleTestProfile(t, "offline-diagnostic", "watch-campaign-target", "scenario-newgame", "zone-clean")
@@ -990,12 +997,26 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			isoSHA := fmt.Sprintf("%x", sha256.Sum256(image))
 			profile.Inputs["iso"] = RegistryInput{Path: isoPath, Size: int64(len(image)), SHA256: isoSHA}
 			recipe["output_sha256"], _ = json.Marshal(isoSHA)
-			shipped := probeHookRecipeData
-			t.Cleanup(func() { probeHookRecipeData = shipped })
-			probeHookRecipeData, _ = json.Marshal(recipe)
+			if row.glyphPin {
+				recipe["glyphmap_sha256"], _ = json.Marshal("a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d")
+			}
+			if !row.shipped {
+				shipped := probeHookRecipeData
+				t.Cleanup(func() { probeHookRecipeData = shipped })
+				probeHookRecipeData, _ = json.Marshal(recipe)
+			}
+			if row.noZone {
+				policy.Zone = nil
+			}
 
 			input, _ := json.Marshal(profile)
 			result, err := runProbeLifecycle(input, time.Now())
+			if row.runErr != "" {
+				if err == nil || err.Error() != row.runErr || len(result.Steps) != 3 {
+					t.Fatalf("diagnostic run without its zone: %v %+v", err, result.Steps)
+				}
+				return
+			}
 			if err != nil || len(result.Steps) != 8 || result.Steps[2].Zone == nil || result.Steps[2].Zone.Result != "clean" || result.Steps[7].Status != "COMPLETED" {
 				t.Fatalf("diagnostic run: %v %+v", err, result.Steps)
 			}
@@ -1013,7 +1034,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				}
 			}
 			artifact := filepath.Join(profile.Root, "diagnostic-4-observe-diagnostic.memory.json")
-			if !row.hook {
+			if row.reason != "" {
 				if _, statErr := os.Lstat(artifact); read.Status == "COMPLETED" || read.Reason != row.reason || read.Memory != nil || read.Evidence != nil || !os.IsNotExist(statErr) {
 					t.Fatalf("a readback refusal still read or recorded: %+v %v", read, statErr)
 				}
@@ -1053,6 +1074,40 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			}
 		})
 	}
+	// The diagnostic plan (planProbeDiagnosticRead) on the shared hook zone:
+	// 15 u32 reads, every word but the counter guarded; refused without an
+	// image, with a word the recipe does not list, or with an address twice.
+	t.Run("the diagnostic plan and its refusals", func(t *testing.T) {
+		base := ProbeMemoryBundle{Version: 1, ImageSHA256: strings.Repeat("2", 64)}
+		for _, row := range []struct {
+			name, refusal string
+			change        func(*ProbeMemoryBundle, *ProbeZoneWatch)
+		}{
+			{name: "the hook zone"},
+			{name: "no image", refusal: "a diagnostic read must bind its image", change: func(base *ProbeMemoryBundle, _ *ProbeZoneWatch) { base.ImageSHA256 = "" }},
+			{name: "a word outside the recipe", refusal: "diagnostic zone word 0x00100000 is not a hook recipe word", change: func(_ *ProbeMemoryBundle, zone *ProbeZoneWatch) {
+				zone.Words = append(zone.Words, ProbeZoneWord{Address: 0x100000})
+			}},
+			{name: "a guard listed as a word too", refusal: "diagnostic zone lists a word address twice", change: func(_ *ProbeMemoryBundle, zone *ProbeZoneWatch) {
+				zone.Words = append(zone.Words, zone.Guards[0])
+			}},
+		} {
+			planned, zone := base, probeTestZone(true)
+			if row.change != nil {
+				row.change(&planned, zone)
+			}
+			got, err := planProbeDiagnosticRead(planned, *zone)
+			switch {
+			case row.refusal != "" && (err == nil || err.Error() != row.refusal):
+				t.Fatalf("%s: %v", row.name, err)
+			case row.refusal == "" && (err != nil || len(got.Requests) != 15 || len(got.Decoders) != 15 || len(got.WordGuards) != 14 || got.Requests[0].ID != "0x00100008" || got.Requests[14].ID != "0x005374f0" || got.WordGuards["0x001234ac"] != 0x8fa200b0 || got.ImageSHA256 != base.ImageSHA256):
+				t.Fatalf("%s: %+v %v", row.name, got, err)
+			}
+			if _, counterGuarded := got.WordGuards["0x00537434"]; counterGuarded {
+				t.Fatal("the rising counter is guarded")
+			}
+		}
+	})
 	// The offline rehearsal (plan 3.5): a v2 campaign drives fixture soak
 	// segments through the scheduler. A full soak (UNKNOWN: rule 5 judges
 	// only the 60,000-frame profile), a soak without frame sampling (FAIL), a

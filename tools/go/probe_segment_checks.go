@@ -1106,6 +1106,8 @@ func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLi
 	}
 	if counter >= 0 {
 		judgeProbeDiagnosticReads(run, report, *zone, counter, verdict)
+	} else {
+		verdict.add("UNKNOWN", "L-03 oracle reads are not judged: the run declares no rising counter")
 	}
 	// The native refusals (p03 checks plan 2.2). A refusal step that did not
 	// end REFUSED with its prefix is already judged by the expect rule. Empty
@@ -1197,9 +1199,29 @@ func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport,
 		verdict.add("FAIL", "the diagnostic memory report differs from its step")
 		return
 	}
-	if memory.Provenance != "owned_go" || !memory.ProcessGuarded || memory.Session != profile.Session || memory.Epoch != step.Epoch || memory.ISOSHA256 != profile.Inputs["iso"].SHA256 || memory.ImageSHA256 == "" || memory.ImageSHA256 != memory.ISOSHA256 || memory.DiagnosticVersion != fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)) {
-		verdict.add("FAIL", "the diagnostic read is not bound to this session, image and recipe")
-		return
+	// Each binding is its own term, named in the FAIL. The path is compared
+	// where the root is now, so a root copied from another machine matches.
+	var table probeLifecycleTable
+	_ = json.Unmarshal(probeLifecycleActions, &table)
+	iso := profile.Inputs["iso"].SHA256
+	for _, binding := range []struct {
+		term  string
+		holds bool
+	}{
+		{"operation", step.Request.Operation == "observe-diagnostic"},
+		{"path", run.localPath(step.Evidence.Path) == filepath.Join(run.localPath(profile.Root), "diagnostic-"+step.Request.Nonce+".memory.json")},
+		{"provenance", memory.Provenance == "owned_go" && memory.ProcessGuarded},
+		{"session", memory.Session == profile.Session},
+		{"epoch", memory.Epoch == step.Epoch},
+		{"image", iso != "" && memory.ISOSHA256 == iso && memory.ImageSHA256 == iso},
+		{"recipe", memory.DiagnosticVersion == fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData))},
+		{"source", memory.SourceSHA256 == table.SourceSHA256},
+		{"build", memory.BuildSHA256 == profile.Program.SHA256},
+	} {
+		if !binding.holds {
+			verdict.add("FAIL", "the diagnostic read is not bound to this session, image and recipe: "+binding.term)
+			return
+		}
 	}
 	words := slices.Concat(zone.Guards[:], zone.Words)
 	slices.SortFunc(words, func(a, b ProbeZoneWord) int { return cmp.Compare(a.Address, b.Address) })
