@@ -1066,9 +1066,9 @@ func countProbeZoneBattery(report ZoneBatteryReport) ProbeZoneBatteryCounts {
 	var counts ProbeZoneBatteryCounts
 	for _, zone := range report.Zones {
 		switch zone.Name {
-		case "counter":
+		case zoneCounter:
 			counts.CounterFindings += len(zone.Allowlisted) + len(zone.Remaining)
-		case "stub":
+		case zoneStub:
 			counts.StubFindings += len(zone.Allowlisted) + len(zone.Remaining)
 			counts.Cleared += len(zone.Allowlisted)
 			for _, finding := range zone.Remaining {
@@ -1094,12 +1094,14 @@ func countProbeZoneBattery(report ZoneBatteryReport) ProbeZoneBatteryCounts {
 //   - the counter check, which proves the recipe's marked counter is the
 //     stub's $gp target on the release image, must PASS, and any FAIL
 //     check, reference hit, strict threat or $gp access FAILs;
-//   - a zone may be UNKNOWN only for its remaining findings
-//     (zoneRemainingReason); any other zone reason, such as a battery run
-//     with no ELF to index, takes the zone's status;
+//   - a zone may be UNKNOWN only for its remaining findings, which the
+//     battery marks as RemainingOnly; any other zone gives each reason
+//     with its status, such as UNKNOWN for a battery run with no ELF to
+//     index;
 //   - the stub's loop, cleared and not-cleared findings are accepted and
 //     counted, a never-reviewed one leaves the rule UNKNOWN, and the
-//     counter zone's findings are accepted under A3.
+//     counter zone's findings are accepted under A3 (A1 and A3 are the
+//     zone credit plan's assumptions, section 6).
 //   - the report is the battery's own: a zone other than stub and counter,
 //     or a check or zone status other than PASS, FAIL or UNKNOWN, FAILs
 //     (loadProbeSegmentRun has refused unknown fields).
@@ -1138,7 +1140,7 @@ func judgeProbeZoneBattery(battery *ZoneBatteryReport, verdict *ProbeSegmentVerd
 	for _, zone := range battery.Zones {
 		zones[zone.Name] = true
 		switch {
-		case zone.Name != "stub" && zone.Name != "counter":
+		case zone.Name != zoneStub && zone.Name != zoneCounter:
 			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery names a zone %q, not stub or counter", zone.Name))
 			continue
 		case !slices.Contains(statuses, zone.Status):
@@ -1148,13 +1150,14 @@ func judgeProbeZoneBattery(battery *ZoneBatteryReport, verdict *ProbeSegmentVerd
 		if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 {
 			verdict.add("FAIL", "the pinned zone battery finds a reference, strict threat or $gp access in the "+zone.Name+" zone")
 		}
+		if zone.RemainingOnly {
+			continue
+		}
 		for _, reason := range zone.Reasons {
-			if !strings.HasSuffix(reason, zoneRemainingReason) {
-				verdict.add(zone.Status, fmt.Sprintf("the pinned zone battery's %s zone is %s: %s", zone.Name, zone.Status, reason))
-			}
+			verdict.add(zone.Status, fmt.Sprintf("the pinned zone battery's %s zone is %s: %s", zone.Name, zone.Status, reason))
 		}
 	}
-	if !countered || !zones["stub"] || !zones["counter"] {
+	if !countered || !zones[zoneStub] || !zones[zoneCounter] {
 		verdict.add("FAIL", "the pinned zone battery report lacks the counter check or a zone")
 	}
 	if counts.NeverReviewed != 0 {
@@ -1163,7 +1166,11 @@ func judgeProbeZoneBattery(battery *ZoneBatteryReport, verdict *ProbeSegmentVerd
 }
 
 // String is the counts as the .03 result and credit quote them: the three
-// review outcomes first, then what the assumptions accept.
+// review outcomes first, then what the assumptions A1 and A3 accept (zone
+// credit plan section 6). It is the one wording of the counts, and it
+// leads two outputs: judgeProbeZoneBattery puts it first in the
+// diagnostic-03 result, and verdictProbeCriteria first in the .03 line of
+// the campaign report.
 func (counts ProbeZoneBatteryCounts) String() string {
 	return fmt.Sprintf("pinned zone battery: %d cleared, %d not cleared, %d never reviewed, of %d stub findings (%d loop findings under A1); %d counter findings accepted under A3",
 		counts.Cleared, counts.NotCleared, counts.NeverReviewed, counts.StubFindings, counts.Loop, counts.CounterFindings)

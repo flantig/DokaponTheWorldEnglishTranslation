@@ -97,6 +97,11 @@ type ZoneBatteryZone struct {
 	// nothing; Reasons say why it is not.
 	Status  string   `json:"status"`
 	Reasons []string `json:"reasons"`
+	// RemainingOnly is set when the zone is UNKNOWN for its remaining
+	// findings alone, its one reason being theirs (zoneRemainingReason):
+	// the .03 verdict accepts such a zone and judges any other by its
+	// status and reasons.
+	RemainingOnly bool `json:"remaining_only"`
 }
 
 // ZoneBatteryReview counts the strict walk's unbounded findings.
@@ -162,7 +167,33 @@ type ZoneAllowlistReviewed struct {
 // allows, and zoneAllowlistForms the form of every other field with what a
 // refusal says it must be: the one definition the battery, the review merge
 // and the tests share.
-var zoneAllowlistTypes = map[string][]string{"cleared": {"no reach", "superset only", "load only"}, "not cleared": {"open path", "disagreed"}}
+var zoneAllowlistTypes = map[string][]string{zoneCleared: {"no reach", "superset only", "load only"}, zoneNotCleared: {zoneOpenPath, zoneDisagreed}}
+
+// The verdicts and the two not-cleared types: a path that stayed open, and
+// the merge's own type for two reviews that did not agree.
+const (
+	zoneCleared    = "cleared"
+	zoneNotCleared = "not cleared"
+	zoneOpenPath   = "open path"
+	zoneDisagreed  = "disagreed"
+)
+
+// zoneVerdict is a record's verdict with its type. String gives the one
+// written form, "cleared (no reach)", which a finding's reason or review
+// and the review files show.
+type zoneVerdict struct {
+	Verdict, Type string
+}
+
+func (verdict zoneVerdict) String() string {
+	return verdict.Verdict + " (" + verdict.Type + ")"
+}
+
+// zoneAllowlistField is one field of a record as parseZoneAllowlist checks
+// its form: its name in refusals, its value and its zoneAllowlistForms key.
+type zoneAllowlistField struct {
+	name, value, form string
+}
 
 // zoneAllowlistKeys are the JSON names of a record's fields by nesting
 // depth, as checkJSON counts it (an array is a level too): the record
@@ -207,14 +238,14 @@ type zoneAllowanceKey struct {
 
 // zoneAllowance is one record as the battery compares it: the code it was
 // reviewed against (the word at the site, the function holding it and the
-// callees followed, each with its hash), the verdict with its type
-// ("cleared (no reach)") and the reason. allowanceStale compares the code
+// callees followed, each with its hash), the verdict with its type and the
+// reason. allowanceStale compares the code
 // with the image.
 type zoneAllowance struct {
 	word     uint32
 	function zoneCodeHash
 	callees  []zoneCodeHash
-	verdict  string
+	verdict  zoneVerdict
 	reason   string
 }
 
@@ -260,13 +291,13 @@ func parseZoneAllowlist(data []byte, image zoneImage) (map[string]map[zoneAllowa
 		if err := checkJSON(checkedJSON{raw: []byte(line), allObjects: true, fieldsByDepth: zoneAllowlistKeys}); err != nil {
 			return nil, fmt.Errorf("allowlist line %d: %w", i+1, err)
 		}
-		fields := []struct{ name, value, form string }{
+		fields := []zoneAllowlistField{
 			{"zone", record.Zone, "zone"}, {"kind", record.Kind, "kind"}, {"site", record.Site, "address"}, {"word", record.Word, "word"}, {"base", record.Base, "address"},
 			{"function.at", record.Function.At, "address"}, {"function.hash", record.Function.Hash, "hash"}, {"reviewed.commit", record.Reviewed.Commit, "commit"},
 			{"reviewed.elf", record.Reviewed.ELF, "elf"}, {"reviewed.date", record.Reviewed.Date, "date"}, {"reviewed.by", record.Reviewed.By, "text"}, {"reason", record.Reason, "text"},
 		}
 		for j, callee := range record.Callees {
-			fields = append(fields, struct{ name, value, form string }{fmt.Sprintf("callees[%d].at", j), callee.At, "address"}, struct{ name, value, form string }{fmt.Sprintf("callees[%d].hash", j), callee.Hash, "hash"})
+			fields = append(fields, zoneAllowlistField{fmt.Sprintf("callees[%d].at", j), callee.At, "address"}, zoneAllowlistField{fmt.Sprintf("callees[%d].hash", j), callee.Hash, "hash"})
 		}
 		for _, field := range fields {
 			if form := zoneAllowlistForms[field.form]; !form.pattern.MatchString(field.value) {
@@ -285,7 +316,7 @@ func parseZoneAllowlist(data []byte, image zoneImage) (map[string]map[zoneAllowa
 		}
 		key := zoneAllowanceKey{address(record.Site), record.Kind, address(record.Base)}
 		allowance := zoneAllowance{word: address(record.Word), function: zoneCodeHash{address(record.Function.At), record.Function.Hash},
-			verdict: record.Verdict + " (" + record.Type + ")", reason: record.Reason}
+			verdict: zoneVerdict{record.Verdict, record.Type}, reason: record.Reason}
 		if outside(key.vma) || key.vma%4 != 0 && record.Kind != "u32 (alias)" && record.Kind != "class-4 (alias)" {
 			return nil, refuse("site", "%s is unaligned or outside the segment", record.Site)
 		}
@@ -577,22 +608,22 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 			!slices.ContainsFunc(allowance.callees, func(code zoneCodeHash) bool { return code.vma == uint32(callee) }) {
 			return zone, fmt.Errorf("allowlist record %s 0x%x base 0x%x omits the finding's callee %s: list it with its hash", key.kind, key.vma, key.base, finding.Callee)
 		}
-		if strings.HasPrefix(allowance.verdict, "not cleared") {
-			finding.Review = allowance.verdict + ": " + allowance.reason
+		if allowance.verdict.Verdict == zoneNotCleared {
+			finding.Review = allowance.verdict.String() + ": " + allowance.reason
 			zone.Remaining = append(zone.Remaining, finding)
 			notCleared++
 			continue
 		}
-		finding.Reason = allowance.verdict + ": " + allowance.reason
+		finding.Reason = allowance.verdict.String() + ": " + allowance.reason
 		zone.Allowlisted = append(zone.Allowlisted, finding)
 	}
 	if image.reaches != nil {
 		for i := range zone.Remaining {
 			finding := &zone.Remaining[i]
 			site, _ := number(finding.VMA)
-			function, _ := image.reaches.function(int(uint32(site)-image.base) / 4)
-			finding.Function = fmt.Sprintf("0x%x", image.vma(function.first))
-			finding.FunctionHash = image.codeHash(image.vma(function.first))
+			start, _ := image.functionStart(uint32(site) &^ 3)
+			finding.Function = fmt.Sprintf("0x%x", start)
+			finding.FunctionHash = image.codeHash(start)
 			if callee, err := number(finding.Callee); err == nil {
 				finding.CalleeHash = image.codeHash(uint32(callee))
 			}
@@ -665,6 +696,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 		verdict.add("UNKNOWN", "no ELF to index the $gp-relative accesses")
 	}
 	zone.Status, zone.Reasons = verdict.Status, append(zone.Reasons, verdict.Reasons...)
+	zone.RemainingOnly = zone.Status == "UNKNOWN" && len(zone.Reasons) == 1 && len(zone.Remaining) != 0
 	return zone, nil
 }
 
@@ -685,9 +717,13 @@ func (image zoneImage) allowanceStale(site uint32, allowance zoneAllowance) stri
 	if image.reaches == nil {
 		return "the image has no function bounds to hash"
 	}
-	if function, _ := image.reaches.function(int(site-image.base) / 4); image.vma(function.first) != allowance.function.vma {
-		start := image.vma(function.first)
+	if start, _ := image.functionStart(site &^ 3); start != allowance.function.vma {
 		return fmt.Sprintf(`it names function 0x%x but the site is in "function": {"at": "0x%x", "hash": "%s"}: recheck it`, allowance.function.vma, start, image.codeHash(start))
+	}
+	for _, callee := range allowance.callees {
+		if start, _ := image.functionStart(callee.vma); start != callee.vma {
+			return fmt.Sprintf(`it names callee 0x%x, not a function start; the function holding it is {"at": "0x%x", "hash": "%s"}: recheck it`, callee.vma, start, image.codeHash(start))
+		}
 	}
 	for _, code := range append([]zoneCodeHash{allowance.function}, allowance.callees...) {
 		if hash := image.codeHash(code.vma); hash != code.hash {
@@ -701,7 +737,9 @@ func (image zoneImage) allowanceStale(site uint32, allowance zoneAllowance) stri
 // bytes of the SHA-256, in hex, of the words from vma to the end of the
 // function holding it, as zoneReaches.function bounds functions (up to the
 // next call target). It is "" for an address that is unaligned or outside
-// the segment, or without flow summaries (image.reaches).
+// the segment, or without flow summaries (image.reaches). An address inside
+// a function hashes too, from there to the function's end: a caller that
+// needs a function start checks it with functionStart.
 func (image zoneImage) codeHash(vma uint32) string {
 	if image.reaches == nil || vma%4 != 0 || vma < image.base || uint64(vma-image.base)+4 > uint64(len(image.code)) {
 		return ""
@@ -710,6 +748,19 @@ func (image zoneImage) codeHash(vma uint32) string {
 	function, _ := image.reaches.function(index)
 	sum := sha256.Sum256(image.code[4*index : 4*function.last])
 	return hex.EncodeToString(sum[:8])
+}
+
+// functionStart is the start of the function holding vma, as
+// zoneReaches.function bounds functions, or false for an address that is
+// unaligned or outside the segment, or without flow summaries. A record's
+// function and callees, and a reviewer's followed callees, must each be
+// one.
+func (image zoneImage) functionStart(vma uint32) (uint32, bool) {
+	if image.reaches == nil || vma%4 != 0 || vma < image.base || uint64(vma-image.base)+4 > uint64(len(image.code)) {
+		return 0, false
+	}
+	function, _ := image.reaches.function(int(vma-image.base) / 4)
+	return image.vma(function.first), true
 }
 
 // glyphQuads is check (a)'s text test: the count of 2-byte steps where four
@@ -1025,9 +1076,9 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 		case offsets.lo != offsets.hi || offsets.lo <= -zoneOffsetCap || offsets.lo >= zoneOffsetCap:
 			inexact = "a value range"
 		case offsets.shaken:
-			inexact = "a call between the base and the transfer"
+			inexact = zoneCallBetweenReason
 		case !straight:
-			inexact = "control flow between the base and the transfer"
+			inexact = zoneControlFlowReason
 		}
 		ref := ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(site)), Word: fmt.Sprintf("0x%08x", words[site]), Target: fmt.Sprintf("0x%x", from.base), Kind: "escape ($" + zoneRegisterNames[register] + ")"}
 		if kind == "j" || links {
@@ -1315,7 +1366,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					indexed[rd] = indexed[rtp]
 					delete(derived, rd)
 				case strict && (rtDerived || rtIndexed):
-					walk.escapeOperands(k, "unmodelled operand", rtp)
+					walk.escapeOperands(k, zoneUnmodelledOperand, rtp)
 					delete(derived, rd)
 					delete(indexed, rd)
 				case rdDerived && rtDerived:
@@ -1331,7 +1382,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				}
 			case op == 0x00:
 				if strict && !slices.Contains(zoneValuelessSpecials, function) {
-					walk.escapeOperands(k, "unmodelled operand", rs, rtp)
+					walk.escapeOperands(k, zoneUnmodelledOperand, rs, rtp)
 				}
 				delete(derived, rd)
 				delete(indexed, rd)
@@ -1395,12 +1446,12 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				case !strict || form.ValueBank != "GPR":
 				case form.Kind == "load":
 					if form.Merge {
-						walk.escapeOperands(k, "unmodelled operand", rtp)
+						walk.escapeOperands(k, zoneUnmodelledOperand, rtp)
 					}
 					delete(derived, rtp)
 					delete(indexed, rtp)
 				case form.Kind == "store":
-					walk.escapeOperands(k, "stored", rtp)
+					walk.escapeOperands(k, zoneStoredOperand, rtp)
 					if op == 0x38 || op == 0x3c { // SC and SCD then write a flag to rt
 						delete(derived, rtp)
 						delete(indexed, rtp)
@@ -1414,12 +1465,12 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 				delete(indexed, rd)
 			case strict && op >= 0x10 && op <= 0x12 && rs >= 4 && rs <= 6:
 				// A move to a coprocessor register (MTC, DMTC, CTC).
-				walk.escapeOperands(k, "unmodelled operand", rtp)
+				walk.escapeOperands(k, zoneUnmodelledOperand, rtp)
 			case strict && (op >= 0x0a && op <= 0x0f || op >= 0x10 && op <= 0x12 && rs <= 2):
 				// slti, sltiu, andi, xori, lui, and coprocessor moves to rt. An
 				// xori result can still be near the base.
 				if op == 0x0e {
-					walk.escapeOperands(k, "unmodelled operand", rs)
+					walk.escapeOperands(k, zoneUnmodelledOperand, rs)
 				}
 				delete(derived, rtp)
 				delete(indexed, rtp)
@@ -1452,7 +1503,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			// or $fp (the walk assumes no callee-saved convention), reaches
 			// the caller, which no walk follows.
 			if k == ret+1 {
-				walk.escapeTracked(ret, "returned to the caller", func(register uint32) bool {
+				walk.escapeTracked(ret, zoneReturnedReason, func(register uint32) bool {
 					return (register == 2 || register == 3 || register >= 16 && register <= 23 || register == 30) && walk.escaping(register)
 				})
 			}
@@ -1491,7 +1542,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 					nowIndex.offsets = zoneOffsets{lo: min(oldIndex.offsets.lo, nowIndex.offsets.lo), hi: max(oldIndex.offsets.hi, nowIndex.offsets.hi), shaken: oldIndex.offsets.shaken || nowIndex.offsets.shaken}
 					indexed[register] = nowIndex
 				default:
-					walk.escape(k, "escape ($"+zoneRegisterNames[register]+")", "a forward branch skips the word that ends it")
+					walk.escape(k, "escape ($"+zoneRegisterNames[register]+")", zoneForwardBranchReason)
 				}
 			}
 			for register := uint32(1); k >= loopFrom && register < 32; register++ {
@@ -1530,7 +1581,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 		// jr $ra and its delay slot, or an eret) leaves what it still tracks to
 		// words it never reads.
 		if strict && !ended {
-			walk.escapeTracked(last-1, "the walk window ends", walk.escaping)
+			walk.escapeTracked(last-1, zoneWindowEndReason, walk.escaping)
 		}
 	}
 	return findings.threats, compactZoneEscapes(findings.escapes)
@@ -1788,14 +1839,29 @@ func (image zoneImage) zoneInstructions(data []byte, first, last uint32) ([]Inst
 // output image stay as they are.
 const zoneCounterMarker = "Rising counter: "
 
-// zoneLoopReason is the reason of an escape a loop changes, which
-// assumption A1 accepts: the .03 verdict counts these stub findings apart
-// (countProbeZoneBattery) and the review leaves them out. zoneRemainingReason
-// ends a zone's reason for its remaining findings, the one UNKNOWN reason
-// the .03 verdict accepts from a zone (judgeProbeZoneBattery).
+// The two zones of a hook (checkZoneHook).
 const (
-	zoneLoopReason      = "a loop changes it"
-	zoneRemainingReason = "unbounded index accesses, escapes or alias-only references are not on the allowlist"
+	zoneStub    = "stub"
+	zoneCounter = "counter"
+)
+
+// The reasons the strict walk gives an escape and the operand words of its
+// escape kinds, named once for the walk and the review's reason groups
+// (zoneReasonGroup). zoneLoopReason, the reason of an escape a loop
+// changes, is the one assumption A1 accepts (zone credit plan section 6):
+// the .03 verdict counts those stub findings apart (countProbeZoneBattery)
+// and the review leaves them out. zoneRemainingReason is a zone's reason
+// for its remaining findings.
+const (
+	zoneLoopReason          = "a loop changes it"
+	zoneCallBetweenReason   = "a call between the base and the transfer"
+	zoneControlFlowReason   = "control flow between the base and the transfer"
+	zoneForwardBranchReason = "a forward branch skips the word that ends it"
+	zoneReturnedReason      = "returned to the caller"
+	zoneWindowEndReason     = "the walk window ends"
+	zoneUnmodelledOperand   = "unmodelled operand"
+	zoneStoredOperand       = "stored"
+	zoneRemainingReason     = "unbounded index accesses, escapes or alias-only references are not on the allowlist"
 )
 
 // zoneHookEntry is one entry of a guarded_words hook recipe: the bytes it
@@ -2062,7 +2128,7 @@ func checkZoneHook(image zoneImage, recipes Recipes, allowlist []byte) ([]ZoneBa
 		name  string
 		entry zoneHookEntry
 		dead  bool
-	}{{"stub", stub, true}, {"counter", counter, false}} {
+	}{{zoneStub, stub, true}, {zoneCounter, counter, false}} {
 		scanned, err := image.scanZone(zone.name, zone.entry.vma, zone.entry.vma+uint32(len(zone.entry.expected)), allowlisted[zone.name])
 		if err != nil {
 			return nil, nil, err
@@ -2104,6 +2170,41 @@ func checkZoneHook(image zoneImage, recipes Recipes, allowlist []byte) ([]ZoneBa
 	checks = append(checks, ZoneBatteryCheck{Name: "caller-saved census", Status: "PASS", Detail: fmt.Sprintf("%d functions: %d complete and clean, %d incomplete, %d oversized, %d violating %v",
 		clean+incomplete+oversized+len(violating), clean, incomplete, oversized, len(violating), violating)})
 	return zones, checks, nil
+}
+
+// runZoneBatteryCommand is -zone-battery: it runs the battery for the hook
+// recipe at recipePath with the allowlist file at allowlistPath on the
+// image at sourcePath, writes the report to stdout and returns an error
+// when the report is not PASS (the report is written all the same).
+func runZoneBatteryCommand(recipePath, allowlistPath, sourcePath string, stdout io.Writer) error {
+	recipeData, err := readInput(recipePath, 1<<20)
+	if err != nil {
+		return err
+	}
+	// An empty allowlist file is valid, holding no records, but readInput
+	// refuses an empty file, so only a nonempty one goes through it.
+	var allowlist []byte
+	if info, err := os.Stat(allowlistPath); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		if allowlist, err = readInput(allowlistPath, 16<<20); err != nil {
+			return err
+		}
+	}
+	source, err := os.Open(sourcePath)
+	if err != nil {
+		return err
+	}
+	defer source.Close()
+	report, err := runZoneBattery(recipeData, allowlist, source)
+	if err != nil {
+		return err
+	}
+	if err := json.NewEncoder(stdout).Encode(report); err != nil {
+		return err
+	}
+	if report.Status != "PASS" {
+		return fmt.Errorf("zone battery: %s", report.Status)
+	}
+	return nil
 }
 
 // runZoneBattery checks a guarded_words hook recipe on the source image it

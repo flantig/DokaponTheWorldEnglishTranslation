@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -14,7 +13,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
@@ -81,86 +79,25 @@ func run(args []string, stdout io.Writer) (err error) {
 			}
 		}
 	}()
-	if *zoneBattery != "" {
-		if flags.NFlag() != 3 || *sourcePath == "" || *zoneAllowlist == "" || flags.NArg() != 0 {
+	// The zone modes each take exactly their own flags.
+	set := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	switch {
+	case *zoneBattery != "":
+		if !maps.Equal(set, map[string]bool{"zone-battery": true, "zone-allowlist": true, "source": true}) || flags.NArg() != 0 {
 			return fmt.Errorf("zone battery takes one hook recipe, its --zone-allowlist file and its --source image; nothing is written")
 		}
-		recipeData, err := readInput(*zoneBattery, 1<<20)
-		if err != nil {
-			return err
-		}
-		// An empty allowlist is valid (no reviewed findings), which the
-		// bounded reader refuses, so only a nonempty one goes through it.
-		var allowlist []byte
-		if info, err := os.Stat(*zoneAllowlist); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
-			if allowlist, err = readInput(*zoneAllowlist, 16<<20); err != nil {
-				return err
-			}
-		}
-		source, err := os.Open(*sourcePath)
-		if err != nil {
-			return err
-		}
-		defer source.Close()
-		report, err := runZoneBattery(recipeData, allowlist, source)
-		if err != nil {
-			return err
-		}
-		if err := json.NewEncoder(stdout).Encode(report); err != nil {
-			return err
-		}
-		if report.Status != "PASS" {
-			return fmt.Errorf("zone battery: %s", report.Status)
-		}
-		return nil
-	}
-	if *zoneFindings != "" {
-		if flags.NFlag() != 1 || flags.NArg() != 0 {
+		return runZoneBatteryCommand(*zoneBattery, *zoneAllowlist, *sourcePath, stdout)
+	case *zoneFindings != "":
+		if !maps.Equal(set, map[string]bool{"zone-findings": true}) || flags.NArg() != 0 {
 			return fmt.Errorf("zone findings takes one battery report; findings.csv goes to standard output")
 		}
-		raw, err := readInput(*zoneFindings, 128<<20)
-		if err != nil {
-			return err
-		}
-		var report ZoneBatteryReport
-		if err := json.Unmarshal(raw, &report); err != nil {
-			return fmt.Errorf("zone battery report %s: %w", *zoneFindings, err)
-		}
-		rows, err := zoneFindingRows(report)
-		if err != nil {
-			return err
-		}
-		writer := csv.NewWriter(stdout)
-		return writer.WriteAll(rows)
-	}
-	if *zoneReview != "" {
-		if flags.NFlag() != 2 || *sourcePath == "" || flags.NArg() != 0 {
+		return writeZoneFindings(*zoneFindings, stdout)
+	case *zoneReview != "":
+		if !maps.Equal(set, map[string]bool{"zone-review": true, "source": true}) || flags.NArg() != 0 {
 			return fmt.Errorf("zone review takes the review folder and the --source ELF the findings were listed on")
 		}
-		elf, err := readInput(*sourcePath, 128<<20)
-		if err != nil {
-			return err
-		}
-		records, files, err := mergeZoneReviews(*zoneReview, elf)
-		if err != nil {
-			return err
-		}
-		// Every file is new: one already there is refused before any is
-		// written.
-		names := slices.Sorted(maps.Keys(files))
-		for _, name := range names {
-			if _, err := os.Lstat(filepath.Join(*zoneReview, name)); !errors.Is(err, fs.ErrNotExist) {
-				return fmt.Errorf("review folder file %s already exists", name)
-			}
-		}
-		for _, name := range names {
-			data := []byte(files[name])
-			if _, err := writeNewFile(filepath.Join(*zoneReview, name), nil, bytes.NewReader(data), int64(len(data)), fmt.Sprintf("%x", sha256.Sum256(data)), 0o644); err != nil {
-				return err
-			}
-		}
-		_, err = fmt.Fprintln(stdout, strings.Join(records, "\n"))
-		return err
+		return writeZoneReview(*zoneReview, *sourcePath, stdout)
 	}
 	if *probePreflightPath != "" {
 		if flags.NFlag() != 1 || flags.NArg() != 0 {

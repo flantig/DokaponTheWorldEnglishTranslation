@@ -2297,9 +2297,10 @@ other than `stub` and `counter`, or a check or zone status other than
 PASS, FAIL or UNKNOWN, FAILs. The report's `counter` check, which proves
 the recipe's marked counter is the stub's `$gp` target on that image,
 must PASS; any failing check, reference hit, strict threat or `$gp`
-access FAILs. A zone may be UNKNOWN only for its remaining findings; any
-other zone reason (such as a battery run with no ELF to index) takes the
-zone's status.
+access FAILs. A zone may be UNKNOWN only for its remaining findings,
+which the battery marks with `remaining_only`; any other zone gives
+each reason with its status (such as UNKNOWN for a battery run with no
+ELF to index).
 The stub's loop findings ("a loop changes it"), its findings cleared by a
 record and those listed as not cleared are accepted and counted; a stub
 finding never reviewed leaves the rule UNKNOWN; the counter zone's
@@ -2333,6 +2334,29 @@ Producing a pinnable zone battery report at campaign prep:
    checkout.
 5. The verdict binds the report to the controller's revision, so rerun
    the battery after every code commit, before the campaign starts.
+
+The review loop for the stub's findings (plan 4d and 4e), end to end:
+
+1. Produce a pinnable battery report (above) and run
+   `./dokapon-tools -zone-findings zone-battery.json > findings.csv` into
+   a new review folder, `~/Desktop/dokapon-zone-review-<date>/`.
+2. Two agents review separately from the same written instructions
+   (plan 4b), each seeing only findings.csv and the ELF: agent A writes
+   `review-a.csv`, agent B `review-b.csv`, one row per finding, each
+   with its own reviewer name (the merge refuses a name in both files).
+3. They write the notes findings.csv names in its `note` column, all
+   required: `callees/<callee address>.md` for a finding with a callee,
+   `sites/<function address>.md` for one without (what the code does with
+   the base, the paths followed, the disassembly excerpt).
+4. Merge: `./dokapon-tools -zone-review <folder> -source <the ELF> >
+   records.jsonl`. It writes `index.md`, `spot-check.md` and
+   `disagreements.md` into the folder for the owner.
+5. Append `records.jsonl` to
+   `recipes/diagnostic/probe03-d2-allowlist.jsonl` and move its pin in
+   `testdata/runtime-tables.json` (its new sha256).
+6. Rerun the battery with the new allowlist; a stale or refused record
+   shows here. Commit, then produce and pin the campaign's report again
+   (above), as it binds the allowlist and the revision.
 
 Adding or moving a zone word or guard:
 
@@ -2565,7 +2589,8 @@ Behavior details:
   than one finding covers none (it is reported). A stale record fails
   the zone both ways: one that matches no finding, and one whose
   finding is there but whose word, function start, function hash or
-  callee hash no longer matches the image. A stale record is a FAIL by
+  callee hash no longer matches the image, or which names a callee that
+  is not a function start. A stale record is a FAIL by
   decision, not a refusal, so one run lists every stale record; the
   reason gives the image's value in the record's form, ready to paste
   after a recheck. A finding
@@ -2573,7 +2598,8 @@ Behavior details:
   record in the older one-line form (`allow ...`) is refused.
   Each zone reports its cleared, summarized, allowlisted, remaining and
   not-cleared counts, and is PASS only when none remain and no record is
-  stale. The report also names its `recipe_sha256`, its
+  stale; `remaining_only` marks a zone UNKNOWN for its remaining findings
+  alone. The report also names its `recipe_sha256`, its
   `allowlist_sha256` and the battery's `battery_revision`, or an
   `unpinnable_reason` when the battery cannot learn a clean source
   revision; the `.03` verdict pins it (see above).

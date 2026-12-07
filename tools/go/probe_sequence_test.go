@@ -221,9 +221,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 			// one stub finding of each accepted group and one counter finding.
 			run.ZoneBattery = &ZoneBatteryReport{SourceSHA256: release, RecipeSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)), AllowlistSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)), BatteryRevision: "0123abcd",
 				Zones: []ZoneBatteryZone{
-					{Name: "stub", Clean: true, Status: "UNKNOWN", Reasons: []string{"2 " + zoneRemainingReason}, Allowlisted: []ZoneBatteryRef{{VMA: "0x100000", Kind: "index", Reason: "cleared (no reach): a bounded table"}},
+					{Name: "stub", Clean: true, Status: "UNKNOWN", Reasons: []string{"2 " + zoneRemainingReason}, RemainingOnly: true, Allowlisted: []ZoneBatteryRef{{VMA: "0x100000", Kind: "index", Reason: "cleared (no reach): a bounded table"}},
 						Remaining: []ZoneBatteryRef{{VMA: "0x100004", Kind: "escape ($a0)", Reason: "a loop changes it"}, {VMA: "0x100008", Kind: "escape ($a0)", Reason: "returned to the caller", Review: "not cleared (open path): the caller stores it"}}},
-					{Name: "counter", Clean: true, Status: "UNKNOWN", Reasons: []string{"1 " + zoneRemainingReason}, Remaining: []ZoneBatteryRef{{VMA: "0x10000c", Kind: "index"}}},
+					{Name: "counter", Clean: true, Status: "UNKNOWN", Reasons: []string{"1 " + zoneRemainingReason}, RemainingOnly: true, Remaining: []ZoneBatteryRef{{VMA: "0x10000c", Kind: "index"}}},
 				},
 				Checks: []ZoneBatteryCheck{{Name: "counter", Status: "PASS"}, {Name: "caller-saved census", Status: "PASS"}, {Name: "stub zone", Status: "UNKNOWN"}, {Name: "counter zone", Status: "UNKNOWN"}}}
 		}
@@ -462,6 +462,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		// A zone may be UNKNOWN only for its remaining findings.
 		{name: "diagnostic-03 with a battery zone UNKNOWN for another reason is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "the pinned zone battery's stub zone is UNKNOWN: no ELF to index the $gp-relative accesses", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Zones[0].Reasons = append(run.ZoneBattery.Zones[0].Reasons, "no ELF to index the $gp-relative accesses")
+			run.ZoneBattery.Zones[0].RemainingOnly = false
 		}},
 		{name: "diagnostic-03 with a battery counter check not PASS is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `the pinned zone battery check "counter" is UNKNOWN`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Checks[0].Status = "UNKNOWN"
@@ -506,10 +507,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "diagnostic-03 counts a cleared counter finding with the counter findings", kind: "diagnostic-03", status: "UNKNOWN", reason: "pinned zone battery: 1 cleared, 1 not cleared, 0 never reviewed, of 3 stub findings (1 loop findings under A1); 2 counter findings accepted under A3", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Zones[1].Allowlisted = []ZoneBatteryRef{{VMA: "0x100010", Kind: "index", Reason: "cleared (no reach): a bounded table"}}
 		}},
-		// A zone reason is accepted only when it is the remaining-findings
-		// reason, not when it merely contains that text.
-		{name: "diagnostic-03 with a zone reason that only contains the remaining-findings text is UNKNOWN on it", kind: "diagnostic-03", status: "UNKNOWN", reason: "the pinned zone battery's stub zone is UNKNOWN: 2 " + zoneRemainingReason + ", and the walk found no ELF to index", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.ZoneBattery.Zones[0].Reasons = append(run.ZoneBattery.Zones[0].Reasons, "2 "+zoneRemainingReason+", and the walk found no ELF to index")
+		// The battery marks a zone UNKNOWN for its remaining findings alone;
+		// without that mark the reason counts, whatever it says.
+		{name: "diagnostic-03 with a zone not marked as UNKNOWN for its remaining findings alone is UNKNOWN on its reason", kind: "diagnostic-03", status: "UNKNOWN", reason: "the pinned zone battery's counter zone is UNKNOWN: 1 " + zoneRemainingReason, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[1].RemainingOnly = false
 		}},
 		{name: "a diagnostic-03 run without card evidence leaves card unchanged UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 card unchanged is not judged: the run carries no card evidence", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].CardAfter = ""
@@ -562,6 +563,16 @@ func TestProbeCampaignChecks(t *testing.T) {
 			}
 			if run.ZoneBattery != nil && (len(verdict.Reasons) == 0 || verdict.Reasons[0] != countProbeZoneBattery(*run.ZoneBattery).String()) {
 				t.Fatalf("the battery counts do not lead the result: %q", verdict.Reasons)
+			}
+			// A zone UNKNOWN for its remaining findings alone adds no reason.
+			if run.ZoneBattery != nil {
+				for _, zone := range run.ZoneBattery.Zones {
+					if zone.RemainingOnly && slices.ContainsFunc(verdict.Reasons, func(reason string) bool {
+						return strings.HasPrefix(reason, "the pinned zone battery's "+zone.Name+" zone is")
+					}) {
+						t.Fatalf("%s: the %s zone, UNKNOWN for its remaining findings alone, adds a reason: %q", row.name, zone.Name, verdict.Reasons)
+					}
+				}
 			}
 			if row.coverage != nil {
 				statuses := []string{}
