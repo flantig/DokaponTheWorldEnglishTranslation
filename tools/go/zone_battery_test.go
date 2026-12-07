@@ -826,6 +826,11 @@ func TestZoneBattery(t *testing.T) {
 				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
 				allowlist = rec("escape ($a0)", "0x100064", "0x0c04002c", "0x100000", "0x100000", "{caller}", "cleared", "no reach", "test callee read to its jr", "0x1000b0", "0123456789abcdef")
 			}},
+			{"a record omitting the finding's own callee is refused", "", "", "omits the finding's callee 0x1000b0", func(words []uint32, _ Recipes) {
+				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
+				allowlist = rec("escape ($a0)", "0x100064", "0x0c04002c", "0x100000", "0x100000", "{caller}", "cleared", "no reach", "test callee not listed") +
+					rec("escape ($a0)", "0x1000b0", "0x03200008", "0x100000", "0x1000b0", "{callee}", "cleared", "no reach", "test jr target checked")
+			}},
 			{"a callee outside the segment is refused", "", "", "line 1: field callees[0].at", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
 				allowlist = rec("escape ($a0)", "0x100064", "0x0c04002c", "0x100000", "0x100000", "{caller}", "cleared", "no reach", "test callee", "0x200000", "{callee}")
@@ -996,8 +1001,8 @@ func TestZoneBattery(t *testing.T) {
 			}
 			// The report names its recipe and allowlist; a test binary carries no
 			// source revision, so the report is marked unpinnable.
-			if offset == "0x9000" && (report.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(recipeData)) || report.AllowlistSHA256 != fmt.Sprintf("%x", sha256.Sum256(nil)) || report.BatteryRevision != "" || report.Unpinnable == "") {
-				t.Fatalf("report provenance: %q %q %q", report.RecipeSHA256, report.BatteryRevision, report.Unpinnable)
+			if offset == "0x9000" && (report.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(recipeData)) || report.AllowlistSHA256 != fmt.Sprintf("%x", sha256.Sum256(nil)) || report.BatteryRevision != "" || report.UnpinnableReason == "") {
+				t.Fatalf("report provenance: %q %q %q", report.RecipeSHA256, report.BatteryRevision, report.UnpinnableReason)
 			}
 		}
 	})
@@ -1067,6 +1072,16 @@ func TestZoneBattery(t *testing.T) {
 			for _, zone := range zones {
 				if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 || len(zone.Class4Hits) != 0 {
 					t.Fatalf("zone %s has an exact finding: %+v", zone.Name, zone)
+				}
+				// No two findings share a key (scanZone's matching guard
+				// relies on it only to fail safe).
+				keys := map[string]bool{}
+				for _, finding := range slices.Concat(zone.Remaining, zone.Allowlisted) {
+					key := finding.VMA + " " + finding.Kind + " " + finding.Target
+					if keys[key] {
+						t.Fatalf("zone %s lists finding %s twice", zone.Name, key)
+					}
+					keys[key] = true
 				}
 			}
 		})

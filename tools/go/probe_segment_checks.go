@@ -999,8 +999,9 @@ var probeDiagnostic03Unjudged = []string{
 // dispatcher ran and the board was reached; the tripwire already enforces
 // that it only rose), whether a compared poll read the counter at 0 before
 // the dispatcher ran (from the journal's raw rising reads; when none did,
-// that rule is UNKNOWN, not assumed), and the card is unchanged. A FAIL here
-// outranks the unjudged rules' UNKNOWN reasons.
+// that rule is UNKNOWN, not assumed), the pinned zone battery report passes
+// judgeProbeZoneBattery's rule (its counts lead the result), and the card is
+// unchanged. A FAIL here outranks the unjudged rules' UNKNOWN reasons.
 func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	// The steps follow probeSegmentOperations["diagnostic-03"] (initial,
 	// newgame, watch, stop), so report.Steps[2] is the watch.
@@ -1040,45 +1041,7 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 			verdict.add("UNKNOWN", fmt.Sprintf("%s is not judged: the first compared poll read the counter at %d", rule, uint32(start)))
 		}
 	}
-	// The pinned zone battery report (plan sections 5 and 6, option B),
-	// bound to this campaign by loadProbeSegmentRun. The counter check
-	// proves the recipe's marked counter is the stub's $gp target on the
-	// release image; any failing check, reference hit, strict threat or $gp
-	// access FAILs; the stub's loop, cleared and not-cleared findings are
-	// accepted and counted, its never-reviewed ones leave the rule UNKNOWN,
-	// and the counter zone's findings are accepted under A3.
-	if battery := run.ZoneBattery; battery == nil {
-		verdict.add("UNKNOWN", "no pinned zone battery report")
-	} else {
-		countered := false
-		for _, check := range battery.Checks {
-			countered = countered || check.Name == "counter"
-			switch {
-			case check.Status == "PASS":
-			case check.Name == "counter", check.Status == "FAIL":
-				verdict.add("FAIL", fmt.Sprintf("the pinned zone battery check %q is %s: %s", check.Name, check.Status, check.Detail))
-			case check.Name != "stub zone" && check.Name != "counter zone":
-				verdict.add(check.Status, fmt.Sprintf("the pinned zone battery check %q is %s: %s", check.Name, check.Status, check.Detail))
-			}
-		}
-		zones := map[string]bool{}
-		for _, zone := range battery.Zones {
-			zones[zone.Name] = true
-			if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 {
-				verdict.add("FAIL", "the pinned zone battery finds a reference, strict threat or $gp access in the "+zone.Name+" zone")
-			}
-		}
-		if !countered || !zones["stub"] || !zones["counter"] {
-			verdict.add("FAIL", "the pinned zone battery report lacks the counter check or a zone")
-		}
-		counts := countProbeZoneBattery(*battery)
-		reason := fmt.Sprintf("pinned zone battery: %d stub findings (%d loop, %d cleared, %d not cleared, %d never reviewed), %d counter findings accepted under A3", counts.StubFindings, counts.Loop, counts.Cleared, counts.NotCleared, counts.NeverReviewed, counts.CounterFindings)
-		if counts.NeverReviewed != 0 {
-			verdict.add("UNKNOWN", fmt.Sprintf("%d stub findings in the pinned zone battery were never reviewed; %s", counts.NeverReviewed, reason))
-		} else {
-			verdict.add("PASS", reason)
-		}
-	}
+	judgeProbeZoneBattery(run.ZoneBattery, verdict)
 	// The card baseline is the pinned input card, as checkProbeSmoke,
 	// checkProbeCohort and checkRefusedCapture judge it. No native run has
 	// shown that hash unchanged over a hook run yet, so until the first real
@@ -1112,7 +1075,7 @@ func countProbeZoneBattery(report ZoneBatteryReport) ProbeZoneBatteryCounts {
 				switch {
 				case finding.Review != "":
 					counts.NotCleared++
-				case finding.Reason == "a loop changes it":
+				case finding.Reason == zoneLoopReason:
 					counts.Loop++
 				default:
 					counts.NeverReviewed++
@@ -1121,6 +1084,73 @@ func countProbeZoneBattery(report ZoneBatteryReport) ProbeZoneBatteryCounts {
 		}
 	}
 	return counts
+}
+
+// judgeProbeZoneBattery judges the diagnostic-03 segment's pinned zone
+// battery report (zone credit plan sections 5 and 6, option B), which
+// loadProbeSegmentRun has bound to this campaign. Its counts lead the
+// result, before every other reason (owner decision 2026-12-07: a list of
+// mostly not-cleared findings must be obvious to any reader). Then:
+//   - the counter check, which proves the recipe's marked counter is the
+//     stub's $gp target on the release image, must PASS, and any FAIL
+//     check, reference hit, strict threat or $gp access FAILs;
+//   - a zone may be UNKNOWN only for its remaining findings
+//     (zoneRemainingReason); any other zone reason, such as a battery run
+//     with no ELF to index, takes the zone's status;
+//   - the stub's loop, cleared and not-cleared findings are accepted and
+//     counted, a never-reviewed one leaves the rule UNKNOWN, and the
+//     counter zone's findings are accepted under A3.
+//
+// Two choices of this rule: a report that lacks the counter check or a zone
+// FAILs, as a report that cannot show the rule; and a check other than the
+// counter and zone checks that is UNKNOWN (the caller-saved census without
+// flow summaries) leaves the rule UNKNOWN rather than FAIL. It is its own
+// function, not part of countProbeZoneBattery (which only groups findings
+// and also serves the outcome) or judgeProbeZoneCoverage (which judges
+// watch steps, not a report).
+func judgeProbeZoneBattery(battery *ZoneBatteryReport, verdict *ProbeSegmentVerdict) {
+	if battery == nil {
+		verdict.add("UNKNOWN", "no pinned zone battery report")
+		return
+	}
+	counts := countProbeZoneBattery(*battery)
+	verdict.Reasons = append([]string{counts.String()}, verdict.Reasons...)
+	countered := false
+	for _, check := range battery.Checks {
+		countered = countered || check.Name == "counter"
+		switch {
+		case check.Status == "PASS":
+		case check.Name == "counter", check.Status == "FAIL":
+			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery check %q is %s: %s", check.Name, check.Status, check.Detail))
+		case check.Name != "stub zone" && check.Name != "counter zone":
+			verdict.add(check.Status, fmt.Sprintf("the pinned zone battery check %q is %s: %s", check.Name, check.Status, check.Detail))
+		}
+	}
+	zones := map[string]bool{}
+	for _, zone := range battery.Zones {
+		zones[zone.Name] = true
+		if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 {
+			verdict.add("FAIL", "the pinned zone battery finds a reference, strict threat or $gp access in the "+zone.Name+" zone")
+		}
+		for _, reason := range zone.Reasons {
+			if !strings.HasSuffix(reason, zoneRemainingReason) {
+				verdict.add(zone.Status, fmt.Sprintf("the pinned zone battery's %s zone is %s: %s", zone.Name, zone.Status, reason))
+			}
+		}
+	}
+	if !countered || !zones["stub"] || !zones["counter"] {
+		verdict.add("FAIL", "the pinned zone battery report lacks the counter check or a zone")
+	}
+	if counts.NeverReviewed != 0 {
+		verdict.add("UNKNOWN", fmt.Sprintf("%d stub findings in the pinned zone battery were never reviewed", counts.NeverReviewed))
+	}
+}
+
+// String is the counts as the .03 result and credit quote them: the three
+// review outcomes first, then what the assumptions accept.
+func (counts ProbeZoneBatteryCounts) String() string {
+	return fmt.Sprintf("pinned zone battery: %d cleared, %d not cleared, %d never reviewed, of %d stub findings (%d loop findings under A1); %d counter findings accepted under A3",
+		counts.Cleared, counts.NotCleared, counts.NeverReviewed, counts.StubFindings, counts.Loop, counts.CounterFindings)
 }
 
 // probeSegmentJournal reads a segment run's events.jsonl (pinned by the

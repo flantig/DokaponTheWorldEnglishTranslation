@@ -40,21 +40,22 @@ const (
 
 // ZoneBatteryReport is the battery's output. The .03 verdict pins one per
 // frozen release image (ProbeSequenceSpec.ZoneBattery) and accepts it only
-// for the embedded hook recipe (RecipeSHA256), the spec's release image
+// for the embedded hook recipe and allowlist (RecipeSHA256,
+// AllowlistSHA256), the spec's release image
 // (SourceSHA256) and the campaign controller's clean source revision
-// (BatteryRevision); Unpinnable says why a report may not be pinned.
+// (BatteryRevision); UnpinnableReason says why a report may not be pinned.
 type ZoneBatteryReport struct {
-	SourceSHA256    string             `json:"source_sha256"`
-	RecipeSHA256    string             `json:"recipe_sha256"`
-	AllowlistSHA256 string             `json:"allowlist_sha256"`
-	BatteryRevision string             `json:"battery_revision"`
-	Unpinnable      string             `json:"unpinnable,omitempty"`
-	ELFSHA256       string             `json:"elf_sha256"`
-	GP              string             `json:"gp"`
-	Zones           []ZoneBatteryZone  `json:"zones"`
-	Checks          []ZoneBatteryCheck `json:"checks"`
-	Status          string             `json:"status"`
-	Limits          string             `json:"limits"`
+	SourceSHA256     string             `json:"source_sha256"`
+	RecipeSHA256     string             `json:"recipe_sha256"`
+	AllowlistSHA256  string             `json:"allowlist_sha256"`
+	BatteryRevision  string             `json:"battery_revision"`
+	UnpinnableReason string             `json:"unpinnable_reason,omitempty"`
+	ELFSHA256        string             `json:"elf_sha256"`
+	GP               string             `json:"gp"`
+	Zones            []ZoneBatteryZone  `json:"zones"`
+	Checks           []ZoneBatteryCheck `json:"checks"`
+	Status           string             `json:"status"`
+	Limits           string             `json:"limits"`
 }
 
 type ZoneBatteryZone struct {
@@ -115,7 +116,12 @@ type ZoneBatteryReview struct {
 // It names the finding (its zone, kind, site, word and base, the base being
 // the finding's target) and the code it was reviewed against: the function
 // holding the site and each callee the reviewer followed (plan 4b), each
-// with its hash (zoneImage.codeHash). The verdict is "cleared" with the
+// with its hash (zoneImage.codeHash). The finding's own callee, the call or
+// tail-jump target its escape names (ZoneBatteryRef.Callee), must be one of
+// them when it is in the segment. A hash covers only the words from its
+// address to the next call target, so code reached from there by a tail
+// jump or a branch out of that range is covered only when its address is
+// listed as a callee too. The verdict is "cleared" with the
 // type no reach, superset only or load only, or "not cleared" with open
 // path or disagreed (plan 4a, 4d). A not-cleared record says in its reason
 // which path stayed open or how the reviewers disagreed, and its finding
@@ -308,6 +314,9 @@ type ZoneBatteryRef struct {
 	// Review is set on a remaining finding whose record lists it as
 	// reviewed and not cleared: the record's verdict and reason.
 	Review string `json:"review,omitempty"`
+	// Callee is the call or tail-jump target an escape hands the zone's
+	// base to (escapeAt); a record for the finding must list it.
+	Callee string `json:"callee,omitempty"`
 }
 
 type ZoneBatteryStride struct {
@@ -503,10 +512,20 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 	}
 	unbounded = append(unbounded, aliasRefs...)
 	// One allowlist record covers one finding, and it fails both ways when
-	// it is stale: a record that matches no finding, and a record whose
-	// finding is still there but whose code (site word, function or a
-	// followed callee) changed, are each a FAIL, and that finding stays
-	// remaining. A finding with no record stays remaining (UNKNOWN).
+	// it is stale. The two stale paths are a record that matches no finding
+	// (the loop after this one) and a record whose finding is still there
+	// but whose code changed (allowanceStale: the site word, the function
+	// start, the function hash or a callee hash); each is a FAIL, and that
+	// finding stays remaining. A finding with no record stays remaining
+	// (UNKNOWN). A record must list the finding's own callee (the call or
+	// tail-jump target the walk named) when it is in the segment, or it is
+	// refused: the function hash alone stops at the next call target.
+	//
+	// No two findings share a key today: strideThreats compacts its escapes
+	// by site, kind and base, its strict threats are reported once per site
+	// (the reported map), and an alias finding is one per byte or slot. The
+	// guard below (a record matching more than one finding covers none) only
+	// fails safe if a later change to the walk breaks that.
 	matched := map[zoneAllowanceKey]int{}
 	keys := make([]zoneAllowanceKey, len(unbounded))
 	for i, finding := range unbounded {
@@ -528,6 +547,10 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 			stale = append(stale, fmt.Sprintf("allowlist record %s 0x%x base 0x%x is stale: %s", key.kind, key.vma, key.base, reason))
 			zone.Remaining = append(zone.Remaining, finding)
 			continue
+		}
+		if callee, err := number(finding.Callee); err == nil && image.codeHash(uint32(callee)) != "" &&
+			!slices.ContainsFunc(allowance.callees, func(code zoneCodeHash) bool { return code.vma == uint32(callee) }) {
+			return zone, fmt.Errorf("allowlist record %s 0x%x base 0x%x omits the finding's callee %s: list it with its hash", key.kind, key.vma, key.base, finding.Callee)
 		}
 		if strings.HasPrefix(allowance.verdict, "not cleared") {
 			finding.Review = allowance.verdict + ": " + allowance.reason
@@ -599,7 +622,7 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 		verdict.add("FAIL", reason)
 	}
 	if len(zone.Remaining) != 0 {
-		verdict.add("UNKNOWN", fmt.Sprintf("%d unbounded index accesses, escapes or alias-only references are not on the allowlist", len(zone.Remaining)))
+		verdict.add("UNKNOWN", fmt.Sprintf("%d %s", len(zone.Remaining), zoneRemainingReason))
 	}
 	if image.elf == nil {
 		verdict.add("UNKNOWN", "no ELF to index the $gp-relative accesses")
@@ -970,6 +993,9 @@ func (walk *zoneWalk) escapeAt(site int, syscall bool) {
 			inexact = "control flow between the base and the transfer"
 		}
 		ref := ZoneBatteryRef{VMA: fmt.Sprintf("0x%x", image.vma(site)), Word: fmt.Sprintf("0x%08x", words[site]), Target: fmt.Sprintf("0x%x", from.base), Kind: "escape ($" + zoneRegisterNames[register] + ")"}
+		if kind == "j" || links {
+			ref.Callee = fmt.Sprintf("0x%x", target)
+		}
 		value := walk.base + offsets.lo
 		if inexact != "" && blocked == "" && image.reaches != nil {
 			if argument := image.reaches.constant(site+1, site, register, 0); argument.ok {
@@ -1446,7 +1472,7 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			// escapes from any base, as unbounded passes can stride from any
 			// base into the zone.
 			if target, kind, links := image.branchTarget(max(k-1, 0)); strict && k > from.start && kind != "" && !links && target >= image.vma(from.start) && target <= image.vma(k-1) {
-				walk.escapeTracked(k-1, "a loop changes it", func(register uint32) bool {
+				walk.escapeTracked(k-1, zoneLoopReason, func(register uint32) bool {
 					_, isDerived := derived[register]
 					_, isIndexed := indexed[register]
 					at, ok := changed[register]
@@ -1706,9 +1732,19 @@ func (image zoneImage) zoneInstructions(data []byte, first, last uint32) ([]Inst
 
 // zoneCounterMarker begins the evidence of the hook recipe's counter entry,
 // the one word the hook writes at run time: the zone tripwire lets only it
-// rise. It is evidence text, like the allowlists, so the image builder's
-// entry format and the output image stay as they are.
+// rise. It is evidence text, so the image builder's entry format and the
+// output image stay as they are.
 const zoneCounterMarker = "Rising counter: "
+
+// zoneLoopReason is the reason of an escape a loop changes, which
+// assumption A1 accepts: the .03 verdict counts these stub findings apart
+// (countProbeZoneBattery) and the review leaves them out. zoneRemainingReason
+// ends a zone's reason for its remaining findings, the one UNKNOWN reason
+// the .03 verdict accepts from a zone (judgeProbeZoneBattery).
+const (
+	zoneLoopReason      = "a loop changes it"
+	zoneRemainingReason = "unbounded index accesses, escapes or alias-only references are not on the allowlist"
+)
 
 // zoneHookEntry is one entry of a guarded_words hook recipe: the bytes it
 // guards at vma and the words it writes there.
@@ -2029,9 +2065,9 @@ func runZoneBattery(recipeData, allowlist []byte, source *os.File) (ZoneBatteryR
 	report.RecipeSHA256, report.AllowlistSHA256 = fmt.Sprintf("%x", sha256.Sum256(recipeData)), fmt.Sprintf("%x", sha256.Sum256(allowlist))
 	switch battery, err := observeProbeController(); {
 	case err != nil:
-		report.Unpinnable = err.Error()
+		report.UnpinnableReason = err.Error()
 	case battery.Revision == "" || battery.Modified:
-		report.Unpinnable = "the battery was built from an unknown or modified source revision"
+		report.UnpinnableReason = "the battery was built from an unknown or modified source revision"
 	default:
 		report.BatteryRevision = battery.Revision
 	}

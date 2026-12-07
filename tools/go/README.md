@@ -2288,17 +2288,48 @@ refuses the report unless its `recipe_sha256` and `allowlist_sha256`
 are the embedded hook recipe's and allowlist's (the same rule for
 both), its `source_sha256` is the spec's release image (never the hook
 image), its `battery_revision` is the revision the campaign's controller
-ran, and it carries no `unpinnable` mark (the battery writes one when it
-cannot learn a clean source revision the way the controller does). The
-report's `counter` check, which proves the recipe's marked counter is the
-stub's `$gp` target on that image, must PASS; any failing check, reference
-hit, strict threat or `$gp` access FAILs. The stub's loop findings ("a loop
-changes it"), its findings cleared by a record and those listed as not
-cleared are accepted and counted; a stub finding never reviewed leaves the
-rule UNKNOWN; the counter zone's findings are accepted. The segment outcome
-carries the counts (`zone_battery`: stub findings, loop, cleared, not
-cleared, never reviewed, counter findings), fixed by the report's pinned
-hash; the battery is not rerun at verdict time.
+ran, and it carries no `unpinnable_reason` (the battery writes one when
+it cannot learn a clean source revision the way the controller does). A
+pinned report is trusted like the other inputs pinned at campaign prep:
+its `elf_sha256` is not compared, as the source image and recipe hashes
+fix the ELF. The report's `counter` check, which proves the recipe's
+marked counter is the stub's `$gp` target on that image, must PASS; any
+failing check, reference hit, strict threat or `$gp` access FAILs. A zone
+may be UNKNOWN only for its remaining findings; any other zone reason
+(such as a battery run with no ELF to index) takes the zone's status.
+The stub's loop findings ("a loop changes it"), its findings cleared by a
+record and those listed as not cleared are accepted and counted; a stub
+finding never reviewed leaves the rule UNKNOWN; the counter zone's
+findings are accepted. Two choices of this rule: a report that lacks the
+counter check or a zone FAILs, and another battery check that is UNKNOWN
+(the caller-saved census without flow summaries) leaves the rule
+UNKNOWN. The segment outcome carries the counts (`zone_battery_counts`:
+stub findings, loop, cleared, not cleared, never reviewed, counter
+findings), fixed by the report's pinned hash; the battery is not rerun at
+verdict time. The three review counts (cleared, not cleared, never
+reviewed) lead the `diagnostic-03` result and the `.03` line of the
+campaign report (owner decision 2026-12-07), so a list of mostly
+not-cleared findings is plain to any reader; a not-cleared record is
+counted and does not block.
+
+Producing a pinnable zone battery report at campaign prep:
+
+1. Check out the campaign's revision in a clean tree (no modified or
+   untracked files), the revision the campaign controller is built from.
+2. From `tools/go`, build with `go build -o dokapon-tools .` (a built
+   binary carries its source revision; `go run` does not) and run
+   `./dokapon-tools -zone-battery recipes/diagnostic/probe03-d2-hook.json
+   -zone-allowlist recipes/diagnostic/probe03-d2-allowlist.jsonl -source
+   <release image ISO> > zone-battery.json` on the release image the hook
+   recipe pins, never the derived hook image. The command exits nonzero
+   while findings stay UNKNOWN; the report is written all the same.
+3. Put `zone-battery.json` under the campaign root and pin it in the spec
+   as `zone_battery` with its path and sha256 (`sha256sum`).
+4. A report with an `unpinnable_reason` was built from an unknown or
+   modified revision; the verdict refuses it. Build again from a clean
+   checkout.
+5. The verdict binds the report to the controller's revision, so rerun
+   the battery after every code commit, before the campaign starts.
 
 Adding or moving a zone word or guard:
 
@@ -2506,10 +2537,14 @@ Behavior details:
   `class-4 (alias)` or the escape's exact kind (`escape ($a0)`); a bare
   `escape` is refused. The base is the finding's target. `function` names
   the start of the function holding the site; each of `callees` is one the
-  reviewer followed (zone credit plan 4b). A hash is the first 8 bytes of
-  the SHA-256, in hex, of the words from its address to the end of its
-  function, as the battery bounds functions (from one call target to the
-  next). The verdict is `cleared` with the type `no reach`, `superset
+  reviewer followed (zone credit plan 4b). The finding's own callee, the
+  call or tail-jump target its escape names (`callee` in the report), must
+  be listed when it is in the segment, or the record is refused. A hash
+  is the first 8 bytes of the SHA-256, in hex, of the words from its
+  address to the end of its function, as the battery bounds functions
+  (from one call target to the next). It does not cover code reached from
+  that range by a tail jump or a branch out of it; list such code as a
+  callee too. The verdict is `cleared` with the type `no reach`, `superset
   only` or `load only`, or `not cleared` with `open path` or `disagreed`:
   a reviewed finding that stays open (zone credit plan 4a, 4b) or that the
   two reviewers did not agree on, its reason saying which path stayed
@@ -2525,15 +2560,17 @@ Behavior details:
   than one finding covers none (it is reported). A stale record fails
   the zone both ways: one that matches no finding, and one whose
   finding is there but whose word, function start, function hash or
-  callee hash no longer matches the image; the reason gives the image's
-  value in the record's form, ready to paste after a recheck. A finding
+  callee hash no longer matches the image. A stale record is a FAIL by
+  decision, not a refusal, so one run lists every stale record; the
+  reason gives the image's value in the record's form, ready to paste
+  after a recheck. A finding
   with no record stays UNKNOWN. A recipe whose evidence still carries a
   record in the older one-line form (`allow ...`) is refused.
   Each zone reports its cleared, summarized, allowlisted, remaining and
   not-cleared counts, and is PASS only when none remain and no record is
   stale. The report also names its `recipe_sha256`, its
   `allowlist_sha256` and the battery's `battery_revision`, or an
-  `unpinnable` mark when the battery cannot learn a clean source
+  `unpinnable_reason` when the battery cannot learn a clean source
   revision; the `.03` verdict pins it (see above).
   For the hook it checks the site jump and kept delay slot (neither the word
   before the site nor the delay word may transfer control), the replayed

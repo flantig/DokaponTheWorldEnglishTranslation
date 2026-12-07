@@ -302,7 +302,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				loaded[segment.ID] = run
 				if run.ZoneBattery != nil {
 					counts := countProbeZoneBattery(*run.ZoneBattery)
-					outcome.ZoneBattery = &counts
+					outcome.ZoneBatteryCounts = &counts
 				}
 				recomputed := checkProbeSegment(spec.Platform, segment, run)
 				checked.add(recomputed.Status, "")
@@ -391,6 +391,13 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		if outcome.Status == "PASS" {
 			if missing := missingProbeEvidence(criterion.Required, credited[criterion.Platform]); missing != "" {
 				outcome.Status, outcome.Reason = "UNKNOWN", missing
+			}
+		}
+		// The pinned zone battery's counts lead the line of every criterion
+		// a diagnostic-03 segment serves (owner decision 2026-12-07).
+		for _, segment := range servedBy[criterion.ID] {
+			if counts := segment.ZoneBatteryCounts; counts != nil {
+				outcome.Reason = strings.TrimSuffix(counts.String()+"; "+outcome.Reason, "; ")
 			}
 		}
 		switch {
@@ -547,8 +554,8 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 			return run, fmt.Errorf("zone battery report %s: %w", spec.ZoneBattery.Path, err)
 		}
 		switch {
-		case battery.Unpinnable != "":
-			return run, fmt.Errorf("zone battery report %s is marked unpinnable: %s", spec.ZoneBattery.Path, battery.Unpinnable)
+		case battery.UnpinnableReason != "":
+			return run, fmt.Errorf("zone battery report %s is marked unpinnable: %s", spec.ZoneBattery.Path, battery.UnpinnableReason)
 		case battery.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)):
 			return run, fmt.Errorf("zone battery report %s ran another hook recipe", spec.ZoneBattery.Path)
 		case battery.AllowlistSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)):

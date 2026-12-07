@@ -196,9 +196,9 @@ type ProbeSegmentOutcome struct {
 	// changes the segment's own status.
 	ZoneTripEvents []int               `json:"zone_trip_events,omitempty"`
 	ZoneSteps      []ProbeZoneCoverage `json:"zone_steps,omitempty"`
-	// ZoneBattery counts the pinned battery report's findings for a
+	// ZoneBatteryCounts counts the pinned battery report's findings for a
 	// diagnostic-03 segment, the numbers the .03 credit quotes.
-	ZoneBattery *ProbeZoneBatteryCounts `json:"zone_battery,omitempty"`
+	ZoneBatteryCounts *ProbeZoneBatteryCounts `json:"zone_battery_counts,omitempty"`
 	// NonCredit marks a rehearsal root's segment, which serves no criterion.
 	NonCredit bool `json:"non_credit,omitempty"`
 }

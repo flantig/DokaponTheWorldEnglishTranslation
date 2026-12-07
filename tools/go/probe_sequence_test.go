@@ -221,9 +221,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 			// one stub finding of each accepted group and one counter finding.
 			run.ZoneBattery = &ZoneBatteryReport{SourceSHA256: release, RecipeSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)), AllowlistSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)), BatteryRevision: "0123abcd",
 				Zones: []ZoneBatteryZone{
-					{Name: "stub", Clean: true, Allowlisted: []ZoneBatteryRef{{VMA: "0x100000", Kind: "index", Reason: "cleared (no reach): a bounded table"}},
+					{Name: "stub", Clean: true, Status: "UNKNOWN", Reasons: []string{"2 " + zoneRemainingReason}, Allowlisted: []ZoneBatteryRef{{VMA: "0x100000", Kind: "index", Reason: "cleared (no reach): a bounded table"}},
 						Remaining: []ZoneBatteryRef{{VMA: "0x100004", Kind: "escape ($a0)", Reason: "a loop changes it"}, {VMA: "0x100008", Kind: "escape ($a0)", Reason: "returned to the caller", Review: "not cleared (open path): the caller stores it"}}},
-					{Name: "counter", Clean: true, Remaining: []ZoneBatteryRef{{VMA: "0x10000c", Kind: "index"}}},
+					{Name: "counter", Clean: true, Status: "UNKNOWN", Reasons: []string{"1 " + zoneRemainingReason}, Remaining: []ZoneBatteryRef{{VMA: "0x10000c", Kind: "index"}}},
 				},
 				Checks: []ZoneBatteryCheck{{Name: "counter", Status: "PASS"}, {Name: "caller-saved census", Status: "PASS"}, {Name: "stub zone", Status: "UNKNOWN"}, {Name: "counter zone", Status: "UNKNOWN"}}}
 		}
@@ -450,10 +450,18 @@ func TestProbeCampaignChecks(t *testing.T) {
 		// The pinned zone battery report (plan sections 5 and 6): a perfect
 		// report is accepted and counted, yet the unjudged L-03 rules keep
 		// the segment UNKNOWN; each FAIL cause FAILs; a never-reviewed stub
-		// finding leaves the rule UNKNOWN.
-		{name: "diagnostic-03 accepts a perfect battery report and still does not pass", kind: "diagnostic-03", status: "UNKNOWN", reason: "pinned zone battery: 3 stub findings (1 loop, 1 cleared, 1 not cleared, 0 never reviewed), 1 counter findings accepted under A3"},
-		{name: "diagnostic-03 with a never-reviewed stub finding is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "1 stub findings in the pinned zone battery were never reviewed; pinned zone battery: 3 stub findings (1 loop, 1 cleared, 0 not cleared, 1 never reviewed)", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		// finding leaves the rule UNKNOWN. The runner checks that the counts
+		// lead every diagnostic-03 result (owner decision 2026-12-07).
+		{name: "diagnostic-03 accepts a perfect battery report and still does not pass", kind: "diagnostic-03", status: "UNKNOWN", reason: "pinned zone battery: 1 cleared, 1 not cleared, 0 never reviewed, of 3 stub findings (1 loop findings under A1); 1 counter findings accepted under A3"},
+		{name: "diagnostic-03 with a never-reviewed stub finding is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "1 stub findings in the pinned zone battery were never reviewed", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Zones[0].Remaining[1].Review = ""
+		}},
+		{name: "diagnostic-03 counts a stub finding with no reason as never reviewed", kind: "diagnostic-03", status: "UNKNOWN", reason: "1 stub findings in the pinned zone battery were never reviewed", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[0].Remaining[1].Review, run.ZoneBattery.Zones[0].Remaining[1].Reason = "", ""
+		}},
+		// A zone may be UNKNOWN only for its remaining findings.
+		{name: "diagnostic-03 with a battery zone UNKNOWN for another reason is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "the pinned zone battery's stub zone is UNKNOWN: no ELF to index the $gp-relative accesses", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[0].Reasons = append(run.ZoneBattery.Zones[0].Reasons, "no ELF to index the $gp-relative accesses")
 		}},
 		{name: "diagnostic-03 with a battery counter check not PASS is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `the pinned zone battery check "counter" is UNKNOWN`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Checks[0].Status = "UNKNOWN"
@@ -527,6 +535,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 			verdict := checkProbeSegment(row.platform, spec, run)
 			if verdict.Status != row.status || row.reason != "" && !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
 				t.Fatalf("got %s %q, want %s containing %q", verdict.Status, verdict.Reasons, row.status, row.reason)
+			}
+			if run.ZoneBattery != nil && (len(verdict.Reasons) == 0 || verdict.Reasons[0] != countProbeZoneBattery(*run.ZoneBattery).String()) {
+				t.Fatalf("the battery counts do not lead the result: %q", verdict.Reasons)
 			}
 			if row.coverage != nil {
 				statuses := []string{}
@@ -903,6 +914,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	for _, row := range []struct {
 		name, refusal string
 		change        func(*ZoneBatteryReport)
+		noRevision    bool // the controller of every entry has no revision
 	}{
 		{name: "the battery's run for this campaign"},
 		{name: "a run of another recipe", refusal: "ran another hook recipe", change: func(battery *ZoneBatteryReport) { battery.RecipeSHA256 = strings.Repeat("0", 64) }},
@@ -910,8 +922,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a run on another image", refusal: "not the release image", change: func(battery *ZoneBatteryReport) { battery.SourceSHA256 = strings.Repeat("e", 64) }},
 		{name: "a run on the hook image", refusal: "not the release image", change: func(battery *ZoneBatteryReport) { battery.SourceSHA256 = hook }},
 		{name: "a battery of another revision", refusal: `not the campaign's "0123abcd"`, change: func(battery *ZoneBatteryReport) { battery.BatteryRevision = "fedcba98" }},
+		{name: "a battery and a controller both without a revision", refusal: `was built from revision "", not the campaign's ""`, noRevision: true, change: func(battery *ZoneBatteryReport) { battery.BatteryRevision = "" }},
 		{name: "a battery marked unpinnable", refusal: "marked unpinnable", change: func(battery *ZoneBatteryReport) {
-			battery.Unpinnable = "the battery was built from an unknown or modified source revision"
+			battery.UnpinnableReason = "the battery was built from an unknown or modified source revision"
 		}},
 		{name: "a report changed after it was pinned", refusal: "differs from its hash"},
 	} {
@@ -927,13 +940,23 @@ func TestProbeCampaignChecks(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if row.noRevision {
+			clean.Revision = ""
+		}
 		write(pinnedReport, rigEntry, smokeEntry, diagnosticEntry)
+		clean.Revision = "0123abcd"
 		report, err = verdictProbeCriteria([]string{root})
 		switch {
 		case row.refusal != "" && (err == nil || !strings.Contains(err.Error(), row.refusal)):
 			t.Fatalf("%s: refusal %v", row.name, err)
-		case row.refusal == "" && (err != nil || report.Segments[3].ZoneBattery == nil || *report.Segments[3].ZoneBattery != ProbeZoneBatteryCounts{StubFindings: 3, Loop: 1, Cleared: 1, NotCleared: 1, CounterFindings: 1}):
+		case row.refusal == "" && (err != nil || report.Segments[3].ZoneBatteryCounts == nil || *report.Segments[3].ZoneBatteryCounts != ProbeZoneBatteryCounts{StubFindings: 3, Loop: 1, Cleared: 1, NotCleared: 1, CounterFindings: 1}):
 			t.Fatalf("%s: %+v %v", row.name, report.Segments, err)
+		}
+		// The counts also lead the .03 line of the campaign report.
+		for _, criterion := range report.Criteria {
+			if row.refusal == "" && criterion.ID == "probe_orchestration_evidence.03" && !strings.HasPrefix(criterion.Reason, "pinned zone battery: 1 cleared, 1 not cleared, 0 never reviewed, of 3 stub findings") {
+				t.Fatalf("%s: the .03 line does not lead with the battery counts: %q", row.name, criterion.Reason)
+			}
 		}
 	}
 	// A zone trip is mapped on both platforms and adds the criterion the
