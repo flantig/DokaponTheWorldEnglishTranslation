@@ -21,6 +21,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -7242,6 +7243,90 @@ func probeLifecycleTestProfile(t *testing.T, session string, childArgs ...string
 	profile.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
 	profile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 120000, NoTutorial: true, MaxUIReads: 4096}
 	return profile, string(card)
+}
+
+// TestProbeLifecycleInputRefusals pins the prepare step's refusal of its
+// pinned source inputs: the exact reason strings and the role order that
+// picks the first refusal. The preflight shares this check, so these bytes
+// must not move when it does. Rows that rely on POSIX modes run on Linux only.
+func TestProbeLifecycleInputRefusals(t *testing.T) {
+	profile, _ := probeLifecycleTestProfile(t, "offline-input-refusals")
+	profile.Requests = []ProbeLifecycleRequest{{Session: profile.Session, Operation: "initial", Phase: "requested", Nonce: "1-initial"}, {Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "2-stop"}}
+	otherHash := strings.Repeat("0", 64)
+	for _, row := range []struct {
+		name, reason string
+		posix        bool
+		breakInputs  func(t *testing.T, candidate *ProbeLifecycleProfile)
+	}{
+		{name: "iso missing", reason: "lifecycle input role identity differs: iso", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			candidate.Inputs["iso"] = RegistryInput{Path: candidate.Inputs["iso"].Path + ".absent", Size: candidate.Inputs["iso"].Size, SHA256: candidate.Inputs["iso"].SHA256}
+		}},
+		{name: "settings size", reason: "lifecycle input role identity differs: settings", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			settings := candidate.Inputs["settings"]
+			settings.Size++
+			candidate.Inputs["settings"] = settings
+		}},
+		{name: "bios writable", reason: "lifecycle input role identity differs: bios", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			if err := os.Chmod(candidate.Inputs["bios"].Path, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "card linked", reason: "source card is not exclusive", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			if err := os.Link(candidate.Inputs["card"].Path, candidate.Inputs["card"].Path+".link"); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "iso unreadable", reason: "lifecycle input unavailable: iso", posix: true, breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			if err := os.Chmod(candidate.Inputs["iso"].Path, 0); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "card hash", reason: "lifecycle input hash differs: card", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			card := candidate.Inputs["card"]
+			card.SHA256 = otherHash
+			candidate.Inputs["card"] = card
+		}},
+		{name: "program hash", reason: "lifecycle input hash differs: program", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			candidate.Program.SHA256 = otherHash
+		}},
+		// Order: the first broken role in iso, settings, bios, card, program wins.
+		{name: "card and settings", reason: "lifecycle input role identity differs: settings", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			card, settings := candidate.Inputs["card"], candidate.Inputs["settings"]
+			card.SHA256, settings.SHA256 = otherHash, otherHash
+			settings.Size++
+			candidate.Inputs["card"], candidate.Inputs["settings"] = card, settings
+		}},
+		{name: "program and bios", reason: "lifecycle input hash differs: bios", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			bios := candidate.Inputs["bios"]
+			bios.SHA256 = otherHash
+			candidate.Inputs["bios"], candidate.Program.SHA256 = bios, otherHash
+		}},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			if row.posix && runtime.GOOS == "windows" {
+				t.Skip("relies on POSIX file modes")
+			}
+			candidate := profile
+			candidate.Root = privateProbeTestRoot(t)
+			candidate.Inputs = map[string]RegistryInput{}
+			sources := t.TempDir()
+			for role, input := range profile.Inputs {
+				data, err := os.ReadFile(input.Path)
+				path := filepath.Join(sources, filepath.Base(input.Path))
+				if err != nil || os.WriteFile(path, data, 0400) != nil {
+					t.Fatal("input copy", role, err)
+				}
+				input.Path = path
+				candidate.Inputs[role] = input
+			}
+			row.breakInputs(t, &candidate)
+			raw, _ := json.Marshal(candidate)
+			outcome, err := runProbeLifecycle(raw, time.Now())
+			if err != nil || len(outcome.Steps) == 0 || outcome.Steps[0].Reason != row.reason || outcome.Status != "INCOMPLETE" || outcome.Steps[0].Owned != nil {
+				t.Fatalf("prepare refusal: want %q, got %+v %v", row.reason, outcome.Steps, err)
+			}
+		})
+	}
 }
 
 func TestProbeLifecycleRecoveryBudget(t *testing.T) {
