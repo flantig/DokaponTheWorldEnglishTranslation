@@ -73,12 +73,15 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 	} else if profile.PrivateX11 != nil {
 		return launchProgram, nil, nil, fmt.Errorf("private X11 facts require the private-x11 pad backend")
 	}
-	args = append(slices.Clone(profile.ProgramArgs), "-datapath", filepath.Join(profile.Root, "profile"), "-batch", profile.Inputs["iso"].Path)
+	// The recorded platform's path rules, so saved admission rebuilds a
+	// Windows argv on a Linux verdict host (probeRecordedPaths).
+	isAbs, _, join, _ := probeRecordedPaths(profile)
+	args = append(slices.Clone(profile.ProgramArgs), "-datapath", join(profile.Root, "profile"), "-batch", profile.Inputs["iso"].Path)
 	nativeArgs = append([]string{profile.Program.Path}, args...)
 	if len(profile.ProgramArgs) > 16 {
 		return launchProgram, args, nativeArgs, fmt.Errorf("program argument prefix exceeds bounded contract")
 	}
-	if profile.PadBackend == "vigem-x360" && (profile.Windows == nil || profile.Windows.ViGEmClient == nil || !filepath.IsAbs(profile.Windows.ViGEmClient.Path) || profile.Windows.ViGEmClient.Size < 1 || profile.Windows.ViGEmClient.Size > 16<<20 || len(profile.Windows.ViGEmClient.SHA256) != 64) {
+	if profile.PadBackend == "vigem-x360" && (profile.Windows == nil || profile.Windows.ViGEmClient == nil || !isAbs(profile.Windows.ViGEmClient.Path) || profile.Windows.ViGEmClient.Size < 1 || profile.Windows.ViGEmClient.Size > 16<<20 || len(profile.Windows.ViGEmClient.SHA256) != 64) {
 		return launchProgram, args, nativeArgs, fmt.Errorf("the vigem-x360 pad requires the windows launch block and its pinned client DLL")
 	}
 	// The Windows block runs the program directly, like the fixture path. Its

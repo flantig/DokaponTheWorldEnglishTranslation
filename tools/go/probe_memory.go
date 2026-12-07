@@ -300,3 +300,58 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 	report.Decoded, err = decodeProbeMemory(requests, payloads, values, plan.Decoders)
 	return report, err
 }
+
+// replayProbeMemoryObservations replays recorded typed reads through the
+// saved branch of readProbeMemory, so a replay uses the live framing. base is
+// the caller's plan: version, source, admission, build, decoders, guards,
+// diagnostic version and image. Each observation gives one request (its ID,
+// and the opcode and address parsed from its request_hex), its saved reply,
+// and its request bytes, which the reader compares with what the replay
+// sends, so a recorded request with a non-canonical header is refused, not
+// rebuilt. base's requests, replies and recorded requests are replaced.
+// Comparing the result with the recorded report is the caller's.
+func replayProbeMemoryObservations(base ProbeMemoryBundle, observations []ProbeMemoryObservation) (ProbeMemoryReport, error) {
+	plan := base
+	plan.Requests, plan.Replies, plan.RecordedRequests = nil, nil, nil
+	for _, observation := range observations {
+		packet, err := hex.DecodeString(observation.RequestHex)
+		if err != nil || len(packet) != 9 {
+			return ProbeMemoryReport{}, fmt.Errorf("recorded read %s lacks its request packet", observation.ID)
+		}
+		opcode, address := packet[4], binary.LittleEndian.Uint32(packet[5:])
+		plan.Requests = append(plan.Requests, ProbeMemoryRequest{ID: observation.ID, Opcode: &opcode, Address: &address})
+		plan.Replies = append(plan.Replies, observation.ReplyHex)
+		plan.RecordedRequests = append(plan.RecordedRequests, observation.RequestHex)
+	}
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return ProbeMemoryReport{}, err
+	}
+	return readProbeMemory(raw, nil)
+}
+
+// probeReplayCuts are the truncated-packet replays of one recorded reply of
+// L = 5 + width bytes, one per read boundary of exchangeProbeFrame, each with
+// the exact refusal it must give. io.ReadFull gives a plain EOF only when a
+// read returns no byte (the empty reply and the cut after the length);
+// "partial" is a well-formed packet one byte short, whose own length field
+// says so, and "one byte long" keeps a correct header with a trailing byte
+// the drain check must find. For a u8 read "status only" and "one byte short"
+// keep the same bytes.
+var probeReplayCuts = []struct {
+	Name    string
+	Cut     func(reply []byte) []byte
+	Refusal string
+}{
+	{"empty", func(reply []byte) []byte { return nil }, "incomplete probe packet: EOF"},
+	{"inside the length", func(reply []byte) []byte { return reply[:2] }, "incomplete probe packet: unexpected EOF"},
+	{"length only", func(reply []byte) []byte { return reply[:4] }, "incomplete probe packet: EOF"},
+	{"status only", func(reply []byte) []byte { return reply[:5] }, "incomplete probe packet: unexpected EOF"},
+	{"one byte short", func(reply []byte) []byte { return reply[:len(reply)-1] }, "incomplete probe packet: unexpected EOF"},
+	{"partial", func(reply []byte) []byte {
+		short := bytes.Clone(reply[:len(reply)-1])
+		binary.LittleEndian.PutUint32(short, uint32(len(short)))
+		return short
+	}, "unexpected probe packet length"},
+	{"one byte long", func(reply []byte) []byte { return append(bytes.Clone(reply), 0) }, "unexpected probe packet length"},
+}

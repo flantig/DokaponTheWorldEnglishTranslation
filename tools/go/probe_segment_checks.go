@@ -1046,23 +1046,18 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 	checkProbeSoakPace(profile.Frames.MaxRetainedFrames, afterHandoff, verdict)
 }
 
-// probeDiagnostic03Unjudged names the L-03 rules (campaign plan, .03) that a
-// diagnostic-03 run cannot show. Each stays one UNKNOWN reason until the commit that encodes
-// it removes it, so the segment never passes on the tripwire alone.
-var probeDiagnostic03Unjudged = []string{
-	"L-03 truncated-packet replay over its own bytes is not judged yet",
-}
-
 // checkProbeDiagnostic03 judges what the .03 hook run itself shows of the
 // L-03 rule, beyond every step ending COMPLETED: the watch's zone result is
 // clean with compared polls, the hook counter ended above zero (the
 // dispatcher ran and the board was reached; the tripwire already enforces
 // that it only rose), whether a compared poll read the counter at 0 before
 // the dispatcher ran (from the journal's raw rising reads; when none did,
-// that rule is UNKNOWN, not assumed), the oracle reads pass
-// judgeProbeDiagnosticReads, the two native refusals (below), the pinned zone battery report passes
+// that rule is UNKNOWN, not assumed), the oracle reads and the
+// truncated-packet replay pass judgeProbeDiagnosticReads, the two native
+// refusals (below), the pinned zone battery report passes
 // judgeProbeZoneBattery's rule (its counts lead the result), and the card is
-// unchanged. A FAIL here outranks the unjudged rules' UNKNOWN reasons.
+// unchanged. Every L-03 rule is now judged, so the segment passes only when
+// each of these legs passes; a FAIL outranks any UNKNOWN.
 func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	// The steps follow probeSegmentOperations["diagnostic-03"] (initial,
 	// newgame, watch, observe-diagnostic, refuse-read-image, cold,
@@ -1163,9 +1158,6 @@ func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLi
 	case stop.CardAfter != card:
 		verdict.add("UNKNOWN", "L-03 card unchanged is not judged: the card after the run differs from the pinned input card, and no native diagnostic-03 run has shown it unchanged yet")
 	}
-	for _, reason := range probeDiagnostic03Unjudged {
-		verdict.add("UNKNOWN", reason)
-	}
 }
 
 // judgeProbeDiagnosticReads judges the L-03 oracle reads (p03 checks plan
@@ -1177,21 +1169,26 @@ func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLi
 // report, bound to this session, the hook image and the embedded recipe,
 // covers exactly the guards and zone words, and holds the zone's words. The
 // counter is a reader cross-check against the watch's own last read, not
-// proof the hook ran. A step that did not complete is left to the expect
-// rule (N1), which already FAILs it.
+// proof the hook ran. The same artifact's packets then carry the
+// truncated-packet replay, which needs the read's go-records admission in
+// the run root. A step that did not complete is left to the expect rule
+// (N1), which already FAILs it.
 func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport, zone ProbeZoneWatch, counter int, verdict *ProbeSegmentVerdict) {
 	const unjudged = "L-03 oracle reads are not judged: "
+	const replayUnjudged = "L-03 truncated-packet replay is not judged: "
 	profile, watch, step := *run.Profile, report.Steps[2], report.Steps[3]
 	if step.Status != "COMPLETED" {
 		return
 	}
 	if step.Evidence == nil || step.Memory == nil {
 		verdict.add("UNKNOWN", unjudged+"the diagnostic read left no memory report")
+		verdict.add("UNKNOWN", replayUnjudged+"the diagnostic read left no memory report")
 		return
 	}
 	raw, err := readInput(run.localPath(step.Evidence.Path), 4<<20)
 	if err != nil {
 		verdict.add("UNKNOWN", unjudged+"the memory report is unreadable")
+		verdict.add("UNKNOWN", replayUnjudged+"the memory report is unreadable")
 		return
 	}
 	var memory ProbeMemoryReport
@@ -1233,6 +1230,52 @@ func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport,
 	if !covered {
 		verdict.add("FAIL", "the diagnostic read does not cover the zone")
 		return
+	}
+	// The truncated-packet replay over the read's own bytes: the recorded
+	// packets, replayed whole through the saved reader under the admission
+	// the read was bound to and the plan the step built, give the same
+	// observations and decoded values; each packet cut short at every read
+	// boundary (probeReplayCuts), the others whole, is refused with its exact
+	// text and no report. An admission this host cannot admit leaves the
+	// rule UNKNOWN, not FAIL.
+	admission, admissionErr := readInput(filepath.Join(run.localPath(profile.Root), "go-records-"+step.Request.Nonce+".json"), 1<<20)
+	_, admitErr := admitProbeRecords(admission, probeRecordsSaved)
+	base, planErr := planProbeDiagnosticRead(ProbeMemoryBundle{Version: 1, SourceSHA256: memory.SourceSHA256, Admission: admission, BuildSHA256: memory.BuildSHA256, ImageSHA256: memory.ImageSHA256}, zone)
+	whole, wholeErr := replayProbeMemoryObservations(base, memory.Observations)
+	switch {
+	case admissionErr != nil || fmt.Sprintf("%x", sha256.Sum256(admission)) != memory.SessionEvidenceSHA256:
+		verdict.add("UNKNOWN", replayUnjudged+"the read's admission is missing or differs from its report")
+	case admitErr != nil:
+		verdict.add("UNKNOWN", replayUnjudged+"the read's admission is not admitted on this host: "+admitErr.Error())
+	case planErr != nil:
+		verdict.add("UNKNOWN", replayUnjudged+planErr.Error())
+	case wholeErr != nil || !reflect.DeepEqual(whole.Observations, memory.Observations) || !reflect.DeepEqual(whole.Decoded, memory.Decoded):
+		verdict.add("FAIL", "the recorded diagnostic packets do not replay to the same report")
+	default:
+		cuts, refused := 0, true
+	cutting:
+		for index, observation := range memory.Observations {
+			reply, _ := hex.DecodeString(observation.ReplyHex)
+			for _, cut := range probeReplayCuts {
+				observations := slices.Clone(memory.Observations)
+				observations[index].ReplyHex = hex.EncodeToString(cut.Cut(reply))
+				partial, err := replayProbeMemoryObservations(base, observations)
+				switch {
+				case err == nil || len(partial.Observations) != 0:
+					verdict.add("FAIL", fmt.Sprintf("a truncated packet was accepted at %s cut %s", observation.ID, cut.Name))
+				case err.Error() != cut.Refusal:
+					verdict.add("FAIL", fmt.Sprintf("a truncated packet refused for the wrong reason at %s cut %s: %v", observation.ID, cut.Name, err))
+				default:
+					cuts++
+					continue
+				}
+				refused = false
+				break cutting
+			}
+		}
+		if refused {
+			verdict.add("PASS", fmt.Sprintf("L-03 truncated-packet replay: %d packets, %d cuts, all refused", len(memory.Observations), cuts))
+		}
 	}
 	read := uint64(0)
 	for index, word := range words {

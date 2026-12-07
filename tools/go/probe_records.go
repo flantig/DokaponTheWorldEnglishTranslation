@@ -101,8 +101,11 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 		facts := profile
 		facts.Requests = nil
 		factsBytes, _ := json.Marshal(facts)
-		dataRoot := filepath.Join(profile.Root, "profile", "PCSX2")
-		if profile.Version != 1 || profile.SourceFormat != "go-owned-lifecycle-v1" || !filepath.IsAbs(profile.Root) || filepath.Clean(profile.Root) != profile.Root || bundle.RunRoot != profile.Root || profile.Session == "" || step.Status != "COMPLETED" || step.Owned == nil || step.ProfileSHA256 != fmt.Sprintf("%x", sha256.Sum256(factsBytes)) || step.Request.Session != profile.Session || step.Request.Phase != "requested" || owned.Epoch == nil || *owned.Epoch != step.Epoch || owned.PID < 1 || owned.Starttime == 0 || !reflect.DeepEqual(*step.Owned, owned) || owned.Session != profile.Session || owned.Profile != filepath.Join(profile.Root, "profile") || owned.ISO != profile.Inputs["iso"].Path || owned.ISOSHA256 != profile.Inputs["iso"].SHA256 || len(owner.CardSHA256) != 64 {
+		// The recorded platform's lexical rules, so a Windows root replays on
+		// a Linux verdict host; a run judged where it ran keeps filepath.
+		isAbs, clean, join, base := probeRecordedPaths(profile)
+		dataRoot := join(profile.Root, "profile", "PCSX2")
+		if profile.Version != 1 || profile.SourceFormat != "go-owned-lifecycle-v1" || !isAbs(profile.Root) || clean(profile.Root) != profile.Root || bundle.RunRoot != profile.Root || profile.Session == "" || step.Status != "COMPLETED" || step.Owned == nil || step.ProfileSHA256 != fmt.Sprintf("%x", sha256.Sum256(factsBytes)) || step.Request.Session != profile.Session || step.Request.Phase != "requested" || owned.Epoch == nil || *owned.Epoch != step.Epoch || owned.PID < 1 || owned.Starttime == 0 || !reflect.DeepEqual(*step.Owned, owned) || owned.Session != profile.Session || owned.Profile != join(profile.Root, "profile") || owned.ISO != profile.Inputs["iso"].Path || owned.ISOSHA256 != profile.Inputs["iso"].SHA256 || len(owner.CardSHA256) != 64 {
 			return report, fmt.Errorf("Go lifecycle owner/epoch/profile identity differs")
 		}
 		_, _, expectedArgs, planErr := planProbeLaunch(profile)
@@ -110,7 +113,7 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 			return report, planErr
 		}
 		if native := profile.Flatpak; native != nil {
-			if native.RuntimeArgv0 == "" || native.ProjectRoot == "" || step.Launcher == nil || step.Launcher.PID < 1 || step.Launcher.Starttime == 0 || step.Startup == nil || step.Startup.Path != filepath.Join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", step.Epoch)) || step.Startup.Size < 1 || len(step.Startup.SHA256) != 64 || !filepath.IsAbs(owned.PINESocket) || filepath.Clean(owned.PINESocket) != owned.PINESocket || len(owned.EnvironmentSHA256) != 64 || len(native.Launcher.SHA256) != 64 {
+			if native.RuntimeArgv0 == "" || native.ProjectRoot == "" || step.Launcher == nil || step.Launcher.PID < 1 || step.Launcher.Starttime == 0 || step.Startup == nil || step.Startup.Path != join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", step.Epoch)) || step.Startup.Size < 1 || len(step.Startup.SHA256) != 64 || !filepath.IsAbs(owned.PINESocket) || filepath.Clean(owned.PINESocket) != owned.PINESocket || len(owned.EnvironmentSHA256) != 64 || len(native.Launcher.SHA256) != 64 {
 				return report, fmt.Errorf("Go Flatpak launcher/native/startup facts differ")
 			}
 			name := "pcsx2.sock"
@@ -125,7 +128,7 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 			// A Windows owner is a direct child with its startup receipt, the
 			// stock PINE port and its persisted creation identity; an owner
 			// already EXITED is not admitted.
-			if step.Launcher != nil || step.Startup == nil || step.Startup.Path != filepath.Join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", step.Epoch)) || step.Startup.Size < 1 || len(step.Startup.SHA256) != 64 || owned.PINESlot != 0 || owned.PINESocket != "" || owned.EnvironmentSHA256 != "" || owned.Windows == nil || owned.Starttime != owned.Windows.CreationFILETIME || owned.State == "EXITED" || bundle.AfterProcess.State == "EXITED" {
+			if step.Launcher != nil || step.Startup == nil || step.Startup.Path != join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", step.Epoch)) || step.Startup.Size < 1 || len(step.Startup.SHA256) != 64 || owned.PINESlot != 0 || owned.PINESocket != "" || owned.EnvironmentSHA256 != "" || owned.Windows == nil || owned.Starttime != owned.Windows.CreationFILETIME || owned.State == "EXITED" || bundle.AfterProcess.State == "EXITED" {
 				return report, fmt.Errorf("Go Windows native/startup facts differ")
 			}
 		} else if owned.PINESlot != 0 || owned.PINESocket != "" || owned.EnvironmentSHA256 != "" || step.Launcher != nil || step.Startup != nil {
@@ -134,7 +137,7 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 		if bundle.AfterProcess.PINESlot != owned.PINESlot || bundle.AfterProcess.PINESocket != owned.PINESocket || bundle.AfterProcess.EnvironmentSHA256 != owned.EnvironmentSHA256 {
 			return report, fmt.Errorf("Go process recheck changed PINE slot/namespace facts")
 		}
-		if !reflect.DeepEqual(owned.Cmdline, expectedArgs) || bundle.AfterProcess.PID != owned.PID || bundle.AfterProcess.Starttime != owned.Starttime || !reflect.DeepEqual(bundle.AfterProcess.Cmdline, owned.Cmdline) || bundle.AfterProcess.State == "" || bundle.AfterProcess.State == "Z" || bundle.AfterProcess.State == "X" || view.Datapath != owned.Profile || view.DataRoot != dataRoot || view.Card != filepath.Join(dataRoot, "memcards", "probe-slot1.ps2") || view.CardInitialSHA256 != profile.Inputs["card"].SHA256 || view.SourceCard != profile.Inputs["card"].Path || view.SourceCardSHA256 != profile.Inputs["card"].SHA256 || view.SourceSettings != profile.Inputs["settings"].Path || view.SourceSettingsSHA256 != profile.Inputs["settings"].SHA256 || view.BIOS != filepath.Join(dataRoot, "bios", filepath.Base(profile.Inputs["bios"].Path)) {
+		if !reflect.DeepEqual(owned.Cmdline, expectedArgs) || bundle.AfterProcess.PID != owned.PID || bundle.AfterProcess.Starttime != owned.Starttime || !reflect.DeepEqual(bundle.AfterProcess.Cmdline, owned.Cmdline) || bundle.AfterProcess.State == "" || bundle.AfterProcess.State == "Z" || bundle.AfterProcess.State == "X" || view.Datapath != owned.Profile || view.DataRoot != dataRoot || view.Card != join(dataRoot, "memcards", "probe-slot1.ps2") || view.CardInitialSHA256 != profile.Inputs["card"].SHA256 || view.SourceCard != profile.Inputs["card"].Path || view.SourceCardSHA256 != profile.Inputs["card"].SHA256 || view.SourceSettings != profile.Inputs["settings"].Path || view.SourceSettingsSHA256 != profile.Inputs["settings"].SHA256 || view.BIOS != join(dataRoot, "bios", base(profile.Inputs["bios"].Path)) {
 			return report, fmt.Errorf("Go probe argv/profile snapshot differs")
 		}
 		return ProbeRecordReport{Version: 1, SourceSchema: bundle.SourceSchema, BundleSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), Status: "ADMITTED", Context: bundle.Context, RunID: profile.Session, Session: profile.Session, ISOSHA256: owned.ISOSHA256, Epoch: *owned.Epoch, PID: owned.PID, Starttime: owned.Starttime, Nonce: step.Request.Nonce, CardSHA256: owner.CardSHA256, RecordOrder: []string{"profile", "owned"}, RecordSHA256: map[string]string{}, Limits: "Go-produced saved lifecycle facts, not legacy emission or live ownership. Acquisition independently checks actual kernel/process/peer and immutable evidence."}, nil

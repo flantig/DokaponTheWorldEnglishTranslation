@@ -938,20 +938,11 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 					return report, fmt.Errorf("sampled witness requires only its canonical three source tags")
 				}
 				if sampledWitness {
-					// Reuse the saved memory owner for packet framing, values, widths
-					// and the decoder's canonical source addresses. Nil runtime is pure.
-					plan := ProbeMemoryBundle{Version: 1, SourceSHA256: receipt.SourceSHA256, Admission: captureAdmissionRaw, BuildSHA256: receipt.BuildSHA256, Decoders: []ProbeMemoryDecoder{{ID: "source-tags", Kind: "frame_tags", Requests: []string{"tag0", "tag1", "tag2"}}}}
-					for _, observation := range memory.Observations {
-						packet, err := hex.DecodeString(observation.RequestHex)
-						if err != nil || len(packet) != 9 {
-							return report, fmt.Errorf("sampled witness lacks its source read packet")
-						}
-						opcode, address := packet[4], binary.LittleEndian.Uint32(packet[5:])
-						plan.Requests = append(plan.Requests, ProbeMemoryRequest{ID: observation.ID, Opcode: &opcode, Address: &address})
-						plan.Replies = append(plan.Replies, observation.ReplyHex)
-					}
-					planBytes, _ := json.Marshal(plan)
-					verified, err := readProbeMemory(planBytes, nil)
+					// Reuse the saved memory owner for packet framing, request
+					// bytes, values, widths and the decoder's canonical source
+					// addresses. Nil runtime is pure.
+					base := ProbeMemoryBundle{Version: 1, SourceSHA256: receipt.SourceSHA256, Admission: captureAdmissionRaw, BuildSHA256: receipt.BuildSHA256, Decoders: []ProbeMemoryDecoder{{ID: "source-tags", Kind: "frame_tags", Requests: []string{"tag0", "tag1", "tag2"}}}}
+					verified, err := replayProbeMemoryObservations(base, memory.Observations)
 					if err != nil || !reflect.DeepEqual(verified.Observations, memory.Observations) || !reflect.DeepEqual(verified.Decoded, memory.Decoded) {
 						return report, fmt.Errorf("sampled witness source read transcript differs")
 					}

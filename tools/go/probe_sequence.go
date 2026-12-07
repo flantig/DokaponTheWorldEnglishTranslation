@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -1329,6 +1330,45 @@ func probeSpecAbsolute(platform, path string) bool {
 		return regexp.MustCompile(`^[A-Za-z]:\\`).MatchString(path)
 	}
 	return strings.HasPrefix(path, "/")
+}
+
+// probeRecordedPaths returns the lexical rules a recorded lifecycle profile's
+// paths are judged by: those of the platform its segment tag names, so a
+// Windows root copied back is admitted on a Linux verdict host, and the
+// host's own filepath rules for an untagged profile or one recorded on this
+// platform (the lifecycle refuses a segment of another platform, so a run
+// always records under its host's rules). The Windows rules read the
+// recorded text only: absolute is a drive letter and a backslash
+// (probeSpecAbsolute), clean is path.Clean over backslash separators after
+// the drive, so a forward slash is never clean. Nothing is opened or
+// followed on this host.
+func probeRecordedPaths(profile ProbeLifecycleProfile) (isAbs func(string) bool, clean func(string) string, join func(...string) string, base func(string) string) {
+	platform := runtime.GOOS
+	if profile.Segment != nil {
+		platform = profile.Segment.Platform
+	}
+	// runtime.GOOS is a constant, so the host case cannot share the switch.
+	if platform == runtime.GOOS {
+		return filepath.IsAbs, filepath.Clean, filepath.Join, filepath.Base
+	}
+	switch platform {
+	case "windows":
+		slashed := func(name string) string { return strings.ReplaceAll(name, `\`, "/") }
+		clean = func(name string) string {
+			drive, rest := "", slashed(name)
+			if probeSpecAbsolute("windows", name) {
+				drive, rest = name[:2], rest[2:]
+			}
+			return drive + strings.ReplaceAll(path.Clean(rest), "/", `\`)
+		}
+		join = func(elements ...string) string {
+			return clean(strings.Join(slices.DeleteFunc(slices.Clone(elements), func(element string) bool { return element == "" }), `\`))
+		}
+		base = func(name string) string { return path.Base(slashed(name)) }
+		return func(name string) bool { return probeSpecAbsolute("windows", name) }, clean, join, base
+	default:
+		return path.IsAbs, path.Clean, path.Join, path.Base
+	}
 }
 
 // probeStoryOrder is the built-in story order from the scenario table: the

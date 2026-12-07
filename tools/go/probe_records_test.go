@@ -1350,6 +1350,11 @@ func TestProbeRecords(t *testing.T) {
 			Expected map[string]json.RawMessage
 			Error    string
 		}
+		NativePackets struct {
+			Label        string
+			Observations []ProbeMemoryObservation
+			Cuts         []struct{ Name, Error string }
+		} `json:"native_packets"`
 	}
 	memoryDecoder := json.NewDecoder(bytes.NewReader(memoryData))
 	memoryDecoder.UseNumber()
@@ -1443,6 +1448,41 @@ func TestProbeRecords(t *testing.T) {
 		var cli bytes.Buffer
 		if err := run([]string{"--probe-memory", path}, &cli); err != nil || strings.TrimSpace(cli.String()) != string(encoded) {
 			t.Fatal(test.Name, "memory CLI differs", err)
+		}
+	}
+	// Native .04 packets (probe-memory-native04.txt; no .03 credit) through
+	// the cut loop the diagnostic-03 judge runs: replayed whole they give
+	// their recorded values, and each packet cut at every boundary, the
+	// others whole, is refused with the fixture's literal text and no report.
+	// They are read under the bundle's saved admission, one scalar each.
+	native := memoryFixture.NativePackets
+	if len(native.Observations) != 4 || len(native.Cuts) != len(probeReplayCuts) {
+		t.Fatal("native packet fixture or cut table size differs", len(native.Observations), len(native.Cuts))
+	}
+	var nativeBase ProbeMemoryBundle
+	if err := json.Unmarshal(memoryFixture.Bundle, &nativeBase); err != nil {
+		t.Fatal(err)
+	}
+	nativeBase.WordGuards, nativeBase.DiagnosticVersion, nativeBase.Decoders = nil, "", nil
+	for _, observation := range native.Observations {
+		nativeBase.Decoders = append(nativeBase.Decoders, ProbeMemoryDecoder{ID: observation.ID, Kind: "scalar", Requests: []string{observation.ID}})
+	}
+	whole, err := replayProbeMemoryObservations(nativeBase, native.Observations)
+	if err != nil || !reflect.DeepEqual(whole.Observations, native.Observations) {
+		t.Fatal(native.Label, "whole replay differs", err, whole.Observations)
+	}
+	for index, observation := range native.Observations {
+		reply, _ := hex.DecodeString(observation.ReplyHex)
+		for cutIndex, cut := range probeReplayCuts {
+			if cut.Name != native.Cuts[cutIndex].Name || cut.Refusal != native.Cuts[cutIndex].Error {
+				t.Fatalf("%s: cut %d is %q %q, the fixture names %+v", native.Label, cutIndex, cut.Name, cut.Refusal, native.Cuts[cutIndex])
+			}
+			observations := slices.Clone(native.Observations)
+			observations[index].ReplyHex = hex.EncodeToString(cut.Cut(reply))
+			partial, err := replayProbeMemoryObservations(nativeBase, observations)
+			if err == nil || err.Error() != native.Cuts[cutIndex].Error || !reflect.DeepEqual(partial, ProbeMemoryReport{}) {
+				t.Fatalf("%s: %s cut %s gave %v %+v", native.Label, observation.ID, cut.Name, err, partial)
+			}
 		}
 	}
 	if len(memoryFixture.ExitCases) != 19 {
@@ -3981,7 +4021,7 @@ func TestProbeRecords(t *testing.T) {
 			t.Fatal("saved private F8 linkage", fault, err)
 		}
 	}
-	for _, fault := range []string{"", "linux-codec", "missing-codec", "foreign-codec", "second-ordinal", "raw-byte", "jpeg-byte", "capture", "epoch", "parent", "tags", "receipt", "normalization", "preserved", "extra-UI", "disabled", "gapped-id", "gapped-offset", "parent-raw", "build", "width-u16", "width-u8", "request", "reply", "comparison-history"} {
+	for _, fault := range []string{"", "linux-codec", "missing-codec", "foreign-codec", "second-ordinal", "raw-byte", "jpeg-byte", "capture", "epoch", "parent", "tags", "receipt", "normalization", "preserved", "extra-UI", "disabled", "gapped-id", "gapped-offset", "parent-raw", "build", "width-u16", "width-u8", "request", "request-length", "reply", "comparison-history"} {
 		var bundle ProbeEvidenceBundle
 		_ = json.Unmarshal(ordinaryRaw, &bundle)
 		bundle.Captures, bundle.Events = bundle.Captures[:1], bundle.Events[:1]
@@ -4033,6 +4073,12 @@ func TestProbeRecords(t *testing.T) {
 			case "request":
 				packet, _ := hex.DecodeString(memory.Observations[0].RequestHex)
 				packet[5] ^= 1
+				memory.Observations[0].RequestHex = hex.EncodeToString(packet)
+			case "request-length":
+				// A non-canonical length byte: the replay sends the canonical
+				// request, which the reader compares with this one.
+				packet, _ := hex.DecodeString(memory.Observations[0].RequestHex)
+				packet[0] = 8
 				memory.Observations[0].RequestHex = hex.EncodeToString(packet)
 			case "reply":
 				packet, _ := hex.DecodeString(memory.Observations[2].ReplyHex)

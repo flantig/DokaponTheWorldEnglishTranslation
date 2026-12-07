@@ -3969,6 +3969,65 @@
       }
     }
   ],
+  "native_packets": {
+    "label": "no credit: .04 qualification bytes, not L-03 (probe-memory-native04.txt)",
+    "observations": [
+      {
+        "id": "tag0",
+        "request_hex": "09000000011c585600",
+        "reply_hex": "07000000006002",
+        "value": 608
+      },
+      {
+        "id": "tag2",
+        "request_hex": "09000000008cb15600",
+        "reply_hex": "060000000000",
+        "value": 0
+      },
+      {
+        "id": "player-0",
+        "request_hex": "0900000002d0be5600",
+        "reply_hex": "0900000000ff000000",
+        "value": 255
+      },
+      {
+        "id": "player-16",
+        "request_hex": "0900000002e0be5600",
+        "reply_hex": "090000000002000100",
+        "value": 65538
+      }
+    ],
+    "cuts": [
+      {
+        "name": "empty",
+        "error": "incomplete probe packet: EOF"
+      },
+      {
+        "name": "inside the length",
+        "error": "incomplete probe packet: unexpected EOF"
+      },
+      {
+        "name": "length only",
+        "error": "incomplete probe packet: EOF"
+      },
+      {
+        "name": "status only",
+        "error": "incomplete probe packet: unexpected EOF"
+      },
+      {
+        "name": "one byte short",
+        "error": "incomplete probe packet: unexpected EOF"
+      },
+      {
+        "name": "partial",
+        "error": "unexpected probe packet length"
+      },
+      {
+        "name": "one byte long",
+        "error": "unexpected probe packet length"
+      }
+    ]
+  },
   "exit_cases": [
     {
       "name": "live",

@@ -1,0 +1,11 @@
+probe-memory.json native_packets: four request and reply pairs copied verbatim.
+
+Source: native .04 x178t qualification run, 2026-12-01, private records
+  memory_before.observations of the run's first source record: tag0 (u16), tag2 (u8)
+  memory_before.observations of the run's scenario capture: player-0, player-16 (u32)
+Run: .04 qualification, native Flatpak PCSX2, epoch 5
+Date: 2026-12-01 (copied 2026-12-07, owner approval Q4)
+
+Fixture only, not .03 evidence. They drive the truncated-packet cut loop
+offline; L-03 credit comes only from the diagnostic-03 segment's own step 4
+packets.
