@@ -5065,8 +5065,14 @@ func TestProbeLifecycle(t *testing.T) {
 				run.Steps[10].ScheduledIntervals, receipt.ScheduledIntervals = draws[:1], draws[:1]
 				return false
 			}},
-			// The receipt, the accepting restore and the schedule against the
-			// derived evidence and the seed's own draws.
+			// The rows from here to cold-load-before-the-save were added with the
+			// cold-load order rule. no-accepted-checkpoints,
+			// restore-without-checkpoint-record, seed-differs,
+			// receipt-schedule-differs and expected-state-of-the-preparation-save
+			// pin checks that existed before it, as save-after-cold-load does
+			// above; no-save-step and cold-load-before-the-save prove the rule.
+			// The fixture run has one checkpoint, so step layouts with N of 2 or
+			// more are not exercised.
 			{"no-accepted-checkpoints", "resume requires bounded complete source receipt facts", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
 				receipt.AcceptedCheckpoints = nil
 				return false
@@ -5084,7 +5090,21 @@ func TestProbeLifecycle(t *testing.T) {
 				receipt.ScheduledIntervals = []int{draws[0], draws[1] + 1}
 				return false
 			}},
-			// The only cold load runs before checkpoint 1's last save, where a
+			// The resave rule: checkpoint 1 has two saves and only the last one,
+			// which the reloads verified, gives the resume state.
+			{"expected-state-of-the-preparation-save", "Go resume slot, owner or state differs from the last save of checkpoint N", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				state := *preparationSave.State
+				receipt.Expected = &state
+				return false
+			}},
+			// No step carries the card-save effect, so no step is a save.
+			{"no-save-step", "Go resume source has no save step", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				for index, step := range run.Steps {
+					run.Steps[index].Effects = slices.DeleteFunc(slices.Clone(step.Effects), func(effect string) bool { return effect == "card-save" })
+				}
+				return false
+			}},
+			// The only cold load runs before the run's last save step, where a
 			// cold load of an earlier checkpoint would be. Its card still equals
 			// the final stop's, and it is not checkpoint N's cold load.
 			{"cold-load-before-the-save", "Go resume source has no cold load between checkpoint N's save and its accepting restore", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
@@ -5093,13 +5113,6 @@ func TestProbeLifecycle(t *testing.T) {
 					t.Fatal("Go story source steps differ from the first-create recipe")
 				}
 				run.Steps = slices.Insert(slices.Delete(run.Steps, 8, 9), 5, cold)
-				return false
-			}},
-			// The resave rule: checkpoint 1 has two saves and only the last one,
-			// which the reloads verified, gives the resume state.
-			{"expected-state-of-the-preparation-save", "Go resume slot, owner or state differs from the last save of checkpoint N", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
-				state := *preparationSave.State
-				receipt.Expected = &state
 				return false
 			}},
 			// Every save event is bound to its capture log, so a saved state whose

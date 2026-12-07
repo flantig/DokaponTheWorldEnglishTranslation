@@ -1450,12 +1450,17 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			if accepting != len(run.Steps)-2 || stop.Request.Operation != "stop" || stop.Owned == nil || !hashPattern.MatchString(stop.CardAfter) || stop.Epoch != report.Epoch {
 				return report, fmt.Errorf("Go resume source must end with its accepting restore and the final stop")
 			}
-			// A cold-load step names no checkpoint. Checkpoint N's cold load is
-			// the one after N's last save (the last step with the card-save
-			// effect) and before the accepting restore. An earlier cold load
-			// verified an earlier checkpoint or an earlier save of N, so its card
-			// proves nothing about N even when it equals the final stop's.
-			if save < 0 || cold < save || cold > accepting {
+			// A cold-load step names no checkpoint. The run's last save step (the
+			// last step with the card-save effect) is checkpoint N's, because N
+			// is the last checkpoint, so N's cold load is the cold load after
+			// that step. An earlier cold load verified an earlier checkpoint or
+			// an earlier save of N, so its card proves nothing about N even when
+			// it equals the final stop's. No upper bound is checked: the only
+			// step after the accepting restore is the stop.
+			if save < 0 {
+				return report, fmt.Errorf("Go resume source has no save step")
+			}
+			if cold < save {
 				return report, fmt.Errorf("Go resume source has no cold load between checkpoint N's save and its accepting restore")
 			}
 			// The restore step records no card of its own; the checkpoint's cold
@@ -1490,8 +1495,15 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			// here: every checkpoint is PASS, and the checkpoint rules above
 			// give PASS only when the final save comes before the warm and cold
 			// reloads it is compared with, the handoff and the resumed event,
-			// and fail a later save of the same checkpoint as a duplicate. Go
-			// events have no failure kind; a failed step is refused above.
+			// and fail a later save of the same checkpoint as a duplicate.
+			//
+			// No failure event is ordered against the save: the Go producer
+			// emits no failure kind. The protection against a failure in the run
+			// is at the steps, each of which must be COMPLETED, not replayed and
+			// without a forced end (checked above). Known limit: this qualifier
+			// does not inspect event kinds it does not know. It has no allowlist
+			// of kinds on purpose, because a wrong list would refuse a
+			// legitimate resume.
 			type savedFacts struct {
 				Event           string           `json:"event"`
 				Checkpoint      int              `json:"checkpoint"`

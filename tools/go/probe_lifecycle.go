@@ -2738,8 +2738,8 @@ requests:
 				case "card-save", "card-preview", "card-load", "card-prepare-load", "card-load-prepared", "select-file":
 					expectedLoad := scenarioSaved
 					if request.Operation == "load-saved" && loadMethod == "boot" {
-						// A boot is a resume or a recover; qualify-load admitted either
-						// only with the private card equal to the resume card.
+						// A boot is a resume or a recover: see the card admission
+						// described at qualify-load.
 						expectedLoad = resumeFacts.Expected
 					}
 					if effect == "card-load-prepared" {
@@ -5896,11 +5896,12 @@ type probeLifecycleRoot struct {
 // The warm, cold and restore verification facts are memory-only and belong
 // to one emulator process: no receipt restores them, so a continuation
 // starts without them, and an admitted recover clears them before its
-// relaunch runs, whether or not that relaunch then completes. Losing them is
-// the safe direction, because a missing fact can only refuse a later saved
-// Load, handoff or file navigation until it is verified again, and the
-// recovery bound (the attempt count and the read-failure state rebuilt
-// here) never reads them.
+// relaunch runs, whether or not that relaunch then completes. The recovery
+// bound (the attempt count and the read-failure state rebuilt here) does not
+// read them, and the recovery budget tests hold that bound across
+// continuations. The facts are read only where a saved Load, a handoff or a
+// file navigation requires a fresh verification; that a missing fact can
+// only refuse there is the intent and has no test of its own.
 //
 // Receipts can be deleted or forged on the root, so the rebuild trusts
 // none of them by name:
