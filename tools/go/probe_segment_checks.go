@@ -777,35 +777,49 @@ func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict 
 // probeSoakFrameRow is the port packet rule 3 frames.csv row.
 var probeSoakFrameRow = regexp.MustCompile(`^part-[0-9]{3}/f[0-9]{4,}\.jpg,[0-9]+\.[0-9]{1,2},0x[0-9a-f]+,[0-9]+,[0-9]+$`)
 
-// The gate 4 rule 5 bounds for the 60,000-frame cap, proposed on 2026-12-05
-// and accepted by the owner on 2026-12-07 (campaign plan section 1.5): at
-// least probeSoakFrameFloor frames after the COM handoff and at most the cap,
-// a mean gap of at most probeSoakMeanGapSeconds, and a late-run mean gap at
-// most probeSoakLateDrift above the early one, each mean taken over a tenth
-// of those frames. The floor and the mean gap agree: the 30 h soak at 2.5 s
-// a frame is 43,200 frames.
+// The gate 4 rule 5 bounds, accepted by the owner on 2026-12-07 for the soak
+// profile that keeps at most probeSoakFrameCap frames. They judge the frames
+// after the COM handoff: their count lies between probeSoakFrameFloor and the
+// cap, their mean gap is at most probeSoakMeanGapSeconds, and their late mean
+// gap is at most probeSoakLateDriftPercent above the early one.
+// checkProbeSoakPace defines the gaps and the two means. The floor and the
+// mean gap agree: a 30 h soak at exactly the mean gap bound has 43,200 frames.
 const (
-	probeSoakFrameCap       = 60000
-	probeSoakFrameFloor     = 43000
-	probeSoakMeanGapSeconds = 2.5
-	probeSoakLateDrift      = 0.10
+	probeSoakFrameCap         = 60000
+	probeSoakFrameFloor       = 43000
+	probeSoakMeanGapSeconds   = 2.5
+	probeSoakLateDriftPercent = 10
 	// probeSoakFrameBytes bounds one retained frame file.
 	probeSoakFrameBytes = 16 << 20
 )
 
-// checkProbeSoakPace is gate 4 rule 5 over the frame times after the COM
-// handoff. The bounds were set for the full soak profile (the 60,000-frame
-// cap), so a profile with another cap, such as a rehearsal soak, is UNKNOWN.
-// On the full profile each broken bound is a FAIL with its own reason, and a
-// run that keeps every bound leaves the verdict as it was.
+// checkProbeSoakPace is gate 4 rule 5 over times, the frames.csv times of the
+// frames after the COM handoff. The caller has already refused a time column
+// that goes back.
+//
+// A gap is the difference between two consecutive times. The mean gap is the
+// whole span (last time minus first) over the number of gaps (frames minus
+// 1). A tenth is frames/10 gaps, rounded down: the early mean gap is taken
+// over the first tenth, the late one over the last, and the remainder of the
+// division sits in the middle.
+//
+// The bounds were set for the full soak profile, so a profile with another
+// frame cap, such as a rehearsal soak, is UNKNOWN. On the full profile a
+// frame count outside the bounds, or times that do not advance at all (a mean
+// gap of 0 would keep every bound), is a FAIL that ends the check; the mean
+// gap and the late drift each FAIL with their own reason. The check never
+// adds a PASS: PASS is decided by the other rules.
 func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegmentVerdict) {
 	frames := len(times)
 	switch {
 	case capFrames != probeSoakFrameCap:
-		verdict.add("UNKNOWN", fmt.Sprintf("gate 4 rule 5 applies only to the 60,000-frame soak profile, this one keeps at most %d frames", capFrames))
+		verdict.add("UNKNOWN", fmt.Sprintf("gate 4 rule 5: judged only on the %d-frame soak profile, this one keeps at most %d frames (expected for a rehearsal or other short profile)", probeSoakFrameCap, capFrames))
 		return
 	case frames < probeSoakFrameFloor || frames > probeSoakFrameCap:
 		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: %d frames after the COM handoff, outside %d to %d", frames, probeSoakFrameFloor, probeSoakFrameCap))
+		return
+	case times[frames-1] <= times[0]:
+		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: the frames.csv time column does not advance over the %d frames after the COM handoff", frames))
 		return
 	}
 	window := frames / 10
@@ -815,22 +829,23 @@ func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegment
 	if mean > probeSoakMeanGapSeconds {
 		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: mean gap %.2f s is above %.1f s", mean, probeSoakMeanGapSeconds))
 	}
-	if late > early*(1+probeSoakLateDrift) {
-		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: late mean gap %.2f s is more than 10 percent above the early %.2f s", late, early))
+	// Both sides are scaled to whole percent, so a late gap exactly on the
+	// bound is compared without a rounded 1.10 factor.
+	if late*100 > early*(100+probeSoakLateDriftPercent) {
+		verdict.add("FAIL", fmt.Sprintf("gate 4 rule 5: late mean gap %.2f s is more than %d percent above the early %.2f s", late, probeSoakLateDriftPercent, early))
 	}
 }
 
 // checkProbeSoak is the port packet gate 4 pass rules 1 to 6 for the soak:
 // (1) the run ends on the story target with TARGET or FINALE; (2) the new
 // game reached the board through its boot handoff (control 1 written); (3)
-// every frames.csv row has the fixed form and every full part holds the
-// policy's frames per part; (4) every frame is a 640x480 JPEG (on Linux only
-// its header is read), and on Windows (windows.06) the time column never goes
-// back, no blank span (checkProbeCriterionFrame) lasts longer than the
-// capture gap, and at least the rule 5 frame floor follows the COM handoff;
-// (5) checkProbeSoakPace; (6) the emulator log has no fault
-// line. The campaign allows no recovery in the soak (coordinator,
-// 2026-12-05).
+// every frames.csv row has the fixed form, the time column never goes back,
+// and every full part holds the policy's frames per part; (4) every frame is
+// a 640x480 JPEG (on Linux only its header is read), and on Windows
+// (windows.06) no blank span (checkProbeCriterionFrame) lasts longer than the
+// capture gap; (5) checkProbeSoakPace, which holds the frame count after the
+// COM handoff for both systems; (6) the emulator log has no fault line. The
+// campaign allows no recovery in the soak (coordinator, 2026-12-05).
 func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	root := run.localPath(profile.Root)
@@ -863,11 +878,13 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 	// plainParts holds the part folders already checked not to be links.
 	plainParts := map[string]bool{}
 	afterHandoff := []float64{} // frame times once the story column is at least 1 (after the COM handoff)
+	// previous is the time of the row before, for the check that the time
+	// column never goes back and for a blank span still open at the end.
+	previous := 0.0
 	// windows.06: the count of uniform frames, the longest blank span, the
 	// time of the last frame that showed something (the screen may have gone
-	// blank any time after it), whether a blank span is open, and the time of
-	// the previous row.
-	uniform, longestBlank, lastContent, blank, previous := 0, 0.0, 0.0, false, 0.0
+	// blank any time after it), and whether a blank span is open.
+	uniform, longestBlank, lastContent, blank := 0, 0.0, 0.0, false
 	for index, line := range lines[1:] {
 		if !probeSoakFrameRow.MatchString(line) {
 			verdict.add("FAIL", "a frames.csv row has the wrong form")
@@ -876,6 +893,14 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 		fields := strings.Split(line, ",")
 		name := fields[0]
 		seconds, _ := strconv.ParseFloat(fields[1], 64)
+		// The time column must never go back on either system (owner,
+		// 2026-12-07): the rule 5 gaps and the windows.06 blank spans are only
+		// meaningful on such a column.
+		if index > 0 && seconds < previous {
+			verdict.add("FAIL", "the frames.csv time column goes back at "+name)
+			return
+		}
+		previous = seconds
 		if story, _ := strconv.Atoi(fields[3]); story >= 1 {
 			afterHandoff = append(afterHandoff, seconds)
 		}
@@ -933,16 +958,10 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 		// run is a normal fade; a blank screen held longer than the capture
 		// gap is the failure. The sampler keeps no unchanged frame, so a held
 		// screen is one uniform frame and a time gap: a blank span runs from
-		// the last frame that showed something to the next one. The spans
-		// are only meaningful on a time column that never goes back.
-		if index > 0 && seconds < previous {
-			verdict.add("FAIL", "the frames.csv time column goes back at "+name)
-			return
-		}
+		// the last frame that showed something to the next one.
 		if index == 0 {
 			lastContent = seconds
 		}
-		previous = seconds
 		_, _, err = checkProbeCriterionFrame(frame)
 		switch {
 		case errors.Is(err, errProbeUniformFrame):
@@ -962,11 +981,8 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 			longestBlank = max(longestBlank, previous-lastContent)
 		}
 		verdict.add("PASS", fmt.Sprintf("windows.06 information: %d uniform frames, longest blank span %.1f s", uniform, longestBlank))
-		switch {
-		case longestBlank > probeCaptureGapSeconds:
+		if longestBlank > probeCaptureGapSeconds {
 			verdict.add("FAIL", fmt.Sprintf("windows.06: a blank span of %.1f s is longer than the %d s capture gap", longestBlank, probeCaptureGapSeconds))
-		case len(afterHandoff) < probeSoakFrameFloor:
-			verdict.add("UNKNOWN", fmt.Sprintf("windows.06 needs at least %d frames after the COM handoff, the run has %d", probeSoakFrameFloor, len(afterHandoff)))
 		}
 	}
 	names := slices.Sorted(maps.Keys(parts))

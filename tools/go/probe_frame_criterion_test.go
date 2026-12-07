@@ -88,13 +88,20 @@ func TestProbeCriterionFrame(t *testing.T) {
 	// A Windows soak: a short blank span is a fade and passes; a blank
 	// screen held past the capture gap fails. A span runs from the last frame
 	// that showed something to the next one, or to the end of the soak. The
-	// count and the longest span are always reported; a time column that
-	// goes back fails; below the rule 5 frame floor the check is UNKNOWN. On
-	// Linux only each frame's header is read: a PNG or a missing frame fails.
+	// count and the longest span are always reported. On Linux only each
+	// frame's header is read: a PNG or a missing frame fails. On both systems
+	// a time column that goes back fails, and gate 4 rule 5 fails a soak
+	// below its frame floor and has no reason against the full soak.
 	content, black := encode(board, 82), encode(scene(640, 480, func(int, int) uint8 { return 0 }), 82)
 	type soakFrame struct {
 		seconds string
 		raw     []byte // nil: listed but not written; empty: a link to a valid frame
+	}
+	// fullSoak is the smallest soak inside the rule 5 bounds: 43,000 frames
+	// after the COM handoff, 2 s apart.
+	fullSoak := make([]soakFrame, 43000)
+	for index := range fullSoak {
+		fullSoak[index] = soakFrame{fmt.Sprintf("%d.00", 2*index), content}
 	}
 	for _, row := range []struct {
 		name     string
@@ -109,7 +116,9 @@ func TestProbeCriterionFrame(t *testing.T) {
 		{"blank from long before its first uniform frame", "windows", []soakFrame{{"0.00", content}, {"100.00", black}, {"210.00", content}}, "1 uniform frames, longest blank span 210.0 s", "longer than the 120 s capture gap", false},
 		{"blank to the end", "windows", []soakFrame{{"0.00", content}, {"10.00", black}, {"140.50", black}}, "2 uniform frames, longest blank span 140.5 s", "longer than the 120 s capture gap", false},
 		{"time goes back", "windows", []soakFrame{{"0.00", content}, {"20.00", content}, {"10.00", content}}, "", "the frames.csv time column goes back at part-001/f0003.jpg", false},
+		{"linux time goes back", "linux", []soakFrame{{"0.00", content}, {"20.00", content}, {"10.00", content}}, "", "the frames.csv time column goes back at part-001/f0003.jpg", false},
 		{"linux frames", "linux", []soakFrame{{"0.00", content}, {"10.00", black}}, "", "", false},
+		{"linux full soak", "linux", fullSoak, "", "", false},
 		{"linux png frame", "linux", []soakFrame{{"0.00", content}, {"10.00", pngFrame.Bytes()}}, "", "a frame is not a 640x480 JPEG: part-001/f0002.jpg", false},
 		{"linux missing frame", "linux", []soakFrame{{"0.00", content}, {"10.00", nil}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg", false},
 		{"linux frame that is a link", "linux", []soakFrame{{"0.00", content}, {"10.00", []byte{}}}, "", "a listed frame is missing or not a bounded regular file: part-001/f0002.jpg", false},
@@ -130,10 +139,18 @@ func TestProbeCriterionFrame(t *testing.T) {
 				t.Fatal("link part folder: ", err)
 			}
 		}
-		csv := "frame,t,mode,story,week\n"
+		var csv strings.Builder
+		csv.WriteString("frame,t,mode,story,week\n")
+		previousPath := ""
 		for index, frame := range row.frames {
-			name := fmt.Sprintf("part-001/f%04d.jpg", index+1)
+			// Parts of 1,000 frames, as the profile below declares.
+			name := fmt.Sprintf("part-%03d/f%04d.jpg", index/1000+1, index+1)
 			path := filepath.Join(root, filepath.FromSlash(name))
+			if index > 0 && index%1000 == 0 {
+				if err := os.Mkdir(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			switch {
 			case frame.raw == nil:
 			case len(frame.raw) == 0:
@@ -144,14 +161,21 @@ func TestProbeCriterionFrame(t *testing.T) {
 				if err := os.Symlink(target, path); err != nil {
 					t.Fatal("link frame: ", err)
 				}
+			case index > 0 && bytes.Equal(frame.raw, row.frames[index-1].raw):
+				// The same picture again is a hard link (still a regular
+				// file), which keeps the full soak small on disk.
+				if err := os.Link(previousPath, path); err != nil {
+					t.Fatal("repeat frame: ", err)
+				}
 			default:
 				if err := os.WriteFile(path, frame.raw, 0600); err != nil {
 					t.Fatal(err)
 				}
 			}
-			csv += name + "," + frame.seconds + ",0x1b0,1,1\n"
+			previousPath = path
+			csv.WriteString(name + "," + frame.seconds + ",0x1b0,1,1\n")
 		}
-		if err := os.WriteFile(filepath.Join(root, "frames.csv"), []byte(csv), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "frames.csv"), []byte(csv.String()), 0600); err != nil {
 			t.Fatal(err)
 		}
 		profile := ProbeLifecycleProfile{Root: root, Frames: &ProbeFramePolicy{FramesPerPart: 1000, MaxRetainedFrames: 60000}}
@@ -161,16 +185,18 @@ func TestProbeCriterionFrame(t *testing.T) {
 		// The empty report fails the other soak rules, so only the frame
 		// reasons are read.
 		frameReason := func(reason string) bool { return strings.Contains(reasons, reason) }
-		floor := "windows.06 needs at least 43000 frames after the COM handoff, the run has"
+		belowFloor := fmt.Sprintf("gate 4 rule 5: %d frames after the COM handoff, outside 43000 to 60000", len(row.frames))
 		switch {
 		case row.info != "" && !frameReason("windows.06 information: "+row.info):
 			t.Errorf("%s: no information row: %s", row.name, reasons)
 		case row.fail != "" && !frameReason(row.fail):
 			t.Errorf("%s: expected %q: %s", row.name, row.fail, reasons)
-		case row.fail == "" && slices.ContainsFunc([]string{"a frame is not", "a listed frame is missing", "goes back", "capture gap"}, frameReason):
+		case row.fail == "" && slices.ContainsFunc([]string{"wrong form", "a frame part is not", "a frame is not", "a listed frame", "goes back", "capture gap", "frames per part"}, frameReason):
 			t.Errorf("%s: unexpected frame reason: %s", row.name, reasons)
-		case row.fail == "" && (row.platform == "windows") != frameReason(floor):
-			t.Errorf("%s: the frame floor applies to Windows only: %s", row.name, reasons)
+		case row.fail == "" && len(row.frames) < 43000 && !frameReason(belowFloor):
+			t.Errorf("%s: rule 5 fails a soak below the frame floor on both systems: %s", row.name, reasons)
+		case row.fail == "" && len(row.frames) >= 43000 && frameReason("gate 4 rule 5"):
+			t.Errorf("%s: rule 5 has a reason against a soak inside its bounds: %s", row.name, reasons)
 		}
 	}
 }
