@@ -2278,16 +2278,9 @@ segment's own check passed, so the step ended the way the segment expects
 watch step leaves those criteria UNKNOWN. The `diagnostic-03` check judges
 what its run shows (zone clean, counter above 0, the first compared
 counter read, card unchanged against the pinned input card, a difference
-UNKNOWN until a native run shows it stable, and the oracle read of its
-`observe-diagnostic` step: the ISO read back as the hook recipe's output,
-then the guards and zone words read through the typed reader equal to the
-recipe's hook words, the counter not below the watch's last read; and the
-native refusals: a read bound to the release image and a read with the
-pre-`cold` session both refused before any packet, with no effects, for a
-cause the platform's table lists, across a real relaunch; and the
-truncated-packet replay of that read's own packets, whole and cut at
-every read boundary). The segment passes only when all of these, and
-the zone battery below, pass.
+UNKNOWN until a native run shows it stable) and the L-03 oracle read,
+native refusals and truncated-packet replay, as `docs/probe-records.md`
+describes them.
 
 The `diagnostic-03` check also judges the spec's pinned zone battery
 report (`zone_battery`, a file under the campaign root written at campaign

@@ -112,7 +112,7 @@ func confirmProbeStopExit(root string, stop ProbeLifecycleStep) string {
 // capture (plan 1.7a). The .03 diagnostic runs its single zone tripwire watch
 // from a new game (zone credit plan 3b), then the typed oracle read of the
 // zone, a read bound to another image, a cold relaunch and a read with the
-// old session (p03 checks plan 2.0).
+// old session.
 var probeSegmentOperations = map[string][][]string{
 	"diagnostic-03":   {{"initial", "newgame", "watch", "observe-diagnostic", "refuse-read-image", "cold", "refuse-read-stale", "stop"}},
 	"lifecycle-a":     {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
@@ -125,21 +125,31 @@ var probeSegmentOperations = map[string][][]string{
 	"refused-capture": {{"initial", "refuse-capture", "stop"}},
 }
 
-// probeDiagnosticRefusals is the L-03 native refusal table (p03 checks plan
-// 2.2 and 6.2). Each refusal operation replays the last completed
-// observe-diagnostic step's admission with a diagnostic plan the reader must
-// refuse before any packet: refuse-read-image binds the plan to the release
-// image while the session runs the hook image, refuse-read-stale reads after
-// the cold relaunch with the old process identity. The step records Prefix,
-// ": " and the reader's error. Causes are, per platform, the error prefixes
-// the reader can give on that path, read from the code: the image guard, or
-// the process observation of a PID that is gone (Linux /proc, Windows
-// OpenProcess) or reused. "Windows launched handle PID differs" cannot occur
-// there (the reader reopens by PID), and the setup refusals are never causes.
-// If a handle on the exited old Windows process were still held, the reader
-// would give os.ErrProcessDone; that cause is not listed, so it leaves the
-// step UNKNOWN until the W-03 rehearsal shows which cause fires.
-// The lifecycle step and the segment judge read this one table.
+// probeDiagnosticRefusals is the L-03 native refusal table. Each refusal
+// operation replays the last completed observe-diagnostic step's admission
+// with a diagnostic plan the reader must refuse before any packet:
+// refuse-read-image binds the plan to the release image while the session
+// runs the hook image, and refuse-read-stale reads after the cold relaunch
+// with the old process identity. The step records Prefix, ": " and the
+// reader's error. Causes are, per platform, the reader errors that mean the
+// image guard fired or the old process is gone or reused, read from the
+// code; a cause matches when the error starts with it.
+//
+// Linux: a gone PID gives "stat unavailable" wrapping os.ErrProcessDone
+// (stat missing under a readable /proc); a reused PID or a zombie gives
+// "identity is stale". The bare "stat unavailable" (EACCES, no /proc) is not
+// a cause. Known residual: a short or unreadable stat also reads "identity
+// is stale", indistinguishable by text.
+//
+// Windows: a gone PID makes OpenProcess fail with ERROR_INVALID_PARAMETER,
+// whose message is "The parameter is incorrect." on an English system; a
+// reused PID the user can open gives "creation identity changed". Known
+// residuals, left UNKNOWN until the W-03 rehearsal: access denied on a PID
+// reused by a protected process, a localised message, and os.ErrProcessDone
+// if a handle on the exited process were still held. "Windows launched
+// handle PID differs" cannot occur (the reader reopens by PID), and the
+// setup refusals are never causes. The lifecycle step and the segment judge
+// read this one table.
 var probeDiagnosticRefusals = map[string]struct {
 	Prefix string
 	Causes map[string][]string
@@ -149,19 +159,15 @@ var probeDiagnosticRefusals = map[string]struct {
 		"windows": {"probe memory plan image differs from the session image"},
 	}},
 	"refuse-read-stale": {Prefix: "stale session read refused", Causes: map[string][]string{
-		"linux":   {"probe runtime process stat unavailable", "probe runtime process identity is stale"},
-		"windows": {"Windows process handle unavailable: ", "Windows process creation identity changed"},
+		"linux":   {"probe runtime process stat unavailable: os: process already finished", "probe runtime process identity is stale"},
+		"windows": {"Windows process handle unavailable: OpenProcess: The parameter is incorrect.", "Windows process creation identity changed"},
 	}},
 }
 
-// probeDiagnosticRefusalCause returns the reader's cause recorded on a
-// refusal step of operation, and whether it is one the platform's table
-// allows.
-func probeDiagnosticRefusalCause(operation, platform, reason string) (string, bool) {
-	refusal := probeDiagnosticRefusals[operation]
-	cause, prefixed := strings.CutPrefix(reason, refusal.Prefix+": ")
-	allowed := prefixed && slices.ContainsFunc(refusal.Causes[platform], func(known string) bool { return strings.HasPrefix(cause, known) })
-	return cause, allowed
+// probeDiagnosticRefusalCause reports whether cause, a reader error on a
+// refusal step of operation, is one the platform's table allows.
+func probeDiagnosticRefusalCause(operation, platform, cause string) bool {
+	return slices.ContainsFunc(probeDiagnosticRefusals[operation].Causes[platform], func(known string) bool { return strings.HasPrefix(cause, known) })
 }
 
 // probeSegmentExpect is the canonical per-step outcome of the .05 scenarios
@@ -1061,8 +1067,7 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	// The steps follow probeSegmentOperations["diagnostic-03"] (initial,
 	// newgame, watch, observe-diagnostic, refuse-read-image, cold,
-	// refuse-read-stale, stop), so report.Steps[2] is the watch and
-	// report.Steps[3] the oracle read.
+	// refuse-read-stale, stop), so report.Steps[2] is the watch.
 	profile, watch := *run.Profile, report.Steps[2]
 	var zone *ProbeZoneWatch
 	if profile.Policy != nil {
@@ -1099,52 +1104,69 @@ func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLi
 			verdict.add("UNKNOWN", fmt.Sprintf("%s is not judged: the first compared poll read the counter at %d", rule, uint32(start)))
 		}
 	}
+	// The last completed oracle read, the one the refusal steps replay.
+	read := -1
+	for index, step := range report.Steps {
+		if step.Request.Operation == "observe-diagnostic" && step.Status == "COMPLETED" {
+			read = index
+		}
+	}
 	if counter >= 0 {
-		judgeProbeDiagnosticReads(run, report, *zone, counter, verdict)
+		judgeProbeDiagnosticReads(run, report, read, *zone, counter, verdict)
 	} else {
 		verdict.add("UNKNOWN", "L-03 oracle reads are not judged: the run declares no rising counter")
 	}
-	// The native refusals (p03 checks plan 2.2). A refusal step that did not
-	// end REFUSED with its prefix is already judged by the expect rule. Empty
-	// effects are true by construction (a request-level refusal writes no
-	// effect receipt), so the PASS says what the native run adds and what it
-	// does not. The relaunch is found by name, so the rule holds whatever
-	// the operation table admitted.
-	read := slices.IndexFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == "observe-diagnostic" })
-	refusals, refused := []int{}, true
-	for operation := range probeDiagnosticRefusals {
+	// The native refusals. Empty effects are true by construction (a
+	// request-level refusal writes no effect receipt), so the PASS says what
+	// the native run adds and what it does not. Steps are found by name, so
+	// the rule holds whatever the operation table admitted; a refusal step
+	// that did not end REFUSED leaves the rule UNKNOWN here, and the expect
+	// rule judges the step itself.
+	const refusalsUnjudged = "L-03 native refusals are not judged: "
+	effects, wrongCause, unrefused := false, false, ""
+	for _, operation := range []string{"refuse-read-image", "refuse-read-stale"} {
 		index := slices.IndexFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == operation })
-		refused = refused && index >= 0 && report.Steps[index].Status == "REFUSED"
-		refusals = append(refusals, index)
+		if index < 0 {
+			unrefused = cmp.Or(unrefused, operation)
+			continue
+		}
+		step := report.Steps[index]
+		effects = effects || len(step.Effects) != 0 || step.Memory != nil
+		if step.Status != "REFUSED" {
+			unrefused = cmp.Or(unrefused, operation)
+			continue
+		}
+		cause, prefixed := strings.CutPrefix(step.Reason, probeDiagnosticRefusals[operation].Prefix+": ")
+		wrongCause = wrongCause || !prefixed || !probeDiagnosticRefusalCause(operation, platform, cause)
 	}
-	if refused && read >= 0 {
-		stale := slices.IndexFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == "refuse-read-stale" })
-		cold := -1
-		if stale > read {
-			cold = slices.IndexFunc(report.Steps[read:stale], func(step ProbeLifecycleStep) bool { return step.Request.Operation == "cold" })
+	stale := slices.IndexFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == "refuse-read-stale" })
+	cold := -1
+	if read >= 0 && stale > read {
+		if found := slices.IndexFunc(report.Steps[read:stale], func(step ProbeLifecycleStep) bool { return step.Request.Operation == "cold" }); found >= 0 {
+			cold = read + found
 		}
-		effects, wrongCause := false, false
-		for _, index := range refusals {
-			step := report.Steps[index]
-			_, allowed := probeDiagnosticRefusalCause(step.Request.Operation, platform, step.Reason)
-			effects = effects || len(step.Effects) != 0 || step.Memory != nil
-			wrongCause = wrongCause || !allowed
-		}
-		switch {
-		case effects:
-			verdict.add("FAIL", "a refused diagnostic read had effects")
-		case wrongCause:
-			verdict.add("FAIL", "refused diagnostic read for the wrong reason")
-		case cold < 0:
-			verdict.add("UNKNOWN", "the stale read has no relaunch before it")
-		default:
-			before, after := report.Steps[read].Owned, report.Steps[read+cold].Owned
-			if before == nil || after == nil || after.PID == before.PID && after.Starttime == before.Starttime || report.Steps[read+cold].Epoch <= report.Steps[read].Epoch {
-				verdict.add("FAIL", "the stale read was not stale: no relaunch")
-				break
-			}
-			verdict.add("PASS", "L-03 native refusals: other image and stale session refused with no effects, before any read, by the plan image check and the live process check (the PINE side is not observed)")
-		}
+	}
+	switch {
+	case read < 0:
+		verdict.add("UNKNOWN", refusalsUnjudged+"the run has no completed oracle read")
+	case effects:
+		verdict.add("FAIL", "a refused diagnostic read had effects")
+	case unrefused != "":
+		verdict.add("UNKNOWN", refusalsUnjudged+unrefused+" did not end REFUSED")
+	case wrongCause:
+		verdict.add("FAIL", "refused diagnostic read for a cause outside the "+platform+" refusal table")
+	case cold < 0:
+		verdict.add("UNKNOWN", "the stale read has no relaunch before it")
+	case report.Steps[cold].Status != "COMPLETED":
+		verdict.add("UNKNOWN", refusalsUnjudged+"the relaunch before the stale read did not complete")
+	// Identity only (epoch left out): a new epoch on the old process is no
+	// relaunch either.
+	case report.Steps[read].Owned == nil || report.Steps[cold].Owned == nil || report.Steps[cold].Epoch <= report.Steps[read].Epoch || sameProbeProcess(ProbeLifecycleStep{Owned: report.Steps[read].Owned}, ProbeLifecycleStep{Owned: report.Steps[cold].Owned}):
+		verdict.add("FAIL", "the stale read was not stale: no relaunch")
+	case !sameProbeProcess(report.Steps[cold], report.Steps[len(report.Steps)-1]):
+		verdict.add("FAIL", "the stop did not end the relaunched process")
+	default:
+		verdict.add("PASS", "L-03 native refusals: other image and stale session refused with no effects, before any read, by the plan image check and the live process check (the PINE side is not observed)")
 	}
 	judgeProbeZoneBattery(run.ZoneBattery, verdict)
 	// The card baseline is the pinned input card, as checkProbeSmoke,
@@ -1160,26 +1182,28 @@ func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLi
 	}
 }
 
-// judgeProbeDiagnosticReads judges the L-03 oracle reads (p03 checks plan
-// 2.1) from the observe-diagnostic step, report.Steps[3], and its memory
-// report artifact. The step itself compared the hook image with the recipe
-// (readback) and read the zone with every word but the counter guarded, so
-// a COMPLETED step already means the reads equalled the recipe words; this
-// judge rechecks that from the pinned artifact: the file is the step's
-// report, bound to this session, the hook image and the embedded recipe,
-// covers exactly the guards and zone words, and holds the zone's words. The
-// counter is a reader cross-check against the watch's own last read, not
-// proof the hook ran. The same artifact's packets then carry the
-// truncated-packet replay, which needs the read's go-records admission in
-// the run root. A step that did not complete is left to the expect rule
-// (N1), which already FAILs it.
-func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport, zone ProbeZoneWatch, counter int, verdict *ProbeSegmentVerdict) {
+// judgeProbeDiagnosticReads judges the L-03 oracle reads from the last
+// completed observe-diagnostic step, report.Steps[read], the one the
+// refusal steps replay, and its memory report artifact. The step itself
+// compared the hook image with the recipe (readback) and read the zone with
+// every word but the counter guarded, so a COMPLETED step already means the
+// reads equalled the recipe words; this judge rechecks that from the pinned
+// artifact: the file is the step's report, bound to this session, the hook
+// image and the embedded recipe, covers exactly the guards and zone words,
+// and holds the zone's words. The counter is a reader cross-check against
+// the watch's own last read, not proof the hook ran. The same artifact's
+// packets then carry the truncated-packet replay, which needs the read's
+// go-records admission in the run root. With no completed oracle read
+// (read < 0) both rules are UNKNOWN here; the expect rule FAILs the step.
+func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport, read int, zone ProbeZoneWatch, counter int, verdict *ProbeSegmentVerdict) {
 	const unjudged = "L-03 oracle reads are not judged: "
 	const replayUnjudged = "L-03 truncated-packet replay is not judged: "
-	profile, watch, step := *run.Profile, report.Steps[2], report.Steps[3]
-	if step.Status != "COMPLETED" {
+	if read < 0 {
+		verdict.add("UNKNOWN", unjudged+"the run has no completed oracle read")
+		verdict.add("UNKNOWN", replayUnjudged+"the run has no completed oracle read")
 		return
 	}
+	profile, watch, step := *run.Profile, report.Steps[2], report.Steps[read]
 	if step.Evidence == nil || step.Memory == nil {
 		verdict.add("UNKNOWN", unjudged+"the diagnostic read left no memory report")
 		verdict.add("UNKNOWN", replayUnjudged+"the diagnostic read left no memory report")
@@ -1205,7 +1229,6 @@ func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport,
 		term  string
 		holds bool
 	}{
-		{"operation", step.Request.Operation == "observe-diagnostic"},
 		{"path", run.localPath(step.Evidence.Path) == filepath.Join(run.localPath(profile.Root), "diagnostic-"+step.Request.Nonce+".memory.json")},
 		{"provenance", memory.Provenance == "owned_go" && memory.ProcessGuarded},
 		{"session", memory.Session == profile.Session},
@@ -1277,26 +1300,26 @@ func judgeProbeDiagnosticReads(run ProbeSegmentRun, report ProbeLifecycleReport,
 			verdict.add("PASS", fmt.Sprintf("L-03 truncated-packet replay: %d packets, %d cuts, all refused", len(memory.Observations), cuts))
 		}
 	}
-	read := uint64(0)
+	counted := uint64(0) // the counter word the oracle read saw
 	for index, word := range words {
 		value := memory.Observations[index].Value
 		switch {
 		case word.Rises:
-			read = value
+			counted = value
 		case value != uint64(word.Word):
 			verdict.add("FAIL", fmt.Sprintf("L-03 oracle read differs at 0x%08x", word.Address))
 			return
 		}
 	}
 	switch {
-	case read == 0:
+	case counted == 0:
 		verdict.add("FAIL", "L-03 counter read 0 after the watch (reader cross-check)")
 	case watch.Zone == nil || counter >= len(watch.Zone.Words):
 		verdict.add("UNKNOWN", unjudged+"the watch has no last counter read")
-	case read < uint64(watch.Zone.Words[counter]):
+	case counted < uint64(watch.Zone.Words[counter]):
 		verdict.add("FAIL", "L-03 counter read below the watch's last read (reader cross-check)")
 	default:
-		verdict.add("PASS", fmt.Sprintf("L-03 oracle reads: %d words equal the recipe words read back from the hook image; counter at %d, not below the watch", len(words)-1, read))
+		verdict.add("PASS", fmt.Sprintf("L-03 oracle reads: %d words equal the recipe words read back from the hook image; counter at %d, not below the watch", len(words)-1, counted))
 	}
 }
 

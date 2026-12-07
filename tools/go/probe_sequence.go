@@ -373,9 +373,9 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 		// The oracle read plans the hook recipe with the scenario glyph map,
 		// which must be the one the recipe pins: refused here, before a
 		// native run, rather than at the read.
-		var hook Recipes
-		if err := json.Unmarshal(probeHookRecipeData, &hook); err != nil {
-			return fmt.Errorf("embedded hook recipe: %w", err)
+		hook, err := probeHookRecipe()
+		if err != nil {
+			return err
 		}
 		switch iso := profile.Inputs["iso"].SHA256; {
 		case segment.Kind == "diagnostic-03" && (spec.HookImageSHA256 == "" || iso != spec.HookImageSHA256):
@@ -424,9 +424,9 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 // marked counter. It shares the entry parse with the zone battery
 // (parseZoneHookEntries) and judges nothing against an image.
 func probeHookRecipeWords() (map[uint32][2]uint32, uint32, error) {
-	var recipes Recipes
-	if err := json.Unmarshal(probeHookRecipeData, &recipes); err != nil {
-		return nil, 0, fmt.Errorf("embedded hook recipe: %w", err)
+	recipes, err := probeHookRecipe()
+	if err != nil {
+		return nil, 0, err
 	}
 	entries, err := parseZoneHookEntries(recipes)
 	if err != nil {

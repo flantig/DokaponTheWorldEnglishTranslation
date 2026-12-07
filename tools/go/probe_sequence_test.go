@@ -98,7 +98,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 	process := func(pid int) *ProbeProcessRecord { return &ProbeProcessRecord{PID: pid, Starttime: uint64(pid) * 10} }
 	pad := fmt.Sprintf("%x", sha256.Sum256(probePadLayout))
 	release, hook, program := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
-	// hookGlyphmap is the project glyph map the hook recipe pins (glyphmap_sha256).
+	// hookGlyphmap is the project glyph map the hook recipe pins
+	// (glyphmap_sha256).
 	const hookGlyphmap = "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d"
 	// segment builds a passing run of one kind: every step COMPLETED on
 	// process 100 at epoch 1, then the kind's own expectations applied.
@@ -500,7 +501,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}},
 		// diagnostic-03 judges every L-03 rule from what its run shows, so
 		// the fixture passes; a FAIL outranks any UNKNOWN.
-		// The oracle reads (p03 checks plan 2.1) from step 4's memory report:
+		// The oracle reads from step 4's memory report:
 		// the fixture's 15 reads are the 14 hook words and the counter at 25,
 		// and the watch's last counter read is 21.
 		{name: "diagnostic-03 passes its oracle reads", kind: "diagnostic-03", status: "PASS", reason: "L-03 oracle reads: 14 words equal the recipe words read back from the hook image; counter at 25, not below the watch"},
@@ -561,10 +562,23 @@ func TestProbeCampaignChecks(t *testing.T) {
 			}
 			step.Evidence.Path = moved
 		}},
-		{name: "a diagnostic-03 oracle report on another operation is FAIL", kind: "diagnostic-03", direct: true, status: "FAIL", reason: "the diagnostic read is not bound to this session, image and recipe: operation", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		// The judge reads the last completed oracle read, the one the
+		// refusal steps replay; with none, every rule that needs it is UNKNOWN.
+		{name: "a diagnostic-03 run with no completed oracle read judges none of its rules", kind: "diagnostic-03", direct: true, status: "UNKNOWN", reason: "L-03 oracle reads are not judged: the run has no completed oracle read", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].Request.Operation = "observe-storage"
 		}},
+		{name: "a diagnostic-03 run with no completed oracle read does not judge its replay or refusals", kind: "diagnostic-03", direct: true, status: "UNKNOWN", reason: "L-03 truncated-packet replay is not judged: the run has no completed oracle read; L-03 native refusals are not judged: the run has no completed oracle read", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[3].Status = "UNKNOWN"
+		}},
+		{name: "a diagnostic-03 judge reads the last completed oracle read", kind: "diagnostic-03", direct: true, status: "PASS", reason: "L-03 oracle reads: 14 words equal", absent: "left no memory report", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			earlier := run.Report.Steps[3]
+			earlier.Memory, earlier.Evidence = nil, nil
+			run.Report.Steps = slices.Insert(run.Report.Steps, 3, earlier)
+		}},
 		{name: "a diagnostic-03 run without a rising counter does not judge its oracle reads", kind: "diagnostic-03", status: "FAIL", reason: "L-03 oracle reads are not judged: the run declares no rising counter", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Profile.Policy.Zone.Words[12].Rises = false
+		}},
+		{name: "a diagnostic-03 judged directly without a rising counter leaves its oracle reads UNKNOWN", kind: "diagnostic-03", direct: true, status: "FAIL", reason: "the diagnostic run declares no zone with a rising counter; L-03 oracle reads are not judged: the run declares no rising counter", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Profile.Policy.Zone.Words[12].Rises = false
 		}},
 		{name: "a diagnostic-03 read missing the high guard is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the diagnostic read does not cover the zone", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
@@ -603,7 +617,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Report.Steps = slices.Delete(run.Report.Steps, 4, 7)
 			run.ZoneBattery = nil
 		}},
-		// The native refusals (p03 checks plan 2.2): step 5 refused on the
+		// The native refusals: step 5 refused on the
 		// image guard, step 6 a cold relaunch to process 200 at epoch 2, step
 		// 7 refused on the gone process, neither refusal with effects.
 		{name: "diagnostic-03 passes its native refusals", kind: "diagnostic-03", status: "PASS", reason: "L-03 native refusals: other image and stale session refused with no effects"},
@@ -613,10 +627,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a diagnostic-03 refusal with a memory report is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "a refused diagnostic read had effects", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[6].Memory = &ProbeMemoryReport{}
 		}},
-		{name: "a diagnostic-03 stale read refused for a cause outside the table is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "refused diagnostic read for the wrong reason", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "a diagnostic-03 stale read refused for a cause outside the table is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "refused diagnostic read for a cause outside the linux refusal table", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[6].Reason = "stale session read refused: probe runtime root identity changed"
 		}},
-		{name: "a diagnostic-03 Linux run refused with a Windows cause is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "refused diagnostic read for the wrong reason", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "a diagnostic-03 Linux run refused with a Windows cause is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "refused diagnostic read for a cause outside the linux refusal table", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[6].Reason = "stale session read refused: Windows process creation identity changed"
 		}},
 		{name: "a diagnostic-03 stale read that was admitted is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `step 7 refuse-read-stale is COMPLETED`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
@@ -632,6 +646,25 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}},
 		{name: "a diagnostic-03 cold at a new epoch on the same process is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the stale read was not stale: no relaunch", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[5].Owned = process(100)
+		}},
+		{name: "a diagnostic-03 cold that did not complete leaves the refusals UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 native refusals are not judged: the relaunch before the stale read did not complete", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[5].Status, run.Report.Steps[5].Reason = "UNKNOWN", "owned emulator exited"
+		}},
+		{name: "a diagnostic-03 cold that was refused leaves the refusals UNKNOWN", kind: "diagnostic-03", status: "FAIL", reason: "L-03 native refusals are not judged: the relaunch before the stale read did not complete", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[5].Status, run.Report.Steps[5].Reason = "REFUSED", "lifecycle operation not valid in current state"
+		}},
+		{name: "a diagnostic-03 stop on another process than the relaunch is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the stop did not end the relaunched process", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[7].Owned = process(300)
+		}},
+		{name: "a diagnostic-03 stale read that was admitted leaves the refusals UNKNOWN", kind: "diagnostic-03", status: "FAIL", reason: "L-03 native refusals are not judged: refuse-read-stale did not end REFUSED", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Status, run.Report.Steps[6].Reason = "COMPLETED", "a stale or other-image read was admitted"
+		}},
+		// A bare stat refusal (EACCES, no /proc) is not a gone process.
+		{name: "a diagnostic-03 stale read refused on an unwrapped stat error is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "refused diagnostic read for a cause outside the linux refusal table", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Reason = "stale session read refused: probe runtime process stat unavailable"
+		}},
+		{name: "a Windows diagnostic-03 stale read refused on access denied is FAIL", kind: "diagnostic-03", platform: "windows", status: "FAIL", reason: "refused diagnostic read for a cause outside the windows refusal table", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Reason = "stale session read refused: Windows process handle unavailable: OpenProcess: Access is denied."
 		}},
 		// Across the relaunch the common rule reads both startup receipts on
 		// the Flatpak path, and the card is judged from stop alone.
@@ -655,12 +688,12 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Report.Steps[6].Reason = "stale session read refused: Windows process handle unavailable: OpenProcess: The parameter is incorrect."
 		}},
 		// The lifecycle step records a cause outside the table as UNKNOWN
-		// (Q6: UNKNOWN until reviewed); a REFUSED step carrying one was not
+		// until the table is reviewed; a REFUSED step carrying one was not
 		// written by this table and FAILs.
-		{name: "a Windows diagnostic-03 stale read refused for an unlisted cause is UNKNOWN", kind: "diagnostic-03", platform: "windows", status: "UNKNOWN", reason: `step 7 refuse-read-stale is UNKNOWN "refused for another reason: os: process already finished"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.Report.Steps[6].Status, run.Report.Steps[6].Reason = "UNKNOWN", "refused for another reason: os: process already finished"
+		{name: "a Windows diagnostic-03 stale read refused for an unlisted cause is UNKNOWN", kind: "diagnostic-03", platform: "windows", status: "UNKNOWN", reason: `step 7 refuse-read-stale is UNKNOWN "refused for a cause outside the windows refusal table: os: process already finished"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Status, run.Report.Steps[6].Reason = "UNKNOWN", "refused for a cause outside the windows refusal table: os: process already finished"
 		}},
-		{name: "a Windows diagnostic-03 refusal recorded with an unlisted cause is FAIL", kind: "diagnostic-03", platform: "windows", status: "FAIL", reason: "refused diagnostic read for the wrong reason", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		{name: "a Windows diagnostic-03 refusal recorded with an unlisted cause is FAIL", kind: "diagnostic-03", platform: "windows", status: "FAIL", reason: "refused diagnostic read for a cause outside the windows refusal table", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[6].Reason = "stale session read refused: os: process already finished"
 		}},
 		{name: "a diagnostic-03 second startup receipt unreadable is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "startup receipt unreadable: startup-epoch-2.json", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
@@ -1583,7 +1616,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 				profile.Scenario = &ProbeScenarioSpec{Glyphmap: RegistryInput{SHA256: strings.Repeat("5", 64)}}
 			})
 		}},
-		{"is diagnostic-03 and its scenario glyph map is not the hook recipe's pinned glyph map", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+		// No scenario at all: the same refusal as a wrong glyph map.
+		{"is diagnostic-03 and its scenario glyph map is not the hook recipe's", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			spec.ZoneBattery = &RegistryInput{Path: filepath.Join(spec.Root, "zone-battery.json"), SHA256: strings.Repeat("4", 64)}
 			return withProfile(spec, 1, "diagnostic-03", func(profile *ProbeLifecycleProfile) {
 				profile.Inputs["iso"] = RegistryInput{SHA256: hook}

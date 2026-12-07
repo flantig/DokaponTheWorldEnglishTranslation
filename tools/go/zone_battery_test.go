@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -77,14 +78,14 @@ func TestZoneBattery(t *testing.T) {
 		return image
 	}
 
-	// The observe-diagnostic readback (p03 checks plan 2.1, R3): the embedded
-	// recipe plans with no source image, given the glyph map it pins (the
-	// project glyph map, a662eb2f, as testdata holds it), and inspect reads
-	// every edit back. A synthetic image holds only the bytes at the edits'
-	// offsets; patchCopy cannot build one, since it needs the release image.
+	// The observe-diagnostic readback: the embedded recipe plans with no
+	// source image, given the glyph map it pins (the project glyph map,
+	// a662eb2f, as testdata holds it), and inspect reads every edit back. A
+	// synthetic image holds only the bytes at the edits' offsets; patchCopy
+	// cannot build one, since it needs the release image.
 	t.Run("hook recipe readback without the source image", func(t *testing.T) {
-		var recipes Recipes
-		if err := json.Unmarshal(probeHookRecipeData, &recipes); err != nil {
+		recipes, err := probeHookRecipe()
+		if err != nil {
 			t.Fatal(err)
 		}
 		glyphs, err := os.ReadFile("testdata/probe-storage-glyphmap.json")
@@ -117,6 +118,40 @@ func TestZoneBattery(t *testing.T) {
 			inspection, err := inspect(bytes.NewReader(image), edits, nil)
 			if err != nil || !slices.Equal(inspection.States, row.states) {
 				t.Fatalf("%s: %v %v", row.name, inspection.States, err)
+			}
+		}
+		// The lifecycle readback (readBackProbeHookImage) relies on plan
+		// emitting one edit per guarded_words entry: the shipped recipe has
+		// eight entries and plans eight edits.
+		if len(recipes.Entries) != 8 || len(edits) != 8 {
+			t.Fatalf("the shipped hook recipe has %d entries and plans %d edits, not 8 and 8", len(recipes.Entries), len(edits))
+		}
+		hookImage, releaseImage := make([]byte, 0x4d6d80), make([]byte, 0x4d6d80)
+		for _, edit := range edits {
+			copy(hookImage[edit.Offset:], edit.New)
+			copy(releaseImage[edit.Offset:], edit.Old)
+		}
+		// The release image ends right after the first pending edit (the stub
+		// at 0x1234ac), so a readback that went on would fail on a short
+		// read at the next edit instead of naming the pending one.
+		for _, row := range []struct {
+			name  string
+			image []byte
+			edits []Edit
+			want  string
+		}{
+			{"the hook image reads back", hookImage, edits, ""},
+			{"the release image stops at its first pending edit", releaseImage[:edits[2].Offset+int64(len(edits[2].Old))], edits, "0x1234ac: pending"},
+			{"a plan with fewer edits than entries is refused before any read", nil, edits[:7], "the recipe planned 7 edits for its 8 entries"},
+			{"an empty plan is refused", nil, nil, "the recipe planned 0 edits for its 8 entries"},
+		} {
+			var image io.ReaderAt
+			if row.image != nil {
+				image = bytes.NewReader(row.image)
+			}
+			err := readBackProbeHookImage(image, row.edits, len(recipes.Entries))
+			if row.want == "" && err != nil || row.want != "" && (err == nil || err.Error() != row.want) {
+				t.Fatalf("%s: got %v, want %q", row.name, err, row.want)
 			}
 		}
 	})

@@ -28,6 +28,18 @@ var probeCriteriaData []byte
 //go:embed recipes/diagnostic/probe03-d2-hook.json
 var probeHookRecipeData []byte
 
+// probeHookRecipe parses the embedded hook recipe, the one place it is
+// decoded. It reads probeHookRecipeData on every call, so a test that swaps
+// the bytes is seen by every caller. A parse failure is an error each caller
+// must refuse on, never a reason to fall back to another image or pin.
+func probeHookRecipe() (Recipes, error) {
+	var recipe Recipes
+	if err := json.Unmarshal(probeHookRecipeData, &recipe); err != nil {
+		return Recipes{}, fmt.Errorf("embedded hook recipe: %w", err)
+	}
+	return recipe, nil
+}
+
 // probeHookAllowlistData is the hook recipe's allowlist file, pinned beside
 // it. The verdict binds a pinned zone battery report to both by the same
 // rule: the report's hashes must equal the embedded files'.

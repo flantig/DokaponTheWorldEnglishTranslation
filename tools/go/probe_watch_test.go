@@ -927,7 +927,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			t.Fatalf("refused profile wrote into the run root: %v", entries)
 		}
 	})
-	// The diagnostic-03 recipe against the test child (p03 checks plan 5.5):
+	// The diagnostic-03 recipe against the test child:
 	// the child serves the hook zone words, and the ISO input is a synthetic
 	// image whose only bytes are the hook recipe's edits. The embedded recipe
 	// pins the real images and glyph map, so the row swaps in a copy that
@@ -1051,7 +1051,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if cold.Status != "COMPLETED" || cold.Owned == nil || result.Steps[2].Owned == nil || cold.Owned.PID == result.Steps[2].Owned.PID || cold.Epoch != result.Steps[2].Epoch+1 {
 				t.Fatalf("cold relaunch: %+v", cold)
 			}
-			if image, stale := result.Steps[4], result.Steps[6]; image.Status != "REFUSED" || image.Reason != "other image read refused: probe memory plan image differs from the session image" || stale.Status != "REFUSED" || !strings.HasPrefix(stale.Reason, "stale session read refused: probe runtime process stat unavailable") {
+			if image, stale := result.Steps[4], result.Steps[6]; image.Status != "REFUSED" || image.Reason != "other image read refused: probe memory plan image differs from the session image" || stale.Status != "REFUSED" || stale.Reason != "stale session read refused: probe runtime process stat unavailable: os: process already finished" && !strings.HasPrefix(stale.Reason, "stale session read refused: probe runtime process identity is stale") {
 				t.Fatalf("native refusals: %+v %+v", image, stale)
 			}
 			memory := read.Memory

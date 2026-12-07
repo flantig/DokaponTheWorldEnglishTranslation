@@ -1337,7 +1337,7 @@ requests:
 			break requests
 		}
 		if refusal {
-			// p03 checks plan 2.2: replay the admission of the last completed
+			// The L-03 native refusals: replay the admission of the last completed
 			// oracle read with a diagnostic plan the reader must refuse before
 			// any packet, the release image's for refuse-read-image, the
 			// session image's after the cold relaunch for refuse-read-stale. A
@@ -1354,11 +1354,14 @@ requests:
 				admissionPath := filepath.Join(profile.Root, "go-records-"+report.Steps[prior].Request.Nonce+".json")
 				admission, err := readInput(admissionPath, 1<<20)
 				image := profile.Inputs["iso"].SHA256
-				var hook Recipes
-				if request.Operation == "refuse-read-image" && json.Unmarshal(probeHookRecipeData, &hook) == nil {
+				hook, hookErr := probeHookRecipe()
+				if request.Operation == "refuse-read-image" {
 					image = hook.SourceSHA256
 				}
 				var diagnostic ProbeMemoryBundle
+				if err == nil {
+					err = hookErr
+				}
 				if err == nil {
 					diagnostic, err = planProbeDiagnosticRead(ProbeMemoryBundle{Version: 1, SourceSHA256: table.SourceSHA256, Admission: admission, BuildSHA256: profile.Program.SHA256, ImageSHA256: image}, *profile.Policy.Zone)
 				}
@@ -1368,18 +1371,13 @@ requests:
 					planRaw, _ := json.Marshal(diagnostic)
 					runtimeRaw, _ := json.Marshal(ProbeMemoryRuntime{Provenance: "owned_go", Root: profile.Root, TimeoutMS: 1000, Evidence: &RegistryInput{Path: admissionPath, Size: int64(len(admission)), SHA256: fmt.Sprintf("%x", sha256.Sum256(admission))}})
 					_, readErr := readProbeMemory(planRaw, runtimeRaw)
-					reason := probeDiagnosticRefusals[request.Operation].Prefix + ": "
-					if readErr != nil {
-						reason += readErr.Error()
-					}
-					_, allowed := probeDiagnosticRefusalCause(request.Operation, probeHostOS, reason)
 					switch {
 					case readErr == nil:
 						step.Status, step.Reason = "COMPLETED", "a stale or other-image read was admitted"
-					case allowed:
-						step.Status, step.Reason = "REFUSED", reason
+					case probeDiagnosticRefusalCause(request.Operation, probeHostOS, readErr.Error()):
+						step.Status, step.Reason = "REFUSED", probeDiagnosticRefusals[request.Operation].Prefix+": "+readErr.Error()
 					default:
-						step.Reason = "refused for another reason: " + readErr.Error()
+						step.Reason = "refused for a cause outside the " + probeHostOS + " refusal table: " + readErr.Error()
 					}
 				}
 			}
@@ -1637,8 +1635,13 @@ requests:
 						// The cheap refusals come before the full ISO hash:
 						// the pinned ISO must be the hook recipe's output and
 						// the scenario glyph map its pinned glyph map.
+						var hookErr error
+						hook, hookErr = probeHookRecipe()
 						switch {
-						case json.Unmarshal(probeHookRecipeData, &hook) != nil || hook.OutputSHA256 != profile.Inputs["iso"].SHA256:
+						case hookErr != nil:
+							step.Reason = hookErr.Error()
+							break actions
+						case hook.OutputSHA256 != profile.Inputs["iso"].SHA256:
 							step.Reason = "hook image source is not the recipe's output image"
 							break actions
 						case fmt.Sprintf("%x", sha256.Sum256(scenarioGlyphs)) != hook.GlyphmapSHA256:
@@ -1678,23 +1681,13 @@ requests:
 						var inspectErr error
 						switch sourceKind {
 						case "hook image":
-							// Plan 2.1 comparison 1: the ISO holds every recipe
-							// word, read back as patchCopy reads back its own
-							// output. plan takes no source for guarded words; its
-							// glyph map pin was checked above. One edit per recipe
-							// entry, so an empty plan cannot pass.
+							// The image half of the oracle: the ISO holds every
+							// recipe word. plan takes no source for guarded
+							// words; its glyph map pin was checked above.
 							edits, planErr := plan([]Recipes{hook}, Registry{}, scenarioGlyphs, nil)
-							var inspection Inspection
-							switch {
-							case planErr != nil:
-								inspectErr = planErr
-							case len(edits) != len(hook.Entries):
-								inspectErr = fmt.Errorf("the recipe planned %d of its %d entries", len(edits), len(hook.Entries))
-							default:
-								inspection, inspectErr = inspect(file, edits, nil)
-							}
-							if pending := slices.IndexFunc(inspection.States, func(state string) bool { return state != "already patched" }); inspectErr == nil && pending >= 0 {
-								inspectErr = fmt.Errorf("%s: %s", edits[pending].ID, inspection.States[pending])
+							inspectErr = planErr
+							if inspectErr == nil {
+								inspectErr = readBackProbeHookImage(file, edits, len(hook.Entries))
 							}
 							if inspectErr != nil {
 								inspectErr = fmt.Errorf("hook image words differ from the recipe: %w", inspectErr)
@@ -1746,9 +1739,10 @@ requests:
 						}
 					}
 					if effect == "observe-diagnostic" {
-						// Plan 2.1 comparison 2: the reader under test reads the
-						// guards and zone words, guarded at the recipe words the
-						// image just held. The report is the L-03 oracle artifact.
+						// The RAM half of the oracle: the reader under test
+						// reads the guards and zone words, guarded at the
+						// recipe words the image just held. The report is the
+						// L-03 oracle artifact.
 						base := ProbeMemoryBundle{Version: 1, SourceSHA256: table.SourceSHA256, Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, ImageSHA256: profile.Inputs["iso"].SHA256}
 						diagnostic, err := planProbeDiagnosticRead(base, *profile.Policy.Zone)
 						if err != nil {
@@ -5569,7 +5563,33 @@ func buildProbeGoAdmission(profile ProbeLifecycleProfile, step ProbeLifecycleSte
 	return raw, nil
 }
 
-// planProbeDiagnosticRead builds the L-03 typed read of the zone (plan 2.1):
+// readBackProbeHookImage is the image half of the L-03 oracle read: it reads
+// the hook recipe's planned edits back from the hook image as patchCopy reads
+// back its own output, one edit at a time, and stops at the first edit that
+// is not "already patched". plan emits exactly one edit per guarded_words
+// entry (TestZoneBattery pins that for the shipped recipe), so a plan with
+// another count than entries, an empty one included, is refused before any
+// read. Candidates considered: inspect (a generic reader that reports every
+// edit's state and knows no recipe), patchCopy's readback (bound to the
+// output it writes) and the inline lifecycle block (testable only through a
+// native run).
+func readBackProbeHookImage(image io.ReaderAt, edits []Edit, entries int) error {
+	if len(edits) != entries {
+		return fmt.Errorf("the recipe planned %d edits for its %d entries", len(edits), entries)
+	}
+	for _, edit := range edits {
+		inspection, err := inspect(image, []Edit{edit}, nil)
+		if err != nil {
+			return fmt.Errorf("%s: %w", edit.ID, err)
+		}
+		if inspection.States[0] != "already patched" {
+			return fmt.Errorf("%s: %s", edit.ID, inspection.States[0])
+		}
+	}
+	return nil
+}
+
+// planProbeDiagnosticRead builds the L-03 typed read of the zone:
 // one u32 read and one scalar decoder per guard and zone word, in ascending
 // address order, each ID the address as "0x%08x". Every word but the zone's
 // rising counter is guarded at the embedded hook recipe's hook image word,
