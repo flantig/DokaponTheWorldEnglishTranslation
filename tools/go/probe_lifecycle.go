@@ -341,6 +341,8 @@ func admitProbeLifecycleStart(raw []byte) (start probeLifecycleStart, err error)
 // runProbeLifecycle owns one bounded direct-child session. Immutable pending
 // receipts are directory-synced before effects; incomplete effects never replay.
 // Native pad selection validates a fixed settings contract, without qualifying hardware.
+// What a continuation or a recover inherits, and which verification facts it
+// never does, is the contract in rebuildProbeLifecycleRoot's comment.
 func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleReport, resultErr error) {
 	start, err := admitProbeLifecycleStart(raw)
 	if err != nil {
@@ -1364,7 +1366,8 @@ requests:
 			}
 			recoveryAttempts++
 			step.RecoveryAttempts, step.CardAfter = recoveryAttempts, lastSafeCardSHA
-			// The relaunch boots fresh, so no warm, cold or restore fact carries over.
+			// Cleared on admission, before the relaunch runs: see the memory-only
+			// facts in rebuildProbeLifecycleRoot's comment.
 			warmVerified, coldVerified, restored = false, false, false
 		}
 		step.Status = "UNKNOWN"
@@ -1469,6 +1472,11 @@ requests:
 								break
 							}
 						}
+						// A recover relaunches on the last safe card, which a save may
+						// have changed since the resume. The admission below refuses
+						// every saved action whose private card is not the resume
+						// card, so a boot Load never meets a card the receipt's
+						// expected state does not describe.
 						if loadMethod == "resume" || loadMethod == "recover" {
 							loadMethod = "boot"
 						}
@@ -2730,6 +2738,8 @@ requests:
 				case "card-save", "card-preview", "card-load", "card-prepare-load", "card-load-prepared", "select-file":
 					expectedLoad := scenarioSaved
 					if request.Operation == "load-saved" && loadMethod == "boot" {
+						// A boot is a resume or a recover; qualify-load admitted either
+						// only with the private card equal to the resume card.
 						expectedLoad = resumeFacts.Expected
 					}
 					if effect == "card-load-prepared" {
@@ -5882,6 +5892,15 @@ type probeLifecycleRoot struct {
 // failure a recover may follow; any other unfinished effect (and an
 // unfinished Windows stop, which may have ended the emulator by force)
 // leaves the card ambiguous.
+//
+// The warm, cold and restore verification facts are memory-only and belong
+// to one emulator process: no receipt restores them, so a continuation
+// starts without them, and an admitted recover clears them before its
+// relaunch runs, whether or not that relaunch then completes. Losing them is
+// the safe direction, because a missing fact can only refuse a later saved
+// Load, handoff or file navigation until it is verified again, and the
+// recovery bound (the attempt count and the read-failure state rebuilt
+// here) never reads them.
 //
 // Receipts can be deleted or forged on the root, so the rebuild trusts
 // none of them by name:

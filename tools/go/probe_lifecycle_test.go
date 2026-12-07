@@ -3876,7 +3876,7 @@ func TestProbeLifecycle(t *testing.T) {
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-file-phase-late-text", "direct-human-save-dialog-card-checking-file-phase-late-dialog")
 	resumeNames.Refusals = append(resumeNames.Refusals, "direct-human-save-dialog-card-checking-message-rows", "direct-human-save-dialog-card-checking-message-rows-static", "direct-human-save-dialog-card-checking-message-rows-changed")
 	resumeNames.Refusals = append([]string{"direct-human-save-dialog-target-wrong-file", "direct-human-save-dialog-target-flags-false", "direct-human-save-dialog-target-save-new", "direct-human-save-dialog-terminal-a", "direct-human-save-dialog-terminal-b", "direct-human-save-dialog-terminal-repeat", "direct-human-save-dialog-terminal-wrong-message", "direct-human-save-dialog-terminal-wrong-selection", "direct-human-save-dialog-terminal-wrong-source", "direct-human-save-dialog-terminal-wrong-rows", "direct-human-save-dialog-terminal-wrong-header", "direct-human-save-dialog-terminal-wrong-focus", "direct-human-save-dialog-terminal-extra-warning", "direct-human-save-dialog-card-checking", "direct-human-save-dialog-card-checking-repeat", "direct-human-save-dialog-card-checking-warning"}, resumeNames.Refusals...)
-	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-recover", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-load-transition-persist", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
+	for _, variant := range append([]string{"valid", "direct-human", "direct-human-handoff-wrong-area", "direct-human-handoff-wrong-current", "direct-human-handoff-wrong-peer", "direct-human-move-after-resume", "boot", "boot-recover", "direct-human-loaded-file2-create-recover", "boot-quiet-file-message", "boot-quiet-file-message-stale", "boot-post-checking-title", "boot-post-checking-title-repeat", "boot-post-checking-title-mixed", "boot-post-checking-title-near", "boot-post-checking-title-wrong-mode", "boot-title-first-checking-repeat", "boot-title-skeleton-source", "boot-title-empty-story", "boot-skeleton-checking-source", "boot-empty-checking-story", "boot-partial-checking-source", "boot-populated-load-transition", "boot-checking-text", "boot-checking-extra", "boot-handoff-text", "boot-handoff-choice", "boot-handoff-file-warning", "boot-preview-dialog", "boot-preview-foreign", "boot-load-transition-widget", "boot-load-transition-persist", "boot-transition-choice", "boot-transition-ready", "boot-wrong-file", "boot-save-prompt", "boot-creating", "boot-premature", "boot-early-board", "boot-fingerprint", "boot-navigation-stale", "boot-select-dialog"}, resumeNames.Refusals...) {
 		t.Run("resume/"+variant, func(t *testing.T) {
 			var source struct {
 				Bundle   ProbeEvidenceBundle
@@ -3894,6 +3894,9 @@ func TestProbeLifecycle(t *testing.T) {
 			var savedCard []byte
 			directAfterLoad := strings.HasPrefix(variant, "direct-human-loaded-file2")
 			creation := strings.HasPrefix(variant, "direct-human-loaded-file2-create")
+			// The File2 creation changes the card; a stalled watch then earns the
+			// one recovery, whose relaunch is no longer at the resume card.
+			recoverAfterSave := variant == "direct-human-loaded-file2-create-recover"
 			if strings.HasPrefix(variant, "boot") || directAfterLoad {
 				// The independent paired oracle owns both complete raw records
 				// and decoded payload. Only its synthetic native file is relocated.
@@ -4059,7 +4062,7 @@ func TestProbeLifecycle(t *testing.T) {
 					if directAfterLoad {
 						dialog := "save-dialog-card-checking-file-phase"
 						if creation {
-							dialog = "save-dialog-create-file2" + strings.TrimPrefix(variant, "direct-human-loaded-file2-create")
+							dialog = "save-dialog-create-file2" + strings.TrimSuffix(strings.TrimPrefix(variant, "direct-human-loaded-file2-create"), "-recover")
 						}
 						switch variant {
 						case "direct-human-loaded-file2-wrong-dialog":
@@ -4124,6 +4127,8 @@ func TestProbeLifecycle(t *testing.T) {
 				if variant == "boot-recover" {
 					// A stalled watch earns the one recovery; its relaunch is a boot Load.
 					operations = []string{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "stop"}
+				} else if recoverAfterSave {
+					operations = []string{"resume", "load-saved", "scenario", "watch", "stop", "recover", "load-saved", "stop"}
 				} else if directAfterLoad {
 					operations = []string{"resume", "load-saved", "scenario", "stop"}
 				} else if strings.HasPrefix(variant, "direct-human") {
@@ -4159,6 +4164,23 @@ func TestProbeLifecycle(t *testing.T) {
 						reapProbeTestProcess(step.Owned.PID)
 					}
 				}
+			}
+			if recoverAfterSave {
+				statuses := []string{}
+				for _, step := range outcome.Steps {
+					statuses = append(statuses, step.Status)
+				}
+				if runErr != nil || !slices.Equal(statuses, []string{"COMPLETED", "COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED", "COMPLETED", "UNKNOWN", "COMPLETED"}) {
+					for _, step := range outcome.Steps {
+						t.Log(step.Request.Nonce, step.Status, step.Reason)
+					}
+					t.Fatalf("recover after a save: %v %v", statuses, runErr)
+				}
+				stopped, recovered, load := outcome.Steps[4], outcome.Steps[5], outcome.Steps[6]
+				if stopped.CardAfter == cardSHA || recovered.CardAfter != stopped.CardAfter || load.Reason != "saved lifecycle private card differs from qualified copied bytes" || len(load.Effects) != 0 || outcome.Steps[7].CardAfter != stopped.CardAfter {
+					t.Fatalf("load-saved after a recover on a changed card: %q effects %v, cards %s %s %s", load.Reason, load.Effects, stopped.CardAfter, recovered.CardAfter, outcome.Steps[7].CardAfter)
+				}
+				return
 			}
 			if strings.HasPrefix(variant, "direct-human") {
 				if directAfterLoad {
@@ -7534,6 +7556,12 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 		{name: "deleting a spent recover does not refund it", first: []string{"initial", "watch", "stop"}, tamper: func(t *testing.T, receipts string) {
 			removeReceipts(t, receipts, "4-")
 		}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "5-watch", "6-stop", "7-recover", "8-stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED"}, reason: "explicit Go recovery budget exhausted"},
+		// The same refund attempt with the recover behind another new request:
+		// the watch is refused on the stopped root and spends nothing, and the
+		// recover after it is still past the budget.
+		{name: "a recover behind another request is not refunded either", first: []string{"initial", "watch", "stop"}, tamper: func(t *testing.T, receipts string) {
+			removeReceipts(t, receipts, "4-")
+		}, continuations: [][]string{{"initial", "watch", "stop", "recover", "watch", "stop"}, {"initial", "watch", "stop", "5-watch", "6-stop", "7-watch", "8-recover", "9-stop"}}, statuses: []string{"COMPLETED", "UNKNOWN", "COMPLETED", "UNKNOWN", "COMPLETED", "REFUSED", "REFUSED", "REFUSED"}, reason: "explicit Go recovery budget exhausted"},
 		{name: "deleting everything after a recover leaves a newer startup", first: []string{"initial", "watch", "stop"}, tamper: func(t *testing.T, receipts string) {
 			removeReceipts(t, receipts, "4-", "5-", "6-")
 			// The offline harness writes no native startup receipt; this one stands
