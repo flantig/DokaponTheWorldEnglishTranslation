@@ -20528,7 +20528,7 @@ func TestPilotHistoricalGoldenBytes(t *testing.T) {
 	}
 	var paths []string
 	if err := filepath.WalkDir("recipes", func(path string, entry os.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() && filepath.Ext(path) == ".json" {
+		if err == nil && !entry.IsDir() && (filepath.Ext(path) == ".json" || filepath.Ext(path) == ".jsonl") {
 			paths = append(paths, path)
 		}
 		return err

@@ -219,7 +219,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		if kind == "diagnostic-03" {
 			// The pinned battery report as loadProbeSegmentRun binds it, with
 			// one stub finding of each accepted group and one counter finding.
-			run.ZoneBattery = &ZoneBatteryReport{SourceSHA256: release, RecipeSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)), BatteryRevision: "0123abcd",
+			run.ZoneBattery = &ZoneBatteryReport{SourceSHA256: release, RecipeSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)), AllowlistSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)), BatteryRevision: "0123abcd",
 				Zones: []ZoneBatteryZone{
 					{Name: "stub", Clean: true, Allowlisted: []ZoneBatteryRef{{VMA: "0x100000", Kind: "index", Reason: "cleared (no reach): a bounded table"}},
 						Remaining: []ZoneBatteryRef{{VMA: "0x100004", Kind: "escape ($a0)", Reason: "a loop changes it"}, {VMA: "0x100008", Kind: "escape ($a0)", Reason: "returned to the caller", Review: "not cleared (open path): the caller stores it"}}},
@@ -889,7 +889,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}
 	// A diagnostic-03 run that ran is judged with the pinned report, whose
 	// counts go into its outcome; a report that is not the battery's run of
-	// the embedded recipe on the release image at the campaign's revision,
+	// the embedded recipe and allowlist on the release image at the campaign's revision,
 	// that is marked unpinnable or that differs from its pin is refused.
 	diagnosticTag := ProbeSegmentTag{ID: "L-03", Kind: "diagnostic-03", Platform: "linux"}
 	for index := range diagnosticRun.Report.Steps {
@@ -906,6 +906,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}{
 		{name: "the battery's run for this campaign"},
 		{name: "a run of another recipe", refusal: "ran another hook recipe", change: func(battery *ZoneBatteryReport) { battery.RecipeSHA256 = strings.Repeat("0", 64) }},
+		{name: "a run with another allowlist", refusal: "ran another allowlist", change: func(battery *ZoneBatteryReport) { battery.AllowlistSHA256 = strings.Repeat("0", 64) }},
 		{name: "a run on another image", refusal: "not the release image", change: func(battery *ZoneBatteryReport) { battery.SourceSHA256 = strings.Repeat("e", 64) }},
 		{name: "a run on the hook image", refusal: "not the release image", change: func(battery *ZoneBatteryReport) { battery.SourceSHA256 = hook }},
 		{name: "a battery of another revision", refusal: `not the campaign's "0123abcd"`, change: func(battery *ZoneBatteryReport) { battery.BatteryRevision = "fedcba98" }},

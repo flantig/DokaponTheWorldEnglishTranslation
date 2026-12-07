@@ -46,6 +46,7 @@ const (
 type ZoneBatteryReport struct {
 	SourceSHA256    string             `json:"source_sha256"`
 	RecipeSHA256    string             `json:"recipe_sha256"`
+	AllowlistSHA256 string             `json:"allowlist_sha256"`
 	BatteryRevision string             `json:"battery_revision"`
 	Unpinnable      string             `json:"unpinnable,omitempty"`
 	ELFSHA256       string             `json:"elf_sha256"`
@@ -108,35 +109,74 @@ type ZoneBatteryReview struct {
 	NotCleared int `json:"not_cleared"`
 }
 
-// zoneAllowancePattern finds allowlist records in a hook entry's evidence,
-// each ending at a semicolon or the end of the text:
-//
-//	allow <kind> <site> <word> base <base> in <function> <hash>
-//	  [callee <address> <hash>]... <verdict>
-//	  reviewed <battery commit> <ELF sha256> <date> <reviewer>: <reason>;
-//
-// on one line. The kind is "index", "u32 (alias)", "class-4 (alias)" or the
-// escape's exact kind ("escape ($a0)"); a bare "allow escape" is refused.
-// The base is the finding's target. A hash is the first 8 bytes of the
-// SHA-256, in hex, of the words from its address to the end of the
-// function holding it, as zoneReaches.function bounds functions; "in"
-// names the start of the function holding the site, and each callee is
-// one the reviewer followed (plan 4b). The verdict is "cleared (<type>)",
-// the type being no reach, superset only or load only, or "not cleared
-// (open path)" or "not cleared (disagreed)" (plan 4a, 4b, 4d): a
-// not-cleared record says in its reason which path stayed open or how the
-// reviewers disagreed, and its finding stays remaining, marked reviewed
-// (ZoneBatteryRef.Review). The reviewed fields
-// are provenance only; the battery checks their form, not their values.
-var zoneAllowancePattern = regexp.MustCompile(`allow (index|u32 \(alias\)|class-4 \(alias\)|escape(?: \([^)]*\))?) (0x[0-9a-f]+) (0x[0-9a-f]{8}) base (0x[0-9a-f]+) in (0x[0-9a-f]+) ([0-9a-f]{16})((?: callee 0x[0-9a-f]+ [0-9a-f]{16})*) ((?:cleared \((?:no reach|superset only|load only)\))|(?:not cleared \((?:open path|disagreed)\))) reviewed [0-9a-f]{7,40} [0-9a-f]{64} \d{4}-\d{2}-\d{2} [^\s:;]+: ([^;]+)`)
+// ZoneAllowlistRecord is one reviewed finding in a hook recipe's allowlist
+// file (recipes/diagnostic/probe03-d2-allowlist.jsonl beside the hook
+// recipe): one JSON object per line, read strictly by parseZoneAllowlist.
+// It names the finding (its zone, kind, site, word and base, the base being
+// the finding's target) and the code it was reviewed against: the function
+// holding the site and each callee the reviewer followed (plan 4b), each
+// with its hash (zoneImage.codeHash). The verdict is "cleared" with the
+// type no reach, superset only or load only, or "not cleared" with open
+// path or disagreed (plan 4a, 4d). A not-cleared record says in its reason
+// which path stayed open or how the reviewers disagreed, and its finding
+// stays remaining, marked reviewed (ZoneBatteryRef.Review). The reviewed
+// fields are provenance: their form is checked, their values are not
+// compared with anything.
+type ZoneAllowlistRecord struct {
+	Zone     string                `json:"zone"`
+	Kind     string                `json:"kind"`
+	Site     string                `json:"site"`
+	Word     string                `json:"word"`
+	Base     string                `json:"base"`
+	Function ZoneAllowlistCode     `json:"function"`
+	Callees  []ZoneAllowlistCode   `json:"callees,omitempty"`
+	Verdict  string                `json:"verdict"`
+	Type     string                `json:"type"`
+	Reviewed ZoneAllowlistReviewed `json:"reviewed"`
+	Reason   string                `json:"reason"`
+}
 
-// zoneAllowanceHead finds the start of every allowlist record, so one not in
-// the record form above (such as the older "allow index <site> <word>:
-// <reason>") is refused rather than silently ignored.
-var zoneAllowanceHead = regexp.MustCompile(`allow (?:index|u32 \(alias\)|class-4 \(alias\)|escape(?: \([^)]*\))?) 0x`)
+// ZoneAllowlistCode is a code address and the hash of its words a record
+// was reviewed against.
+type ZoneAllowlistCode struct {
+	At   string `json:"at"`
+	Hash string `json:"hash"`
+}
 
-// zoneAllowanceCallee splits a record's callee list.
-var zoneAllowanceCallee = regexp.MustCompile(`callee (0x[0-9a-f]+) ([0-9a-f]{16})`)
+// ZoneAllowlistReviewed is a record's provenance: the battery commit and
+// ELF the finding was listed at, the review date and the reviewer.
+type ZoneAllowlistReviewed struct {
+	Commit string `json:"commit"`
+	ELF    string `json:"elf"`
+	Date   string `json:"date"`
+	By     string `json:"by"`
+}
+
+// zoneAllowlistTypes are the verdicts a record may give and the types each
+// allows, and zoneAllowlistForms the form of every other field with what a
+// refusal says it must be: the one definition the battery, the review merge
+// and the tests share.
+var zoneAllowlistTypes = map[string][]string{"cleared": {"no reach", "superset only", "load only"}, "not cleared": {"open path", "disagreed"}}
+
+var zoneAllowlistForms = map[string]struct {
+	pattern *regexp.Regexp
+	says    string
+}{
+	"zone":    {regexp.MustCompile(`^(?:stub|counter)$`), "stub or counter"},
+	"kind":    {regexp.MustCompile(`^(?:index|u32 \(alias\)|class-4 \(alias\)|escape \([^()]+\))$`), "index, u32 (alias), class-4 (alias) or the escape's exact kind, as in escape ($a0)"},
+	"address": {regexp.MustCompile(`^0x[0-9a-f]{1,8}$`), "0x and 1 to 8 lowercase hex digits"},
+	"word":    {regexp.MustCompile(`^0x[0-9a-f]{8}$`), "0x and 8 lowercase hex digits"},
+	"hash":    {regexp.MustCompile(`^[0-9a-f]{16}$`), "16 lowercase hex digits"},
+	"commit":  {regexp.MustCompile(`^[0-9a-f]{7,40}$`), "7 to 40 lowercase hex digits"},
+	"elf":     {regexp.MustCompile(`^[0-9a-f]{64}$`), "64 lowercase hex digits"},
+	"date":    {regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`), "a YYYY-MM-DD date"},
+	"text":    {regexp.MustCompile(`^[^\n]*\S[^\n]*$`), "text on one line"},
+}
+
+// zoneAllowanceHead finds an allowlist record left in a recipe's evidence
+// in the older one-line form, which is refused: records live in the
+// allowlist file.
+var zoneAllowanceHead = regexp.MustCompile(`\ballow (?:index|u32|class-4|escape)\b`)
 
 // zoneAllowanceKey is what an allowlist record matches: a finding's site,
 // its exact kind ("index", "escape ($a0)", "escape (MMI operand)" and so
@@ -148,11 +188,11 @@ type zoneAllowanceKey struct {
 	base uint32
 }
 
-// zoneAllowance is one reviewed finding from a hook entry's evidence: the
-// code it was reviewed against (the word at the site, the function holding
-// it and the callees followed, each with its hash), the review verdict
-// (cleared or not) and its reason. allowanceStale compares the code with the
-// image.
+// zoneAllowance is one record as the battery compares it: the code it was
+// reviewed against (the word at the site, the function holding it and the
+// callees followed, each with its hash), the verdict with its type
+// ("cleared (no reach)") and the reason. allowanceStale compares the code
+// with the image.
 type zoneAllowance struct {
 	word     uint32
 	function zoneCodeHash
@@ -162,10 +202,90 @@ type zoneAllowance struct {
 }
 
 // zoneCodeHash is a code address and the hash of its words a record was
-// reviewed against (see zoneAllowancePattern).
+// reviewed against.
 type zoneCodeHash struct {
 	vma  uint32
 	hash string
+}
+
+// parseZoneAllowlist reads an allowlist file: one ZoneAllowlistRecord per
+// line and no blank line; an empty file holds no records. It returns each
+// zone's records by finding key. It refuses, naming the line and the field,
+// an unknown or missing field, a field out of form, a verdict or a type
+// outside zoneAllowlistTypes (so "cleared" with "open path" is refused), a
+// record repeated in its zone, and a site or hashed address that is
+// unaligned or outside the image's segment (u32 and class-4 alias findings
+// may sit at any byte).
+func parseZoneAllowlist(data []byte, image zoneImage) (map[string]map[zoneAllowanceKey]zoneAllowance, error) {
+	allowed := map[string]map[zoneAllowanceKey]zoneAllowance{}
+	if len(data) == 0 {
+		return allowed, nil
+	}
+	outside := func(vma uint32) bool { return vma < image.base || uint64(vma-image.base)+4 > uint64(len(image.code)) }
+	for i, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
+		refuse := func(field, format string, args ...any) error {
+			return fmt.Errorf("allowlist line %d: field %s: %s", i+1, field, fmt.Sprintf(format, args...))
+		}
+		var record ZoneAllowlistRecord
+		decoder := json.NewDecoder(strings.NewReader(line))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&record); err != nil {
+			return nil, fmt.Errorf("allowlist line %d: %w", i+1, err)
+		}
+		if _, err := decoder.Token(); err != io.EOF {
+			return nil, fmt.Errorf("allowlist line %d: one JSON object per line", i+1)
+		}
+		fields := []struct{ name, value, form string }{
+			{"zone", record.Zone, "zone"}, {"kind", record.Kind, "kind"}, {"site", record.Site, "address"}, {"word", record.Word, "word"}, {"base", record.Base, "address"},
+			{"function.at", record.Function.At, "address"}, {"function.hash", record.Function.Hash, "hash"}, {"reviewed.commit", record.Reviewed.Commit, "commit"},
+			{"reviewed.elf", record.Reviewed.ELF, "elf"}, {"reviewed.date", record.Reviewed.Date, "date"}, {"reviewed.by", record.Reviewed.By, "text"}, {"reason", record.Reason, "text"},
+		}
+		for j, callee := range record.Callees {
+			fields = append(fields, struct{ name, value, form string }{fmt.Sprintf("callees[%d].at", j), callee.At, "address"}, struct{ name, value, form string }{fmt.Sprintf("callees[%d].hash", j), callee.Hash, "hash"})
+		}
+		for _, field := range fields {
+			if form := zoneAllowlistForms[field.form]; !form.pattern.MatchString(field.value) {
+				return nil, refuse(field.name, "%q is not %s", field.value, form.says)
+			}
+		}
+		switch types, known := zoneAllowlistTypes[record.Verdict]; {
+		case !known:
+			return nil, refuse("verdict", "%q is not cleared or not cleared", record.Verdict)
+		case !slices.Contains(types, record.Type):
+			return nil, refuse("type", "%q is not a type of %s (%s)", record.Type, record.Verdict, strings.Join(types, ", "))
+		}
+		address := func(text string) uint32 {
+			value, _ := number(text) // the form is checked above
+			return uint32(value)
+		}
+		key := zoneAllowanceKey{address(record.Site), record.Kind, address(record.Base)}
+		allowance := zoneAllowance{word: address(record.Word), function: zoneCodeHash{address(record.Function.At), record.Function.Hash},
+			verdict: record.Verdict + " (" + record.Type + ")", reason: record.Reason}
+		if outside(key.vma) || key.vma%4 != 0 && record.Kind != "u32 (alias)" && record.Kind != "class-4 (alias)" {
+			return nil, refuse("site", "%s is unaligned or outside the segment", record.Site)
+		}
+		codes := append([]ZoneAllowlistCode{record.Function}, record.Callees...)
+		for j, code := range codes {
+			name := "function.at"
+			if j > 0 {
+				name = fmt.Sprintf("callees[%d].at", j-1)
+			}
+			if vma := address(code.At); outside(vma) || vma%4 != 0 {
+				return nil, refuse(name, "%s is unaligned or outside the segment", code.At)
+			}
+			if j > 0 {
+				allowance.callees = append(allowance.callees, zoneCodeHash{address(code.At), code.Hash})
+			}
+		}
+		if allowed[record.Zone] == nil {
+			allowed[record.Zone] = map[zoneAllowanceKey]zoneAllowance{}
+		}
+		if _, repeated := allowed[record.Zone][key]; repeated {
+			return nil, refuse("site", "the %s record for %s %s base %s is repeated", record.Zone, record.Kind, record.Site, record.Base)
+		}
+		allowed[record.Zone][key] = allowance
+	}
+	return allowed, nil
 }
 
 // ZoneBatteryClass4 is a pointer slot whose value is in or near the zone,
@@ -491,31 +611,45 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 // allowanceStale says why an allowlist record no longer describes the code
 // it was reviewed against, or "" when it still does: the word at its site,
 // the start of the function holding the site, and the hash of that function
-// and of each callee it names (see zoneAllowancePattern). checkZoneHook has
-// already checked that every address is inside the segment. Function
-// bounds come from the image's call targets, so a new call into a hashed
-// function splits it and makes the record stale, which only asks for a
-// recheck. An image without flow summaries has no bounds, so its records
-// are all stale.
+// and of each callee it names. Each reason ends with the image's value in
+// the record's JSON form, ready to paste into a record after a recheck.
+// parseZoneAllowlist has already checked that every address is inside the
+// segment. Function bounds come from the image's call targets, so a new call
+// into a hashed function splits it and makes the record stale, which only
+// asks for a recheck. An image without flow summaries has no bounds, so its
+// records are all stale.
 func (image zoneImage) allowanceStale(site uint32, allowance zoneAllowance) string {
 	if actual := image.word(site); actual != allowance.word {
-		return fmt.Sprintf("it names word 0x%08x but the image has 0x%08x: recheck it", allowance.word, actual)
+		return fmt.Sprintf(`it names word 0x%08x but the image has "word": "0x%08x": recheck it`, allowance.word, actual)
 	}
 	if image.reaches == nil {
 		return "the image has no function bounds to hash"
 	}
 	if function, _ := image.reaches.function(int(site-image.base) / 4); image.vma(function.first) != allowance.function.vma {
-		return fmt.Sprintf("it names function 0x%x but the site is in the function at 0x%x: recheck it", allowance.function.vma, image.vma(function.first))
+		start := image.vma(function.first)
+		return fmt.Sprintf(`it names function 0x%x but the site is in "function": {"at": "0x%x", "hash": "%s"}: recheck it`, allowance.function.vma, start, image.codeHash(start))
 	}
 	for _, code := range append([]zoneCodeHash{allowance.function}, allowance.callees...) {
-		index := int(code.vma-image.base) / 4
-		function, _ := image.reaches.function(index)
-		sum := sha256.Sum256(image.code[4*index : 4*function.last])
-		if hash := hex.EncodeToString(sum[:8]); hash != code.hash {
-			return fmt.Sprintf("it hashes 0x%x as %s but the image has %s: recheck it", code.vma, code.hash, hash)
+		if hash := image.codeHash(code.vma); hash != code.hash {
+			return fmt.Sprintf(`it hashes 0x%x as %s but the image has {"at": "0x%x", "hash": "%s"}: recheck it`, code.vma, code.hash, code.vma, hash)
 		}
 	}
 	return ""
+}
+
+// codeHash is the hash a record carries for the code at vma: the first 8
+// bytes of the SHA-256, in hex, of the words from vma to the end of the
+// function holding it, as zoneReaches.function bounds functions (up to the
+// next call target). It is "" for an address that is unaligned or outside
+// the segment, or without flow summaries (image.reaches).
+func (image zoneImage) codeHash(vma uint32) string {
+	if image.reaches == nil || vma%4 != 0 || vma < image.base || uint64(vma-image.base)+4 > uint64(len(image.code)) {
+		return ""
+	}
+	index := int(vma-image.base) / 4
+	function, _ := image.reaches.function(index)
+	sum := sha256.Sum256(image.code[4*index : 4*function.last])
+	return hex.EncodeToString(sum[:8])
 }
 
 // glyphQuads is check (a)'s text test: the count of 2-byte steps where four
@@ -1636,18 +1770,20 @@ func parseZoneHookEntries(recipes Recipes) (map[uint32]zoneHookEntry, error) {
 // which must write exactly the bytes they guard. The stub replays the displaced
 // site word, loads, increments and stores the counter through $t0 at a
 // $gp offset, and jumps back to the word after the site's delay slot.
-func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneBatteryCheck, error) {
-	// hookEntry adds what the battery reads from the image: the findings
-	// the entry's evidence allowlists in the zone it writes.
-	type hookEntry struct {
-		zoneHookEntry
-		allowed map[zoneAllowanceKey]zoneAllowance
-	}
+func checkZoneHook(image zoneImage, recipes Recipes, allowlist []byte) ([]ZoneBatteryZone, []ZoneBatteryCheck, error) {
 	parsed, err := parseZoneHookEntries(recipes)
 	if err != nil {
 		return nil, nil, err
 	}
-	entries := map[uint32]hookEntry{}
+	// The allowlist is matched by zone, site, kind and base, and scanZone
+	// compares each record's word and code hashes with the image, so moved
+	// or rebuilt code fails a stale record rather than inheriting its
+	// reason, and a record covers one finding, not every escape at a site.
+	allowlisted, err := parseZoneAllowlist(allowlist, image)
+	if err != nil {
+		return nil, nil, err
+	}
+	entries := map[uint32]zoneHookEntry{}
 	checks := []ZoneBatteryCheck{}
 	// add records a check that holds (PASS) or not (FAIL); a check that can
 	// also be UNKNOWN appends its own status.
@@ -1659,45 +1795,10 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		checks = append(checks, ZoneBatteryCheck{Name: name, Status: status, Detail: detail})
 	}
 	expectedOK := true
-	for vma, parsedEntry := range parsed {
+	for vma, entry := range parsed {
 		key := fmt.Sprintf("0x%x", vma)
-		entry := hookEntry{zoneHookEntry: parsedEntry, allowed: map[zoneAllowanceKey]zoneAllowance{}}
-		// The allowlist is matched by site, kind and base, and scanZone
-		// compares each record's word and code hashes with the image, so
-		// moved or rebuilt code fails a stale record rather than inheriting
-		// its reason, and a record covers one finding, not every escape at
-		// a site. A record not in the full form is refused, never skipped.
-		records := zoneAllowancePattern.FindAllStringSubmatchIndex(entry.evidence, -1)
-		for i, head := range zoneAllowanceHead.FindAllStringIndex(entry.evidence, -1) {
-			if i >= len(records) || records[i][0] != head[0] {
-				line, _, _ := strings.Cut(entry.evidence[head[0]:], ";")
-				return nil, nil, fmt.Errorf("hook entry %s allowlist record %q is not in the form allow <kind> <site> <word> base <base> in <function> <hash> [callee <address> <hash>]... cleared (<type>) reviewed <commit> <ELF sha256> <date> <reviewer>: <reason>", key, line)
-			}
-		}
-		for _, match := range zoneAllowancePattern.FindAllStringSubmatch(entry.evidence, -1) {
-			site, _ := number(match[2])
-			word, _ := number(match[3])
-			base, _ := number(match[4])
-			function, _ := number(match[5])
-			allowed := zoneAllowanceKey{uint32(site), match[1], uint32(base)}
-			if match[1] == "escape" {
-				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s needs the escape's kind, as in allow escape ($a0) %s %s: name the register", key, match[2], match[2], match[3])
-			}
-			allowance := zoneAllowance{word: uint32(word), function: zoneCodeHash{uint32(function), match[6]}, verdict: match[8], reason: strings.TrimSpace(match[9])}
-			for _, callee := range zoneAllowanceCallee.FindAllStringSubmatch(match[7], -1) {
-				vma, _ := number(callee[1])
-				allowance.callees = append(allowance.callees, zoneCodeHash{uint32(vma), callee[2]})
-			}
-			// u32 words and class-4 slots are found at any byte alignment;
-			// a hashed function or callee starts at a word.
-			misplaced := site%4 != 0 && match[1] != "u32 (alias)" && match[1] != "class-4 (alias)"
-			for _, code := range append([]zoneCodeHash{allowance.function}, allowance.callees...) {
-				misplaced = misplaced || code.vma%4 != 0 || code.vma < image.base || uint64(code.vma-image.base)+4 > uint64(len(image.code))
-			}
-			if _, repeated := entry.allowed[allowed]; repeated || misplaced || site < uint64(image.base) || site+4 > uint64(image.base)+uint64(len(image.code)) {
-				return nil, nil, fmt.Errorf("hook entry %s allowlist site %s (%s) is repeated, or it or an address it hashes is unaligned or outside the segment", key, match[2], match[1])
-			}
-			entry.allowed[allowed] = allowance
+		if zoneAllowanceHead.MatchString(entry.evidence) {
+			return nil, nil, fmt.Errorf("hook entry %s evidence carries an allowlist record; records live in the allowlist file beside the hook recipe (recipes/diagnostic/probe03-d2-allowlist.jsonl), one JSON object per line", key)
 		}
 		if entry.vma < image.base || uint64(entry.vma-image.base)+uint64(len(entry.expected)) > uint64(len(image.code)) {
 			return nil, nil, fmt.Errorf("hook entry %s is outside the loaded segment", key)
@@ -1708,7 +1809,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 		entries[entry.vma] = entry
 	}
 	add("expected bytes", expectedOK, "every entry's expected bytes equal the image")
-	var site, stub, counter hookEntry
+	var site, stub, counter zoneHookEntry
 	for _, entry := range entries {
 		jump := entry.words[0]
 		if _, target := entries[(jump&0x3ffffff)<<2|(entry.vma+4)&0xf0000000]; jump>>26 == 0x02 && target {
@@ -1730,7 +1831,7 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	if len(stub.words) > 1 {
 		counterVMA = image.gp + uint32(int32(int16(stub.words[1]&0xffff)))
 	}
-	var watchOnly []hookEntry
+	var watchOnly []zoneHookEntry
 	for vma, entry := range entries {
 		switch {
 		case vma == site.vma, vma == stub.vma: // the hook itself
@@ -1871,10 +1972,10 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 	var zones []ZoneBatteryZone
 	for _, zone := range []struct {
 		name  string
-		entry hookEntry
+		entry zoneHookEntry
 		dead  bool
 	}{{"stub", stub, true}, {"counter", counter, false}} {
-		scanned, err := image.scanZone(zone.name, zone.entry.vma, zone.entry.vma+uint32(len(zone.entry.expected)), zone.entry.allowed)
+		scanned, err := image.scanZone(zone.name, zone.entry.vma, zone.entry.vma+uint32(len(zone.entry.expected)), allowlisted[zone.name])
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1920,12 +2021,12 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 // runZoneBattery checks a guarded_words hook recipe on the source image it
 // pins: the ISO must match the recipe's size and hash, and its ELF is read
 // at the recipe's ISO offset.
-func runZoneBattery(recipeData []byte, source *os.File) (ZoneBatteryReport, error) {
-	report := ZoneBatteryReport{Limits: "Ported checks (a), (b), (c), (d2), (g), (h) and (i) of the historical battery, plus a strict stride pass whose unbounded index accesses and call or MMI escapes need a hand-checked allowlist entry in the zone's evidence, as do u32 words and class-4 slots that meet a zone only through a RAM window alias (an index table above the zone's copy in its own RAM window and 32 MiB period is cleared, assuming indexes are not negative and do not carry the table past that period into the next copy); the informational table and density scans are not ported. Liveness holds inside the decoded window of 32768 words around the site."}
-	// The report names the recipe and the battery's own source revision,
+func runZoneBattery(recipeData, allowlist []byte, source *os.File) (ZoneBatteryReport, error) {
+	report := ZoneBatteryReport{Limits: "Ported checks (a), (b), (c), (d2), (g), (h) and (i) of the historical battery, plus a strict stride pass whose unbounded index accesses and call or MMI escapes need a hand-checked record in the allowlist file, as do u32 words and class-4 slots that meet a zone only through a RAM window alias (an index table above the zone's copy in its own RAM window and 32 MiB period is cleared, assuming indexes are not negative and do not carry the table past that period into the next copy); the informational table and density scans are not ported. Liveness holds inside the decoded window of 32768 words around the site."}
+	// The report names the recipe, the allowlist and the battery's own source revision,
 	// learned the way the campaign controller learns its own
 	// (observeProbeController), so the verdict can bind it to the campaign.
-	report.RecipeSHA256 = fmt.Sprintf("%x", sha256.Sum256(recipeData))
+	report.RecipeSHA256, report.AllowlistSHA256 = fmt.Sprintf("%x", sha256.Sum256(recipeData)), fmt.Sprintf("%x", sha256.Sum256(allowlist))
 	switch battery, err := observeProbeController(); {
 	case err != nil:
 		report.Unpinnable = err.Error()
@@ -1986,7 +2087,7 @@ func runZoneBattery(recipeData []byte, source *os.File) (ZoneBatteryReport, erro
 		return report, fmt.Errorf("ELF VMA delta differs from the recipe")
 	}
 	report.GP = fmt.Sprintf("0x%x", image.gp)
-	if report.Zones, report.Checks, err = checkZoneHook(image, recipes); err != nil {
+	if report.Zones, report.Checks, err = checkZoneHook(image, recipes, allowlist); err != nil {
 		return report, err
 	}
 	verdict := ProbeSegmentVerdict{Status: "PASS"}

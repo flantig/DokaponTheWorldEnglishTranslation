@@ -11,7 +11,7 @@
     "recipes/checks/pointer-checks.json": "b8f6f993ab2e8b8764defcc06eaae2b4404e8b9f967dc3d2c7666560ee79e8f4",
     "recipes/checks/unregistered-short-rebuild-recipe.json": "6f89a5f327f7d0ba2442abbf5c813125605daf3245c32658797eb3cda1cfbbdc",
     "recipes/code/loader-code.json": "c7d9ecef16b94b8986741d33f5843a9674f12576f4ef99bb2724c8b387190bbd",
-    "recipes/diagnostic/probe03-d2-hook.json": "7d9618183c5d3a092a9494e8c52eaed6489d4f1a1953ab5052699ac62e8ad9bb",
+    "recipes/diagnostic/probe03-d2-hook.json": "5c2724ebfda1cf2a49595a64d38e430531e384fbad4c9de815c6f2bb75f69940",
     "recipes/fixed-fields.json": "d94d8e917faf54d1b557319d4ddd1ae1dc2a9578a98a32264494d34d6d0dbd8b",
     "recipes/initialized/menu-boy.json": "cd72415631456465d7b9dfdf78b3731195038a510ac14318d0fdd51e440a967c",
     "recipes/initialized/menu-labels.json": "7b5ec0ebcb889bca2671647dae7ac963f0e267bdd57818d34ad0d4084de3fadc",
@@ -66,6 +66,7 @@
     "recipes/registry/reward-marker-orders.json": "9a976fc848e81aae7f864302d991ef2c3fbe51a460aeb5546d8f6ba69c0038ec",
     "recipes/registry/terminology-corrections.json": "3d97c09643d7559cdf192f19dd4075564721254b6548cf52b1e6506c6b244266",
     "recipes/registry/terminology-glossary.json": "9f2cf61291a09fc39a14cd53c00987c92767769ebaee1e3d1d8769053230e676",
-    "recipes/artwork/fixed-instances.json": "aa10699fd0c7fa0a95e797dee50216c7c393c7e9dd0677e3902feeaffad75b6a"
+    "recipes/artwork/fixed-instances.json": "aa10699fd0c7fa0a95e797dee50216c7c393c7e9dd0677e3902feeaffad75b6a",
+    "recipes/diagnostic/probe03-d2-allowlist.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
   }
 }

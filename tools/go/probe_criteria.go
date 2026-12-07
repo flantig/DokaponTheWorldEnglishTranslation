@@ -28,6 +28,13 @@ var probeCriteriaData []byte
 //go:embed recipes/diagnostic/probe03-d2-hook.json
 var probeHookRecipeData []byte
 
+// probeHookAllowlistData is the hook recipe's allowlist file, pinned beside
+// it. The verdict binds a pinned zone battery report to both by the same
+// rule: the report's hashes must equal the embedded files'.
+//
+//go:embed recipes/diagnostic/probe03-d2-allowlist.jsonl
+var probeHookAllowlistData []byte
+
 // ProbeCriteriaMap is the parsed criteria map. Kinds and Events are keyed
 // "<platform>/<kind>"; the same segment kind can serve different criteria on
 // Linux and Windows. Events lists every journal event kind the controller
@@ -525,9 +532,10 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 	}
 	// A diagnostic-03 run is judged with the spec's pinned zone battery
 	// report (plan section 5, option B), which must be the battery's run
-	// of the embedded hook recipe on the spec's release image, built from
-	// the source revision this campaign's controller ran: anything else is
-	// refused like any other pinned input that does not match.
+	// of the embedded hook recipe and allowlist on the spec's release
+	// image, built from the source revision this campaign's controller
+	// ran: anything else is refused like any other pinned input that does
+	// not match.
 	// checkProbeCampaignSpec has refused a diagnostic-03 spec without it.
 	if tag.Kind == "diagnostic-03" {
 		raw, err := pinned(spec.ZoneBattery)
@@ -543,6 +551,8 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 			return run, fmt.Errorf("zone battery report %s is marked unpinnable: %s", spec.ZoneBattery.Path, battery.Unpinnable)
 		case battery.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)):
 			return run, fmt.Errorf("zone battery report %s ran another hook recipe", spec.ZoneBattery.Path)
+		case battery.AllowlistSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)):
+			return run, fmt.Errorf("zone battery report %s ran another allowlist", spec.ZoneBattery.Path)
 		case battery.SourceSHA256 != spec.ReleaseImageSHA256:
 			return run, fmt.Errorf("zone battery report %s ran on %s, not the release image", spec.ZoneBattery.Path, battery.SourceSHA256)
 		case battery.BatteryRevision == "" || battery.BatteryRevision != entry.Controller.Revision:

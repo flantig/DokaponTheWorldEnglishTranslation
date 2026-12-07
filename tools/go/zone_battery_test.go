@@ -670,20 +670,23 @@ func TestZoneBattery(t *testing.T) {
 				"0x100040": {ExpectedHex: "00000000", Words: []Word{{Hex: "0x0"}}, Evidence: "Rising counter: the test counter."},
 			}}
 		}
-		statuses := func(words []uint32, recipes Recipes) (map[string]string, error) {
+		// statuses runs the hook checks with an allowlist file and keeps
+		// each check's detail in details.
+		details := map[string]string{}
+		statuses := func(words []uint32, recipes Recipes, allowlist []byte) (map[string]string, error) {
 			image, err := newZoneImage(tinyELF(words, 0x100100))
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, checks, err := checkZoneHook(image, recipes)
+			_, checks, err := checkZoneHook(image, recipes, allowlist)
 			found := map[string]string{}
 			for _, result := range checks {
-				found[result.Name] = result.Status
+				found[result.Name], details[result.Name] = result.Status, result.Detail
 			}
 			return found, err
 		}
 		words, recipes := hook()
-		found, err := statuses(words, recipes)
+		found, err := statuses(words, recipes, nil)
 		if err != nil || len(found) != 13 {
 			t.Fatal("hook checks", err, found)
 		}
@@ -692,7 +695,20 @@ func TestZoneBattery(t *testing.T) {
 				t.Fatalf("hook check %s is %s", name, status)
 			}
 		}
-		cleared := " cleared (no reach) reviewed 1234567 " + strings.Repeat("ab", 32) + " 2026-12-06 tester: "
+		// rec writes one allowlist line for a counter-zone finding; callees
+		// come as address and hash pairs.
+		rec := func(kind, site, word, base, function, hash, verdict, verdictType, reason string, callees ...string) string {
+			record := ZoneAllowlistRecord{Zone: "counter", Kind: kind, Site: site, Word: word, Base: base, Function: ZoneAllowlistCode{function, hash}, Verdict: verdict, Type: verdictType,
+				Reviewed: ZoneAllowlistReviewed{Commit: "1234567", ELF: strings.Repeat("ab", 32), Date: "2026-12-06", By: "tester"}, Reason: reason}
+			for i := 0; i+1 < len(callees); i += 2 {
+				record.Callees = append(record.Callees, ZoneAllowlistCode{callees[i], callees[i+1]})
+			}
+			line, _ := json.Marshal(record)
+			return string(line) + "\n"
+		}
+		indexRecord := rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "cleared", "no reach", "test table of 4 entries, bounded by an sltiu guard")
+		// allowlist is the file a row's change sets; the runner clears it.
+		allowlist := ""
 		for _, row := range []struct {
 			name, check, status, refusal string
 			change                       func([]uint32, Recipes)
@@ -723,161 +739,143 @@ func TestZoneBattery(t *testing.T) {
 			{"an index access below the counter is UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030 // table 0x100030: above the stub, below the counter
 			}},
-			// An allowlist record names the finding (kind, site, word, base)
-			// and the code it was reviewed against: the site's function and
-			// any callee followed, each with its hash. The runner replaces
+			// An allowlist record names the finding (zone, kind, site, word,
+			// base) and the code it was reviewed against: the site's function
+			// and any callee followed, each with its hash. The runner replaces
 			// {image}, {image from 0x100004}, {caller} and {callee} with the
-			// hashes of words 0 to 63, 1 to 63, 0 to 43 and 44 to 63; cleared
-			// ends every record before its reason.
-			{"an allowlisted index access passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+			// hashes of words 0 to 63, 1 to 63, 0 to 43 and 44 to 63. An empty
+			// allowlist (every other row) is valid.
+			{"an allowlisted index access passes", "counter zone", "PASS", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + cleared + "test table of 4 entries, bounded by an sltiu guard"
-				recipes.Entries["0x100040"] = counter
+				allowlist = indexRecord
 			}},
 			// A finding reviewed and not cleared (an open path, or the two
 			// reviewers disagreed) keeps its record but stays UNKNOWN.
-			{"a not-cleared record leaves its finding UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+			{"a not-cleared record leaves its finding UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "not cleared (open path)", 1) + "the index is read from a caller's table, not followed"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "not cleared", "open path", "the index is read from a caller's table, not followed")
 			}},
-			{"a disagreement is a not-cleared record", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+			{"a disagreement is a not-cleared record", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "not cleared (disagreed)", 1) + "one reviewer cleared it, the other did not"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "not cleared", "disagreed", "one reviewer cleared it, the other did not")
 			}},
-			{"a not-cleared record whose finding is gone fails", "counter zone", "FAIL", "", func(_ []uint32, recipes Recipes) {
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "not cleared (open path)", 1) + "test table"
-				recipes.Entries["0x100040"] = counter
+			{"a not-cleared record whose finding is gone fails", "counter zone", "FAIL", "", func(_ []uint32, _ Recipes) {
+				allowlist = rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "not cleared", "open path", "test table")
 			}},
-			{"a cleared record with a not-cleared type is refused", "", "", "is not in the form", func(words []uint32, recipes Recipes) {
-				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + strings.Replace(cleared, "cleared (no reach)", "cleared (open path)", 1) + "test table"
-				recipes.Entries["0x100040"] = counter
+			// Strict reading: each refusal names the line and the field.
+			{"a cleared record with a not-cleared type is refused", "", "", "line 1: field type", func(words []uint32, _ Recipes) {
+				allowlist = rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "cleared", "open path", "test table")
 			}},
-			{"a record in the older form is refused, not skipped", "", "", "is not in the form", func(words []uint32, recipes Recipes) {
-				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+			{"a not-cleared record with a cleared type is refused", "", "", "line 1: field type", func(words []uint32, _ Recipes) {
+				allowlist = rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "not cleared", "no reach", "test table")
+			}},
+			{"a verdict outside the grammar is refused", "", "", "line 1: field verdict", func(words []uint32, _ Recipes) {
+				allowlist = rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "maybe", "no reach", "test table")
+			}},
+			{"an unknown field is refused", "", "", `line 1: json: unknown field "note"`, func(words []uint32, _ Recipes) {
+				allowlist = strings.Replace(indexRecord, `{"zone"`, `{"note":"x","zone"`, 1)
+			}},
+			{"a missing field is refused", "", "", "line 1: field reason", func(words []uint32, _ Recipes) {
+				allowlist = strings.Replace(indexRecord, `,"reason":"test table of 4 entries, bounded by an sltiu guard"`, "", 1)
+			}},
+			{"a hex field in the wrong form is refused", "", "", "line 2: field word", func(words []uint32, _ Recipes) {
+				allowlist = indexRecord + strings.Replace(indexRecord, "0x8c430030", "0x8C430030", 1)
+			}},
+			{"a blank line is refused", "", "", "line 2", func(words []uint32, _ Recipes) {
+				allowlist = indexRecord + "\n" + indexRecord
+			}},
+			{"two objects on one line are refused", "", "", "line 1: one JSON object per line", func(words []uint32, _ Recipes) {
+				allowlist = strings.TrimSuffix(indexRecord, "\n") + indexRecord
+			}},
+			{"a record left in the recipe evidence is refused", "", "", "records live in the allowlist file", func(words []uint32, recipes Recipes) {
 				counter := recipes.Entries["0x100040"]
 				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030: test table of 4 entries, bounded by an sltiu guard"
 				recipes.Entries["0x100040"] = counter
 			}},
-			// Stale one way: the record's finding is gone.
-			{"a record that matches no finding fails", "counter zone", "FAIL", "", func(_ []uint32, recipes Recipes) {
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + cleared + "test table of 4 entries"
-				recipes.Entries["0x100040"] = counter
+			// Stale one way: the record's finding is gone, or is in the other
+			// zone.
+			{"a record that matches no finding fails", "counter zone", "FAIL", "", func(_ []uint32, _ Recipes) {
+				allowlist = indexRecord
+			}},
+			{"a record for the other zone is stale there", "stub zone", "FAIL", "", func(words []uint32, _ Recipes) {
+				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+				allowlist = strings.Replace(indexRecord, `"zone":"counter"`, `"zone":"stub"`, 1)
 			}},
 			// Stale the other way: the finding is there, its code changed.
-			{"a record whose word changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+			{"a record whose word changed fails", "counter zone", "FAIL", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430034
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 {image}" + cleared + "test table of 4 entries"
-				recipes.Entries["0x100040"] = counter
+				allowlist = indexRecord
 			}},
-			{"a record whose function hash changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+			{"a record whose function hash changed fails", "counter zone", "FAIL", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100000 0123456789abcdef" + cleared + "test table of 4 entries"
-				recipes.Entries["0x100040"] = counter
+				allowlist = strings.Replace(indexRecord, "{image}", "0123456789abcdef", 1)
 			}},
-			{"a record naming another function start fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+			{"a record naming another function start fails", "counter zone", "FAIL", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow index 0x100068 0x8c430030 base 0x100030 in 0x100004 {image from 0x100004}" + cleared + "test table of 4 entries"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("index", "0x100068", "0x8c430030", "0x100030", "0x100004", "{image from 0x100004}", "cleared", "no reach", "test table of 4 entries")
 			}},
 			// $a0 escapes at the call at 0x100064 to 0x1000b0, a jr $t9 the
 			// summary cannot follow, and again at that jr; the call splits the
 			// image there, so the jr is in the callee's function.
-			{"a record with its followed callee passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+			{"a record with its followed callee passes", "counter zone", "PASS", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape ($a0) 0x100064 0x0c04002c base 0x100000 in 0x100000 {caller} callee 0x1000b0 {callee}" + cleared + "test callee read to its jr; " +
-					"allow escape ($a0) 0x1000b0 0x03200008 base 0x100000 in 0x1000b0 {callee}" + cleared + "test jr target checked"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape ($a0)", "0x100064", "0x0c04002c", "0x100000", "0x100000", "{caller}", "cleared", "no reach", "test callee read to its jr", "0x1000b0", "{callee}") +
+					rec("escape ($a0)", "0x1000b0", "0x03200008", "0x100000", "0x1000b0", "{callee}", "cleared", "no reach", "test jr target checked")
 			}},
-			{"a record whose callee hash changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+			{"a record whose callee hash changed fails", "counter zone", "FAIL", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape ($a0) 0x100064 0x0c04002c base 0x100000 in 0x100000 {caller} callee 0x1000b0 0123456789abcdef" + cleared + "test callee read to its jr"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape ($a0)", "0x100064", "0x0c04002c", "0x100000", "0x100000", "{caller}", "cleared", "no reach", "test callee read to its jr", "0x1000b0", "0123456789abcdef")
 			}},
-			{"a callee outside the segment is refused", "", "", "outside the segment", func(words []uint32, recipes Recipes) {
+			{"a callee outside the segment is refused", "", "", "line 1: field callees[0].at", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[44] = 0x3c040010, 0x0c04002c, 0x03200008
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape ($a0) 0x100064 0x0c04002c base 0x100000 in 0x100000 {caller} callee 0x200000 {callee}" + cleared + "test callee"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape ($a0)", "0x100064", "0x0c04002c", "0x100000", "0x100000", "{caller}", "cleared", "no reach", "test callee", "0x200000", "{callee}")
 			}},
 			// $a0 and $s0 both escape at the call at 0x100068 to code off the
 			// image; a record covers one exact kind.
-			{"an $a0 record does not cover an $s0 escape at the same site", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+			{"an $a0 record does not cover an $s0 escape at the same site", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape ($a0) 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee checked for $a0 only"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape ($a0)", "0x100068", "0x0c0400f0", "0x100000", "0x100000", "{image}", "cleared", "no reach", "test callee checked for $a0 only")
 			}},
-			{"two kinds at one site each need their own record", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+			{"two kinds at one site each need their own record", "counter zone", "PASS", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape ($a0) 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee checked for $a0; " +
-					"allow escape ($s0) 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee checked for $s0"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape ($a0)", "0x100068", "0x0c0400f0", "0x100000", "0x100000", "{image}", "cleared", "no reach", "test callee checked for $a0") +
+					rec("escape ($s0)", "0x100068", "0x0c0400f0", "0x100000", "0x100000", "{image}", "cleared", "no reach", "test callee checked for $s0")
 			}},
 			// $a4 holds 0x100000 plus an index on one walk and 0x110000 plus
 			// an index on the other when the xor reads it: two findings, and a
 			// record covers the one of its base.
-			{"a record for one base leaves the other base's finding", "counter zone", "UNKNOWN", "", func(words []uint32, recipes Recipes) {
+			{"a record for one base leaves the other base's finding", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26], words[27] = 0x3c0a0010, 0x3c090011, 0x01494021, 0x01005826
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape (unmodelled operand $a4) 0x10006c 0x01005826 base 0x100000 in 0x100000 {image}" + cleared + "test xor checked for one base"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape (unmodelled operand $a4)", "0x10006c", "0x01005826", "0x100000", "0x100000", "{image}", "cleared", "no reach", "test xor checked for one base")
 			}},
-			{"a record for each base covers both findings", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+			{"a record for each base covers both findings", "counter zone", "PASS", "", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26], words[27] = 0x3c0a0010, 0x3c090011, 0x01494021, 0x01005826
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape (unmodelled operand $a4) 0x10006c 0x01005826 base 0x100000 in 0x100000 {image}" + cleared + "test xor checked for one base; " +
-					"allow escape (unmodelled operand $a4) 0x10006c 0x01005826 base 0x110000 in 0x100000 {image}" + cleared + "test xor checked for the other"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape (unmodelled operand $a4)", "0x10006c", "0x01005826", "0x100000", "0x100000", "{image}", "cleared", "no reach", "test xor checked for one base") +
+					rec("escape (unmodelled operand $a4)", "0x10006c", "0x01005826", "0x110000", "0x100000", "{image}", "cleared", "no reach", "test xor checked for the other")
 			}},
 			// Bytes 0x1000a1..0x1000a4 hold 0x80100040, the counter through kseg0.
 			{"an alias-only data word is UNKNOWN", "counter zone", "UNKNOWN", "", func(words []uint32, _ Recipes) {
 				words[40], words[41] = 0x10004000, 0x00000080
 			}},
-			{"an allowlisted unaligned alias-only data word passes", "counter zone", "PASS", "", func(words []uint32, recipes Recipes) {
+			{"an allowlisted unaligned alias-only data word passes", "counter zone", "PASS", "", func(words []uint32, _ Recipes) {
 				words[40], words[41] = 0x10004000, 0x00000080
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("u32 (alias)", "0x1000a1", "0x80100040", "0x80100040", "0x100000", "{image}", "cleared", "superset only", "test colour word")
 			}},
-			{"a repeated alias record is refused", "", "", "is repeated", func(words []uint32, recipes Recipes) {
+			{"a repeated alias record is refused", "", "", "is repeated", func(words []uint32, _ Recipes) {
 				words[40], words[41] = 0x10004000, 0x00000080
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word; " +
-					"allow u32 (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word"
-				recipes.Entries["0x100040"] = counter
+				allowlist = strings.Repeat(rec("u32 (alias)", "0x1000a1", "0x80100040", "0x80100040", "0x100000", "{image}", "cleared", "superset only", "test colour word"), 2)
 			}},
-			{"an alias record whose word changed fails", "counter zone", "FAIL", "", func(words []uint32, recipes Recipes) {
+			{"an alias record whose word changed fails", "counter zone", "FAIL", "", func(words []uint32, _ Recipes) {
 				words[40], words[41] = 0x10004000, 0x00000080
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow u32 (alias) 0x1000a1 0x80100041 base 0x80100040 in 0x100000 {image}" + cleared + "test colour word"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("u32 (alias)", "0x1000a1", "0x80100041", "0x80100040", "0x100000", "{image}", "cleared", "superset only", "test colour word")
 			}},
 			// Only the two alias kinds are found at any byte alignment.
-			{"an unaligned escape (alias) record is refused", "", "", "unaligned", func(words []uint32, recipes Recipes) {
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape (alias) 0x1000a1 0x80100040 base 0x80100040 in 0x100000 {image}" + cleared + "test hand-written kind"
-				recipes.Entries["0x100040"] = counter
+			{"an unaligned escape (alias) record is refused", "", "", "line 1: field site", func(_ []uint32, _ Recipes) {
+				allowlist = rec("escape (alias)", "0x1000a1", "0x80100040", "0x80100040", "0x100000", "{image}", "cleared", "no reach", "test hand-written kind")
 			}},
-			{"a bare allow escape record is refused", "", "", "name the register", func(words []uint32, recipes Recipes) {
+			{"a bare escape kind is refused", "", "", "line 1: field kind", func(words []uint32, _ Recipes) {
 				words[24], words[25], words[26] = 0x3c040010, 0x3c100010, 0x0c0400f0
-				counter := recipes.Entries["0x100040"]
-				counter.Evidence = "Rising counter: allow escape 0x100068 0x0c0400f0 base 0x100000 in 0x100000 {image}" + cleared + "test callee"
-				recipes.Entries["0x100040"] = counter
+				allowlist = rec("escape", "0x100068", "0x0c0400f0", "0x100000", "0x100000", "{image}", "cleared", "no reach", "test callee")
 			}},
 			// Watch-only entries guard words for the zone tripwire and write
 			// them unchanged; the counter is then the stub's $gp target.
@@ -916,6 +914,7 @@ func TestZoneBattery(t *testing.T) {
 				recipes.Entries["0x0100040"] = recipes.Entries["0x100040"]
 			}},
 		} {
+			allowlist = ""
 			words, recipes := hook()
 			row.change(words, recipes)
 			code := make([]byte, 4*len(words))
@@ -930,16 +929,27 @@ func TestZoneBattery(t *testing.T) {
 				sum := sha256.Sum256(code[4*span.from : 4*span.to])
 				hashes = append(hashes, span.name, hex.EncodeToString(sum[:8]))
 			}
-			if counter, ok := recipes.Entries["0x100040"]; ok {
-				counter.Evidence = strings.NewReplacer(hashes...).Replace(counter.Evidence)
-				recipes.Entries["0x100040"] = counter
-			}
-			found, err := statuses(words, recipes)
+			found, err := statuses(words, recipes, []byte(strings.NewReplacer(hashes...).Replace(allowlist)))
 			switch {
 			case row.refusal != "" && (err == nil || !strings.Contains(err.Error(), row.refusal)):
 				t.Fatalf("%s: refusal %v", row.name, err)
 			case row.refusal == "" && (err != nil || found[row.check] != row.status):
 				t.Fatalf("%s: %s is %q, %v", row.name, row.check, found[row.check], err)
+			}
+		}
+		// A stale record's reason gives the image's value in the record's
+		// form, ready to paste after a recheck.
+		{
+			words, recipes := hook()
+			words[24], words[25], words[26] = 0x3c020010, 0x00451021, 0x8c430030
+			code := make([]byte, 4*len(words))
+			for i, word := range words {
+				binary.LittleEndian.PutUint32(code[4*i:], word)
+			}
+			sum := sha256.Sum256(code)
+			stale := strings.Replace(indexRecord, "{image}", "0123456789abcdef", 1)
+			if _, err := statuses(words, recipes, []byte(stale)); err != nil || !strings.Contains(details["counter zone"], `the image has {"at": "0x100000", "hash": "`+hex.EncodeToString(sum[:8])+`"}`) {
+				t.Fatalf("stale reason: %s %v", details["counter zone"], err)
 			}
 		}
 
@@ -979,14 +989,14 @@ func TestZoneBattery(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			report, err := runZoneBattery(recipeData, source)
+			report, err := runZoneBattery(recipeData, nil, source)
 			source.Close()
 			if offset == "0x9000" && (err != nil || report.Status != "PASS") || offset != "0x9000" && (err == nil || !strings.Contains(err.Error(), "is not the SLPM_657.50 extent")) {
 				t.Fatalf("ISO offset %s: %s %v", offset, report.Status, err)
 			}
-			// The report names its recipe; a test binary carries no source
-			// revision, so the report is marked unpinnable.
-			if offset == "0x9000" && (report.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(recipeData)) || report.BatteryRevision != "" || report.Unpinnable == "") {
+			// The report names its recipe and allowlist; a test binary carries no
+			// source revision, so the report is marked unpinnable.
+			if offset == "0x9000" && (report.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(recipeData)) || report.AllowlistSHA256 != fmt.Sprintf("%x", sha256.Sum256(nil)) || report.BatteryRevision != "" || report.Unpinnable == "") {
 				t.Fatalf("report provenance: %q %q %q", report.RecipeSHA256, report.BatteryRevision, report.Unpinnable)
 			}
 		}
@@ -1043,7 +1053,7 @@ func TestZoneBattery(t *testing.T) {
 			if err := json.Unmarshal(recipeData, &recipes); err != nil {
 				t.Fatal(err)
 			}
-			zones, checks, err := checkZoneHook(image, recipes)
+			zones, checks, err := checkZoneHook(image, recipes, probeHookAllowlistData)
 			if err != nil || len(checks) != 13 {
 				t.Fatal("hook checks", err, checks)
 			}

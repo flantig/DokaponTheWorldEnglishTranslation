@@ -2284,8 +2284,9 @@ cannot judge yet as its own UNKNOWN reason.
 The `diagnostic-03` check also judges the spec's pinned zone battery
 report (`zone_battery`, a file under the campaign root written at campaign
 prep; spec load refuses a `diagnostic-03` segment without it). The verdict
-refuses the report unless its `recipe_sha256` is the embedded hook
-recipe's, its `source_sha256` is the spec's release image (never the hook
+refuses the report unless its `recipe_sha256` and `allowlist_sha256`
+are the embedded hook recipe's and allowlist's (the same rule for
+both), its `source_sha256` is the spec's release image (never the hook
 image), its `battery_revision` is the revision the campaign's controller
 ran, and it carries no `unpinnable` mark (the battery writes one when it
 cannot learn a clean source revision the way the controller does). The
@@ -2376,7 +2377,8 @@ Behavior details:
   lower the status. The report also records the `profile_sha256` it
   checked. In a Windows campaign the owner confirms those items in
   `owner-confirm.json` in the campaign root (see docs/windows-campaign-run.md).
-- `-zone-battery <recipe.json> -source <image.iso>` checks a `guarded_words`
+- `-zone-battery <recipe.json> -zone-allowlist <allowlist.jsonl> -source
+  <image.iso>` checks a `guarded_words`
   counter hook (such as `recipes/diagnostic/probe03-d2-hook.json`)
   on the image the recipe pins and changes nothing. It is the Go
   port of the landing-zone battery the mod workspace ran in Python
@@ -2400,8 +2402,8 @@ Behavior details:
   and class-4 slot values and fields. A u32 word or class-4 slot that
   meets a zone only through an alias is not a FAIL: it is listed with
   the strict findings as `u32 (alias)` or `class-4 (alias)`, UNKNOWN
-  unless an allowlist record names it (`allow u32 (alias) <site> <word>
-  ...`, in the record form below, at any byte alignment). Data such as
+  unless an allowlist record of that kind names it (in the form below,
+  at any byte alignment). Data such as
   a colour word cannot be told apart from a pointer, and fold-only hits
   are common: measured in review on the retail ELF, about 3.2 million
   words fold into a RAM segment outside the image, and a fold-only u32
@@ -2482,41 +2484,57 @@ Behavior details:
   of their own. Every other escape keeps its reason. The stub is entered
   only by the hook's jump, never called, so no summary stands for it;
   its zone checks are about other code reaching its words.  Every other
-  index access and escape needs a reviewed record in the zone entry's
-  `evidence`, one line ending with a semicolon:
+  index access and escape needs a reviewed record in the hook recipe's
+  allowlist file, `recipes/diagnostic/probe03-d2-allowlist.jsonl` beside
+  the recipe, passed as `-zone-allowlist` and pinned with the recipe in
+  `testdata/runtime-tables.json`. The file holds one JSON object per line
+  and no blank line; an empty file means no reviewed findings. An example
+  record (the hashes are illustrative), shown here on several lines:
 
   ```
-  allow <kind> <site> <word> base <base> in <function> <hash>
-    [callee <address> <hash>]... <verdict>
-    reviewed <battery commit> <ELF sha256> <date> <reviewer>: <reason>;
+  {"zone": "stub", "kind": "escape ($a0)", "site": "0x1f2a40",
+   "word": "0x0c07c8d0", "base": "0x120000",
+   "function": {"at": "0x1f29e0", "hash": "9a41c0e2b7d35f10"},
+   "callees": [{"at": "0x1f2340", "hash": "03bd7e6619aa4c52"}],
+   "verdict": "cleared", "type": "no reach",
+   "reviewed": {"commit": "30d6b05", "elf": "<64 hex digits>",
+                "date": "2026-12-07", "by": "agent-a+agent-b"},
+   "reason": "the callee only loads through $a0 below 0x1234ac"}
   ```
 
-  The kind is `index`, `u32 (alias)`, `class-4 (alias)` or the escape's
-  exact kind (`escape ($a0)`); a bare `allow escape` is refused. The base
-  is the finding's target. `in` names the start of the function holding
-  the site; each `callee` is one the reviewer followed (zone credit plan
-  4b). A hash is the first 8 bytes of the SHA-256, in hex, of the words
-  from its address to the end of its function, as the battery bounds
-  functions (from one call target to the next). The verdict is
-  `cleared (<type>)`, the type being `no reach`, `superset only` or
-  `load only`, or `not cleared (open path)` or `not cleared (disagreed)`:
+  `zone` is `stub` or `counter`. The kind is `index`, `u32 (alias)`,
+  `class-4 (alias)` or the escape's exact kind (`escape ($a0)`); a bare
+  `escape` is refused. The base is the finding's target. `function` names
+  the start of the function holding the site; each of `callees` is one the
+  reviewer followed (zone credit plan 4b). A hash is the first 8 bytes of
+  the SHA-256, in hex, of the words from its address to the end of its
+  function, as the battery bounds functions (from one call target to the
+  next). The verdict is `cleared` with the type `no reach`, `superset
+  only` or `load only`, or `not cleared` with `open path` or `disagreed`:
   a reviewed finding that stays open (zone credit plan 4a, 4b) or that the
   two reviewers did not agree on, its reason saying which path stayed
   open or how they disagreed. Its finding stays remaining (UNKNOWN),
   marked with the record as `review` and counted as `not_cleared`. The
   `reviewed` fields are provenance; the battery checks their form only.
-  A record matches one finding by site, kind and base, so two registers
-  or two bases at one site need two records, and a record matching more
+  The reader is strict: an unknown or missing field, a verdict or type
+  outside these values (`cleared` with `open path` included), a hex field
+  in another form, or a site or code address that is unaligned or outside
+  the segment is refused with the line number and the field. A record
+  matches one finding by zone, site, kind and base, so two registers or
+  two bases at one site need two records, and a record matching more
   than one finding covers none (it is reported). A stale record fails
   the zone both ways: one that matches no finding, and one whose
   finding is there but whose word, function start, function hash or
-  callee hash no longer matches the image. A finding with no record
-  stays UNKNOWN. A record in any other form is refused.
+  callee hash no longer matches the image; the reason gives the image's
+  value in the record's form, ready to paste after a recheck. A finding
+  with no record stays UNKNOWN. A recipe whose evidence still carries a
+  record in the older one-line form (`allow ...`) is refused.
   Each zone reports its cleared, summarized, allowlisted, remaining and
   not-cleared counts, and is PASS only when none remain and no record is
-  stale. The report also names its `recipe_sha256` and the battery's
-  `battery_revision`, or an `unpinnable` mark when the battery cannot learn
-  a clean source revision; the `.03` verdict pins it (see above).
+  stale. The report also names its `recipe_sha256`, its
+  `allowlist_sha256` and the battery's `battery_revision`, or an
+  `unpinnable` mark when the battery cannot learn a clean source
+  revision; the `.03` verdict pins it (see above).
   For the hook it checks the site jump and kept delay slot (neither the word
   before the site nor the delay word may transfer control), the replayed
   displaced instruction (no control transfer, independent of the delay

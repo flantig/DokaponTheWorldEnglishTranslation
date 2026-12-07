@@ -46,6 +46,7 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeVerdictRoot := flags.String("probe-criteria-verdict", "", "read-only criteria verdict over a campaign root; a second root (the other platform) may follow as an argument")
 	probePreflightPath := flags.String("probe-preflight", "", "read-only rig check for a lifecycle profile: run root, residue and, on Windows, power, lock, update, Defender, crash dialog and pad facts; changes nothing")
 	zoneBattery := flags.String("zone-battery", "", "read-only landing-zone battery for a guarded_words hook recipe, on the --source image the recipe pins; changes nothing")
+	zoneAllowlist := flags.String("zone-allowlist", "", "the hook recipe's allowlist file of reviewed findings, one JSON object per line; required by --zone-battery")
 	snapshot := flags.String("snapshot", "", "artifact snapshot operation: create, list or restore")
 	snapshotDir := flags.String("snapshot-dir", "", "directory of immutable tagged snapshots")
 	tag := flags.String("tag", "", "unique snapshot tag")
@@ -76,19 +77,27 @@ func run(args []string, stdout io.Writer) (err error) {
 		}
 	}()
 	if *zoneBattery != "" {
-		if flags.NFlag() != 2 || *sourcePath == "" || flags.NArg() != 0 {
-			return fmt.Errorf("zone battery takes one hook recipe and its --source image; nothing is written")
+		if flags.NFlag() != 3 || *sourcePath == "" || *zoneAllowlist == "" || flags.NArg() != 0 {
+			return fmt.Errorf("zone battery takes one hook recipe, its --zone-allowlist file and its --source image; nothing is written")
 		}
 		recipeData, err := readInput(*zoneBattery, 1<<20)
 		if err != nil {
 			return err
+		}
+		// An empty allowlist is valid (no reviewed findings), which the
+		// bounded reader refuses, so only a nonempty one goes through it.
+		var allowlist []byte
+		if info, err := os.Stat(*zoneAllowlist); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+			if allowlist, err = readInput(*zoneAllowlist, 16<<20); err != nil {
+				return err
+			}
 		}
 		source, err := os.Open(*sourcePath)
 		if err != nil {
 			return err
 		}
 		defer source.Close()
-		report, err := runZoneBattery(recipeData, source)
+		report, err := runZoneBattery(recipeData, allowlist, source)
 		if err != nil {
 			return err
 		}
