@@ -4818,24 +4818,33 @@ func TestProbeLifecycle(t *testing.T) {
 		if err != nil || cardErr != nil || json.Unmarshal(evidenceRaw, &evidence) != nil {
 			t.Fatal("Go story source outputs", err, cardErr)
 		}
-		var saved struct {
+		var saved, preparationSave struct {
 			State           *ProbeSavedState `json:"state"`
 			Slot            *int             `json:"slot"`
 			Actor           *uint32          `json:"actor"`
 			OriginalControl *uint32          `json:"original_control"`
 		}
-		lastSave := -1
+		firstSave, lastSave := -1, -1
 		for index, event := range evidence.Events {
 			if strings.Contains(string(event.Data), `"event":"save-complete"`) {
+				if firstSave < 0 {
+					firstSave = index
+				}
 				lastSave = index
 			}
 		}
 		if lastSave < 0 || json.Unmarshal(evidence.Events[lastSave].Data, &saved) != nil || saved.State == nil || saved.Actor == nil {
 			t.Fatal("Go story source lacks its checkpoint save")
 		}
+		// First-create saves checkpoint 1 twice: the tutorial preparation's save,
+		// then the resave the reloads verify.
+		if firstSave == lastSave || json.Unmarshal(evidence.Events[firstSave].Data, &preparationSave) != nil || preparationSave.State == nil || reflect.DeepEqual(preparationSave.State, saved.State) {
+			t.Fatal("Go story source lacks a distinct preparation save")
+		}
 
 		// assemble writes one S0b source root. Rows change the run report, the
-		// receipt or the evidence before it is written.
+		// receipt or the evidence before it is written. A row that sets the
+		// receipt's loaded run gives the bytes of the run file instead.
 		type assembled struct {
 			resume    ProbeLifecycleResume
 			card      RegistryInput
@@ -4850,6 +4859,9 @@ func TestProbeLifecycle(t *testing.T) {
 			rewritten := change != nil && change(&run, &receipt, &bundle)
 			root := privateProbeTestRoot(t)
 			runRaw, _ := json.Marshal(run)
+			if receipt.Run != nil {
+				runRaw, receipt.Run = receipt.Run, nil
+			}
 			bundleRaw := evidenceRaw
 			if rewritten {
 				bundleRaw, _ = json.Marshal(bundle)
@@ -4912,13 +4924,47 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatalf("Go provenance resume: %+v %v", outcome.Steps, err)
 			}
 		})
-		t.Run("evidence-not-the-restore-record", func(t *testing.T) {
-			source := assemble(func(_ *ProbeLifecycleReport, _ *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool {
+		// The loader refuses these sources before the qualifier sees them.
+		for _, row := range []struct {
+			name, refusal string
+			change        func(run *ProbeLifecycleReport, receipt *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool
+		}{
+			{"evidence-not-the-restore-record", "resume evidence differs from the accepting restore step's record", func(_ *ProbeLifecycleReport, _ *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool {
 				evidence.Cohort += " "
 				return true
+			}},
+			{"loader-unsupported-schema", "unsupported resume source schema", func(_ *ProbeLifecycleReport, _ *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool {
+				evidence.SourceSchema = "probe-evidence-go-v2"
+				return true
+			}},
+			{"run-not-a-lifecycle-report", "resume source run is not a lifecycle report", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				receipt.Run = []byte(`{"steps":"none"}`)
+				return false
+			}},
+		} {
+			t.Run(row.name, func(t *testing.T) {
+				if outcome, err := consume(assemble(row.change)); err == nil || err.Error() != row.refusal || len(outcome.Steps) != 0 {
+					t.Fatalf("want %q, got %v with %d steps", row.refusal, err, len(outcome.Steps))
+				}
 			})
-			if _, err := consume(source); err == nil || err.Error() != "resume evidence differs from the accepting restore step's record" {
-				t.Fatalf("rewritten evidence: %v", err)
+		}
+		// A save of checkpoint N after its cold load: the checkpoint rules fail
+		// it as a duplicate final save, so the source is no passing run. The
+		// rewritten event is the last one (resumed), which no capture is bound to.
+		t.Run("save-after-cold-load", func(t *testing.T) {
+			source := assemble(func(_ *ProbeLifecycleReport, _ *ProbeResumeFacts, evidence *ProbeEvidenceBundle) bool {
+				last := len(evidence.Events) - 1
+				var fields map[string]any
+				if lastSave >= last || json.Unmarshal(evidence.Events[last].Data, &fields) != nil || fields["event"] != "resumed" {
+					t.Fatal("Go story source does not end with its resumed event")
+				}
+				fields["event"], fields["state"] = "save-complete", saved.State
+				evidence.Events[last].Data, _ = json.Marshal(fields)
+				return true
+			})
+			report, err := reportProbeEvidence(source.qualifier)
+			if err == nil || err.Error() != "Go resume source must be a passing story checkpoint run" || len(report.Checkpoints) != 1 || report.Checkpoints[0].Status != "FAIL" || report.Checkpoints[0].Reason != "duplicate final save" {
+				t.Fatalf("late save: %v %+v", err, report.Checkpoints)
 			}
 		})
 		for _, row := range []struct {
@@ -4945,11 +4991,11 @@ func TestProbeLifecycle(t *testing.T) {
 				run.Steps[10].ScheduledIntervals, receipt.ScheduledIntervals = calibrated, calibrated
 				return false
 			}},
-			{"run-incomplete", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+			{"run-incomplete", "Go resume source run is incomplete", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
 				run.Status = "INCOMPLETE"
 				return false
 			}},
-			{"iso-differs", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+			{"iso-differs", "Go resume source run names another ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
 				run.SourceSHA256 = map[string]string{"iso": strings.Repeat("6", 64)}
 				return false
 			}},
@@ -4981,7 +5027,7 @@ func TestProbeLifecycle(t *testing.T) {
 				run.ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
 				return false
 			}},
-			{"session-differs", "Go resume source run is incomplete or names another session or ISO", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+			{"session-differs", "Go resume source run names another session", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
 				run.Session = "other-session"
 				return false
 			}},
@@ -4995,6 +5041,43 @@ func TestProbeLifecycle(t *testing.T) {
 			}},
 			{"schedule-not-n-plus-1", "Go resume schedule must hold the accepting restore's N+1 draws", func(run *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
 				run.Steps[10].ScheduledIntervals, receipt.ScheduledIntervals = draws[:1], draws[:1]
+				return false
+			}},
+			// The receipt, the accepting restore and the schedule against the
+			// derived evidence and the seed's own draws.
+			{"no-accepted-checkpoints", "resume requires bounded complete source receipt facts", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				receipt.AcceptedCheckpoints = nil
+				return false
+			}},
+			{"restore-without-checkpoint-record", "Go resume accepted checkpoints differ from the evidence", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				run.Steps[10].Checkpoint = nil
+				return false
+			}},
+			{"seed-differs", "resume seeded schedule differs from full source draw prefix", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				other := seed + 1
+				receipt.Seed = &other
+				return false
+			}},
+			{"receipt-schedule-differs", "resume seeded schedule differs from full source draw prefix", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				receipt.ScheduledIntervals = []int{draws[0], draws[1] + 1}
+				return false
+			}},
+			// The only cold load runs before checkpoint 1's last save, where a
+			// cold load of an earlier checkpoint would be. Its card still equals
+			// the final stop's, and it is not checkpoint N's cold load.
+			{"cold-load-before-the-save", "Go resume source has no cold load between checkpoint N's save and its accepting restore", func(run *ProbeLifecycleReport, _ *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				cold := run.Steps[8]
+				if cold.Request.Operation != "cold-load" || run.Steps[5].Request.Operation != "resave" || cold.CardAfter != run.Steps[11].CardAfter {
+					t.Fatal("Go story source steps differ from the first-create recipe")
+				}
+				run.Steps = slices.Insert(slices.Delete(run.Steps, 8, 9), 5, cold)
+				return false
+			}},
+			// The resave rule: checkpoint 1 has two saves and only the last one,
+			// which the reloads verified, gives the resume state.
+			{"expected-state-of-the-preparation-save", "Go resume slot, owner or state differs from the last save of checkpoint N", func(_ *ProbeLifecycleReport, receipt *ProbeResumeFacts, _ *ProbeEvidenceBundle) bool {
+				state := *preparationSave.State
+				receipt.Expected = &state
 				return false
 			}},
 			// Every save event is bound to its capture log, so a saved state whose

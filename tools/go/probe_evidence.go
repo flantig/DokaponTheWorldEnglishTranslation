@@ -1410,8 +1410,14 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 				return report, fmt.Errorf("Go resume source must be a passing story checkpoint run")
 			}
 			var run ProbeLifecycleReport
-			if json.Unmarshal(resume.Run, &run) != nil || run.Status != "COMPLETED" || run.Session != report.Session || run.Session != report.RunID || run.SourceSHA256["iso"] != report.ISOSHA256 || len(run.Steps) < 3 {
-				return report, fmt.Errorf("Go resume source run is incomplete or names another session or ISO")
+			if json.Unmarshal(resume.Run, &run) != nil || run.Status != "COMPLETED" || len(run.Steps) < 3 {
+				return report, fmt.Errorf("Go resume source run is incomplete")
+			}
+			if run.Session != report.Session || run.Session != report.RunID {
+				return report, fmt.Errorf("Go resume source run names another session")
+			}
+			if run.SourceSHA256["iso"] != report.ISOSHA256 {
+				return report, fmt.Errorf("Go resume source run names another ISO")
 			}
 			if len(run.ForcedEndUnknown) != 0 {
 				return report, fmt.Errorf("Go resume source run had a forced end (%v unknown)", run.ForcedEndUnknown)
@@ -1419,7 +1425,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			if run.Steps[0].Request.Operation != "initial" {
 				return report, fmt.Errorf("Go resume source must start from a fresh initial launch")
 			}
-			accepting, cold := -1, -1
+			accepting, cold, save := -1, -1, -1
 			for index, step := range run.Steps {
 				if step.Status != "COMPLETED" || step.Replayed {
 					return report, fmt.Errorf("Go resume source steps must all complete without replay")
@@ -1436,14 +1442,25 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 				case "cold-load":
 					cold = index
 				}
+				if slices.Contains(step.Effects, "card-save") {
+					save = index
+				}
 			}
 			stop := run.Steps[len(run.Steps)-1]
 			if accepting != len(run.Steps)-2 || stop.Request.Operation != "stop" || stop.Owned == nil || !hashPattern.MatchString(stop.CardAfter) || stop.Epoch != report.Epoch {
 				return report, fmt.Errorf("Go resume source must end with its accepting restore and the final stop")
 			}
+			// A cold-load step names no checkpoint. Checkpoint N's cold load is
+			// the one after N's last save (the last step with the card-save
+			// effect) and before the accepting restore. An earlier cold load
+			// verified an earlier checkpoint or an earlier save of N, so its card
+			// proves nothing about N even when it equals the final stop's.
+			if save < 0 || cold < save || cold > accepting {
+				return report, fmt.Errorf("Go resume source has no cold load between checkpoint N's save and its accepting restore")
+			}
 			// The restore step records no card of its own; the checkpoint's cold
 			// load does, and nothing but STOP may run after the restore.
-			if cold < 0 || cold > accepting || run.Steps[cold].CardAfter != stop.CardAfter || resume.Artifacts["card"].SHA256 != stop.CardAfter {
+			if run.Steps[cold].CardAfter != stop.CardAfter || resume.Artifacts["card"].SHA256 != stop.CardAfter {
 				return report, fmt.Errorf("Go resume card differs from the checkpoint cold load or the final stop")
 			}
 			restore := run.Steps[accepting]
@@ -1469,7 +1486,12 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 				return report, fmt.Errorf("Go resume schedule must hold the accepting restore's N+1 draws")
 			}
 			// First-create saves checkpoint 1 twice; the last save (the resave) is
-			// the one the cold load verified.
+			// the one the cold load verified. The order needs no second check
+			// here: every checkpoint is PASS, and the checkpoint rules above
+			// give PASS only when the final save comes before the warm and cold
+			// reloads it is compared with, the handoff and the resumed event,
+			// and fail a later save of the same checkpoint as a duplicate. Go
+			// events have no failure kind; a failed step is refused above.
 			type savedFacts struct {
 				Event           string           `json:"event"`
 				Checkpoint      int              `json:"checkpoint"`
