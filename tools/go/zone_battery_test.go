@@ -984,6 +984,11 @@ func TestZoneBattery(t *testing.T) {
 			if offset == "0x9000" && (err != nil || report.Status != "PASS") || offset != "0x9000" && (err == nil || !strings.Contains(err.Error(), "is not the SLPM_657.50 extent")) {
 				t.Fatalf("ISO offset %s: %s %v", offset, report.Status, err)
 			}
+			// The report names its recipe; a test binary carries no source
+			// revision, so the report is marked unpinnable.
+			if offset == "0x9000" && (report.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(recipeData)) || report.BatteryRevision != "" || report.Unpinnable == "") {
+				t.Fatalf("report provenance: %q %q %q", report.RecipeSHA256, report.BatteryRevision, report.Unpinnable)
+			}
 		}
 	})
 

@@ -372,6 +372,8 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 		switch iso := profile.Inputs["iso"].SHA256; {
 		case segment.Kind == "diagnostic-03" && (spec.HookImageSHA256 == "" || iso != spec.HookImageSHA256):
 			return fmt.Errorf("campaign segment %s is diagnostic-03 and must pin the hook image", segment.ID)
+		case segment.Kind == "diagnostic-03" && (spec.ZoneBattery == nil || spec.ZoneBattery.Path == "" || spec.ZoneBattery.SHA256 == ""):
+			return fmt.Errorf("campaign segment %s is diagnostic-03 and the spec pins no zone battery report", segment.ID)
 		case segment.Kind != "diagnostic-03" && iso == spec.HookImageSHA256 && iso != "":
 			return fmt.Errorf("campaign segment %s pins the hook image, which only diagnostic-03 may use", segment.ID)
 		case segment.Kind != "diagnostic-03" && iso != spec.ReleaseImageSHA256:

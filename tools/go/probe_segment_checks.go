@@ -1040,6 +1040,45 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 			verdict.add("UNKNOWN", fmt.Sprintf("%s is not judged: the first compared poll read the counter at %d", rule, uint32(start)))
 		}
 	}
+	// The pinned zone battery report (plan sections 5 and 6, option B),
+	// bound to this campaign by loadProbeSegmentRun. The counter check
+	// proves the recipe's marked counter is the stub's $gp target on the
+	// release image; any failing check, reference hit, strict threat or $gp
+	// access FAILs; the stub's loop, cleared and not-cleared findings are
+	// accepted and counted, its never-reviewed ones leave the rule UNKNOWN,
+	// and the counter zone's findings are accepted under A3.
+	if battery := run.ZoneBattery; battery == nil {
+		verdict.add("UNKNOWN", "no pinned zone battery report")
+	} else {
+		countered := false
+		for _, check := range battery.Checks {
+			countered = countered || check.Name == "counter"
+			switch {
+			case check.Status == "PASS":
+			case check.Name == "counter", check.Status == "FAIL":
+				verdict.add("FAIL", fmt.Sprintf("the pinned zone battery check %q is %s: %s", check.Name, check.Status, check.Detail))
+			case check.Name != "stub zone" && check.Name != "counter zone":
+				verdict.add(check.Status, fmt.Sprintf("the pinned zone battery check %q is %s: %s", check.Name, check.Status, check.Detail))
+			}
+		}
+		zones := map[string]bool{}
+		for _, zone := range battery.Zones {
+			zones[zone.Name] = true
+			if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 {
+				verdict.add("FAIL", "the pinned zone battery finds a reference, strict threat or $gp access in the "+zone.Name+" zone")
+			}
+		}
+		if !countered || !zones["stub"] || !zones["counter"] {
+			verdict.add("FAIL", "the pinned zone battery report lacks the counter check or a zone")
+		}
+		counts := countProbeZoneBattery(*battery)
+		reason := fmt.Sprintf("pinned zone battery: %d stub findings (%d loop, %d cleared, %d not cleared, %d never reviewed), %d counter findings accepted under A3", counts.StubFindings, counts.Loop, counts.Cleared, counts.NotCleared, counts.NeverReviewed, counts.CounterFindings)
+		if counts.NeverReviewed != 0 {
+			verdict.add("UNKNOWN", fmt.Sprintf("%d stub findings in the pinned zone battery were never reviewed; %s", counts.NeverReviewed, reason))
+		} else {
+			verdict.add("PASS", reason)
+		}
+	}
 	// The card baseline is the pinned input card, as checkProbeSmoke,
 	// checkProbeCohort and checkRefusedCapture judge it. No native run has
 	// shown that hash unchanged over a hook run yet, so until the first real
@@ -1054,6 +1093,34 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 	for _, reason := range probeDiagnostic03Unjudged {
 		verdict.add("UNKNOWN", reason)
 	}
+}
+
+// countProbeZoneBattery groups a pinned battery report's findings into the
+// numbers the .03 credit quotes (ProbeZoneBatteryCounts). The diagnostic-03
+// check judges by them and the verdict output carries them, so both read
+// one grouping.
+func countProbeZoneBattery(report ZoneBatteryReport) ProbeZoneBatteryCounts {
+	var counts ProbeZoneBatteryCounts
+	for _, zone := range report.Zones {
+		switch zone.Name {
+		case "counter":
+			counts.CounterFindings += len(zone.Allowlisted) + len(zone.Remaining)
+		case "stub":
+			counts.StubFindings += len(zone.Allowlisted) + len(zone.Remaining)
+			counts.Cleared += len(zone.Allowlisted)
+			for _, finding := range zone.Remaining {
+				switch {
+				case finding.Review != "":
+					counts.NotCleared++
+				case finding.Reason == "a loop changes it":
+					counts.Loop++
+				default:
+					counts.NeverReviewed++
+				}
+			}
+		}
+	}
+	return counts
 }
 
 // probeSegmentJournal reads a segment run's events.jsonl (pinned by the

@@ -293,6 +293,10 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 					return verdict, err
 				}
 				loaded[segment.ID] = run
+				if run.ZoneBattery != nil {
+					counts := countProbeZoneBattery(*run.ZoneBattery)
+					outcome.ZoneBattery = &counts
+				}
 				recomputed := checkProbeSegment(spec.Platform, segment, run)
 				checked.add(recomputed.Status, "")
 				checked.Reasons = append(checked.Reasons, recomputed.Reasons...)
@@ -518,6 +522,33 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 		if err := json.Unmarshal(raw, output.target); err != nil {
 			return run, fmt.Errorf("campaign index output %s: %w", output.input.Path, err)
 		}
+	}
+	// A diagnostic-03 run is judged with the spec's pinned zone battery
+	// report (plan section 5, option B), which must be the battery's run
+	// of the embedded hook recipe on the spec's release image, built from
+	// the source revision this campaign's controller ran: anything else is
+	// refused like any other pinned input that does not match.
+	// checkProbeCampaignSpec has refused a diagnostic-03 spec without it.
+	if tag.Kind == "diagnostic-03" {
+		raw, err := pinned(spec.ZoneBattery)
+		if err != nil {
+			return run, err
+		}
+		var battery ZoneBatteryReport
+		if err := json.Unmarshal(raw, &battery); err != nil {
+			return run, fmt.Errorf("zone battery report %s: %w", spec.ZoneBattery.Path, err)
+		}
+		switch {
+		case battery.Unpinnable != "":
+			return run, fmt.Errorf("zone battery report %s is marked unpinnable: %s", spec.ZoneBattery.Path, battery.Unpinnable)
+		case battery.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)):
+			return run, fmt.Errorf("zone battery report %s ran another hook recipe", spec.ZoneBattery.Path)
+		case battery.SourceSHA256 != spec.ReleaseImageSHA256:
+			return run, fmt.Errorf("zone battery report %s ran on %s, not the release image", spec.ZoneBattery.Path, battery.SourceSHA256)
+		case battery.BatteryRevision == "" || battery.BatteryRevision != entry.Controller.Revision:
+			return run, fmt.Errorf("zone battery report %s was built from revision %q, not the campaign's %q", spec.ZoneBattery.Path, battery.BatteryRevision, entry.Controller.Revision)
+		}
+		run.ZoneBattery = &battery
 	}
 	// The Windows rig runs the pinned test binary itself; its framed
 	// test2json output, pinned as <id>.native-tests.txt and

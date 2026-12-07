@@ -38,14 +38,22 @@ const (
 	zoneBootELF      = "SLPM_657.50"
 )
 
+// ZoneBatteryReport is the battery's output. The .03 verdict pins one per
+// frozen release image (ProbeSequenceSpec.ZoneBattery) and accepts it only
+// for the embedded hook recipe (RecipeSHA256), the spec's release image
+// (SourceSHA256) and the campaign controller's clean source revision
+// (BatteryRevision); Unpinnable says why a report may not be pinned.
 type ZoneBatteryReport struct {
-	SourceSHA256 string             `json:"source_sha256"`
-	ELFSHA256    string             `json:"elf_sha256"`
-	GP           string             `json:"gp"`
-	Zones        []ZoneBatteryZone  `json:"zones"`
-	Checks       []ZoneBatteryCheck `json:"checks"`
-	Status       string             `json:"status"`
-	Limits       string             `json:"limits"`
+	SourceSHA256    string             `json:"source_sha256"`
+	RecipeSHA256    string             `json:"recipe_sha256"`
+	BatteryRevision string             `json:"battery_revision"`
+	Unpinnable      string             `json:"unpinnable,omitempty"`
+	ELFSHA256       string             `json:"elf_sha256"`
+	GP              string             `json:"gp"`
+	Zones           []ZoneBatteryZone  `json:"zones"`
+	Checks          []ZoneBatteryCheck `json:"checks"`
+	Status          string             `json:"status"`
+	Limits          string             `json:"limits"`
 }
 
 type ZoneBatteryZone struct {
@@ -1914,6 +1922,18 @@ func checkZoneHook(image zoneImage, recipes Recipes) ([]ZoneBatteryZone, []ZoneB
 // at the recipe's ISO offset.
 func runZoneBattery(recipeData []byte, source *os.File) (ZoneBatteryReport, error) {
 	report := ZoneBatteryReport{Limits: "Ported checks (a), (b), (c), (d2), (g), (h) and (i) of the historical battery, plus a strict stride pass whose unbounded index accesses and call or MMI escapes need a hand-checked allowlist entry in the zone's evidence, as do u32 words and class-4 slots that meet a zone only through a RAM window alias (an index table above the zone's copy in its own RAM window and 32 MiB period is cleared, assuming indexes are not negative and do not carry the table past that period into the next copy); the informational table and density scans are not ported. Liveness holds inside the decoded window of 32768 words around the site."}
+	// The report names the recipe and the battery's own source revision,
+	// learned the way the campaign controller learns its own
+	// (observeProbeController), so the verdict can bind it to the campaign.
+	report.RecipeSHA256 = fmt.Sprintf("%x", sha256.Sum256(recipeData))
+	switch battery, err := observeProbeController(); {
+	case err != nil:
+		report.Unpinnable = err.Error()
+	case battery.Revision == "" || battery.Modified:
+		report.Unpinnable = "the battery was built from an unknown or modified source revision"
+	default:
+		report.BatteryRevision = battery.Revision
+	}
 	var recipes Recipes
 	decoder := json.NewDecoder(bytes.NewReader(recipeData))
 	decoder.DisallowUnknownFields()

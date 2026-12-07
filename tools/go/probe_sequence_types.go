@@ -23,6 +23,10 @@ type ProbeSequenceSpec struct {
 	ProgramSHA256      string `json:"program_sha256,omitempty"`
 	ReleaseImageSHA256 string `json:"release_image_sha256,omitempty"`
 	HookImageSHA256    string `json:"hook_image_sha256,omitempty"`
+	// ZoneBattery pins the zone battery report for the release image (plan
+	// section 5, option B), a file under the campaign root written at
+	// campaign prep; a spec with a diagnostic-03 segment needs it.
+	ZoneBattery *RegistryInput `json:"zone_battery,omitempty"`
 	// Guarded files (for example the global emulator settings) must keep
 	// their hash across every segment; a change halts the campaign.
 	Guarded []string `json:"guarded,omitempty"`
@@ -80,6 +84,7 @@ type ProbeSegmentRun struct {
 	Fault         *ProbeFaultReport      `json:"-"`
 	Qualifier     *ProbeEvidenceReport   `json:"-"`
 	Preflight     *ProbePreflightReport  `json:"-"`
+	ZoneBattery   *ZoneBatteryReport     `json:"-"` // diagnostic-03: the spec's pinned battery report
 	NativeTests   []byte                 `json:"-"` // -test.v=test2json output
 	ScaleTest     []byte                 `json:"-"` // -test.v=test2json output
 	SourcesBefore map[string]string      `json:"sources_before,omitempty"`
@@ -191,6 +196,9 @@ type ProbeSegmentOutcome struct {
 	// changes the segment's own status.
 	ZoneTripEvents []int               `json:"zone_trip_events,omitempty"`
 	ZoneSteps      []ProbeZoneCoverage `json:"zone_steps,omitempty"`
+	// ZoneBattery counts the pinned battery report's findings for a
+	// diagnostic-03 segment, the numbers the .03 credit quotes.
+	ZoneBattery *ProbeZoneBatteryCounts `json:"zone_battery,omitempty"`
 	// NonCredit marks a rehearsal root's segment, which serves no criterion.
 	NonCredit bool `json:"non_credit,omitempty"`
 }
@@ -242,4 +250,20 @@ type ProbeZoneCoverage struct {
 	Status        string `json:"status"`
 	ComparedPolls int    `json:"compared_polls"`
 	Reason        string `json:"reason,omitempty"`
+}
+
+// ProbeZoneBatteryCounts are the numbers the .03 credit wording quotes from
+// the pinned zone battery report (plan sections 5 and 6). The stub's
+// findings are the strict walk's unbounded ones, cleared by a record or
+// remaining, and each lands in exactly one group: a loop finding ("a loop
+// changes it", A1), cleared by a record, listed as not cleared, or never
+// reviewed. The counter zone's findings are accepted under A3 and only
+// counted. The pinned report's hash fixes them all.
+type ProbeZoneBatteryCounts struct {
+	StubFindings    int `json:"stub_findings"`
+	Loop            int `json:"loop"`
+	Cleared         int `json:"cleared"`
+	NotCleared      int `json:"not_cleared"`
+	NeverReviewed   int `json:"never_reviewed"`
+	CounterFindings int `json:"counter_findings"`
 }

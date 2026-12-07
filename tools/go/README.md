@@ -2281,6 +2281,24 @@ counter read, card unchanged against the pinned input card, a difference
 UNKNOWN until a native run shows it stable) and names every L-03 rule it
 cannot judge yet as its own UNKNOWN reason.
 
+The `diagnostic-03` check also judges the spec's pinned zone battery
+report (`zone_battery`, a file under the campaign root written at campaign
+prep; spec load refuses a `diagnostic-03` segment without it). The verdict
+refuses the report unless its `recipe_sha256` is the embedded hook
+recipe's, its `source_sha256` is the spec's release image (never the hook
+image), its `battery_revision` is the revision the campaign's controller
+ran, and it carries no `unpinnable` mark (the battery writes one when it
+cannot learn a clean source revision the way the controller does). The
+report's `counter` check, which proves the recipe's marked counter is the
+stub's `$gp` target on that image, must PASS; any failing check, reference
+hit, strict threat or `$gp` access FAILs. The stub's loop findings ("a loop
+changes it"), its findings cleared by a record and those listed as not
+cleared are accepted and counted; a stub finding never reviewed leaves the
+rule UNKNOWN; the counter zone's findings are accepted. The segment outcome
+carries the counts (`zone_battery`: stub findings, loop, cleared, not
+cleared, never reviewed, counter findings), fixed by the report's pinned
+hash; the battery is not rerun at verdict time.
+
 Adding or moving a zone word or guard:
 
 1. Add a watch-only entry to `recipes/diagnostic/probe03-d2-hook.json`
@@ -2496,7 +2514,9 @@ Behavior details:
   stays UNKNOWN. A record in any other form is refused.
   Each zone reports its cleared, summarized, allowlisted, remaining and
   not-cleared counts, and is PASS only when none remain and no record is
-  stale.
+  stale. The report also names its `recipe_sha256` and the battery's
+  `battery_revision`, or an `unpinnable` mark when the battery cannot learn
+  a clean source revision; the `.03` verdict pins it (see above).
   For the hook it checks the site jump and kept delay slot (neither the word
   before the site nor the delay word may transfer control), the replayed
   displaced instruction (no control transfer, independent of the delay
