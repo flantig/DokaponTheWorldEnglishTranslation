@@ -45,6 +45,7 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeCardBefore := flags.String("probe-card-before", "", "read-only PS2 memory card image before a save; requires --probe-card-after")
 	probeCardAfter := flags.String("probe-card-after", "", "read-only PS2 memory card image after a save; reports both directory trees and their difference")
 	probeVerdictRoot := flags.String("probe-criteria-verdict", "", "read-only criteria verdict over a campaign root; a second root (the other platform) may follow as an argument")
+	probeKitPath := flags.String("probe-kit", "", "check a campaign kit profile and assemble its kit ZIP from the pinned local files; with --apply and --output (outside any repository) write it; builds, fetches and publishes nothing")
 	probePreflightPath := flags.String("probe-preflight", "", "read-only rig check for a lifecycle profile: run root, residue and, on Windows, power, lock, update, Defender, crash dialog and pad facts; changes nothing")
 	zoneBattery := flags.String("zone-battery", "", "read-only landing-zone battery for a guarded_words hook recipe, on the --source image the recipe pins; changes nothing")
 	zoneFindings := flags.String("zone-findings", "", "read-only: write findings.csv for the zone review to standard output from a pinnable zone battery report")
@@ -79,7 +80,7 @@ func run(args []string, stdout io.Writer) (err error) {
 			}
 		}
 	}()
-	// The zone modes each take exactly their own flags.
+	// The zone modes and the kit each take exactly their own flags.
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	switch {
@@ -98,6 +99,11 @@ func run(args []string, stdout io.Writer) (err error) {
 			return fmt.Errorf("zone review takes the review folder and the --source ELF the findings were listed on")
 		}
 		return writeZoneReview(*zoneReview, *sourcePath, stdout)
+	case *probeKitPath != "":
+		if !maps.Equal(set, map[string]bool{"probe-kit": true}) && !maps.Equal(set, map[string]bool{"probe-kit": true, "output": true, "apply": true}) || *output == "" && *apply || flags.NArg() != 0 {
+			return fmt.Errorf("probe kit takes one kit profile, and --output with --apply to write the kit")
+		}
+		return buildProbeKit(*probeKitPath, *output, *apply, stdout)
 	}
 	if *probePreflightPath != "" {
 		if flags.NFlag() != 1 || flags.NArg() != 0 {
