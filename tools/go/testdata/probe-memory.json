@@ -2353,7 +2353,251 @@
           "value": "070000000078"
         }
       ],
+      "error": "incomplete probe packet: unexpected EOF"
+    },
+    {
+      "name": "empty reply",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": ""
+        }
+      ],
+      "error": "incomplete probe packet: EOF"
+    },
+    {
+      "name": "reply cut inside the length",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": "0700"
+        }
+      ],
+      "error": "incomplete probe packet: unexpected EOF"
+    },
+    {
+      "name": "reply of the length only",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": "07000000"
+        }
+      ],
+      "error": "incomplete probe packet: EOF"
+    },
+    {
+      "name": "reply of the status only, no payload",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": "0700000000"
+        }
+      ],
+      "error": "incomplete probe packet: unexpected EOF"
+    },
+    {
+      "name": "partial self-consistent packet",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": "060000000078"
+        }
+      ],
       "error": "unexpected probe packet length"
+    },
+    {
+      "name": "correct length field with a trailing byte",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": "0700000000780000"
+        }
+      ],
+      "error": "unexpected probe packet length"
+    },
+    {
+      "name": "over-long packet with a matching length field",
+      "changes": [
+        {
+          "path": [
+            "replies",
+            "0"
+          ],
+          "value": "080000000078000000"
+        }
+      ],
+      "error": "unexpected probe packet length"
+    },
+    {
+      "name": "plan image matches the session image",
+      "changes": [
+        {
+          "path": [
+            "image_sha256"
+          ],
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "expected": {
+        "image_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "plan image differs from the session image",
+      "changes": [
+        {
+          "path": [
+            "image_sha256"
+          ],
+          "value": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ],
+      "error": "probe memory plan image differs from the session image"
+    },
+    {
+      "name": "recorded requests match the replay",
+      "changes": [
+        {
+          "path": [
+            "requests"
+          ],
+          "value": [
+            {
+              "id": "mode",
+              "opcode": 1,
+              "address": 5658652
+            }
+          ]
+        },
+        {
+          "path": [
+            "replies"
+          ],
+          "value": [
+            "07000000007800"
+          ]
+        },
+        {
+          "path": [
+            "decoders"
+          ],
+          "value": [
+            {
+              "id": "mode",
+              "kind": "scalar",
+              "requests": [
+                "mode"
+              ]
+            }
+          ]
+        },
+        {
+          "path": [
+            "recorded_requests"
+          ],
+          "value": [
+            "09000000011c585600"
+          ]
+        }
+      ],
+      "expected": {
+        "observations": [
+          {
+            "id": "mode",
+            "request_hex": "09000000011c585600",
+            "reply_hex": "07000000007800",
+            "value": 120
+          }
+        ],
+        "decoded": [
+          {
+            "id": "mode",
+            "kind": "scalar",
+            "status": "KNOWN",
+            "value": 120
+          }
+        ]
+      }
+    },
+    {
+      "name": "recorded request differs from the replay",
+      "changes": [
+        {
+          "path": [
+            "requests"
+          ],
+          "value": [
+            {
+              "id": "mode",
+              "opcode": 1,
+              "address": 5658652
+            }
+          ]
+        },
+        {
+          "path": [
+            "replies"
+          ],
+          "value": [
+            "07000000007800"
+          ]
+        },
+        {
+          "path": [
+            "decoders"
+          ],
+          "value": [
+            {
+              "id": "mode",
+              "kind": "scalar",
+              "requests": [
+                "mode"
+              ]
+            }
+          ]
+        },
+        {
+          "path": [
+            "recorded_requests"
+          ],
+          "value": [
+            "09000000011d585600"
+          ]
+        }
+      ],
+      "error": "replayed request differs from the recorded request"
+    },
+    {
+      "name": "recorded requests without one entry per read",
+      "changes": [
+        {
+          "path": [
+            "recorded_requests"
+          ],
+          "value": [
+            "09000000011c585600"
+          ]
+        }
+      ],
+      "error": "recorded requests require one entry per read"
     },
     {
       "name": "write opcode rejected",

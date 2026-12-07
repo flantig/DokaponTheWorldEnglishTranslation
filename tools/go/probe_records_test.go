@@ -2316,6 +2316,8 @@ func TestProbeRecords(t *testing.T) {
 		{Name: "stale process after read", Fault: "stale_after", Error: "probe runtime process identity is stale"},
 		{Name: "session changed after read", Fault: "receipt_after", Error: "probe runtime admitted session evidence changed"},
 		{Name: "build changed after read", Fault: "build_after", Error: "probe runtime executable build differs"},
+		{Name: "plan image differs, live", Fault: "image", Error: "probe memory plan image differs from the session image"},
+		{Name: "recorded requests with a runtime", Fault: "recorded_requests", Error: "runtime acquisition must not supply saved replies or recorded requests"},
 	}
 	peerCases = append(peerCases, captureFixture.Cases...)
 	compatibility := captureFixture.Cases[0]
@@ -2461,6 +2463,10 @@ func TestProbeRecords(t *testing.T) {
 			}
 		}
 		switch test.Fault {
+		case "image":
+			plan.ImageSHA256 = strings.Repeat("d", 64)
+		case "recorded_requests":
+			plan.RecordedRequests = []string{"09000000011c585600"}
 		case "capture_scalar_only":
 			plan.Decoders = []ProbeMemoryDecoder{{ID: "only-scalar", Kind: "scalar", Requests: []string{"high"}}}
 		case "capture_unsupported_ui":
@@ -2680,7 +2686,7 @@ func TestProbeRecords(t *testing.T) {
 			for round := 0; round < rounds; round++ {
 				connection, err := listener.AcceptUnix()
 				if err != nil {
-					if test.Fault == "stale_before" || test.NoGuide || (test.Fault == "capture_cross_session" && round == 1 && errors.Is(err, net.ErrClosed)) {
+					if test.Fault == "stale_before" || test.Fault == "image" || test.Fault == "recorded_requests" || test.NoGuide || (test.Fault == "capture_cross_session" && round == 1 && errors.Is(err, net.ErrClosed)) {
 						peerResult <- nil
 					} else {
 						peerResult <- err
@@ -2982,6 +2988,9 @@ func TestProbeRecords(t *testing.T) {
 			}
 			if len(report.Observations) != 0 || len(guideCommands) != 0 {
 				t.Fatal(test.Name, "failed preflight returned observations or triggered GUIDE")
+			}
+			if (test.Fault == "image" || test.Fault == "recorded_requests") && memoryPackets != 0 {
+				t.Fatal(test.Name, "a plan refused before the read still sent packets")
 			}
 			if test.Ordinary {
 				entries, err := os.ReadDir(output)

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -47,6 +48,11 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 	admission, err := admitProbeRecords(plan.Admission, consumer)
 	if err != nil {
 		return report, fmt.Errorf("probe memory admission: %w", err)
+	}
+	// Optional for older callers; a diagnostic plan always binds its image so a
+	// plan built for another image is refused before any packet is sent.
+	if plan.ImageSHA256 != "" && plan.ImageSHA256 != admission.ISOSHA256 {
+		return report, fmt.Errorf("probe memory plan image differs from the session image")
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(plan.BuildSHA256) {
 		return report, fmt.Errorf("probe memory requires an exact executable build hash")
@@ -92,7 +98,7 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 			}
 		}
 	}
-	report = ProbeMemoryReport{Version: 1, BundleSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), SourceSHA256: plan.SourceSHA256, BuildSHA256: plan.BuildSHA256, Session: admission.Session, Epoch: admission.Epoch, ISOSHA256: admission.ISOSHA256, Provenance: "saved", SessionEvidenceSHA256: fmt.Sprintf("%x", sha256.Sum256(plan.Admission)), Observations: []ProbeMemoryObservation{}, Decoded: []ProbeMemoryDecoded{}, DiagnosticVersion: plan.DiagnosticVersion, Limits: "Sequential source-bound reads, not atomic UI state, visual verification, hook ABI proof or runtime handover. Synthetic peer provenance is never native qualification."}
+	report = ProbeMemoryReport{Version: 1, BundleSHA256: fmt.Sprintf("%x", sha256.Sum256(raw)), SourceSHA256: plan.SourceSHA256, BuildSHA256: plan.BuildSHA256, Session: admission.Session, Epoch: admission.Epoch, ISOSHA256: admission.ISOSHA256, Provenance: "saved", SessionEvidenceSHA256: fmt.Sprintf("%x", sha256.Sum256(plan.Admission)), Observations: []ProbeMemoryObservation{}, Decoded: []ProbeMemoryDecoded{}, DiagnosticVersion: plan.DiagnosticVersion, ImageSHA256: plan.ImageSHA256, Limits: "Sequential source-bound reads, not atomic UI state, visual verification, hook ABI proof or runtime handover. Synthetic peer provenance is never native qualification."}
 	var runtime ProbeMemoryRuntime
 	var owned ProbeProcessRecord
 	var rootInfo os.FileInfo
@@ -129,8 +135,8 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 		if resolveErr != nil || resolved != runtime.Root {
 			return report, fmt.Errorf("probe runtime root must not traverse symlinks")
 		}
-		if len(plan.Replies) != 0 {
-			return report, fmt.Errorf("runtime acquisition must not supply saved replies")
+		if len(plan.Replies) != 0 || len(plan.RecordedRequests) != 0 {
+			return report, fmt.Errorf("runtime acquisition must not supply saved replies or recorded requests")
 		}
 		_ = json.Unmarshal(plan.Admission, &records)
 		if runtime.Provenance == "owned_go" && (records.GoOwner == nil || plan.BuildSHA256 != records.GoOwner.Profile.Program.SHA256 || runtime.Root != records.GoOwner.Profile.Root) {
@@ -147,6 +153,8 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 		report.Provenance = runtime.Provenance
 	} else if len(plan.Replies) != len(plan.Requests) {
 		return report, fmt.Errorf("saved probe memory requires one complete packet per read")
+	} else if len(plan.RecordedRequests) != 0 && len(plan.RecordedRequests) != len(plan.Requests) {
+		return report, fmt.Errorf("recorded requests require one entry per read")
 	}
 	// The same checks bracket acquisition. /proc is fixed for actual live reads;
 	// the synthetic root is only a protocol-test namespace and stays labeled so.
@@ -243,25 +251,40 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 			requestBytes[4] = *request.Opcode
 			binary.LittleEndian.PutUint32(requestBytes[5:], *request.Address)
 			width := 1 << *request.Opcode
-			reply := make([]byte, 5+width)
+			// Saved replies go through the same framing as live ones, so a replay
+			// exercises every length, truncation and status branch of the wire.
+			var reply []byte
+			var frameErr error
 			if connection == nil {
-				var decodeErr error
-				reply, decodeErr = hex.DecodeString(plan.Replies[index])
+				saved, decodeErr := hex.DecodeString(plan.Replies[index])
 				if decodeErr != nil {
 					return ProbeMemoryReport{}, fmt.Errorf("probe packet requires hexadecimal bytes")
 				}
-			} else {
-				var frameErr error
-				reply, frameErr = exchangeProbeFrame(connection, requestBytes, len(reply))
+				reader := bytes.NewReader(saved)
+				var sent bytes.Buffer
+				reply, frameErr = exchangeProbeFrame(struct {
+					io.Reader
+					io.Writer
+				}{reader, &sent}, requestBytes, 5+width)
 				if frameErr != nil {
 					return ProbeMemoryReport{}, frameErr
 				}
-			}
-			if len(reply) != 5+width || binary.LittleEndian.Uint32(reply) != uint32(5+width) {
-				return ProbeMemoryReport{}, fmt.Errorf("unexpected probe packet length")
-			}
-			if reply[4] != 0 {
-				return ProbeMemoryReport{}, fmt.Errorf("probe memory read failed")
+				// The framing reads only the declared length; a trailing byte
+				// behind a correct header must not hide in the saved packet.
+				if reader.Len() != 0 {
+					return ProbeMemoryReport{}, fmt.Errorf("unexpected probe packet length")
+				}
+				if len(plan.RecordedRequests) > 0 {
+					recorded, recordedErr := hex.DecodeString(plan.RecordedRequests[index])
+					if recordedErr != nil || !bytes.Equal(sent.Bytes(), recorded) {
+						return ProbeMemoryReport{}, fmt.Errorf("replayed request differs from the recorded request")
+					}
+				}
+			} else {
+				reply, frameErr = exchangeProbeFrame(connection, requestBytes, 5+width)
+				if frameErr != nil {
+					return ProbeMemoryReport{}, frameErr
+				}
 			}
 			var padded [8]byte
 			copy(padded[:], reply[5:])

@@ -17,6 +17,11 @@ type ProbeMemoryBundle struct {
 	Decoders          []ProbeMemoryDecoder `json:"decoders"`
 	WordGuards        map[string]uint32    `json:"word_guards,omitempty"`
 	DiagnosticVersion string               `json:"diagnostic_version,omitempty"`
+	// ImageSHA256, when set, must equal the admitted session's ISO hash.
+	ImageSHA256 string `json:"image_sha256,omitempty"`
+	// RecordedRequests is saved-only: one request packet per read, compared
+	// byte for byte with what the replay sends.
+	RecordedRequests []string `json:"recorded_requests,omitempty"`
 }
 
 type ProbeMemoryRequest struct {
@@ -83,5 +88,6 @@ type ProbeMemoryReport struct {
 	Observations          []ProbeMemoryObservation `json:"observations"`
 	Decoded               []ProbeMemoryDecoded     `json:"decoded"`
 	DiagnosticVersion     string                   `json:"diagnostic_version,omitempty"`
+	ImageSHA256           string                   `json:"image_sha256,omitempty"`
 	Limits                string                   `json:"limits"`
 }
