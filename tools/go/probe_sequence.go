@@ -369,11 +369,20 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			}
 			storyRecipes[segment.ID] = profile.Scenario.Recipe
 		}
+		// The oracle read plans the hook recipe with the scenario glyph map,
+		// which must be the one the recipe pins: refused here, before a
+		// native run, rather than at the read.
+		var hook Recipes
+		if err := json.Unmarshal(probeHookRecipeData, &hook); err != nil {
+			return fmt.Errorf("embedded hook recipe: %w", err)
+		}
 		switch iso := profile.Inputs["iso"].SHA256; {
 		case segment.Kind == "diagnostic-03" && (spec.HookImageSHA256 == "" || iso != spec.HookImageSHA256):
 			return fmt.Errorf("campaign segment %s is diagnostic-03 and must pin the hook image", segment.ID)
 		case segment.Kind == "diagnostic-03" && (spec.ZoneBattery == nil || spec.ZoneBattery.Path == "" || spec.ZoneBattery.SHA256 == ""):
 			return fmt.Errorf("campaign segment %s is diagnostic-03 and the spec pins no zone battery report", segment.ID)
+		case segment.Kind == "diagnostic-03" && (profile.Scenario == nil || profile.Scenario.Glyphmap.SHA256 != hook.GlyphmapSHA256):
+			return fmt.Errorf("campaign segment %s is diagnostic-03 and its scenario glyph map is not the hook recipe's pinned glyph map", segment.ID)
 		case segment.Kind != "diagnostic-03" && iso == spec.HookImageSHA256 && iso != "":
 			return fmt.Errorf("campaign segment %s pins the hook image, which only diagnostic-03 may use", segment.ID)
 		case segment.Kind != "diagnostic-03" && iso != spec.ReleaseImageSHA256:
@@ -394,8 +403,8 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			if request.Operation == "refuse-capture" && segment.Kind != "refused-capture" {
 				return fmt.Errorf("campaign segment %s restricts a capture, which only a refused-capture segment may do", segment.ID)
 			}
-			if request.Operation == "observe-diagnostic" && segment.Kind != "diagnostic-03" {
-				return fmt.Errorf("campaign segment %s reads the diagnostic zone, which only a diagnostic-03 segment may do", segment.ID)
+			if _, refusal := probeDiagnosticRefusals[request.Operation]; (refusal || request.Operation == "observe-diagnostic") && segment.Kind != "diagnostic-03" {
+				return fmt.Errorf("campaign segment %s runs a diagnostic read, which only a diagnostic-03 segment may do", segment.ID)
 			}
 		}
 	}

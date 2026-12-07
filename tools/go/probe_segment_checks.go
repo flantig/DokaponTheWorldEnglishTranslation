@@ -111,9 +111,10 @@ func confirmProbeStopExit(root string, stop ProbeLifecycleStep) string {
 // row, the form with one frame (5.2). A refused capture restricts exactly one
 // capture (plan 1.7a). The .03 diagnostic runs its single zone tripwire watch
 // from a new game (zone credit plan 3b), then the typed oracle read of the
-// zone (p03 checks plan 2.0).
+// zone, a read bound to another image, a cold relaunch and a read with the
+// old session (p03 checks plan 2.0).
 var probeSegmentOperations = map[string][][]string{
-	"diagnostic-03":   {{"initial", "newgame", "watch", "observe-diagnostic", "stop"}},
+	"diagnostic-03":   {{"initial", "newgame", "watch", "observe-diagnostic", "refuse-read-image", "cold", "refuse-read-stale", "stop"}},
 	"lifecycle-a":     {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
 	"lifecycle-d":     {{"resume", "cold", "pause", "unpause", "unpause", "stop"}},
 	"lifecycle-b":     {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},
@@ -124,6 +125,45 @@ var probeSegmentOperations = map[string][][]string{
 	"refused-capture": {{"initial", "refuse-capture", "stop"}},
 }
 
+// probeDiagnosticRefusals is the L-03 native refusal table (p03 checks plan
+// 2.2 and 6.2). Each refusal operation replays the last completed
+// observe-diagnostic step's admission with a diagnostic plan the reader must
+// refuse before any packet: refuse-read-image binds the plan to the release
+// image while the session runs the hook image, refuse-read-stale reads after
+// the cold relaunch with the old process identity. The step records Prefix,
+// ": " and the reader's error. Causes are, per platform, the error prefixes
+// the reader can give on that path, read from the code: the image guard, or
+// the process observation of a PID that is gone (Linux /proc, Windows
+// OpenProcess) or reused. "Windows launched handle PID differs" cannot occur
+// there (the reader reopens by PID), and the setup refusals are never causes.
+// If a handle on the exited old Windows process were still held, the reader
+// would give os.ErrProcessDone; that cause is not listed, so it leaves the
+// step UNKNOWN until the W-03 rehearsal shows which cause fires.
+// The lifecycle step and the segment judge read this one table.
+var probeDiagnosticRefusals = map[string]struct {
+	Prefix string
+	Causes map[string][]string
+}{
+	"refuse-read-image": {Prefix: "other image read refused", Causes: map[string][]string{
+		"linux":   {"probe memory plan image differs from the session image"},
+		"windows": {"probe memory plan image differs from the session image"},
+	}},
+	"refuse-read-stale": {Prefix: "stale session read refused", Causes: map[string][]string{
+		"linux":   {"probe runtime process stat unavailable", "probe runtime process identity is stale"},
+		"windows": {"Windows process handle unavailable: ", "Windows process creation identity changed"},
+	}},
+}
+
+// probeDiagnosticRefusalCause returns the reader's cause recorded on a
+// refusal step of operation, and whether it is one the platform's table
+// allows.
+func probeDiagnosticRefusalCause(operation, platform, reason string) (string, bool) {
+	refusal := probeDiagnosticRefusals[operation]
+	cause, prefixed := strings.CutPrefix(reason, refusal.Prefix+": ")
+	allowed := prefixed && slices.ContainsFunc(refusal.Causes[platform], func(known string) bool { return strings.HasPrefix(cause, known) })
+	return cause, allowed
+}
+
 // probeSegmentExpect is the canonical per-step outcome of the .05 scenarios
 // (Part 5) and of the refused capture (plan 1.7a, the owner's "keep fatal":
 // the capture ends UNKNOWN with no frame and the stop is clean): a status and
@@ -131,6 +171,7 @@ var probeSegmentOperations = map[string][][]string{
 // first, so its reason is left to checkLifecycleC, which requires it is not
 // the stall.
 var probeSegmentExpect = map[string][]ProbeStepExpect{
+	"diagnostic-03":   {{Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: probeDiagnosticRefusals["refuse-read-image"].Prefix}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: probeDiagnosticRefusals["refuse-read-stale"].Prefix}, {Status: "COMPLETED"}},
 	"lifecycle-d":     {{Status: "COMPLETED"}, {Status: "REFUSED", Reason: "lifecycle request session differs"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "replayed or reordered lifecycle nonce"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
 	"lifecycle-b":     {{Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "UNKNOWN", Reason: "progress stalled"}, {Status: "COMPLETED"}, {Status: "REFUSED", Reason: "explicit Go recovery budget exhausted"}},
 	"lifecycle-c":     {{Status: "COMPLETED"}, {Status: "UNKNOWN"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}, {Status: "COMPLETED"}},
@@ -304,7 +345,7 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 	case "soak":
 		checkProbeSoak(platform, run, report, &verdict)
 	case "diagnostic-03":
-		checkProbeDiagnostic03(run, report, &verdict)
+		checkProbeDiagnostic03(platform, run, report, &verdict)
 	default:
 		verdict.add("UNKNOWN", "no segment check for kind "+spec.Kind)
 	}
@@ -1006,11 +1047,9 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 }
 
 // probeDiagnostic03Unjudged names the L-03 rules (campaign plan, .03) that a
-// diagnostic-03 run of initial, newgame, watch, observe-diagnostic and stop
-// cannot show. Each stays one UNKNOWN reason until the commit that encodes
+// diagnostic-03 run cannot show. Each stays one UNKNOWN reason until the commit that encodes
 // it removes it, so the segment never passes on the tripwire alone.
 var probeDiagnostic03Unjudged = []string{
-	"L-03 native refusals with empty effects are not judged yet",
 	"L-03 truncated-packet replay over its own bytes is not judged yet",
 }
 
@@ -1021,13 +1060,14 @@ var probeDiagnostic03Unjudged = []string{
 // that it only rose), whether a compared poll read the counter at 0 before
 // the dispatcher ran (from the journal's raw rising reads; when none did,
 // that rule is UNKNOWN, not assumed), the oracle reads pass
-// judgeProbeDiagnosticReads, the pinned zone battery report passes
+// judgeProbeDiagnosticReads, the two native refusals (below), the pinned zone battery report passes
 // judgeProbeZoneBattery's rule (its counts lead the result), and the card is
 // unchanged. A FAIL here outranks the unjudged rules' UNKNOWN reasons.
-func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
+func checkProbeDiagnostic03(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	// The steps follow probeSegmentOperations["diagnostic-03"] (initial,
-	// newgame, watch, observe-diagnostic, stop), so report.Steps[2] is the
-	// watch and report.Steps[3] the oracle read.
+	// newgame, watch, observe-diagnostic, refuse-read-image, cold,
+	// refuse-read-stale, stop), so report.Steps[2] is the watch and
+	// report.Steps[3] the oracle read.
 	profile, watch := *run.Profile, report.Steps[2]
 	var zone *ProbeZoneWatch
 	if profile.Policy != nil {
@@ -1066,6 +1106,48 @@ func checkProbeDiagnostic03(run ProbeSegmentRun, report ProbeLifecycleReport, ve
 	}
 	if counter >= 0 {
 		judgeProbeDiagnosticReads(run, report, *zone, counter, verdict)
+	}
+	// The native refusals (p03 checks plan 2.2). A refusal step that did not
+	// end REFUSED with its prefix is already judged by the expect rule. Empty
+	// effects are true by construction (a request-level refusal writes no
+	// effect receipt), so the PASS says what the native run adds and what it
+	// does not. The relaunch is found by name, so the rule holds whatever
+	// the operation table admitted.
+	read := slices.IndexFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == "observe-diagnostic" })
+	refusals, refused := []int{}, true
+	for operation := range probeDiagnosticRefusals {
+		index := slices.IndexFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == operation })
+		refused = refused && index >= 0 && report.Steps[index].Status == "REFUSED"
+		refusals = append(refusals, index)
+	}
+	if refused && read >= 0 {
+		stale := slices.IndexFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == "refuse-read-stale" })
+		cold := -1
+		if stale > read {
+			cold = slices.IndexFunc(report.Steps[read:stale], func(step ProbeLifecycleStep) bool { return step.Request.Operation == "cold" })
+		}
+		effects, wrongCause := false, false
+		for _, index := range refusals {
+			step := report.Steps[index]
+			_, allowed := probeDiagnosticRefusalCause(step.Request.Operation, platform, step.Reason)
+			effects = effects || len(step.Effects) != 0 || step.Memory != nil
+			wrongCause = wrongCause || !allowed
+		}
+		switch {
+		case effects:
+			verdict.add("FAIL", "a refused diagnostic read had effects")
+		case wrongCause:
+			verdict.add("FAIL", "refused diagnostic read for the wrong reason")
+		case cold < 0:
+			verdict.add("UNKNOWN", "the stale read has no relaunch before it")
+		default:
+			before, after := report.Steps[read].Owned, report.Steps[read+cold].Owned
+			if before == nil || after == nil || after.PID == before.PID && after.Starttime == before.Starttime || report.Steps[read+cold].Epoch <= report.Steps[read].Epoch {
+				verdict.add("FAIL", "the stale read was not stale: no relaunch")
+				break
+			}
+			verdict.add("PASS", "L-03 native refusals: other image and stale session refused with no effects, before any read, by the plan image check and the live process check (the PINE side is not observed)")
+		}
 	}
 	judgeProbeZoneBattery(run.ZoneBattery, verdict)
 	// The card baseline is the pinned input card, as checkProbeSmoke,

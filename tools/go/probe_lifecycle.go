@@ -53,7 +53,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		}
 		for index, request := range profile.Requests {
 			switch request.Operation {
-			case "initial", "newgame", "scenario", "observe-frame", "observe-diagnostic", "watch", "stop", "warm", "cold", "pause", "unpause":
+			case "initial", "newgame", "scenario", "observe-frame", "observe-diagnostic", "refuse-read-image", "refuse-read-stale", "watch", "stop", "warm", "cold", "pause", "unpause":
 			case "load-saved", "select-saved-file", "restore-saved":
 				if profile.Resume == nil || profile.Scenario == nil || profile.Seed == nil {
 					return launchProgram, nil, nil, fmt.Errorf("saved lifecycle actions require qualified resume inputs and a source scenario")
@@ -1328,9 +1328,61 @@ requests:
 			runErr = fmt.Errorf("storage request requires its pinned source recipe")
 			break requests
 		}
-		if request.Operation == "observe-diagnostic" && (profile.Scenario == nil || profile.Policy == nil || profile.Policy.Zone == nil) {
+		_, refusal := probeDiagnosticRefusals[request.Operation]
+		if (refusal || request.Operation == "observe-diagnostic") && (profile.Scenario == nil || profile.Policy == nil || profile.Policy.Zone == nil) {
 			runErr = fmt.Errorf("diagnostic request requires its pinned glyph map and zone policy")
 			break requests
+		}
+		if refusal {
+			// p03 checks plan 2.2: replay the admission of the last completed
+			// oracle read with a diagnostic plan the reader must refuse before
+			// any packet, the release image's for refuse-read-image, the
+			// session image's after the cold relaunch for refuse-read-stale. A
+			// request-level refusal, as lifecycle D: no effect, receipt,
+			// artifact or event.
+			prior := -1
+			for index, done := range report.Steps {
+				if done.Request.Operation == "observe-diagnostic" && done.Status == "COMPLETED" {
+					prior = index
+				}
+			}
+			step.Status, step.Reason = "UNKNOWN", "no diagnostic admission to replay"
+			if prior >= 0 {
+				admissionPath := filepath.Join(profile.Root, "go-records-"+report.Steps[prior].Request.Nonce+".json")
+				admission, err := readInput(admissionPath, 1<<20)
+				image := profile.Inputs["iso"].SHA256
+				var hook Recipes
+				if request.Operation == "refuse-read-image" && json.Unmarshal(probeHookRecipeData, &hook) == nil {
+					image = hook.SourceSHA256
+				}
+				var diagnostic ProbeMemoryBundle
+				if err == nil {
+					diagnostic, err = planProbeDiagnosticRead(ProbeMemoryBundle{Version: 1, SourceSHA256: table.SourceSHA256, Admission: admission, BuildSHA256: profile.Program.SHA256, ImageSHA256: image}, *profile.Policy.Zone)
+				}
+				if err != nil {
+					step.Reason += ": " + err.Error()
+				} else {
+					planRaw, _ := json.Marshal(diagnostic)
+					runtimeRaw, _ := json.Marshal(ProbeMemoryRuntime{Provenance: "owned_go", Root: profile.Root, TimeoutMS: 1000, Evidence: &RegistryInput{Path: admissionPath, Size: int64(len(admission)), SHA256: fmt.Sprintf("%x", sha256.Sum256(admission))}})
+					_, readErr := readProbeMemory(planRaw, runtimeRaw)
+					reason := probeDiagnosticRefusals[request.Operation].Prefix + ": "
+					if readErr != nil {
+						reason += readErr.Error()
+					}
+					_, allowed := probeDiagnosticRefusalCause(request.Operation, probeHostOS, reason)
+					switch {
+					case readErr == nil:
+						step.Status, step.Reason = "COMPLETED", "a stale or other-image read was admitted"
+					case allowed:
+						step.Status, step.Reason = "REFUSED", reason
+					default:
+						step.Reason = "refused for another reason: " + readErr.Error()
+					}
+				}
+			}
+			report.Status = "INCOMPLETE"
+			report.Steps = append(report.Steps, step)
+			continue
 		}
 		if slices.Contains([]string{"load", "prepare-load", "resave", "warm-load", "cold-load", "restore", "finish", "select-saved-file", "restore-saved"}, request.Operation) && (profile.Scenario == nil || scenarioSaved == nil) {
 			step.Reason = "checkpoint action lacks the source Save context"
@@ -5976,7 +6028,7 @@ func probeLifecycleFactsSHA(profile ProbeLifecycleProfile) string {
 
 // probeLifecycleOperations lists every request operation; a nonce is its
 // decimal ordinal, a hyphen and its operation.
-const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-diagnostic|observe-frame|refuse-capture`
+const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-diagnostic|refuse-read-image|refuse-read-stale|observe-frame|refuse-capture`
 
 var (
 	probeLifecycleNonce        = regexp.MustCompile(`^([1-9][0-9]*)-(` + probeLifecycleOperations + `)$`)

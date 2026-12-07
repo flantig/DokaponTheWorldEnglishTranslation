@@ -2281,8 +2281,11 @@ counter read, card unchanged against the pinned input card, a difference
 UNKNOWN until a native run shows it stable, and the oracle read of its
 `observe-diagnostic` step: the ISO read back as the hook recipe's output,
 then the guards and zone words read through the typed reader equal to the
-recipe's hook words, the counter not below the watch's last read) and
-names every L-03 rule it cannot judge yet as its own UNKNOWN reason.
+recipe's hook words, the counter not below the watch's last read; and the
+native refusals: a read bound to the release image and a read with the
+pre-`cold` session both refused before any packet, with no effects, for a
+cause the platform's table lists, across a real relaunch) and names every
+L-03 rule it cannot judge yet as its own UNKNOWN reason.
 
 The `diagnostic-03` check also judges the spec's pinned zone battery
 report (`zone_battery`, a file under the campaign root written at campaign

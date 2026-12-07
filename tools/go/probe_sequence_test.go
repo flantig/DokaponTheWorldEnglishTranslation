@@ -98,6 +98,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 	process := func(pid int) *ProbeProcessRecord { return &ProbeProcessRecord{PID: pid, Starttime: uint64(pid) * 10} }
 	pad := fmt.Sprintf("%x", sha256.Sum256(probePadLayout))
 	release, hook, program := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
+	// hookGlyphmap is the project glyph map the hook recipe pins (glyphmap_sha256).
+	const hookGlyphmap = "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d"
 	// segment builds a passing run of one kind: every step COMPLETED on
 	// process 100 at epoch 1, then the kind's own expectations applied.
 	// restrictionJournal writes the run's journal with the refused capture's
@@ -132,6 +134,25 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}
 		step.Memory = &memory
 		step.Evidence = &RegistryInput{Path: path, Size: int64(len(raw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}
+	}
+	// flatpakStartup puts the run on the Flatpak path, where the common rule
+	// reads every startup receipt, and writes one for each epoch (1 and 2)
+	// on the private profile and the program pin; broken names a receipt
+	// written cut short instead.
+	flatpakStartup := func(t *testing.T, run *ProbeSegmentRun, broken string) {
+		profile := run.Profile
+		profile.Flatpak = &ProbeFlatpakLaunch{}
+		private := filepath.Join(profile.Root, "profile")
+		for epoch := 1; epoch <= 2; epoch++ {
+			name := fmt.Sprintf("startup-epoch-%d.json", epoch)
+			raw, _ := json.Marshal(ProbeStartupFacts{Epoch: epoch, Native: ProbeProcessRecord{PID: 100 * epoch, Profile: private, Cmdline: []string{"pcsx2-qt", "-datapath", private}, ExecutableSHA256: profile.Program.SHA256}})
+			if name == broken {
+				raw = raw[:len(raw)/2]
+			}
+			if err := os.WriteFile(filepath.Join(profile.Root, name), raw, 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	segment := func(t *testing.T, kind string) (ProbeSegmentSpec, ProbeSegmentRun) {
 		root := t.TempDir()
@@ -189,6 +210,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 		case "refused-capture":
 			steps[1].Status, steps[1].Reason = "UNKNOWN", "ordinary frame is unavailable: no snapshot"
 			restrictionJournal(t, root, "", "open", "applied", "restored")
+		case "diagnostic-03":
+			steps[4].Status, steps[4].Reason = "REFUSED", "other image read refused: probe memory plan image differs from the session image"
+			steps[6].Status, steps[6].Reason = "REFUSED", "stale session read refused: probe runtime process stat unavailable: os: process already finished"
+			relaunched(5)
 		case "bundle-s0":
 			profile.Policy = nil
 		case "smoke":
@@ -269,6 +294,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 		name, kind, status, reason string
 		platform                   string   // "linux" when empty
 		coverage                   []string // the watch steps' tripwire leg statuses, when set
+		absent                     string   // a reason the verdict must not carry
+		direct                     bool     // judged by checkProbeDiagnostic03 alone, past the operation table
 		change                     func(*ProbeSegmentSpec, *ProbeSegmentRun)
 	}{
 		{name: "A passes", kind: "lifecycle-a", status: "PASS"},
@@ -488,11 +515,81 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Report.Steps[3].Status, run.Report.Steps[3].Reason = "REFUSED", "hook image words differ from the recipe: 0x1234ac: pending"
 		}},
 		{name: "a diagnostic-03 run of the old four-step recipe is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "request order differs from the segment recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.Profile.Requests = slices.Delete(run.Profile.Requests, 3, 4)
-			run.Report.Steps = slices.Delete(run.Report.Steps, 3, 4)
+			run.Profile.Requests = slices.Delete(run.Profile.Requests, 3, 7)
+			run.Report.Steps = slices.Delete(run.Report.Steps, 3, 7)
 			run.ZoneBattery = nil // the order check ends the segment check before the battery counts
 		}},
-		{name: "diagnostic-03 leaves the native refusals UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 native refusals with empty effects are not judged yet"},
+		{name: "a diagnostic-03 run of the five-step recipe is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "request order differs from the segment recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Profile.Requests = slices.Delete(run.Profile.Requests, 4, 7)
+			run.Report.Steps = slices.Delete(run.Report.Steps, 4, 7)
+			run.ZoneBattery = nil
+		}},
+		// The native refusals (p03 checks plan 2.2): step 5 refused on the
+		// image guard, step 6 a cold relaunch to process 200 at epoch 2, step
+		// 7 refused on the gone process, neither refusal with effects.
+		{name: "diagnostic-03 passes its native refusals and still does not pass", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 native refusals: other image and stale session refused with no effects"},
+		{name: "a diagnostic-03 refusal with effects is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "a refused diagnostic read had effects", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[4].Effects = []string{"observe-diagnostic"}
+		}},
+		{name: "a diagnostic-03 refusal with a memory report is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "a refused diagnostic read had effects", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Memory = &ProbeMemoryReport{}
+		}},
+		{name: "a diagnostic-03 stale read refused for a cause outside the table is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "refused diagnostic read for the wrong reason", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Reason = "stale session read refused: probe runtime root identity changed"
+		}},
+		{name: "a diagnostic-03 Linux run refused with a Windows cause is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "refused diagnostic read for the wrong reason", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Reason = "stale session read refused: Windows process creation identity changed"
+		}},
+		{name: "a diagnostic-03 stale read that was admitted is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `step 7 refuse-read-stale is COMPLETED`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Status, run.Report.Steps[6].Reason = "COMPLETED", "a stale or other-image read was admitted"
+		}},
+		{name: "a diagnostic-03 refusal without an admission is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: `step 5 refuse-read-image is UNKNOWN "no diagnostic admission to replay"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[4].Status, run.Report.Steps[4].Reason = "UNKNOWN", "no diagnostic admission to replay"
+		}},
+		{name: "a diagnostic-03 cold that kept the process is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the stale read was not stale: no relaunch", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			for index := 5; index < len(run.Report.Steps); index++ {
+				run.Report.Steps[index].Owned, run.Report.Steps[index].Epoch = process(100), 1
+			}
+		}},
+		{name: "a diagnostic-03 cold at a new epoch on the same process is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the stale read was not stale: no relaunch", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[5].Owned = process(100)
+		}},
+		// Across the relaunch the common rule reads both startup receipts on
+		// the Flatpak path, and the card is judged from stop alone.
+		{name: "diagnostic-03 on Flatpak with both startup receipts adds no common reason", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 native refusals: other image and stale session refused with no effects", absent: "startup", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			flatpakStartup(t, run, "")
+		}},
+		{name: "a diagnostic-03 stale read with no relaunch before it is UNKNOWN", kind: "diagnostic-03", direct: true, status: "UNKNOWN", reason: "the stale read has no relaunch before it", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps = slices.Delete(run.Report.Steps, 5, 6)
+		}},
+		{name: "a diagnostic-03 relaunch after the stale read does not make it stale", kind: "diagnostic-03", direct: true, status: "UNKNOWN", reason: "the stale read has no relaunch before it", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			cold := run.Report.Steps[5]
+			run.Report.Steps = slices.Insert(slices.Delete(run.Report.Steps, 5, 6), 6, cold)
+		}},
+		{name: "a diagnostic-03 relaunch after the stale read is out of the recipe order", kind: "diagnostic-03", status: "FAIL", reason: "request order differs from the segment recipe", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			cold, request := run.Report.Steps[5], run.Profile.Requests[5]
+			run.Report.Steps = slices.Insert(slices.Delete(run.Report.Steps, 5, 6), 6, cold)
+			run.Profile.Requests = slices.Insert(slices.Delete(run.Profile.Requests, 5, 6), 6, request)
+			run.ZoneBattery = nil
+		}},
+		{name: "the Windows diagnostic-03 passes its native refusals on a Windows cause", kind: "diagnostic-03", platform: "windows", status: "UNKNOWN", reason: "L-03 native refusals: other image and stale session refused with no effects", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Reason = "stale session read refused: Windows process handle unavailable: OpenProcess: The parameter is incorrect."
+		}},
+		// The lifecycle step records a cause outside the table as UNKNOWN
+		// (Q6: UNKNOWN until reviewed); a REFUSED step carrying one was not
+		// written by this table and FAILs.
+		{name: "a Windows diagnostic-03 stale read refused for an unlisted cause is UNKNOWN", kind: "diagnostic-03", platform: "windows", status: "UNKNOWN", reason: `step 7 refuse-read-stale is UNKNOWN "refused for another reason: os: process already finished"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Status, run.Report.Steps[6].Reason = "UNKNOWN", "refused for another reason: os: process already finished"
+		}},
+		{name: "a Windows diagnostic-03 refusal recorded with an unlisted cause is FAIL", kind: "diagnostic-03", platform: "windows", status: "FAIL", reason: "refused diagnostic read for the wrong reason", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].Reason = "stale session read refused: os: process already finished"
+		}},
+		{name: "a diagnostic-03 second startup receipt unreadable is UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "startup receipt unreadable: startup-epoch-2.json", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			flatpakStartup(t, run, "startup-epoch-2.json")
+		}},
+		{name: "a diagnostic-03 card changed only at cold is judged from stop", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 native refusals: other image and stale session refused with no effects", absent: "L-03 card unchanged", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[5].CardAfter = "d"
+		}},
 		{name: "diagnostic-03 leaves the truncated-packet replay UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 truncated-packet replay over its own bytes is not judged yet"},
 		{name: "diagnostic-03 reports its clean zone and final counter", kind: "diagnostic-03", status: "UNKNOWN", reason: "the zone stayed clean over 3 compared polls and the counter ended at 21"},
 		{name: "diagnostic-03 reports the counter 0 its first compared poll read", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 counter 0 before the dispatcher: the first compared poll read the counter at 0"},
@@ -532,7 +629,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		// The card baseline is the pinned input card, as the smoke judges it;
 		// until a native run shows it stable a difference is UNKNOWN.
 		{name: "a diagnostic-03 run that changed the card is UNKNOWN until a native run", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 card unchanged is not judged: the card after the run differs from the pinned input card", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.Report.Steps[4].CardAfter = "d"
+			run.Report.Steps[7].CardAfter = "d"
 		}},
 		// The pinned zone battery report (plan sections 5 and 6): a perfect
 		// report is accepted and counted, yet the unjudged L-03 rules keep
@@ -603,7 +700,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.ZoneBattery.Zones[1].RemainingOnly = false
 		}},
 		{name: "a diagnostic-03 run without card evidence leaves card unchanged UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 card unchanged is not judged: the run carries no card evidence", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.Report.Steps[4].CardAfter = ""
+			run.Report.Steps[7].CardAfter = ""
 		}},
 		{name: "a kind without an encoded check is UNKNOWN", kind: "lifecycle-z", status: "UNKNOWN", reason: "no segment check for kind lifecycle-z"},
 		{name: "the Windows smoke passes with a graceful STOP", kind: "smoke", platform: "windows", status: "PASS"},
@@ -647,8 +744,14 @@ func TestProbeCampaignChecks(t *testing.T) {
 			if row.change != nil {
 				row.change(&spec, &run)
 			}
-			verdict := checkProbeSegment(row.platform, spec, run)
-			if verdict.Status != row.status || row.reason != "" && !strings.Contains(strings.Join(verdict.Reasons, "; "), row.reason) {
+			verdict := ProbeSegmentVerdict{Status: "PASS"}
+			if row.direct {
+				checkProbeDiagnostic03(row.platform, run, *run.Report, &verdict)
+			} else {
+				verdict = checkProbeSegment(row.platform, spec, run)
+			}
+			reasons := strings.Join(verdict.Reasons, "; ")
+			if verdict.Status != row.status || row.reason != "" && !strings.Contains(reasons, row.reason) || row.absent != "" && strings.Contains(reasons, row.absent) {
 				t.Fatalf("got %s %q, want %s containing %q", verdict.Status, verdict.Reasons, row.status, row.reason)
 			}
 			if run.ZoneBattery != nil && (len(verdict.Reasons) == 0 || verdict.Reasons[0] != countProbeZoneBattery(*run.ZoneBattery).String()) {
@@ -999,7 +1102,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	// criterion's own.
 	diagnosticZone := probeTestZone(true)
 	diagnosticZone.StopOnTrip = true
-	diagnosticProfile := ProbeLifecycleProfile{Root: filepath.Join(root, "L-03"), Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: hook}}, Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "newgame"}, {Operation: "watch"}, {Operation: "observe-diagnostic"}, {Operation: "stop"}}, Policy: &ProbeLifecyclePolicy{PollMS: 1000, Zone: diagnosticZone}}
+	diagnosticProfile := ProbeLifecycleProfile{Root: filepath.Join(root, "L-03"), Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: hook}}, Requests: []ProbeLifecycleRequest{{Operation: "initial"}, {Operation: "newgame"}, {Operation: "watch"}, {Operation: "observe-diagnostic"}, {Operation: "refuse-read-image"}, {Operation: "cold"}, {Operation: "refuse-read-stale"}, {Operation: "stop"}}, Policy: &ProbeLifecyclePolicy{PollMS: 1000, Zone: diagnosticZone}, Scenario: &ProbeScenarioSpec{Glyphmap: RegistryInput{SHA256: hookGlyphmap}}}
 	diagnosed := spec
 	// Spec load refuses a diagnostic-03 segment without a pinned battery
 	// report.
@@ -1338,6 +1441,20 @@ func TestProbeCampaignChecks(t *testing.T) {
 			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Inputs = map[string]RegistryInput{"iso": {SHA256: hook}} })
 		}},
 		{"must pin the hook image", func(spec ProbeSequenceSpec) ProbeSequenceSpec { return withProfile(spec, 1, "diagnostic-03", nil) }},
+		{"is diagnostic-03 and its scenario glyph map is not the hook recipe's pinned glyph map", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.ZoneBattery = &RegistryInput{Path: filepath.Join(spec.Root, "zone-battery.json"), SHA256: strings.Repeat("4", 64)}
+			return withProfile(spec, 1, "diagnostic-03", func(profile *ProbeLifecycleProfile) {
+				profile.Inputs["iso"] = RegistryInput{SHA256: hook}
+				profile.Scenario = &ProbeScenarioSpec{Glyphmap: RegistryInput{SHA256: strings.Repeat("5", 64)}}
+			})
+		}},
+		{"is diagnostic-03 and its scenario glyph map is not the hook recipe's pinned glyph map", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.ZoneBattery = &RegistryInput{Path: filepath.Join(spec.Root, "zone-battery.json"), SHA256: strings.Repeat("4", 64)}
+			return withProfile(spec, 1, "diagnostic-03", func(profile *ProbeLifecycleProfile) {
+				profile.Inputs["iso"] = RegistryInput{SHA256: hook}
+				profile.Scenario = nil
+			})
+		}},
 		{"does not pin the release image", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Inputs = nil })
 		}},
@@ -1498,6 +1615,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			}
 			if hookImage {
 				profile.Inputs["iso"] = RegistryInput{SHA256: hook}
+				profile.Scenario = &ProbeScenarioSpec{Glyphmap: RegistryInput{SHA256: hookGlyphmap}}
 			}
 		})
 		if hookImage {
@@ -1559,14 +1677,24 @@ func TestProbeCampaignChecks(t *testing.T) {
 				profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "refuse-capture"})
 			})
 		}},
-		{"reads the diagnostic zone, which only a diagnostic-03 segment may do", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+		{"runs a diagnostic read, which only a diagnostic-03 segment may do", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) {
 				profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "observe-diagnostic"})
 			})
 		}},
-		{"reads the diagnostic zone, which only a diagnostic-03 segment may do", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+		{"runs a diagnostic read, which only a diagnostic-03 segment may do", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			return withProfile(spec, 1, "cohort", func(profile *ProbeLifecycleProfile) {
 				profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "observe-diagnostic"})
+			})
+		}},
+		{"runs a diagnostic read, which only a diagnostic-03 segment may do", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) {
+				profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "refuse-read-image"})
+			})
+		}},
+		{"runs a diagnostic read, which only a diagnostic-03 segment may do", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) {
+				profile.Requests = append(slices.Clone(profile.Requests), ProbeLifecycleRequest{Operation: "refuse-read-stale"})
 			})
 		}},
 		{"carries its card from the story it depends on and names none", func(spec ProbeSequenceSpec) ProbeSequenceSpec {

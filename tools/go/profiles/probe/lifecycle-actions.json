@@ -320,6 +320,20 @@
       ],
       "to": "ready"
     },
+    "refuse-read-image": {
+      "from": [
+        "ready"
+      ],
+      "effects": [],
+      "to": "ready"
+    },
+    "refuse-read-stale": {
+      "from": [
+        "ready"
+      ],
+      "effects": [],
+      "to": "ready"
+    },
     "load-saved": {
       "from": [
         "ready"

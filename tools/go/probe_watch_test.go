@@ -932,9 +932,10 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 	// image whose only bytes are the hook recipe's edits. The embedded recipe
 	// pins the real images and glyph map, so the row swaps in a copy that
 	// pins this image and the child's glyph map instead; its words, and so
-	// the zone, are unchanged. On the hook image the oracle read completes
-	// and the oracle judge passes; on the release image the readback refuses
-	// the step before any read.
+	// the zone, are unchanged. On the hook image the oracle read completes,
+	// the other-image read is refused, cold relaunches the child, the stale
+	// read is refused on the gone process, and the judge passes both rules;
+	// on the release image the readback refuses the step before any read.
 	for _, row := range []struct {
 		name   string
 		hook   bool
@@ -995,16 +996,42 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 
 			input, _ := json.Marshal(profile)
 			result, err := runProbeLifecycle(input, time.Now())
-			if err != nil || len(result.Steps) != 5 || result.Steps[2].Zone == nil || result.Steps[2].Zone.Result != "clean" || result.Steps[4].Status != "COMPLETED" {
+			if err != nil || len(result.Steps) != 8 || result.Steps[2].Zone == nil || result.Steps[2].Zone.Result != "clean" || result.Steps[7].Status != "COMPLETED" {
 				t.Fatalf("diagnostic run: %v %+v", err, result.Steps)
 			}
-			read := result.Steps[3]
+			read, cold := result.Steps[3], result.Steps[5]
+			// Both refusal steps are request-level: no effect, memory report
+			// or effect receipt.
+			receipts, err := os.ReadDir(filepath.Join(profile.Root, "receipts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, index := range []int{4, 6} {
+				step := result.Steps[index]
+				if len(step.Effects) != 0 || step.Memory != nil || step.Evidence != nil || slices.ContainsFunc(receipts, func(entry os.DirEntry) bool { return strings.HasPrefix(entry.Name(), step.Request.Nonce+"-") }) {
+					t.Fatalf("a refused diagnostic read left effects: %+v", step)
+				}
+			}
 			artifact := filepath.Join(profile.Root, "diagnostic-4-observe-diagnostic.memory.json")
 			if !row.hook {
 				if _, statErr := os.Lstat(artifact); read.Status == "COMPLETED" || read.Reason != row.reason || read.Memory != nil || read.Evidence != nil || !os.IsNotExist(statErr) {
 					t.Fatalf("a readback refusal still read or recorded: %+v %v", read, statErr)
 				}
+				// The failed step left the state unknown, so the refusal
+				// steps and the relaunch are refused by the operation table.
+				for _, step := range result.Steps[4:7] {
+					if step.Status != "REFUSED" || step.Reason != "lifecycle operation not valid in current state" {
+						t.Fatalf("a step after a failed oracle read: %+v", step)
+					}
+				}
 				return
+			}
+			// The cold relaunch: a new process at epoch 2.
+			if cold.Status != "COMPLETED" || cold.Owned == nil || result.Steps[2].Owned == nil || cold.Owned.PID == result.Steps[2].Owned.PID || cold.Epoch != result.Steps[2].Epoch+1 {
+				t.Fatalf("cold relaunch: %+v", cold)
+			}
+			if image, stale := result.Steps[4], result.Steps[6]; image.Status != "REFUSED" || image.Reason != "other image read refused: probe memory plan image differs from the session image" || stale.Status != "REFUSED" || !strings.HasPrefix(stale.Reason, "stale session read refused: probe runtime process stat unavailable") {
+				t.Fatalf("native refusals: %+v %+v", image, stale)
 			}
 			memory := read.Memory
 			if read.Status != "COMPLETED" || memory == nil || read.Evidence == nil || read.Evidence.Path != artifact || memory.Provenance != "owned_go" || !memory.ProcessGuarded || memory.ImageSHA256 != isoSHA || memory.ISOSHA256 != isoSHA || len(memory.Observations) != 15 {
@@ -1015,12 +1042,14 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if memory.Observations[0].ID != "0x00100008" || memory.Observations[0].Value != 0x70000c28 || memory.Observations[3].ID != "0x001234ac" || memory.Observations[3].Value != 0x8fa200b0 || memory.Observations[13].ID != "0x00537434" || memory.Observations[13].Value <= uint64(result.Steps[2].Zone.Words[12]) {
 				t.Fatalf("oracle read values: %+v", memory.Observations)
 			}
+			// The diagnostic-03 judge over the produced report passes both
+			// rules it can judge offline (no battery report is pinned here).
 			verdict := &ProbeSegmentVerdict{Status: "PASS"}
-			judgeProbeDiagnosticReads(ProbeSegmentRun{Profile: &profile}, result, *policy.Zone, 12, verdict)
-			if verdict.Status != "PASS" || !slices.ContainsFunc(verdict.Reasons, func(reason string) bool {
-				return strings.HasPrefix(reason, "L-03 oracle reads: 14 words equal the recipe words read back from the hook image; counter at ")
-			}) {
-				t.Fatalf("oracle judge over the produced root: %s %q", verdict.Status, verdict.Reasons)
+			checkProbeDiagnostic03(probeHostOS, ProbeSegmentRun{Profile: &profile}, result, verdict)
+			for _, want := range []string{"L-03 oracle reads: 14 words equal the recipe words read back from the hook image; counter at ", "L-03 native refusals: other image and stale session refused with no effects"} {
+				if !slices.ContainsFunc(verdict.Reasons, func(reason string) bool { return strings.HasPrefix(reason, want) }) {
+					t.Fatalf("diagnostic judge over the produced report: %s %q", verdict.Status, verdict.Reasons)
+				}
 			}
 		})
 	}
