@@ -550,7 +550,9 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 			return run, err
 		}
 		var battery ZoneBatteryReport
-		if err := json.Unmarshal(raw, &battery); err != nil {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&battery); err != nil {
 			return run, fmt.Errorf("zone battery report %s: %w", spec.ZoneBattery.Path, err)
 		}
 		switch {

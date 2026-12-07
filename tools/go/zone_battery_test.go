@@ -655,6 +655,51 @@ func TestZoneBattery(t *testing.T) {
 		}
 	})
 
+	// Two walks can escape one base at one word for different reasons (on
+	// 3f79, 0x133490 escape ($s3) base 0x536bf0 from "a call between" and
+	// "control flow between"). Whatever order the walks found them in, the
+	// escape kept is the one that asks the most of a review: not summarized,
+	// not the loop reason, with a callee; then the reason text decides.
+	t.Run("escape compaction", func(t *testing.T) {
+		at := func(reason, callee string, summarized bool) ZoneBatteryRef {
+			return ZoneBatteryRef{VMA: "0x100010", Kind: "escape ($a0)", Target: "0x100000", Reason: reason, Callee: callee, Summarized: summarized}
+		}
+		for _, row := range []struct {
+			name    string
+			escapes []ZoneBatteryRef
+			reason  string
+			callee  string
+			summary bool
+		}{
+			{"a summarized escape and an open one", []ZoneBatteryRef{at("", "0x2000", true), at("", "0x2000", false)}, "", "0x2000", false},
+			{"every walk's escape summarized", []ZoneBatteryRef{at("", "0x2000", true), at("", "0x2000", true)}, "", "0x2000", true},
+			{"a loop escape and a window end", []ZoneBatteryRef{at(zoneLoopReason, "", false), at("the walk window ends", "", false)}, "the walk window ends", "", false},
+			{"a loop escape and a call", []ZoneBatteryRef{at(zoneLoopReason, "", false), at("a call between the base and the transfer", "0x2000", false)}, "a call between the base and the transfer", "0x2000", false},
+			{"a call and a window end at the call", []ZoneBatteryRef{at("the walk window ends", "", false), at("a call between the base and the transfer", "0x2000", false)}, "a call between the base and the transfer", "0x2000", false},
+			{"a callee over an earlier reason without one", []ZoneBatteryRef{at("a forward branch skips the word that ends it", "", false), at("control flow between the base and the transfer", "0x2000", false)}, "control flow between the base and the transfer", "0x2000", false},
+			{"two reasons, both with the callee", []ZoneBatteryRef{at("control flow between the base and the transfer", "0x2000", false), at("a call between the base and the transfer", "0x2000", false)}, "a call between the base and the transfer", "0x2000", false},
+		} {
+			// Every order of the escapes keeps the same one.
+			for turn := range row.escapes {
+				escapes := slices.Concat(row.escapes[turn:], row.escapes[:turn])
+				kept := compactZoneEscapes(slices.Clone(escapes))
+				if len(kept) != 1 || kept[0].Reason != row.reason || kept[0].Callee != row.callee || kept[0].Summarized != row.summary {
+					t.Fatalf("%s, order %d: kept %+v", row.name, turn, kept)
+				}
+				slices.Reverse(escapes)
+				if again := compactZoneEscapes(escapes); !slices.Equal(again, kept) {
+					t.Fatalf("%s, reversed: kept %+v, not %+v", row.name, again, kept)
+				}
+			}
+		}
+		// Another base at the same site stays its own finding.
+		other := at("", "", false)
+		other.Target = "0x100004"
+		if kept := compactZoneEscapes([]ZoneBatteryRef{at("", "", false), other}); len(kept) != 2 {
+			t.Fatalf("two bases at one site: %+v", kept)
+		}
+	})
+
 	t.Run("hook checks", func(t *testing.T) {
 		// A function whose first load moves into a stub in the dead words
 		// after its jr $ra; $gp 0x100100 puts the counter at 0x100040.
@@ -789,6 +834,23 @@ func TestZoneBattery(t *testing.T) {
 			}},
 			{"two objects on one line are refused", "", "", "line 1: one JSON object per line", func(words []uint32, _ Recipes) {
 				allowlist = strings.TrimSuffix(indexRecord, "\n") + indexRecord
+			}},
+			// The decoder alone would let the last of two equal keys win and
+			// accept a name in another case.
+			{"a repeated key is refused", "", "", `line 1: duplicate registry object key "verdict"`, func(words []uint32, _ Recipes) {
+				allowlist = strings.Replace(indexRecord, `{"zone"`, `{"verdict":"not cleared","zone"`, 1)
+			}},
+			{"a repeated key in a nested object is refused", "", "", `line 1: duplicate registry object key "by"`, func(words []uint32, _ Recipes) {
+				allowlist = strings.Replace(indexRecord, `"by":"tester"`, `"by":"tester","by":"other"`, 1)
+			}},
+			{"a key in another case is refused", "", "", `line 1: unexpected object key "Verdict"`, func(words []uint32, _ Recipes) {
+				allowlist = strings.Replace(indexRecord, `"verdict":`, `"Verdict":`, 1)
+			}},
+			{"a nested key in another case is refused", "", "", `line 1: unexpected object key "AT"`, func(words []uint32, _ Recipes) {
+				allowlist = strings.Replace(indexRecord, `"at":"0x100000"`, `"AT":"0x100000"`, 1)
+			}},
+			{"a callee key in another case is refused", "", "", `line 1: unexpected object key "Hash"`, func(words []uint32, _ Recipes) {
+				allowlist = strings.Replace(rec("index", "0x100068", "0x8c430030", "0x100030", "0x100000", "{image}", "cleared", "no reach", "test table", "0x1000b0", "{callee}"), `"hash":"{callee}"`, `"Hash":"{callee}"`, 1)
 			}},
 			{"a record left in the recipe evidence is refused", "", "", "records live in the allowlist file", func(words []uint32, recipes Recipes) {
 				counter := recipes.Entries["0x100040"]
@@ -959,6 +1021,20 @@ func TestZoneBattery(t *testing.T) {
 			if _, err := statuses(words, recipes, []byte(stale)); err != nil || !strings.Contains(details["counter zone"], `the image has {"at": "0x100000", "hash": "`+hex.EncodeToString(sum[:8])+`"}`) {
 				t.Fatalf("stale reason: %s %v", details["counter zone"], err)
 			}
+			// The .03 verdict FAILs on that report as the battery wrote it:
+			// the zone carries the stale reason and its FAIL status.
+			image, err := newZoneImage(tinyELF(words, 0x100100))
+			if err != nil {
+				t.Fatal(err)
+			}
+			zones, checks, err := checkZoneHook(image, recipes, []byte(stale))
+			verdict := ProbeSegmentVerdict{Status: "PASS"}
+			judgeProbeZoneBattery(&ZoneBatteryReport{Zones: zones, Checks: checks}, &verdict)
+			if err != nil || verdict.Status != "FAIL" || !slices.ContainsFunc(verdict.Reasons, func(reason string) bool {
+				return strings.HasPrefix(reason, "the pinned zone battery's counter zone is FAIL: ") && strings.Contains(reason, "recheck it")
+			}) {
+				t.Fatalf("the .03 rule on a stale record: %s %q %v", verdict.Status, verdict.Reasons, err)
+			}
 		}
 
 		// The whole command on an ISO whose directory holds the ELF at LBA 18.
@@ -1078,9 +1154,9 @@ func TestZoneBattery(t *testing.T) {
 			if wantPicked := []string{"first finding of callee 0x2000; first of group other", "", "first finding of callee 0x3000; middle of group other", "", "last of group other"}; err != nil || !slices.Equal(picked, wantPicked) {
 				t.Fatalf("spot check: %q %v", picked, err)
 			}
-			// review is one row of a review file.
+			// review is one row of a review file, by agent-a.
 			review := func(id, verdict, verdictType, followed string) []string {
-				return []string{id, verdict, verdictType, "test reason for " + id, followed, "agent", "2026-12-07", "0123abcd", elfSHA}
+				return []string{id, verdict, verdictType, "test reason for " + id, followed, "agent-a", "2026-12-07", "0123abcd", elfSHA}
 			}
 			changed := func(row []string, column, value string) []string {
 				row = slices.Clone(row)
@@ -1088,9 +1164,17 @@ func TestZoneBattery(t *testing.T) {
 				return row
 			}
 			// writeFolder writes a review folder: findings.csv, the two
-			// reviews and, with notes, both findings' notes.
-			writeFolder := func(folder string, a, b [][]string, notes bool) {
-				for name, rows := range map[string][][]string{"findings.csv": want, "review-a.csv": append([][]string{zoneReviewColumns}, a...), "review-b.csv": append([][]string{zoneReviewColumns}, b...)} {
+			// reviews and, with notes, both findings' notes. review-b.csv's rows by
+			// agent-a are written as agent-b's, so the two files name two agents.
+			writeFolder := func(folder string, findings, a, b [][]string, notes bool) {
+				filesB := [][]string{zoneReviewColumns}
+				for _, row := range b {
+					if row[slices.Index(zoneReviewColumns, "reviewer")] == "agent-a" {
+						row = changed(row, "reviewer", "agent-b")
+					}
+					filesB = append(filesB, row)
+				}
+				for name, rows := range map[string][][]string{"findings.csv": findings, "review-a.csv": append([][]string{zoneReviewColumns}, a...), "review-b.csv": filesB} {
 					var data bytes.Buffer
 					if err := csv.NewWriter(&data).WriteAll(rows); err != nil || os.WriteFile(filepath.Join(folder, name), data.Bytes(), 0o600) != nil {
 						t.Fatal(name, err)
@@ -1103,8 +1187,11 @@ func TestZoneBattery(t *testing.T) {
 				}
 			}
 			clearedFirst, openFirst, openSecond := review(first, "cleared", "no reach", ""), review(first, "not cleared", "open path", ""), review(second, "not cleared", "open path", "")
+			otherCommit := slices.Clone(want[2])
+			otherCommit[slices.Index(zoneFindingColumns, "battery_commit")] = "fedcba98"
 			for _, row := range []struct {
 				name     string
+				findings [][]string // findings.csv when not want
 				a, b     [][]string
 				elf      []byte
 				noNotes  bool
@@ -1116,6 +1203,8 @@ func TestZoneBattery(t *testing.T) {
 				{name: "an agreed clearing and a finding both left open", a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, openSecond},
 					verdicts: []string{"cleared (no reach)", "not cleared (open path)"}, callees: []string{"0x1000b0"}},
 				{name: "one agent clears, the other leaves it open", a: [][]string{clearedFirst, openSecond}, b: [][]string{openFirst, openSecond},
+					verdicts: []string{"not cleared (disagreed)", "not cleared (open path)"}, callees: []string{"0x1000b0"}},
+				{name: "one agent leaves it open, the other clears it", a: [][]string{openFirst, openSecond}, b: [][]string{clearedFirst, openSecond},
 					verdicts: []string{"not cleared (disagreed)", "not cleared (open path)"}, callees: []string{"0x1000b0"}},
 				{name: "two clearing types disagree", a: [][]string{clearedFirst, openSecond}, b: [][]string{review(first, "cleared", "load only", ""), openSecond},
 					verdicts: []string{"not cleared (disagreed)", "not cleared (open path)"}, callees: []string{"0x1000b0"}},
@@ -1132,10 +1221,21 @@ func TestZoneBattery(t *testing.T) {
 				{name: "a review against another ELF", a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, changed(openSecond, "elf_sha256", strings.Repeat("e", 64))}, refusal: "review-b.csv reviews finding " + second + " against another battery commit or ELF"},
 				{name: "another source ELF", a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, openSecond}, elf: append(slices.Clone(elf), 0), refusal: "is not the ELF"},
 				{name: "a missing note", a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, openSecond}, noNotes: true, refusal: "has no note callees/0x1000b0.md, sites/0x1000b0.md"},
+				{name: "one reviewer in both files", a: [][]string{clearedFirst, changed(openSecond, "reviewer", "agent-c")}, b: [][]string{clearedFirst, changed(openSecond, "reviewer", "agent-c")},
+					refusal: `both name the reviewer "agent-c"`},
+				{name: "a followed address beyond 32 bits", a: [][]string{review(first, "cleared", "no reach", "0x1001000b0"), openSecond}, b: [][]string{clearedFirst, openSecond}, refusal: `followed callee "0x1001000b0" is not an address`},
+				{name: "findings.csv with another header", findings: append([][]string{append([]string{"finding"}, zoneFindingColumns[1:]...)}, want[1:]...), a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, openSecond}, refusal: "findings.csv: the header must be id,site,"},
+				{name: "findings.csv with an extra column in a row", findings: [][]string{want[0], want[1], append(slices.Clone(want[2]), "extra")}, a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, openSecond}, refusal: "wrong number of fields"},
+				{name: "findings.csv naming two commits", findings: [][]string{want[0], want[1], otherCommit}, a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, openSecond}, refusal: "names more than one battery commit or ELF"},
+				{name: "findings.csv listing a finding twice", findings: [][]string{want[0], want[1], want[2], want[1]}, a: [][]string{clearedFirst, openSecond}, b: [][]string{clearedFirst, openSecond}, refusal: "findings.csv lists finding " + first + " twice"},
 				{name: "a reason on two lines", a: [][]string{changed(clearedFirst, "reason", "one\ntwo"), openSecond}, b: [][]string{clearedFirst, openSecond}, refusal: "does not read back"},
 			} {
 				folder := t.TempDir()
-				writeFolder(folder, row.a, row.b, !row.noNotes)
+				findings := want
+				if row.findings != nil {
+					findings = row.findings
+				}
+				writeFolder(folder, findings, row.a, row.b, !row.noNotes)
 				source := elf
 				if row.elf != nil {
 					source = row.elf
@@ -1166,7 +1266,7 @@ func TestZoneBattery(t *testing.T) {
 							callees = append(callees, code.At)
 						}
 					}
-					if !strings.Contains(record.Reason, "A ") || !strings.Contains(record.Reason, " / B ") || record.Reviewed.By != "agent+agent" {
+					if !strings.Contains(record.Reason, "A ") || !strings.Contains(record.Reason, " / B ") || record.Reviewed.By != "agent-a+agent-b" {
 						t.Fatalf("%s: record %s keeps both agents: %+v", row.name, record.Site, record)
 					}
 				}
@@ -1201,7 +1301,7 @@ func TestZoneBattery(t *testing.T) {
 			if rows, err := csv.NewReader(&out).ReadAll(); err != nil || !slices.EqualFunc(rows, want, slices.Equal) {
 				t.Fatalf("-zone-findings: %q %v", rows, err)
 			}
-			writeFolder(folder, [][]string{clearedFirst, openSecond}, [][]string{clearedFirst, openSecond}, true)
+			writeFolder(folder, want, [][]string{clearedFirst, openSecond}, [][]string{clearedFirst, openSecond}, true)
 			out.Reset()
 			if err := run([]string{"-zone-review", folder, "-source", elfPath}, &out); err != nil || strings.Count(out.String(), "\n") != 2 {
 				t.Fatalf("-zone-review: %q %v", out.String(), err)

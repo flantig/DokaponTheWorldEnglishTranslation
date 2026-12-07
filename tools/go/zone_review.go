@@ -165,8 +165,14 @@ func readZoneCSV(path string, columns []string) ([][]string, error) {
 // a stated call level beyond plan 4b's 3; a followed address that is not
 // a function start as the battery bounds functions; a review made against
 // another battery commit or ELF than findings.csv; an elf unlike the
-// findings file's; a missing note; and a merged record the allowlist
-// reader (parseZoneAllowlist) refuses, such as a reason on two lines.
+// findings file's; a missing note; a reviewer named in both files; and a
+// merged record the allowlist reader (parseZoneAllowlist) refuses, such as
+// a reason on two lines.
+//
+// It trusts findings.csv, as -zone-findings wrote it from the battery
+// report, for each finding's kind, word, function and callee: a wrong value
+// there is not caught here but surfaces when the battery reads the records,
+// as a stale record (a FAIL).
 func mergeZoneReviews(folder string, elf []byte) ([]string, map[string]string, error) {
 	findings, err := readZoneCSV(filepath.Join(folder, "findings.csv"), zoneFindingColumns)
 	if err != nil {
@@ -181,6 +187,9 @@ func mergeZoneReviews(folder string, elf []byte) ([]string, map[string]string, e
 	for row := range findings {
 		if finding(row, "battery_commit") != commit || finding(row, "elf_sha256") != elfSHA {
 			return nil, nil, fmt.Errorf("findings.csv names more than one battery commit or ELF")
+		}
+		if _, repeated := rowOf[finding(row, "id")]; repeated {
+			return nil, nil, fmt.Errorf("findings.csv lists finding %s twice", finding(row, "id"))
 		}
 		rowOf[finding(row, "id")] = row
 	}
@@ -240,6 +249,17 @@ func mergeZoneReviews(folder string, elf []byte) ([]string, map[string]string, e
 		}
 		if missing := len(findings) - len(reviews[agent]); missing != 0 {
 			return nil, nil, fmt.Errorf("%s has no row for %d of the %d findings", name, missing, len(findings))
+		}
+	}
+	// The two reviews are made separately (plan 4d), so no reviewer name
+	// may appear in both files.
+	reviewersA := map[string]bool{}
+	for _, a := range reviews[0] {
+		reviewersA[a.reviewer] = true
+	}
+	for _, b := range reviews[1] {
+		if reviewersA[b.reviewer] {
+			return nil, nil, fmt.Errorf("review-a.csv and review-b.csv both name the reviewer %q: the two reviews are made by two agents separately", b.reviewer)
 		}
 	}
 	var missingNotes []string

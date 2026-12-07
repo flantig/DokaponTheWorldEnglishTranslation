@@ -487,6 +487,30 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "diagnostic-03 with a battery report missing a zone is FAIL", kind: "diagnostic-03", status: "FAIL", reason: "the pinned zone battery report lacks the counter check or a zone", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.ZoneBattery.Zones = run.ZoneBattery.Zones[:1]
 		}},
+		// Only the battery's own zones and statuses are read.
+		{name: "diagnostic-03 with a battery zone other than stub and counter is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `the pinned zone battery names a zone "glyphs", not stub or counter`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones = append(run.ZoneBattery.Zones, ZoneBatteryZone{Name: "glyphs", Clean: true, Status: "PASS"})
+		}},
+		{name: "diagnostic-03 with a battery check status the battery never gives is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `the pinned zone battery check "caller-saved census" has the status "SKIP"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Checks[1].Status = "SKIP"
+		}},
+		{name: "diagnostic-03 with a battery zone status the battery never gives is FAIL", kind: "diagnostic-03", status: "FAIL", reason: `the pinned zone battery's counter zone has the status "WARN"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[1].Status = "WARN"
+		}},
+		// The counts: a reviewed loop finding counts as not cleared, not as a
+		// loop finding; a counter finding a record clears is still a counter
+		// finding, not a cleared stub finding.
+		{name: "diagnostic-03 counts a reviewed loop finding as not cleared", kind: "diagnostic-03", status: "UNKNOWN", reason: "pinned zone battery: 1 cleared, 2 not cleared, 0 never reviewed, of 3 stub findings (0 loop findings under A1)", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[0].Remaining[0].Review = "not cleared (open path): the loop bound is a caller's"
+		}},
+		{name: "diagnostic-03 counts a cleared counter finding with the counter findings", kind: "diagnostic-03", status: "UNKNOWN", reason: "pinned zone battery: 1 cleared, 1 not cleared, 0 never reviewed, of 3 stub findings (1 loop findings under A1); 2 counter findings accepted under A3", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[1].Allowlisted = []ZoneBatteryRef{{VMA: "0x100010", Kind: "index", Reason: "cleared (no reach): a bounded table"}}
+		}},
+		// A zone reason is accepted only when it is the remaining-findings
+		// reason, not when it merely contains that text.
+		{name: "diagnostic-03 with a zone reason that only contains the remaining-findings text is UNKNOWN on it", kind: "diagnostic-03", status: "UNKNOWN", reason: "the pinned zone battery's stub zone is UNKNOWN: 2 " + zoneRemainingReason + ", and the walk found no ELF to index", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.ZoneBattery.Zones[0].Reasons = append(run.ZoneBattery.Zones[0].Reasons, "2 "+zoneRemainingReason+", and the walk found no ELF to index")
+		}},
 		{name: "a diagnostic-03 run without card evidence leaves card unchanged UNKNOWN", kind: "diagnostic-03", status: "UNKNOWN", reason: "L-03 card unchanged is not judged: the run carries no card evidence", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].CardAfter = ""
 		}},
@@ -927,12 +951,16 @@ func TestProbeCampaignChecks(t *testing.T) {
 			battery.UnpinnableReason = "the battery was built from an unknown or modified source revision"
 		}},
 		{name: "a report changed after it was pinned", refusal: "differs from its hash"},
+		{name: "a report with a field the battery does not write", refusal: `unknown field "verdict"`},
 	} {
 		changed := *diagnosticRun.ZoneBattery
 		if row.change != nil {
 			row.change(&changed)
 		}
 		raw, _ := json.Marshal(changed)
+		if row.refusal == `unknown field "verdict"` {
+			raw = append([]byte(`{"verdict":"PASS",`), raw[1:]...)
+		}
 		pinnedReport := diagnosed
 		pinnedReport.ZoneBattery = writePinned("zone-battery.json", raw)
 		if row.refusal == "differs from its hash" {

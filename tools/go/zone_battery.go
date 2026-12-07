@@ -164,6 +164,17 @@ type ZoneAllowlistReviewed struct {
 // and the tests share.
 var zoneAllowlistTypes = map[string][]string{"cleared": {"no reach", "superset only", "load only"}, "not cleared": {"open path", "disagreed"}}
 
+// zoneAllowlistKeys are the JSON names of a record's fields by nesting
+// depth, as checkJSON counts it (an array is a level too): the record
+// (ZoneAllowlistRecord), then its function and reviewed objects
+// (ZoneAllowlistCode, ZoneAllowlistReviewed), then each callee. A record
+// must name each field exactly so and once.
+var zoneAllowlistKeys = map[int][]string{
+	1: {"zone", "kind", "site", "word", "base", "function", "callees", "verdict", "type", "reviewed", "reason"},
+	2: {"at", "hash", "commit", "elf", "date", "by"},
+	3: {"at", "hash"},
+}
+
 var zoneAllowlistForms = map[string]struct {
 	pattern *regexp.Regexp
 	says    string
@@ -216,8 +227,9 @@ type zoneCodeHash struct {
 
 // parseZoneAllowlist reads an allowlist file: one ZoneAllowlistRecord per
 // line and no blank line; an empty file holds no records. It returns each
-// zone's records by finding key. It refuses, naming the line and the field,
-// an unknown or missing field, a field out of form, a verdict or a type
+// zone's records by finding key. It refuses a key that is repeated or not
+// exactly a field's name (zoneAllowlistKeys), and, naming the line and the
+// field, an unknown or missing field, a field out of form, a verdict or a type
 // outside zoneAllowlistTypes (so "cleared" with "open path" is refused), a
 // record repeated in its zone, and a site or hashed address that is
 // unaligned or outside the image's segment (u32 and class-4 alias findings
@@ -241,6 +253,13 @@ func parseZoneAllowlist(data []byte, image zoneImage) (map[string]map[zoneAllowa
 		if _, err := decoder.Token(); err != io.EOF {
 			return nil, fmt.Errorf("allowlist line %d: one JSON object per line", i+1)
 		}
+		// The decoder lets the last of two equal keys win and matches names
+		// in any case, so a line could say "not cleared" and still read as
+		// cleared; checkJSON refuses a repeated key and a key that is not
+		// exactly a declared name, at every depth.
+		if err := checkJSON(checkedJSON{raw: []byte(line), allObjects: true, fieldsByDepth: zoneAllowlistKeys}); err != nil {
+			return nil, fmt.Errorf("allowlist line %d: %w", i+1, err)
+		}
 		fields := []struct{ name, value, form string }{
 			{"zone", record.Zone, "zone"}, {"kind", record.Kind, "kind"}, {"site", record.Site, "address"}, {"word", record.Word, "word"}, {"base", record.Base, "address"},
 			{"function.at", record.Function.At, "address"}, {"function.hash", record.Function.Hash, "hash"}, {"reviewed.commit", record.Reviewed.Commit, "commit"},
@@ -256,7 +275,7 @@ func parseZoneAllowlist(data []byte, image zoneImage) (map[string]map[zoneAllowa
 		}
 		switch types, known := zoneAllowlistTypes[record.Verdict]; {
 		case !known:
-			return nil, refuse("verdict", "%q is not cleared or not cleared", record.Verdict)
+			return nil, refuse("verdict", "%q is not \"cleared\" or \"not cleared\"", record.Verdict)
 		case !slices.Contains(types, record.Type):
 			return nil, refuse("type", "%q is not a type of %s (%s)", record.Type, record.Verdict, strings.Join(types, ", "))
 		}
@@ -527,11 +546,11 @@ func (image zoneImage) scanZone(name string, z0, z1 uint32, allowed map[zoneAllo
 	// tail-jump target the walk named) when it is in the segment, or it is
 	// refused: the function hash alone stops at the next call target.
 	//
-	// No two findings share a key today: strideThreats compacts its escapes
-	// by site, kind and base, its strict threats are reported once per site
-	// (the reported map), and an alias finding is one per byte or slot. The
-	// guard below (a record matching more than one finding covers none) only
-	// fails safe if a later change to the walk breaks that.
+	// No two findings share a key today: compactZoneEscapes lists each
+	// escape once by site, kind and base, the strict threats are reported
+	// once per site (the reported map), and an alias finding is one per byte
+	// or slot. The guard below (a record matching more than one finding
+	// covers none) only fails safe if a later change to the walk breaks that.
 	matched := map[zoneAllowanceKey]int{}
 	keys := make([]zoneAllowanceKey, len(unbounded))
 	for i, finding := range unbounded {
@@ -1514,23 +1533,38 @@ func (image zoneImage) strideThreats(z0, z1 uint32, strict bool) ([]ZoneBatteryS
 			walk.escapeTracked(last-1, "the walk window ends", walk.escaping)
 		}
 	}
-	// A call can be reached from several walks; list each site, kind and
-	// base once, summarized only when every walk's escape there is. Distinct
-	// bases stay distinct findings, so one allowlist line covers one finding.
-	escapes := findings.escapes
-	slices.SortStableFunc(escapes, func(a, b ZoneBatteryRef) int {
-		if order := strings.Compare(a.VMA+" "+a.Kind+" "+a.Target, b.VMA+" "+b.Kind+" "+b.Target); order != 0 {
-			return order
-		}
+	return findings.threats, compactZoneEscapes(findings.escapes)
+}
+
+// compactZoneEscapes lists each site, kind and base once, in that order. A
+// call can be reached from several walks, and two walks can stop following
+// one base at one word for different reasons (on 3f79 one counter-zone
+// escape is both "a call between the base and the transfer" and "control
+// flow between the base and the transfer"). The escape kept is the one that
+// asks the most of a review, whatever order the walks ran in: one no callee
+// summary clears over a summarized one (so a finding is summarized only
+// when every walk's escape there is), any reason over the loop reason
+// (which assumption A1 accepts unreviewed), and one that hands the base to
+// a callee (which a record must then list) over one without; the reason and
+// callee text settle any other tie. Distinct bases stay distinct findings,
+// so one allowlist record covers one finding.
+func compactZoneEscapes(escapes []ZoneBatteryRef) []ZoneBatteryRef {
+	// falseFirst orders false before true.
+	falseFirst := func(a, b bool) int {
 		switch {
-		case a.Summarized == b.Summarized:
+		case a == b:
 			return 0
-		case b.Summarized:
-			return -1
+		case a:
+			return 1
 		}
-		return 1
+		return -1
+	}
+	slices.SortFunc(escapes, func(a, b ZoneBatteryRef) int {
+		return cmp.Or(strings.Compare(a.VMA+" "+a.Kind+" "+a.Target, b.VMA+" "+b.Kind+" "+b.Target),
+			falseFirst(a.Summarized, b.Summarized), falseFirst(a.Reason == zoneLoopReason, b.Reason == zoneLoopReason), falseFirst(a.Callee == "", b.Callee == ""),
+			strings.Compare(a.Reason, b.Reason), strings.Compare(a.Callee, b.Callee))
 	})
-	return findings.threats, slices.CompactFunc(escapes, func(a, b ZoneBatteryRef) bool { return a.VMA == b.VMA && a.Kind == b.Kind && a.Target == b.Target })
+	return slices.CompactFunc(escapes, func(a, b ZoneBatteryRef) bool { return a.VMA == b.VMA && a.Kind == b.Kind && a.Target == b.Target })
 }
 
 // class4 is check (g), runtime pointer indirection: a static pointer slot

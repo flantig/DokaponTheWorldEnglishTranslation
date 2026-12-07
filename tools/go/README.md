@@ -2292,11 +2292,14 @@ ran, and it carries no `unpinnable_reason` (the battery writes one when
 it cannot learn a clean source revision the way the controller does). A
 pinned report is trusted like the other inputs pinned at campaign prep:
 its `elf_sha256` is not compared, as the source image and recipe hashes
-fix the ELF. The report's `counter` check, which proves the recipe's
-marked counter is the stub's `$gp` target on that image, must PASS; any
-failing check, reference hit, strict threat or `$gp` access FAILs. A zone
-may be UNKNOWN only for its remaining findings; any other zone reason
-(such as a battery run with no ELF to index) takes the zone's status.
+fix the ELF. The report is read with unknown fields refused, and a zone
+other than `stub` and `counter`, or a check or zone status other than
+PASS, FAIL or UNKNOWN, FAILs. The report's `counter` check, which proves
+the recipe's marked counter is the stub's `$gp` target on that image,
+must PASS; any failing check, reference hit, strict threat or `$gp`
+access FAILs. A zone may be UNKNOWN only for its remaining findings; any
+other zone reason (such as a battery run with no ELF to index) takes the
+zone's status.
 The stub's loop findings ("a loop changes it"), its findings cleared by a
 record and those listed as not cleared are accepted and counted; a stub
 finding never reviewed leaves the rule UNKNOWN; the counter zone's
@@ -2551,8 +2554,10 @@ Behavior details:
   open or how they disagreed. Its finding stays remaining (UNKNOWN),
   marked with the record as `review` and counted as `not_cleared`. The
   `reviewed` fields are provenance; the battery checks their form only.
-  The reader is strict: an unknown or missing field, a verdict or type
-  outside these values (`cleared` with `open path` included), a hex field
+  The reader is strict: a repeated key or a key not spelled exactly as
+  the field (in its case, at any depth; the JSON decoder alone would let
+  the last of two keys win and accept any case), an unknown or missing
+  field, a verdict or type outside these values (`cleared` with `open path` included), a hex field
   in another form, or a site or code address that is unaligned or outside
   the segment is refused with the line number and the field. A record
   matches one finding by zone, site, kind and base, so two registers or
@@ -2613,6 +2618,10 @@ Behavior details:
   instruction index models more words (above), which changes the battery's
   flow results only through those words; a branch or jump row whose delay
   word becomes modelled also loses its `delay_error`.
+  When walks escape one base at one word for different reasons, the one
+  finding listed keeps the escape that asks the most of a review: one no
+  callee summary clears, any reason over the loop reason, and one with a
+  callee; the order the walks ran in does not matter.
   Each remaining finding also names its enclosing `function` and
   `function_hash`, and a call or tail-jump escape its `callee` and
   `callee_hash`, so a record can copy them from the report.
@@ -2642,7 +2651,11 @@ Behavior details:
   unknown or repeated id, a verdict or type outside the allowlist values
   (a reviewer may not write `disagreed`), a call level beyond 3, a
   followed address that is not a function start, a review against
-  another commit or ELF, and a missing note.
+  another commit or ELF, a followed address beyond 32 bits, a finding
+  listed twice in findings.csv, one reviewer named in both files, and a
+  missing note. It trusts findings.csv (as `-zone-findings` wrote it) for
+  each finding's kind, word, function and callee; a wrong value there
+  surfaces when the battery reads the records, as a stale record.
 - On Windows, run the controller non-elevated from the account that owns
   the run root. Put the run root on an NTFS volume under the user profile,
   outside OneDrive and any backup or sync scope: the artifact audit needs

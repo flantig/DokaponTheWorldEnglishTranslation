@@ -1100,6 +1100,9 @@ func countProbeZoneBattery(report ZoneBatteryReport) ProbeZoneBatteryCounts {
 //   - the stub's loop, cleared and not-cleared findings are accepted and
 //     counted, a never-reviewed one leaves the rule UNKNOWN, and the
 //     counter zone's findings are accepted under A3.
+//   - the report is the battery's own: a zone other than stub and counter,
+//     or a check or zone status other than PASS, FAIL or UNKNOWN, FAILs
+//     (loadProbeSegmentRun has refused unknown fields).
 //
 // Two choices of this rule: a report that lacks the counter check or a zone
 // FAILs, as a report that cannot show the rule; and a check other than the
@@ -1115,10 +1118,15 @@ func judgeProbeZoneBattery(battery *ZoneBatteryReport, verdict *ProbeSegmentVerd
 	}
 	counts := countProbeZoneBattery(*battery)
 	verdict.Reasons = append([]string{counts.String()}, verdict.Reasons...)
+	// statuses are the ones the battery gives; a report with any other was
+	// not made by it.
+	statuses := []string{"PASS", "FAIL", "UNKNOWN"}
 	countered := false
 	for _, check := range battery.Checks {
 		countered = countered || check.Name == "counter"
 		switch {
+		case !slices.Contains(statuses, check.Status):
+			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery check %q has the status %q, not PASS, FAIL or UNKNOWN", check.Name, check.Status))
 		case check.Status == "PASS":
 		case check.Name == "counter", check.Status == "FAIL":
 			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery check %q is %s: %s", check.Name, check.Status, check.Detail))
@@ -1129,6 +1137,14 @@ func judgeProbeZoneBattery(battery *ZoneBatteryReport, verdict *ProbeSegmentVerd
 	zones := map[string]bool{}
 	for _, zone := range battery.Zones {
 		zones[zone.Name] = true
+		switch {
+		case zone.Name != "stub" && zone.Name != "counter":
+			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery names a zone %q, not stub or counter", zone.Name))
+			continue
+		case !slices.Contains(statuses, zone.Status):
+			verdict.add("FAIL", fmt.Sprintf("the pinned zone battery's %s zone has the status %q, not PASS, FAIL or UNKNOWN", zone.Name, zone.Status))
+			continue
+		}
 		if !zone.Clean || len(zone.StrictStrideThreats) != 0 || len(zone.GPAccesses) != 0 {
 			verdict.add("FAIL", "the pinned zone battery finds a reference, strict threat or $gp access in the "+zone.Name+" zone")
 		}
