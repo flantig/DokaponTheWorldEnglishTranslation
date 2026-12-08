@@ -2339,13 +2339,13 @@ Producing a pinnable zone battery report at campaign prep:
 5. The verdict binds the report to the controller's revision, so rerun
    the battery after every code commit, before the campaign starts.
 
-The review loop for the stub's findings (plan 4d and 4e), end to end:
+The review loop for the stub's findings, end to end:
 
 1. Produce a pinnable battery report (above) and run
    `./dokapon-tools -zone-findings zone-battery.json > findings.csv` into
    a new review folder, `~/Desktop/dokapon-zone-review-<date>/`.
 2. Two agents review separately from the same written instructions
-   (plan 4b), each seeing only findings.csv and the ELF: agent A writes
+   (two blind reviewers), each seeing only findings.csv and the ELF: agent A writes
    `review-a.csv`, agent B `review-b.csv`, one row per finding, each
    with its own reviewer name (the merge refuses a name in both files).
 3. They write the notes findings.csv names in its `note` column, all
@@ -2388,7 +2388,7 @@ Adding or moving a zone word or guard:
 4. Run `-zone-battery` on the hook image: every watch-only entry must write
    exactly its words, a guard must lie inside the file-backed segment, and
    the marked counter must be the entry at the stub's `$gp` offset.
-5. Rerun the guard pre-check (zone credit plan 3c-pre) on a running
+5. Rerun the guard pre-check on a running
    release image: a guard must not hold its image word before the ELF
    loads, and every word must equal its image word once it has.
 
@@ -2573,7 +2573,7 @@ Behavior details:
   `class-4 (alias)` or the escape's exact kind (`escape ($a0)`); a bare
   `escape` is refused. The base is the finding's target. `function` names
   the start of the function holding the site; each of `callees` is one the
-  reviewer followed (zone credit plan 4b). The finding's own callee, the
+  reviewer followed. The finding's own callee, the
   call or tail-jump target its escape names (`callee` in the report), must
   be listed when it is in the segment, or the record is refused. A hash
   is the first 8 bytes of the SHA-256, in hex, of the words from its
@@ -2582,7 +2582,7 @@ Behavior details:
   that range by a tail jump or a branch out of it; list such code as a
   callee too. The verdict is `cleared` with the type `no reach`, `superset
   only` or `load only`, or `not cleared` with `open path` or `disagreed`:
-  a reviewed finding that stays open (zone credit plan 4a, 4b) or that the
+  a reviewed finding that stays open or that the
   two reviewers did not agree on, its reason saying which path stayed
   open or how they disagreed. Its finding stays remaining (UNKNOWN),
   marked with the record as `review` and counted as `not_cleared`. The

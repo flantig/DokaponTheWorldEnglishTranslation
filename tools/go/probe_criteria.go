@@ -68,7 +68,9 @@ type ProbeCriteriaMap struct {
 
 // ProbeCriterionRequirement is evidence a criterion needs from passing final
 // segments of one kind: a count, or one per story recipe or cohort storage
-// row, and for the soak the run cap it must have reached (either bound).
+// row, and for the soak the run cap it must have reached (either bound): the
+// report's controller_timing.elapsed_ns of at least MinSeconds, OR its
+// frame_sampling selected_commits plus checkpoint_commits of at least MinFrames.
 type ProbeCriterionRequirement struct {
 	Kind       string   `json:"kind"`
 	Count      int      `json:"count,omitempty"`
@@ -472,7 +474,9 @@ type probeCreditedSegment struct {
 }
 
 // missingProbeEvidence names the first requirement the passing final
-// segments do not meet, or returns "" when all are met.
+// segments do not meet, or returns "" when all are met. A soak meets a length
+// bound by elapsed time OR by selected plus checkpoint frames, which the soak
+// check has tied to the frames it verified.
 func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCreditedSegment) string {
 	for _, requirement := range required {
 		count := 0

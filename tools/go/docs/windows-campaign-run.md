@@ -1,6 +1,6 @@
 # Run the Windows campaign
 
-This guide covers the Windows half of the final campaign (plan sections 3.2 and 5). It runs on the owner's Windows x64 PC, in the owner's normal, non-elevated account. The supplied `dokapon-windows-campaign.zip` needs no Go installation and no SDK. Linux judges the result after the run (step 10).
+This guide covers the Windows half of the final campaign: its Windows segments, from the W-0 rig to the W-SOAK soak, as the campaign spec in the kit lists them. It runs on the owner's Windows x64 PC, in the owner's normal, non-elevated account. The supplied `dokapon-windows-campaign.zip` needs no Go installation and no SDK. Linux judges the result after the run (step 10).
 
 The bundle's profiles and spec pin the exact paths below. Use them as written. If a path has to change, the spec has to be rebuilt.
 
@@ -149,7 +149,7 @@ schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /T
 - `/RL LIMITED` keeps the task non-elevated.
 - The 23:59 time only satisfies the required schedule; step 8 starts the task by hand.
 
-A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
+The soak runs to its story target; it is credited for length when it ran 30 hours or retained 60,000 frames. A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
 
 ```powershell
 Set-ScheduledTask -TaskName 'Dokapon campaign' -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -Priority 4)
@@ -222,7 +222,7 @@ The verdict reads each root where it is now. The index records absolute paths as
 - a spec pins another criteria map;
 - any pinned output no longer matches its hash.
 
-Otherwise it re-checks each segment from its pinned outputs and reports PASS, FAIL or UNKNOWN for every criterion (`docs/probe-records.md`, "Segment checks and the criteria verdict"). Both runs must pin the same game image hash, Go commit and criteria map hash (plan section 5.3).
+Otherwise it re-checks each segment from its pinned outputs and reports PASS, FAIL or UNKNOWN for every criterion (`docs/probe-records.md`, "Segment checks and the criteria verdict"). Both runs must pin the same game image hash, Go commit and criteria map hash.
 
 ## Build the kit
 

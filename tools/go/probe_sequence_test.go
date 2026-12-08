@@ -2188,6 +2188,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{soakCap, []probeCreditedSegment{soak(108000, 1)}, ""},
 		{soakCap, []probeCreditedSegment{soak(1, 60000)}, ""},
 		{soakCap, []probeCreditedSegment{soak(107999, 59999)}, "needs 1 passing soak segments, has 0"},
+		// The frame bound counts the checkpoint frames too.
+		{soakCap, []probeCreditedSegment{credit("soak", func(_ *ProbeLifecycleProfile, report *ProbeLifecycleReport) {
+			report.Timing, report.Frames = &ProbeLifecycleTiming{ElapsedNS: int64(time.Second)}, &ProbeFrameSummary{SelectedCommits: 59990, CheckpointCommits: 10}
+		})}, ""},
 	} {
 		if missing := missingProbeEvidence(row.required, row.passed); missing != row.missing {
 			t.Fatalf("required %+v: %q, want %q", row.required, missing, row.missing)
