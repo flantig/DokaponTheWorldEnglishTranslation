@@ -2437,7 +2437,7 @@ Behavior details:
   OneDrive, AC power, sleep and hibernate never on AC, no idle lock, Windows
   Update paused past 30 h, a Defender exclusion for the run root, WER
   DontShowUI=1, and for the ViGEm pad no real controller, no known consumer
-  and ViGEmBus 1.22.0. What it cannot read and the owner confirms by hand
+  and ViGEmBus driver 1.21.442.0 (from the 1.22.0 release setup). What it cannot read and the owner confirms by hand
   (background pad input, and the Defender exclusion, which needs
   administrator rights to read) is listed under `owner_confirm` and does not
   lower the status. The report also records the `profile_sha256` it

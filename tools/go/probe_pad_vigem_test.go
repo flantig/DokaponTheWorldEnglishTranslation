@@ -219,7 +219,7 @@ func TestProbeVirtualPad(t *testing.T) {
 		{"known consumer", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}, running: []string{"Steam.exe"}}, "known controller consumer is running: Steam.exe"},
 		{"real XInput pad", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{1}, xinput: []int{0}}, "another controller device is present"},
 		{"real joystick", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0}, joysticks: 1}, "another controller device is present"},
-		{"bus version", probeViGEmBackend, &fakeProbeVirtualPad{version: "1.21.442", added: []int{0}}, "ViGEmBus 1.22.0 is required"},
+		{"bus version", probeViGEmBackend, &fakeProbeVirtualPad{version: "1.22.0", added: []int{0}}, "ViGEmBus 1.21.442.0 is required"},
 		{"second pad after add", probeViGEmBackend, &fakeProbeVirtualPad{version: probeViGEmBusVersion, added: []int{0, 1}}, "controller devices differ"},
 	} {
 		system := row.system

@@ -237,7 +237,7 @@ func decodeProbeKit(raw []byte) (*probeKit, error) {
 		filePending("test_binary", profile.TestBinary)
 		pending("vigem_client", profile.ViGEmClient == nil || probeKitUnpinned(profile.ViGEmClient.SHA256), "needs the Windows PC: build ViGEmClient.dll by the build record")
 		pending("vigem_record", profile.ViGEmRecord == nil || probeKitUnpinned(profile.ViGEmRecord.SHA256), "needs the Windows PC: the filled ViGEmClient build record")
-		pending("vigem_bus_setup", profile.ViGEmBusSetup == nil || profile.ViGEmBusSetup.Name == "" || probeKitUnpinned(profile.ViGEmBusSetup.SHA256), "needs the Windows PC: the ViGEmBus "+probeViGEmBusVersion+" setup name and sha256")
+		pending("vigem_bus_setup", profile.ViGEmBusSetup == nil || profile.ViGEmBusSetup.Name == "" || probeKitUnpinned(profile.ViGEmBusSetup.SHA256), "needs the Windows PC: the ViGEmBus 1.22.0 release setup name and sha256")
 		pending("pcsx2_program_sha256", probeKitUnpinned(profile.PCSX2SHA256), "needs the Windows PC: pin pcsx2-qt.exe")
 	} else {
 		pending("pcsx2_program_sha256", probeKitUnpinned(profile.PCSX2SHA256), "pin the Linux PCSX2 program")

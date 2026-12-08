@@ -207,7 +207,9 @@ func (v *probeViGEm) check(proc string, args ...uintptr) error {
 	return nil
 }
 
-// busVersion reads the file version of the installed ViGEmBus driver.
+// busVersion reads the four-part file version of the installed ViGEmBus
+// driver, the same value PowerShell prints as VersionInfo.FileVersion. The
+// ViGEmBus 1.22.0 release setup installs driver 1.21.442.0.
 func (v *probeViGEm) busVersion() (string, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
@@ -227,7 +229,7 @@ func (v *probeViGEm) busVersion() (string, error) {
 	if err := windows.VerQueryValue(unsafe.Pointer(&block[0]), `\`, unsafe.Pointer(&fixed), &length); err != nil || fixed == nil {
 		return "", fmt.Errorf("ViGEmBus version unavailable: %v", err)
 	}
-	return fmt.Sprintf("%d.%d.%d", fixed.FileVersionMS>>16, fixed.FileVersionMS&0xffff, fixed.FileVersionLS>>16), nil
+	return fmt.Sprintf("%d.%d.%d.%d", fixed.FileVersionMS>>16, fixed.FileVersionMS&0xffff, fixed.FileVersionLS>>16, fixed.FileVersionLS&0xffff), nil
 }
 
 // controllers lists the connected XInput user indices and counts the

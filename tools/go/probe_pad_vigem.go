@@ -27,7 +27,7 @@ import (
 // known-consumer check below are what keep the pad to PCSX2 alone.
 const (
 	probeViGEmBackend    = "vigem-x360"
-	probeViGEmBusVersion = "1.22.0"
+	probeViGEmBusVersion = "1.21.442.0"
 )
 
 // probeXUSBReport is XUSB_REPORT, the full X360 input state ViGEm sends.

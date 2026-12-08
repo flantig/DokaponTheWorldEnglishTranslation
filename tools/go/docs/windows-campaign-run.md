@@ -27,13 +27,13 @@ The preflight (step 6) checks all of these. It never changes a setting.
 
 ## 2. Install ViGEmBus and check its version
 
-The virtual pad needs the ViGEmBus 1.22.0 driver. Install it with the ViGEmBus 1.22.0 setup named in the bundle's `vigem\PROVENANCE.md` (administrator rights). First compare the setup file's hash with the one recorded there:
+The virtual pad needs the ViGEmBus driver from the official ViGEmBus 1.22.0 release setup, `ViGEmBus_1.22.0_x64_x86_arm64.exe` (signed by Nefarius Software Solutions e.U.). That setup carries driver `ViGEmBus.sys` 1.21.442.0 (its INF says `DriverVer = 08/30/2022,1.21.442.0`), so the driver version is 1.21.442.0, not 1.22.0. Install it with the setup named in the bundle's `vigem\PROVENANCE.md` (administrator rights). First check the setup file's hash. It must be `89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A`, the one recorded there:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath '.\ViGEmBus_1.22.0_x64_x86_arm64.exe'
 ```
 
-After installing, read the driver version back. It must print `1.22.0`:
+After installing, read the driver version back. It must print `1.21.442.0`:
 
 ```powershell
 (Get-Item "$env:SystemRoot\System32\drivers\ViGEmBus.sys").VersionInfo.FileVersion
@@ -116,7 +116,7 @@ The preflight runs the same start validation the controller uses before a launch
 - the rig settings from step 1;
 - the run root and its free space;
 - that no PCSX2 process or PINE port is left over;
-- for the ViGEm pad: no real controller, no known pad consumer, and ViGEmBus 1.22.0.
+- for the ViGEm pad: no real controller, no known pad consumer, and ViGEmBus driver 1.21.442.0.
 
 It writes nothing.
 
@@ -233,6 +233,6 @@ GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go bui
 GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -trimpath -o kit-build/dokapon-go-tools.test.exe .
 ```
 
-Write a kit profile (`source_format` `go-probe-kit-v1`, `platform` `windows`, `purpose` `rehearsal` or `final`) that pins, by path, size and sha256: both binaries, the spec, the source `PCSX2.ini`, this guide, the W-0 `testdata` files, `ViGEmClient.dll`, its filled build record and the two licence texts. It also records the ViGEmBus 1.22.0 setup name and hash, the `pcsx2-qt.exe` hash and the release image hash. Then run `-probe-kit` ([Campaign kits](../README.md#campaign-kits)) with an `--output` outside the repository, named `dokapon-windows-campaign.zip`. Fields that need this PC (the DLL, its record, the ViGEmBus setup, the PCSX2 hash) or the image freeze are refused by name until they are filled. A final kit also needs the PCSX2 hash in the criteria map's `emulators`.
+Write a kit profile (`source_format` `go-probe-kit-v1`, `platform` `windows`, `purpose` `rehearsal` or `final`) that pins, by path, size and sha256: both binaries, the spec, the source `PCSX2.ini`, this guide, the W-0 `testdata` files, `ViGEmClient.dll`, its filled build record and the two licence texts. It also records the ViGEmBus 1.22.0 release setup name and hash (step 2), the `pcsx2-qt.exe` hash and the release image hash. Then run `-probe-kit` ([Campaign kits](../README.md#campaign-kits)) with an `--output` outside the repository, named `dokapon-windows-campaign.zip`. Fields that need this PC (the DLL, its record, the ViGEmBus setup, the PCSX2 hash) or the image freeze are refused by name until they are filled. A final kit also needs the PCSX2 hash in the criteria map's `emulators`.
 
 Build the binaries a second time from another clean checkout of the same commit and run `-probe-kit` again. The printed `kit_sha256` must match. Send the owner that hash as the `<zip sha256>` of step 3. The kit's `kit-provenance.json` records the commit, the Go version and every pin.
