@@ -111,7 +111,7 @@ It saves each output in the root (`<rig id>.native-tests.txt`, `<rig id>.scale-t
 
 The preflight runs the same start validation the controller uses before a launch. It checks:
 
-- the source `PCSX2.ini` against the settings contract, including the Windows pins: confirm-shutdown and save-state-on-shutdown off, no update check, no pause on focus loss, and only SDL reading the pad;
+- the source `PCSX2.ini` against the settings contract, including the Windows pins: confirm-shutdown and save-state-on-shutdown off, no update check, no pause on focus loss, and only SDL reading the pad, and on any platform `[Logging] EnableTimestamps` left out or `true`;
 - that the game image, BIOS, memory card, `PCSX2.ini`, `pcsx2-qt.exe` and `ViGEmClient.dll` are at their pinned paths and match their pinned hashes (a multi-GiB image takes a few seconds);
 - the rig settings from step 1;
 - the run root and its free space;
@@ -174,6 +174,8 @@ While the task runs:
 
 - keep the session logged on and the PC on AC power;
 - leave PCSX2 alone and do not attach a controller.
+
+The controller starts PCSX2 with `-datapath <segment root>\profile -logfile <segment root>\profile\emulog.txt -batch <image>`, so each segment keeps its own emulator log; an earlier epoch's log is kept as `emulog-epoch-N.txt` beside it, and the soak's rule 6 reads them all.
 
 `Status: Running` means the campaign is in progress. When the task ends, `campaign.stdout.json` holds the run report.
 

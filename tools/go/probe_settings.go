@@ -168,7 +168,8 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 // checkProbeSourceSettings reads the source PCSX2.ini of an admitted profile
 // and checks it against the fixed settings contract: private folders, card
 // slots, control hotkeys, the pad backend's bindings and, for a native
-// PCSX2, PINE and the Windows pins (plan 5.2). It returns the settings to
+// PCSX2, PINE and the Windows pins (plan 5.2); [Logging] EnableTimestamps,
+// when set, must be true. It returns the settings to
 // stage, with UI.SettingsVersion=1 inserted when PCSX2 2.8.2 needs it, and
 // the parsed values. The lifecycle prepare effect and -probe-preflight both
 // call it, so the preflight judges the same contract the launch will.
@@ -251,6 +252,11 @@ func (start probeLifecycleStart) checkProbeSourceSettings() (settings []byte, va
 	values, uiInsertAt, uiLineEnding, err := parseProbeSettings(settings, padBackend, nativePCSX2)
 	if err != nil {
 		return nil, nil, err
+	}
+	// The soak's fault scan does not depend on log timestamps, but they keep
+	// the logs uniform: absent (the PCSX2 default) or true.
+	if timestamps, present := values["Logging.EnableTimestamps"]; present && timestamps != "true" {
+		return nil, nil, errors.New("private settings contract differs: Logging.EnableTimestamps")
 	}
 	if nativePCSX2 {
 		version, present := values["UI.SettingsVersion"]

@@ -265,6 +265,8 @@ var probeDisplayLeaseSeconds = map[string]int{"bundle-s0": 14400, "lifecycle-a":
 //     is a zero budget.
 //   - Stories keep the built-in order, and a recipe already run by an
 //     earlier story is refused after the order rule: no story reruns.
+//   - frames.max_journal_bytes is at most probeVerdictReadBytes, so the
+//     verdict can read the journal and frames.csv it bounds.
 //   - A private-x11 segment names its display and no server of its own; the
 //     lease meets the kind's minimum, and segments sharing a display are
 //     consecutive with one identical display entry.
@@ -360,6 +362,8 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			return fmt.Errorf("campaign story %s needs a recipe and either a card or a story to carry from", segment.ID)
 		case segment.Kind == "story" && slices.Contains(dependencyKinds, "story") && profile.Inputs["card"] != (RegistryInput{}):
 			return fmt.Errorf("campaign story %s carries its card from the story it depends on and names none", segment.ID)
+		case profile.Frames != nil && profile.Frames.MaxJournalBytes > probeVerdictReadBytes:
+			return fmt.Errorf("campaign segment %s bounds its journal above 128 MiB, the verdict's read bound", segment.ID)
 		case !probeSegmentRecovers(segment.Kind) && (profile.Policy != nil && profile.Policy.MaxRecoveries != 0 || slices.ContainsFunc(profile.Requests, func(request ProbeLifecycleRequest) bool { return request.Operation == "recover" })):
 			return fmt.Errorf("campaign segment %s takes no recovery: the campaign allows only the recoveries of the .05 scenarios", segment.ID)
 		}
@@ -768,10 +772,12 @@ func observeProbeController() (ProbeCampaignController, error) {
 
 // runProbeCampaignLifecycle runs one lifecycle segment from its completed
 // run-time profile and fills the index entry: the profile, stdout report,
-// journal, effect receipts and (lifecycle-c) fault report, each pinned by
-// hash, plus the source hashes before and after and the residue after. It
-// returns the stdout report bytes and a halting error: the release or hook
-// image refused at run time, a changed source or guarded file, or residue.
+// journal, effect receipts, evidence (receipts, bundles, frames.csv, the
+// emulator logs; also kept in run.evidence) and (lifecycle-c) fault report,
+// each pinned by hash, plus the source hashes before and after and the
+// residue after. It returns the stdout report bytes and a halting error: the
+// release or hook image refused at run time, a changed source or guarded
+// file, or residue.
 func runProbeCampaignLifecycle(spec ProbeSequenceSpec, segment ProbeSegmentSpec, profile ProbeLifecycleProfile, directory *os.File, root os.FileInfo, entry *ProbeCampaignIndexEntry) ([]byte, error) {
 	run := &entry.Run
 	run.Profile = &profile
@@ -830,23 +836,12 @@ func runProbeCampaignLifecycle(spec ProbeSequenceSpec, segment ProbeSegmentSpec,
 		return reportRaw, err
 	}
 	entry.Report = &reportPin
-	pin := func(path string) (*RegistryInput, error) {
-		info, err := os.Lstat(path)
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		if err != nil || !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("segment output is not a regular file: %s", path)
-		}
-		digest, _, err := hashProbeFile(path, 0, info)
-		return &RegistryInput{Path: path, Size: info.Size(), SHA256: digest}, err
-	}
-	if entry.Journal, err = pin(filepath.Join(profile.Root, "events.jsonl")); err != nil {
+	if entry.Journal, err = pinProbeOutput(filepath.Join(profile.Root, "events.jsonl")); err != nil {
 		return reportRaw, err
 	}
 	receipts, _ := os.ReadDir(filepath.Join(profile.Root, "receipts"))
 	for _, receipt := range receipts {
-		pinned, err := pin(filepath.Join(profile.Root, "receipts", receipt.Name()))
+		pinned, err := pinProbeOutput(filepath.Join(profile.Root, "receipts", receipt.Name()))
 		if err != nil {
 			return reportRaw, err
 		}
@@ -854,24 +849,27 @@ func runProbeCampaignLifecycle(spec ProbeSequenceSpec, segment ProbeSegmentSpec,
 			entry.Receipts = append(entry.Receipts, *pinned)
 		}
 	}
-	// The startup and cleanup receipts and the evidence bundles the checks
-	// read are pinned too.
+	// The startup and cleanup receipts, the evidence bundles, frames.csv and
+	// the emulator logs the checks read are pinned too, right after STOP
+	// proved the native exit and before the residue check.
 	evidence, _ := filepath.Glob(filepath.Join(profile.Root, "startup-epoch-*.json"))
 	cleanups, _ := filepath.Glob(filepath.Join(profile.Root, "cleanup-epoch-*.json"))
 	storage, _ := filepath.Glob(filepath.Join(profile.Root, "storage-*.evidence.json"))
-	evidence = slices.Concat(evidence, cleanups, storage)
+	evidence = slices.Concat(evidence, cleanups, storage, []string{filepath.Join(profile.Root, "frames.csv")}, probeEmulogFiles(profile.Root))
 	for _, step := range result.Steps {
 		if step.Evidence != nil && !slices.Contains(evidence, step.Evidence.Path) {
 			evidence = append(evidence, step.Evidence.Path)
 		}
 	}
+	run.evidence = map[string]RegistryInput{}
 	for _, path := range evidence {
-		pinned, err := pin(path)
+		pinned, err := pinProbeOutput(path)
 		if err != nil {
 			return reportRaw, err
 		}
 		if pinned != nil {
 			entry.Evidence = append(entry.Evidence, *pinned)
+			run.evidence[path] = *pinned
 		}
 	}
 	run.SourcesAfter = hashSources()
@@ -887,6 +885,23 @@ func runProbeCampaignLifecycle(spec ProbeSequenceSpec, segment ProbeSegmentSpec,
 		return reportRaw, fmt.Errorf("a source or guarded file changed")
 	}
 	return reportRaw, nil
+}
+
+// pinProbeOutput pins one segment output by a streaming hash of the regular
+// file Lstat saw (hashProbeFile), so outputs of any size, including empty
+// ones, are pinned without loading them. A missing file gives nil and no
+// error; anything but a regular file is an error. The scheduler pins with it
+// and the verdict verifies each evidence pin with it.
+func pinProbeOutput(path string) (*RegistryInput, error) {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("segment output is not a regular file: %s", path)
+	}
+	digest, _, err := hashProbeFile(path, 0, info)
+	return &RegistryInput{Path: path, Size: info.Size(), SHA256: digest}, err
 }
 
 // faultProbeCampaignWatch is the scheduler-run timed fault of lifecycle-c

@@ -1683,8 +1683,17 @@ func TestProbeRecords(t *testing.T) {
 	tagged := windowsProfile
 	tagged.Root, tagged.Segment, tagged.Inputs = `C:\campaign\run`, &ProbeSegmentTag{ID: "W-0", Kind: "diagnostic-03", Platform: "windows"}, maps.Clone(windowsProfile.Inputs)
 	tagged.Inputs["iso"] = RegistryInput{Path: `C:\campaign\game.iso`, Size: 1, SHA256: strings.Repeat("1", 64)}
-	if _, args, _, err := planProbeLaunch(tagged); err != nil || !slices.Equal(args, append(slices.Clone(tagged.ProgramArgs), "-datapath", `C:\campaign\run\profile`, "-batch", `C:\campaign\game.iso`)) {
+	if _, args, _, err := planProbeLaunch(tagged); err != nil || !slices.Equal(args, append(slices.Clone(tagged.ProgramArgs), "-datapath", `C:\campaign\run\profile`, "-logfile", `C:\campaign\run\profile\emulog.txt`, "-batch", `C:\campaign\game.iso`)) {
 		t.Fatal("windows-tagged launch plan", args, err)
+	}
+	// The launch names the private profile and its log itself, so a Windows
+	// prefix that names either is refused.
+	for _, argument := range []string{"-logfile=C:\\elsewhere.txt", "--datapath", "-LogFile"} {
+		prefixed := tagged
+		prefixed.ProgramArgs = append(slices.Clone(tagged.ProgramArgs), argument)
+		if _, _, _, err := planProbeLaunch(prefixed); err == nil || err.Error() != "launch prefix overrides canonical grants or runtime identity" {
+			t.Fatal("windows launch plan accepted the prefix", argument, err)
+		}
 	}
 	windowsProfile.Windows = &ProbeWindowsLaunch{WindowClass: "Notepad"}
 	if _, _, _, err := planProbeLaunch(windowsProfile); err == nil {

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -116,6 +118,42 @@ func (profile ProbeLifecycleProfile) nativePCSX2() (companions map[string]Regist
 		return profile.Windows.BIOSCompanions, 0, true
 	}
 	return nil, 0, false
+}
+
+// probeEmulogName is the emulator log a native launch names with -logfile
+// in <root>/profile; probeEmulogArchive is the name epoch rotation gives the
+// log of each earlier epoch beside it.
+const (
+	probeEmulogName    = "emulog.txt"
+	probeEmulogArchive = "emulog-epoch-%d.txt"
+)
+
+// probeEmulogFiles lists exactly the emulator logs the lifecycle writes under
+// <root>/profile (the launch's -logfile, the startup wait, epoch rotation):
+// the live log when it exists, then every archive by epoch. An archive counts
+// only when its name rebuilds from a decimal epoch of at least 0, so
+// emulog-epoch-01.txt and emulog-epoch--1.txt are not taken; a gap in the
+// epochs does not end the list. root is the run root as the caller reads it.
+func probeEmulogFiles(root string) []string {
+	folder := filepath.Join(root, "profile")
+	files := []string{}
+	if _, err := os.Lstat(filepath.Join(folder, probeEmulogName)); err == nil {
+		files = append(files, filepath.Join(folder, probeEmulogName))
+	}
+	archives, _ := filepath.Glob(filepath.Join(folder, "emulog-epoch-*.txt"))
+	epochs := []int{}
+	for _, path := range archives {
+		var epoch int
+		name := filepath.Base(path)
+		if _, err := fmt.Sscanf(name, probeEmulogArchive, &epoch); err == nil && epoch >= 0 && fmt.Sprintf(probeEmulogArchive, epoch) == name {
+			epochs = append(epochs, epoch)
+		}
+	}
+	slices.Sort(epochs)
+	for _, epoch := range epochs {
+		files = append(files, filepath.Join(folder, fmt.Sprintf(probeEmulogArchive, epoch)))
+	}
+	return files
 }
 
 // ProbeFaultRequest asks for one abnormal exit of the owned emulator in a

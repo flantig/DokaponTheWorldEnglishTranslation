@@ -516,7 +516,9 @@ func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCr
 }
 
 // loadProbeSegmentRun reloads one index entry where its root now is: every
-// pinned output must still match its hash; the profile, report, fault,
+// pinned output must still match its hash (outputs read whole are bounded
+// by probeVerdictReadBytes; evidence is verified by a streaming hash and
+// kept in run.evidence for the soak check); the profile, report, fault,
 // qualifier and Windows rig evidence are loaded into the run; receipts and
 // the journal must carry the segment's tags (mis-tagged journal events are
 // listed in the outcome), and what it finds goes into checked. A kind that
@@ -528,7 +530,7 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 	want, _, _ := criteria.union(tag, "")
 	pinned := func(input *RegistryInput) ([]byte, error) {
 		path := run.localPath(input.Path)
-		raw, err := readInput(path, 64<<20)
+		raw, err := readInput(path, probeVerdictReadBytes)
 		if err != nil || int64(len(raw)) != input.Size || fmt.Sprintf("%x", sha256.Sum256(raw)) != input.SHA256 {
 			return nil, fmt.Errorf("campaign index output differs from its hash: %s", path)
 		}
@@ -597,7 +599,7 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 		}
 		*output.stream = raw
 	}
-	pinnedEvidence := map[string]bool{}
+	run.evidence = map[string]RegistryInput{}
 	// A Windows rig's owner confirmations come from the pinned
 	// owner-confirm.json at the campaign root, not from the index line
 	// alone, which must agree with it; any other or a second one is FAIL.
@@ -609,13 +611,14 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 	run.OwnerConfirmed = nil
 	confirmPath, confirmed := filepath.Join(root, "owner-confirm.json"), false
 	copyPath, copies := filepath.Join(root, tag.ID+".test.exe"), 0
+	// Evidence is verified by a streaming hash, so a soak's large logs and
+	// frames.csv are never loaded here; only owner-confirm.json is read.
 	for _, input := range entry.Evidence {
-		raw, err := pinned(&input)
-		if err != nil {
-			return run, err
-		}
 		local := run.localPath(input.Path)
-		pinnedEvidence[local] = true
+		if found, err := pinProbeOutput(local); err != nil || found == nil || found.Size != input.Size || found.SHA256 != input.SHA256 {
+			return run, fmt.Errorf("campaign index output differs from its hash: %s", local)
+		}
+		run.evidence[local] = input
 		switch {
 		case !windowsRig:
 		case local == copyPath:
@@ -628,6 +631,10 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 		case local != confirmPath || confirmed:
 			checked.add("FAIL", "the index pins another or a second owner-confirm.json: "+input.Path)
 		default:
+			raw, err := pinned(&input)
+			if err != nil {
+				return run, err
+			}
 			if run.OwnerConfirmed, err = decodeProbeOwnerConfirm(raw); err != nil {
 				return run, fmt.Errorf("campaign index output %s: %w", input.Path, err)
 			}
@@ -651,14 +658,26 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 		}
 	}
 	// The checks read every startup and cleanup receipt in the run root, so
-	// each must be one the index pinned.
+	// each must be one the index pinned; so must a soak's frames.csv and
+	// emulator logs (a missing live log is the soak check's own UNKNOWN).
 	if run.Profile != nil {
 		local := run.localPath(run.Profile.Root)
 		startups, _ := filepath.Glob(filepath.Join(local, "startup-epoch-*.json"))
 		cleanups, _ := filepath.Glob(filepath.Join(local, "cleanup-epoch-*.json"))
 		for _, path := range slices.Concat(startups, cleanups) {
-			if !pinnedEvidence[path] {
+			if _, ok := run.evidence[path]; !ok {
 				checked.add("FAIL", "receipt "+filepath.Base(path)+" is not pinned in the index")
+			}
+		}
+		if tag.Kind == "soak" {
+			outputs := probeEmulogFiles(local)
+			if _, err := os.Lstat(filepath.Join(local, "frames.csv")); err == nil {
+				outputs = append(outputs, filepath.Join(local, "frames.csv"))
+			}
+			for _, path := range outputs {
+				if _, ok := run.evidence[path]; !ok {
+					checked.add("FAIL", "soak output "+filepath.Base(path)+" is not pinned in the index")
+				}
 			}
 		}
 	}

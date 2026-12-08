@@ -178,6 +178,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 		if platform == "windows" {
 			owner.Windows = &ProbeWindowsLaunch{WindowClass: "Qt6110QWindowIcon"}
 			owned.Windows = &ProbeWindowsProcess{CreationFILETIME: owned.Starttime, Assurance: "windows-owned-handle-creation-image"}
+			// The Windows launch names the log after the private profile.
+			owned.Cmdline = slices.Insert(owned.Cmdline, 3, "-logfile", join(private, probeEmulogName))
 			step.Startup = &RegistryInput{Path: join(root, "startup-epoch-1.json"), Size: 1, SHA256: strings.Repeat("7", 64)}
 		}
 		step.Owned = &owned
@@ -1329,6 +1331,51 @@ func TestProbeCampaignChecks(t *testing.T) {
 	if err := os.RemoveAll(smokeRun.Profile.Root); err != nil {
 		t.Fatal(err)
 	}
+	// A soak's frames.csv and emulator logs must be pinned: a live log the
+	// entry leaves unpinned fails the segment, and an evidence pin whose
+	// file is gone stops the verdict.
+	soakTag := ProbeSegmentTag{ID: "L-SOAK", Kind: "soak", Platform: "linux"}
+	soakProfile := untaggedProfile
+	soakProfile.Root = filepath.Join(root, "L-SOAK")
+	soakProfile.Requests = append(slices.Clone(soakProfile.Requests), ProbeLifecycleRequest{Operation: "watch"})
+	soakProfile.Policy = &ProbeLifecyclePolicy{PollMS: 20000, Zone: probeTestZone(false)}
+	soakSpec := spec
+	soakSpec.Segments = append(slices.Clone(spec.Segments), ProbeSegmentSpec{ID: "L-SOAK", Kind: "soak", Profile: &soakProfile, DependsOn: []string{"rig"}})
+	taggedSoak := soakProfile
+	taggedSoak.Segment = &soakTag
+	soakProfileRaw, _ := json.Marshal(taggedSoak)
+	csvPath, logPath := filepath.Join(soakProfile.Root, "frames.csv"), filepath.Join(soakProfile.Root, "profile", probeEmulogName)
+	if os.MkdirAll(filepath.Dir(logPath), 0700) != nil || os.WriteFile(csvPath, []byte("frame,t,mode,story,week\n"), 0600) != nil || os.WriteFile(logPath, []byte("[    0.1996] PCSX2 v2.8.2\n"), 0600) != nil {
+		t.Fatal("soak output fixture")
+	}
+	csvPin, csvErr := pinProbeOutput(csvPath)
+	logPin, logErr := pinProbeOutput(logPath)
+	if csvErr != nil || logErr != nil {
+		t.Fatal(csvErr, logErr)
+	}
+	soakEntry := ProbeCampaignIndexEntry{Version: 1, Segment: soakTag, Verdict: ProbeSegmentVerdict{Status: "UNKNOWN"}, Profile: writePinned("L-SOAK.profile.json", soakProfileRaw), Evidence: []RegistryInput{*csvPin}}
+	write(soakSpec, rigEntry, smokeEntry, soakEntry)
+	report, err = verdictProbeCriteria([]string{root})
+	soakReasons := []string{}
+	for _, outcome := range report.Segments {
+		if outcome.Segment.ID == "L-SOAK" {
+			soakReasons = outcome.Reasons
+		}
+	}
+	if err != nil || !slices.Contains(soakReasons, "soak output emulog.txt is not pinned in the index") || slices.Contains(soakReasons, "soak output frames.csv is not pinned in the index") {
+		t.Fatalf("a soak log left unpinned: %v %v", soakReasons, err)
+	}
+	soakEntry.Evidence = append(soakEntry.Evidence, *logPin)
+	write(soakSpec, rigEntry, smokeEntry, soakEntry)
+	if err := os.Remove(csvPath); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := verdictProbeCriteria([]string{root}); err == nil || !strings.Contains(err.Error(), "campaign index output differs from its hash: "+csvPath) {
+		t.Fatalf("a pinned soak output that is gone: %v", err)
+	}
+	if err := os.RemoveAll(soakProfile.Root); err != nil {
+		t.Fatal(err)
+	}
 	// The tripwire leg in the verdict: a journaled zone trip FAILs .03, the
 	// criterion the trip event serves, while the smoke segment and its .06
 	// stay as they were (zone credit plan 3e, M8).
@@ -1992,6 +2039,13 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{"is not a built-in story", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
 			spec.Segments = append(slices.Clone(spec.Segments), story("L-06x", "bonus", "c", "rig"))
 			return spec
+		}},
+		// The verdict reads the journal and frames.csv whole, so their bound
+		// is at most its read bound.
+		{"bounds its journal above 128 MiB, the verdict's read bound", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) {
+				profile.Frames = &ProbeFramePolicy{MaxJournalBytes: probeVerdictReadBytes + 1}
+			})
 		}},
 		// The recovery rule: only B and C recover, and a nil policy or a zero
 		// budget does not admit a recover request.

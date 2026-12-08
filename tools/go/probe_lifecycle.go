@@ -76,7 +76,13 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 	// The recorded platform's path rules, so saved admission rebuilds a
 	// Windows argv on a Linux verdict host (probeRecordedPaths).
 	isAbs, _, join, _ := probeRecordedPaths(profile)
-	args = append(slices.Clone(profile.ProgramArgs), "-datapath", join(profile.Root, "profile"), "-batch", profile.Inputs["iso"].Path)
+	args = append(slices.Clone(profile.ProgramArgs), "-datapath", join(profile.Root, "profile"))
+	if profile.Windows != nil {
+		// Windows PCSX2 writes its log where the launch names it, as the
+		// Flatpak does, for the startup wait and the soak's log rule.
+		args = append(args, "-logfile", join(profile.Root, "profile", probeEmulogName))
+	}
+	args = append(args, "-batch", profile.Inputs["iso"].Path)
 	nativeArgs = append([]string{profile.Program.Path}, args...)
 	if len(profile.ProgramArgs) > 16 {
 		return launchProgram, args, nativeArgs, fmt.Errorf("program argument prefix exceeds bounded contract")
@@ -93,6 +99,12 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		return launchProgram, args, nativeArgs, fmt.Errorf("flatpak and windows launch blocks are exclusive")
 	case !regexp.MustCompile(`^Qt[0-9]+QWindowIcon$`).MatchString(native.WindowClass):
 		return launchProgram, args, nativeArgs, fmt.Errorf("windows launch block requires the pinned Qt main-window class")
+	case slices.ContainsFunc(profile.ProgramArgs, func(argument string) bool {
+		option := strings.ToLower(strings.TrimLeft(argument, "-"))
+		return strings.HasPrefix(option, "datapath") || strings.HasPrefix(option, "logfile")
+	}):
+		// The launch names the private profile and its log itself.
+		return launchProgram, args, nativeArgs, fmt.Errorf("launch prefix overrides canonical grants or runtime identity")
 	}
 	if profile.Flatpak == nil {
 		return launchProgram, args, nativeArgs, nil
@@ -131,7 +143,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		}
 		privateProfile := filepath.Join(profile.Root, "profile")
 		nativeArgs = append([]string{native.RuntimeArgv0}, profile.ProgramArgs...)
-		nativeArgs = append(nativeArgs, "-batch", "-datapath", privateProfile, "-logfile", filepath.Join(privateProfile, "emulog.txt"), launchISO)
+		nativeArgs = append(nativeArgs, "-batch", "-datapath", privateProfile, "-logfile", filepath.Join(privateProfile, probeEmulogName), launchISO)
 		launcherArgs = append(slices.Clone(native.LauncherArgs), "run")
 		if profile.PrivateX11 != nil {
 			launcherArgs = append(launcherArgs, "--socket=x11", "--nosocket=wayland", "--env=QT_QPA_PLATFORM=xcb")
@@ -4093,7 +4105,7 @@ requests:
 						step.Reason = err.Error()
 						break actions
 					}
-					nativePaths := []string{filepath.Join(profile.Root, "peer.sock"), filepath.Join(profile.Root, fmt.Sprintf("child-epoch-%d.log", epoch)), filepath.Join(profileDir, "emulog.txt")}
+					nativePaths := []string{filepath.Join(profile.Root, "peer.sock"), filepath.Join(profile.Root, fmt.Sprintf("child-epoch-%d.log", epoch)), filepath.Join(profileDir, probeEmulogName)}
 					playtime := filepath.Join(dataRoot, "inis", probePlaytimeFile)
 					if nativePCSX2 {
 						for _, name := range probeVulkanCacheFiles {
@@ -4138,13 +4150,13 @@ requests:
 							break actions
 						}
 					}
-					logPath := filepath.Join(profileDir, "emulog.txt")
+					logPath := filepath.Join(profileDir, probeEmulogName)
 					if _, err := os.Lstat(logPath); err == nil {
 						if epoch < 1 || !processes.NativeExited || !processes.LauncherReaped || len(processes.Unqualified) != 0 {
 							step.Reason = "epoch log rotation requires proved prior writer disposal"
 							break actions
 						}
-						prior := filepath.Join(profileDir, fmt.Sprintf("emulog-epoch-%d.txt", epoch-1))
+						prior := filepath.Join(profileDir, fmt.Sprintf(probeEmulogArchive, epoch-1))
 						if _, err := os.Lstat(prior); !os.IsNotExist(err) {
 							step.Reason = "epoch log preservation target already exists"
 							break actions
@@ -4419,7 +4431,7 @@ requests:
 						break actions
 					}
 					if nativePCSX2 && processes.Startup == nil {
-						logPath := filepath.Join(profileDir, "emulog.txt")
+						logPath := filepath.Join(profileDir, probeEmulogName)
 						info, statErr := os.Lstat(logPath)
 						if os.IsNotExist(statErr) {
 							if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {

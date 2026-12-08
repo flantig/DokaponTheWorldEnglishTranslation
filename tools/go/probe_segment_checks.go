@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"cmp"
 	"crypto/sha256"
@@ -935,14 +936,18 @@ func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegment
 // checkProbeSoak is the port packet gate 4 pass rules 1 to 6 for the soak:
 // (1) the run ends on the story target with TARGET or FINALE; (2) the new
 // game reached the board through its boot handoff (control 1 written); (3)
-// every frames.csv row has the fixed form, the time column never goes back,
-// and every full part holds the policy's frames per part; (4) every frame is
-// a 640x480 JPEG (on Linux only its header is read), and on Windows
-// (windows.06) no blank span (checkProbeCriterionFrame) lasts longer than the
-// capture gap; (5) checkProbeSoakPace, which holds the frame count after the
-// COM handoff for both systems; (6) the emulator log has no fault line. The
-// campaign allows no recovery in the soak (coordinator, 2026-12-05), which
-// checkLifecycleCommon enforces for every kind without a planned recover.
+// frames.csv equals its pin, every row has the fixed form and matches its
+// go-frame-retained journal event in order (name, time, mode, story, week),
+// the time column never goes back, every full part holds the policy's
+// frames per part, and the rows and checkpoint events equal the report's
+// frame summary; (4) every frame is read whole on both systems, equals its
+// journaled hash and is a 640x480 JPEG, and on Windows (windows.06) no blank
+// span (checkProbeCriterionFrame) lasts longer than the capture gap; (5)
+// checkProbeSoakPace, which holds the frame count after the COM handoff for
+// both systems; (6) no pinned emulator log (probeEmulogFiles) has a fault
+// line (scanProbeSoakLog). The campaign allows no recovery in the soak
+// (coordinator, 2026-12-05), which checkLifecycleCommon enforces for every
+// kind without a planned recover.
 func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	root := run.localPath(profile.Root)
@@ -958,14 +963,28 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 	if len(report.Steps) < 2 || report.Steps[1].Request.Operation != "newgame" || !slices.Contains(report.Steps[1].Effects, "boot-handoff") {
 		verdict.add("FAIL", "the soak did not start a new game to the board through the boot handoff")
 	}
+	checkProbeSoakLogs(root, run, verdict)
 	if profile.Frames == nil || profile.Frames.FramesPerPart == 0 {
 		verdict.add("FAIL", "the soak samples no frames in fixed parts")
 		return
 	}
-	rows, err := readInput(filepath.Join(root, "frames.csv"), 64<<20)
-	if err != nil {
+	csvPath := filepath.Join(root, "frames.csv")
+	csvPin, pinned := run.evidence[csvPath]
+	rows, err := readInput(csvPath, probeVerdictReadBytes)
+	switch {
+	case !pinned:
+		verdict.add("UNKNOWN", "frames.csv is not pinned")
+		return
+	case err != nil:
 		verdict.add("UNKNOWN", "frames.csv is unreadable")
 		return
+	case int64(len(rows)) != csvPin.Size || fmt.Sprintf("%x", sha256.Sum256(rows)) != csvPin.SHA256:
+		verdict.add("FAIL", "frames.csv differs from its pin")
+		return
+	}
+	retained, checkpoints, journalReason := probeSoakFrameEvents(run)
+	if journalReason != "" {
+		verdict.add("UNKNOWN", journalReason)
 	}
 	lines := strings.Split(strings.TrimSuffix(string(rows), "\n"), "\n")
 	parts := map[string]int{}
@@ -999,54 +1018,31 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 			afterHandoff = append(afterHandoff, seconds)
 		}
 		parts[filepath.Dir(name)]++
-		path := filepath.Join(root, filepath.FromSlash(name))
-		// Like readInput, a frame must be a bounded regular file. Neither it
-		// nor its part folder may be a link, since the names come from the
-		// run's own CSV, and the file read must be the one checked.
-		if folder := filepath.Dir(path); !plainParts[folder] {
-			info, err := os.Lstat(folder)
-			if err != nil || !info.IsDir() {
-				verdict.add("FAIL", "a frame part is not a plain folder: "+filepath.Dir(name))
+		// Each row is the journaled frame event of the same position; the
+		// frame bytes are then checked against that event's hash.
+		event := probeSoakFrameEvent{}
+		if journalReason == "" && index < len(retained) {
+			event = retained[index]
+			if !event.matches(fields) {
+				verdict.add("FAIL", "frames.csv row "+name+" differs from its journal event")
 				return
 			}
-			plainParts[folder] = true
 		}
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > probeSoakFrameBytes {
-			verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
+		frame, failure := readProbeSoakFrame(root, name, plainParts)
+		if failure != "" {
+			verdict.add("FAIL", failure)
 			return
 		}
-		file, err := os.Open(path)
-		if err != nil {
-			verdict.add("FAIL", "a listed frame is missing or not a bounded regular file: "+name)
-			return
-		}
-		opened, statErr := file.Stat()
-		// On Linux only the header is read: a full soak holds gigabytes of
-		// frames. windows.06 needs the whole frame.
-		var frame []byte
-		var config image.Config
-		var format string
-		if platform == "windows" {
-			frame, err = io.ReadAll(io.LimitReader(file, probeSoakFrameBytes+1))
-		} else {
-			config, format, err = image.DecodeConfig(file)
-		}
-		file.Close()
-		if statErr != nil || !os.SameFile(info, opened) {
-			verdict.add("FAIL", "a listed frame changed while it was read: "+name)
+		if event.JPEGSHA256 != "" && fmt.Sprintf("%x", sha256.Sum256(frame)) != event.JPEGSHA256 {
+			verdict.add("FAIL", "a frame differs from its journaled hash: "+name)
 			return
 		}
 		if platform != "windows" {
-			if err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
+			if config, format, err := image.DecodeConfig(bytes.NewReader(frame)); err != nil || format != "jpeg" || config.Width != 640 || config.Height != 480 {
 				verdict.add("FAIL", "a frame is not a 640x480 JPEG: "+name)
 				return
 			}
 			continue
-		}
-		if err != nil || int64(len(frame)) != info.Size() {
-			verdict.add("FAIL", "a listed frame changed while it was read: "+name)
-			return
 		}
 		// windows.06 judges Windows frames by what they show. A short uniform
 		// run is a normal fade; a blank screen held longer than the capture
@@ -1085,14 +1081,180 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 			verdict.add("FAIL", "a full frame part does not hold the frames per part: "+name)
 		}
 	}
-	log, err := readInput(filepath.Join(root, "profile", "PCSX2", "logs", "emulog.txt"), 256<<20)
-	switch {
-	case err != nil:
-		verdict.add("UNKNOWN", "the emulator log is unreadable")
-	case regexp.MustCompile(`TLB Miss|R5900|unmapped`).Match(log):
-		verdict.add("FAIL", "the emulator log has a fault line")
+	// The length credit counts the summary's frames, so they must be the
+	// frames verified here.
+	switch summary := report.Frames; {
+	case journalReason != "":
+	case len(retained) != len(lines)-1:
+		verdict.add("FAIL", fmt.Sprintf("frames.csv has %d rows and the journal %d retained frames", len(lines)-1, len(retained)))
+	case summary == nil:
+		verdict.add("FAIL", "the soak report has no frame summary")
+	case summary.SelectedCommits != uint64(len(retained)) || summary.CheckpointCommits != uint64(checkpoints):
+		verdict.add("FAIL", "the frame counts differ from the verified frames")
 	}
 	checkProbeSoakPace(profile.Frames.MaxRetainedFrames, afterHandoff, verdict)
+}
+
+// readProbeSoakFrame reads one listed frame whole, as readInput would: a
+// regular file of 1 B to probeSoakFrameBytes in a part folder, neither of
+// them a link (the names come from the run's own CSV), and the file read the
+// one Lstat saw. plainParts caches the part folders already checked. It
+// returns the bytes or the FAIL reason.
+func readProbeSoakFrame(root, name string, plainParts map[string]bool) ([]byte, string) {
+	path := filepath.Join(root, filepath.FromSlash(name))
+	if folder := filepath.Dir(path); !plainParts[folder] {
+		info, err := os.Lstat(folder)
+		if err != nil || !info.IsDir() {
+			return nil, "a frame part is not a plain folder: " + filepath.Dir(name)
+		}
+		plainParts[folder] = true
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() < 1 || info.Size() > probeSoakFrameBytes {
+		return nil, "a listed frame is missing or not a bounded regular file: " + name
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, "a listed frame is missing or not a bounded regular file: " + name
+	}
+	defer file.Close()
+	opened, statErr := file.Stat()
+	frame, err := io.ReadAll(io.LimitReader(file, probeSoakFrameBytes+1))
+	if statErr != nil || !os.SameFile(info, opened) || err != nil || int64(len(frame)) != info.Size() {
+		return nil, "a listed frame changed while it was read: " + name
+	}
+	return frame, ""
+}
+
+// probeSoakFrameEvent is the part of a go-frame-retained journal event a
+// frames.csv row is bound to.
+type probeSoakFrameEvent struct {
+	Checkpoint int     `json:"checkpoint"`
+	T          float64 `json:"t"`
+	Mode       uint64  `json:"mode"`
+	Story      uint64  `json:"story"`
+	Week       uint64  `json:"week"`
+	JPEG       string  `json:"jpeg"`
+	JPEGSHA256 string  `json:"jpeg_sha256"`
+}
+
+// matches reports whether a frames.csv row (already of the fixed form) is
+// this event as the frame publisher wrote it: the name, the time to two
+// decimals, the mode in hex, the story and the week.
+func (event probeSoakFrameEvent) matches(fields []string) bool {
+	mode, modeErr := strconv.ParseUint(fields[2][2:], 16, 64)
+	story, storyErr := strconv.ParseUint(fields[3], 10, 64)
+	week, weekErr := strconv.ParseUint(fields[4], 10, 64)
+	return event.JPEG == fields[0] && strconv.FormatFloat(event.T, 'f', 2, 64) == fields[1] && modeErr == nil && mode == event.Mode && storyErr == nil && story == event.Story && weekErr == nil && week == event.Week
+}
+
+// probeSoakFrameEvents reads the soak's pinned journal through
+// probeSegmentJournal and returns its go-frame-retained events with
+// checkpoint 0, in order, and its count of go-checkpoint-jpeg events. Each
+// line is first read for its event kind; a line that does not decode, or a
+// frame event that does not, makes the journal unreadable (the reason), as
+// in probeFirstComparedPoll: skipping a line could shift every later row.
+func probeSoakFrameEvents(run ProbeSegmentRun) (retained []probeSoakFrameEvent, checkpoints int, reason string) {
+	lines, err := probeSegmentJournal(run)
+	if err != nil {
+		return nil, 0, "the journal is unreadable"
+	}
+	for _, line := range lines {
+		var kind struct {
+			Event string `json:"event"`
+		}
+		if json.Unmarshal([]byte(line), &kind) != nil {
+			return nil, 0, "the journal is unreadable"
+		}
+		switch kind.Event {
+		case "go-checkpoint-jpeg":
+			checkpoints++
+		case "go-frame-retained":
+			var event probeSoakFrameEvent
+			if json.Unmarshal([]byte(line), &event) != nil {
+				return nil, 0, "the journal is unreadable"
+			}
+			if event.Checkpoint == 0 {
+				retained = append(retained, event)
+			}
+		}
+	}
+	return retained, checkpoints, ""
+}
+
+// probeSoakFaultLine is gate 4 rule 6: an emulator log line that is one of
+// the seven fault messages read from the PCSX2 v2.8.2 binary (a TLB miss, an
+// EE address or bus error, a jump to an unmapped recLUT page, the cpuTlbMiss
+// and EXL exception traces, a nested Level 2 exception). The timestamp
+// prefix is optional and indentation allowed, so a log written with
+// EnableTimestamps=false is still judged. A new pinned emulator build means
+// reading these strings again.
+var probeSoakFaultLine = regexp.MustCompile(`^(\[ *[0-9]+\.[0-9]+\] +)? *(TLB Miss, pc=0x[0-9a-f]+ addr=0x[0-9a-f]+ \[|Address Error, addr=0x|Bus Error, addr=0x|Jump to unmapped recLUT page \(PC: 0x|cpuTlbMiss pc:|cpuException: Status\.EXL = 1 cause |\*PCSX2\* FIX ME: Level 2 cpuException)`)
+
+// checkProbeSoakLogs is rule 6 over the emulator logs the lifecycle wrote
+// (probeEmulogFiles): each must be pinned (UNKNOWN otherwise) and pass
+// scanProbeSoakLog; a soak that left no live log is UNKNOWN.
+func checkProbeSoakLogs(root string, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
+	logs := probeEmulogFiles(root)
+	if len(logs) == 0 || filepath.Base(logs[0]) != probeEmulogName {
+		verdict.add("UNKNOWN", "the soak left no emulator log")
+	}
+	for _, path := range logs {
+		pin, pinned := run.evidence[path]
+		if !pinned {
+			verdict.add("UNKNOWN", "the emulator log "+filepath.Base(path)+" is not pinned")
+			continue
+		}
+		if status, reason := scanProbeSoakLog(path, pin); status != "" {
+			verdict.add(status, reason)
+		}
+	}
+}
+
+// scanProbeSoakLog reads one pinned emulator log in a single streaming pass:
+// the bytes of the regular file Lstat saw feed both a sha256 and a line
+// scanner (lines up to 1 MiB) that counts probeSoakFaultLine matches and
+// keeps the first. A log of another size or hash than its pin changed after
+// pinning (FAIL); a match is FAIL with the count and the first line; a line
+// over 1 MiB or a read error is UNKNOWN. A clean log gives "", "".
+func scanProbeSoakLog(path string, pin RegistryInput) (status, reason string) {
+	name := filepath.Base(path)
+	info, err := os.Lstat(path)
+	switch {
+	case err != nil || !info.Mode().IsRegular():
+		return "UNKNOWN", "the emulator log is unreadable: " + name
+	case info.Size() != pin.Size:
+		return "FAIL", "the emulator log changed after it was pinned: " + name
+	}
+	file, err := openProbeFileAt(nil, path, os.O_RDONLY, 0)
+	if err != nil {
+		return "UNKNOWN", "the emulator log is unreadable: " + name
+	}
+	defer file.Close()
+	if opened, err := file.Stat(); err != nil || !os.SameFile(info, opened) {
+		return "FAIL", "the emulator log changed after it was pinned: " + name
+	}
+	digest := sha256.New()
+	lines := bufio.NewScanner(io.TeeReader(file, digest))
+	lines.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	faults, first := 0, ""
+	for lines.Scan() {
+		if probeSoakFaultLine.Match(lines.Bytes()) {
+			if faults == 0 {
+				first = lines.Text()
+			}
+			faults++
+		}
+	}
+	switch {
+	case lines.Err() != nil:
+		return "UNKNOWN", "the emulator log is unreadable: " + name + ": " + lines.Err().Error()
+	case fmt.Sprintf("%x", digest.Sum(nil)) != pin.SHA256:
+		return "FAIL", "the emulator log changed after it was pinned: " + name
+	case faults != 0:
+		return "FAIL", fmt.Sprintf("the emulator log %s has %d fault lines, the first: %s", name, faults, strings.TrimSpace(first))
+	}
+	return "", ""
 }
 
 // checkProbeDiagnostic03 judges what the .03 hook run itself shows of the
@@ -1504,10 +1666,15 @@ func (counts ProbeZoneBatteryCounts) String() string {
 		counts.Cleared, counts.NotCleared, counts.NeverReviewed, counts.StubFindings, counts.Loop, counts.CounterFindings)
 }
 
+// probeVerdictReadBytes is the largest pinned output the segment checks and
+// the verdict read whole (the readInput maximum); the spec check bounds the
+// journal and frames.csv by it.
+const probeVerdictReadBytes = 128 << 20
+
 // probeSegmentJournal reads a segment run's events.jsonl (pinned by the
 // index) as its lines, for the segment checks that judge journaled events.
 func probeSegmentJournal(run ProbeSegmentRun) ([]string, error) {
-	journal, err := readInput(filepath.Join(run.localPath(run.Profile.Root), "events.jsonl"), 64<<20)
+	journal, err := readInput(filepath.Join(run.localPath(run.Profile.Root), "events.jsonl"), probeVerdictReadBytes)
 	if err != nil {
 		return nil, err
 	}

@@ -114,6 +114,10 @@ type ProbeSegmentRun struct {
 	// recordedRoot and localRoot rebase recorded paths when the verdict
 	// reads a campaign root copied from where it ran.
 	recordedRoot, localRoot string
+	// evidence maps each pinned evidence output, by its local path, to its
+	// pin: filled by the scheduler and by the verdict, read by the soak
+	// check, never serialized.
+	evidence map[string]RegistryInput
 }
 
 // ProbeSegmentVerdict is one segment's outcome. FAIL beats UNKNOWN beats PASS.

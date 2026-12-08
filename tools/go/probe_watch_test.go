@@ -1188,7 +1188,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		// The full soak is UNKNOWN only for what a rehearsal cannot show: rule 5
 		// (its frame cap is not the 60,000 one) and the emulator log.
 		for _, reason := range reasons["L-SOAK1"] {
-			if !strings.HasPrefix(reason, "gate 4 rule 5") && reason != "the emulator log is unreadable" {
+			if !strings.HasPrefix(reason, "gate 4 rule 5") && reason != "the soak left no emulator log" {
 				t.Fatalf("full soak reason %q", reason)
 			}
 		}
@@ -1208,6 +1208,14 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		var first ProbeCampaignIndexEntry
 		if json.Unmarshal(lines[1], &first) != nil || first.Profile == nil || first.Report == nil || first.Journal == nil || len(first.Receipts) == 0 || first.Controller.SHA256 == "" {
 			t.Fatalf("first soak index entry: %s", lines[1])
+		}
+		// The scheduler pins the soak's frames.csv among its evidence; the
+		// fixture child writes no emulator log, so none is pinned.
+		pinnedName := func(prefix string) bool {
+			return slices.ContainsFunc(first.Evidence, func(input RegistryInput) bool { return strings.HasPrefix(filepath.Base(input.Path), prefix) })
+		}
+		if !pinnedName("frames.csv") || pinnedName("emulog") {
+			t.Fatalf("first soak evidence pins: %+v", first.Evidence)
 		}
 		profileRaw, _ := os.ReadFile(first.Profile.Path)
 		declared := *spec.Segments[1].Profile
@@ -1696,6 +1704,10 @@ func TestProbeWindowsProfileScope(t *testing.T) {
 		{"second card enabled", false, bytes.Replace(linux, []byte("\nSlot2_Enable=false"), []byte("\nSlot2_Enable=true"), 1), "private settings contract differs: MemoryCards.Slot2_Enable"},
 		{"cheats enabled", true, bytes.Replace(windows, []byte("EnableCheats=false"), []byte("EnableCheats=true"), 1), "private settings contract differs: EmuCore.EnableCheats"},
 		{"fast boot off", true, bytes.Replace(windows, []byte("EnableFastBoot=true"), []byte("EnableFastBoot=false"), 1), "private settings contract differs: EmuCore.EnableFastBoot"},
+		// Log timestamps may be left at the default or set true, never off.
+		{"log timestamps off", false, append(slices.Clone(linux), "[Logging]\nEnableTimestamps=false\n"...), "private settings contract differs: Logging.EnableTimestamps"},
+		{"log timestamps on", false, append(slices.Clone(linux), "[Logging]\nEnableTimestamps=true\n"...), ""},
+		{"Windows log timestamps off", true, append(slices.Clone(windows), "[Logging]\nEnableTimestamps=false\n"...), "private settings contract differs: Logging.EnableTimestamps"},
 	} {
 		settings := profile.Inputs["settings"]
 		_ = os.Chmod(settings.Path, 0600)
