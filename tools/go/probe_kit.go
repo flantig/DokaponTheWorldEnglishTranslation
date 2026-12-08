@@ -36,9 +36,9 @@ type ProbeKitProfile struct {
 	Guide        RegistryInput            `json:"guide"`
 	ViGEmClient  *RegistryInput           `json:"vigem_client,omitempty"`
 	ViGEmRecord  *RegistryInput           `json:"vigem_record,omitempty"`
-	// ViGEmLicenses maps exactly probeKitViGEmLicenses to their files: the
-	// upstream licence texts and the ViGEmClient copyright notice, all
-	// shipped beside the DLL in vigem/.
+	// ViGEmLicenses maps exactly probeKitViGEmLicenses to their pins: the
+	// licence and notice files (the upstream licence texts and the
+	// ViGEmClient copyright notice), all shipped beside the DLL in vigem/.
 	ViGEmLicenses      map[string]RegistryInput `json:"vigem_licenses,omitempty"`
 	ViGEmBusSetup      *ProbeKitSetup           `json:"vigem_bus_setup,omitempty"`
 	PCSX2SHA256        string                   `json:"pcsx2_program_sha256"`
@@ -74,10 +74,11 @@ type ProbeKitReport struct {
 // child may read probe-capture.json. Re-check it whenever a W-0 test changes.
 var probeKitW0Testdata = []string{"probe-capture.json", "probe-evidence.json", "probe-flatpak.json", "probe-frame-normalization.zip", "probe-lifecycle-policy.json", "probe-lifecycle.json", "probe-memory.json", "probe-paired.json", "probe-records.json"}
 
-// probeKitViGEmLicenses is every licence file a Windows kit ships in vigem/,
-// sorted: the two upstream licence texts and NOTICE-ViGEmClient.txt, which
-// records the copyright line the DLL and its sources carry (the MIT notice
-// must travel with the DLL, and LICENSE-ViGEmClient.txt names an older one).
+// probeKitViGEmLicenses is every licence and notice file a Windows kit ships
+// in vigem/, sorted: the two upstream licence texts and NOTICE-ViGEmClient.txt,
+// which records the copyright line the DLL and its sources carry (the MIT
+// notice must travel with the DLL, and LICENSE-ViGEmClient.txt names an older
+// one).
 var probeKitViGEmLicenses = []string{"LICENSE-ViGEmBus.txt", "LICENSE-ViGEmClient.txt", "NOTICE-ViGEmClient.txt"}
 
 // probeKitTestBinaryPath is where the guide unpacks the W-0 test binary; the
@@ -196,9 +197,9 @@ func buildProbeKit(profilePath, output string, apply bool, stdout io.Writer) err
 }
 
 // decodeProbeKit decodes a kit profile strictly, checks its shape (platform
-// fields, the W-0 testdata and licence names, a plain guide file name) and
-// lists every unpinned field at once, in table order, with what it waits
-// for, so one run shows all that is missing.
+// fields, the W-0 testdata and licence and notice file names, a plain guide
+// file name) and lists every unpinned field at once, in table order, with
+// what it waits for, so one run shows all that is missing.
 func decodeProbeKit(raw []byte) (*probeKit, error) {
 	if err := checkJSON(checkedJSON{raw: raw, allObjects: true, text: true, nonNull: true}); err != nil {
 		return nil, err
@@ -220,7 +221,7 @@ func decodeProbeKit(raw []byte) (*probeKit, error) {
 	case !kit.windows && (profile.TestBinary != nil || len(profile.Testdata) != 0 || profile.ViGEmClient != nil || profile.ViGEmRecord != nil || len(profile.ViGEmLicenses) != 0 || profile.ViGEmBusSetup != nil):
 		return nil, fmt.Errorf("a Linux kit takes no test binary, testdata or ViGEm files")
 	case kit.windows && (profile.TestBinary == nil || !slices.Equal(slices.Sorted(maps.Keys(profile.Testdata)), probeKitW0Testdata) || !slices.Equal(slices.Sorted(maps.Keys(profile.ViGEmLicenses)), probeKitViGEmLicenses)):
-		return nil, fmt.Errorf("a Windows kit needs the test binary, exactly the W-0 testdata %v and the licence files %v", probeKitW0Testdata, probeKitViGEmLicenses)
+		return nil, fmt.Errorf("a Windows kit needs the test binary, exactly the W-0 testdata %v and the licence and notice files %v", probeKitW0Testdata, probeKitViGEmLicenses)
 	case !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`).MatchString(guide) || strings.Contains(guide, ".."):
 		return nil, fmt.Errorf("kit guide file name %q must be a plain name: letters, digits, dot, hyphen or underscore, no \"..\"", guide)
 	}

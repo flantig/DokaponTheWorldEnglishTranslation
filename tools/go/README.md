@@ -2718,12 +2718,18 @@ tools -probe-kit kit.json --output /outside/the/repo/kit.zip          # check on
 tools -probe-kit kit.json --output /outside/the/repo/kit.zip --apply  # write the kit
 ```
 
-The kit profile (`source_format` `go-probe-kit-v1`) pins every input by
-path, size and sha256. The
-[Windows campaign guide](docs/windows-campaign-run.md#build-the-kit) lists
-the pins and the build commands; a Linux kit takes the same fields without
-the test binary, `testdata` and ViGEm files. A Windows kit ships
-`ViGEmClient.dll` in `vigem/` with exactly the licence files
+The kit profile (`source_format` `go-probe-kit-v1`, `platform`, `purpose`)
+pins every input by path, size and sha256. Its other fields are `commit`
+(the controller's full revision), the file pins `controller`, `test_binary`,
+`spec`, `settings`, `guide`, `vigem_client` and `vigem_record`, `testdata`
+(file pins keyed by file name), `vigem_licenses` (file pins keyed by exact
+file name), `vigem_bus_setup` (`{name, sha256}`), `pcsx2_program_sha256` and
+`release_image_sha256`. A file pin is `{path, size, sha256}`, and every
+sha256 is lowercase hex. The
+[Windows campaign guide](docs/windows-campaign-run.md#build-the-kit) has a
+sample Windows profile and the build commands; a Linux kit takes the same
+fields without the test binary, `testdata` and ViGEm files. A Windows kit
+ships `ViGEmClient.dll` in `vigem/` with exactly the licence and notice files
 `LICENSE-ViGEmBus.txt`, `LICENSE-ViGEmClient.txt` and
 `NOTICE-ViGEmClient.txt` (the DLL's copyright notice). The command reads
 only those files and runs nothing. It refuses:

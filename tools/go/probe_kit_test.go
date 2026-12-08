@@ -279,7 +279,7 @@ func TestProbeKit(t *testing.T) {
 			kit.Controller.Size = int64(len(data))
 			return ""
 		}},
-		{name: "missing ViGEmClient notice", platform: "windows", purpose: "rehearsal", refusal: "the licence files [LICENSE-ViGEmBus.txt LICENSE-ViGEmClient.txt NOTICE-ViGEmClient.txt]", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+		{name: "missing ViGEmClient notice", platform: "windows", purpose: "rehearsal", refusal: "the licence and notice files [LICENSE-ViGEmBus.txt LICENSE-ViGEmClient.txt NOTICE-ViGEmClient.txt]", edit: func(t *testing.T, kit *ProbeKitProfile) string {
 			delete(kit.ViGEmLicenses, "NOTICE-ViGEmClient.txt")
 			return ""
 		}},
@@ -413,4 +413,26 @@ func TestProbeKit(t *testing.T) {
 			}
 		})
 	}
+
+	// The guide's sample Windows profile decodes with every field known and
+	// the exact testdata and licence and notice names, so the only refusal
+	// left, once its commit is filled, lists every field still to fill.
+	t.Run("guide sample profile", func(t *testing.T) {
+		guide, err := os.ReadFile("docs/windows-campaign-run.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, kitSection, _ := strings.Cut(string(guide), "## Build the kit")
+		_, sample, _ := strings.Cut(kitSection, "```json\n")
+		sample, _, found := strings.Cut(sample, "```")
+		if !found {
+			t.Fatal("no sample profile in the guide's Build the kit section")
+		}
+		_, err = decodeProbeKit([]byte(strings.Replace(sample, `"commit": "FILL"`, `"commit": "`+commit+`"`, 1)))
+		for _, field := range []string{"controller", "spec", "settings", "guide", "test_binary", "vigem_client", "vigem_record", "vigem_bus_setup", "pcsx2_program_sha256", "release_image_sha256"} {
+			if err == nil || !strings.Contains(err.Error(), "unpinned fields: ") || !strings.Contains(err.Error(), field+" (") {
+				t.Fatalf("the sample should wait for %s, got %v", field, err)
+			}
+		}
+	})
 }

@@ -233,6 +233,52 @@ GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go bui
 GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -trimpath -o kit-build/dokapon-go-tools.test.exe .
 ```
 
-Write a kit profile (`source_format` `go-probe-kit-v1`, `platform` `windows`, `purpose` `rehearsal` or `final`) that pins, by path, size and sha256: both binaries, the spec, the source `PCSX2.ini`, this guide, the W-0 `testdata` files, `ViGEmClient.dll`, its filled build record and the three licence files (`LICENSE-ViGEmBus.txt`, `LICENSE-ViGEmClient.txt` and `NOTICE-ViGEmClient.txt`). It also records the ViGEmBus 1.22.0 release setup name and hash (step 2), the `pcsx2-qt.exe` hash and the release image hash. Then run `-probe-kit` ([Campaign kits](../README.md#campaign-kits)) with an `--output` outside the repository, named `dokapon-windows-campaign.zip`. Fields that need this PC (the DLL, its record, the ViGEmBus setup, the PCSX2 hash) or the image freeze are refused by name until they are filled. A final kit also needs the PCSX2 hash in the criteria map's `emulators`.
+Write a kit profile (`source_format` `go-probe-kit-v1`, `platform` `windows`, `purpose` `rehearsal` or `final`) that pins, by path, size and sha256: both binaries, the spec, the source `PCSX2.ini`, this guide, the W-0 `testdata` files, `ViGEmClient.dll`, its filled build record and the licence and notice files (`LICENSE-ViGEmBus.txt`, `LICENSE-ViGEmClient.txt` and `NOTICE-ViGEmClient.txt`). It also records the ViGEmBus 1.22.0 release setup name and hash (step 2), the `pcsx2-qt.exe` hash and the release image hash. Then run `-probe-kit` ([Campaign kits](../README.md#campaign-kits)) with an `--output` outside the repository, named `dokapon-windows-campaign.zip`. Fields that need this PC (the DLL, its record, the ViGEmBus setup, the PCSX2 hash) or the image freeze are refused by name until they are filled. A final kit also needs the PCSX2 hash in the criteria map's `emulators`.
+
+The profile's fields, with every value still to fill:
+
+- `commit`: the controller's full 40-hex revision.
+- `controller`, `test_binary`, `spec`, `settings`, `guide`, `vigem_client` (the DLL) and `vigem_record` (its filled build record): each a file pin `{"path", "size", "sha256"}`.
+- `testdata`: a file pin for each W-0 file, keyed by file name.
+- `vigem_licenses`: a file pin for each licence and notice file, keyed by its exact file name.
+- `vigem_bus_setup`: `{"name", "sha256"}` of the ViGEmBus release setup, which the kit does not ship.
+- `pcsx2_program_sha256` and `release_image_sha256`: the two hashes.
+
+Every sha256 is 64 lowercase hex characters. `-probe-kit` refuses unknown fields and any missing or extra `testdata` or `vigem_licenses` name.
+
+```json
+{
+  "source_format": "go-probe-kit-v1",
+  "platform": "windows",
+  "purpose": "rehearsal",
+  "commit": "FILL",
+  "controller": {"path": "kit-build/dokapon-go-tools.exe", "size": 0, "sha256": "FILL"},
+  "test_binary": {"path": "kit-build/dokapon-go-tools.test.exe", "size": 0, "sha256": "FILL"},
+  "spec": {"path": "kit-build/windows-rehearsal.json", "size": 0, "sha256": "FILL"},
+  "settings": {"path": "kit-build/PCSX2.ini", "size": 0, "sha256": "FILL"},
+  "testdata": {
+    "probe-capture.json": {"path": "testdata/probe-capture.json", "size": 0, "sha256": "FILL"},
+    "probe-evidence.json": {"path": "testdata/probe-evidence.json", "size": 0, "sha256": "FILL"},
+    "probe-flatpak.json": {"path": "testdata/probe-flatpak.json", "size": 0, "sha256": "FILL"},
+    "probe-frame-normalization.zip": {"path": "testdata/probe-frame-normalization.zip", "size": 0, "sha256": "FILL"},
+    "probe-lifecycle-policy.json": {"path": "testdata/probe-lifecycle-policy.json", "size": 0, "sha256": "FILL"},
+    "probe-lifecycle.json": {"path": "testdata/probe-lifecycle.json", "size": 0, "sha256": "FILL"},
+    "probe-memory.json": {"path": "testdata/probe-memory.json", "size": 0, "sha256": "FILL"},
+    "probe-paired.json": {"path": "testdata/probe-paired.json", "size": 0, "sha256": "FILL"},
+    "probe-records.json": {"path": "testdata/probe-records.json", "size": 0, "sha256": "FILL"}
+  },
+  "guide": {"path": "docs/windows-campaign-run.md", "size": 0, "sha256": "FILL"},
+  "vigem_client": {"path": "kit-build/vigem/ViGEmClient.dll", "size": 0, "sha256": "FILL"},
+  "vigem_record": {"path": "kit-build/vigem/PROVENANCE.md", "size": 0, "sha256": "FILL"},
+  "vigem_licenses": {
+    "LICENSE-ViGEmBus.txt": {"path": "kit-build/vigem/LICENSE-ViGEmBus.txt", "size": 0, "sha256": "FILL"},
+    "LICENSE-ViGEmClient.txt": {"path": "kit-build/vigem/LICENSE-ViGEmClient.txt", "size": 0, "sha256": "FILL"},
+    "NOTICE-ViGEmClient.txt": {"path": "kit-build/vigem/NOTICE-ViGEmClient.txt", "size": 0, "sha256": "FILL"}
+  },
+  "vigem_bus_setup": {"name": "FILL", "sha256": "FILL"},
+  "pcsx2_program_sha256": "FILL",
+  "release_image_sha256": "FILL"
+}
+```
 
 Build the binaries a second time from another clean checkout of the same commit and run `-probe-kit` again. The printed `kit_sha256` must match. Send the owner that hash as the `<zip sha256>` of step 3. The kit's `kit-provenance.json` records the commit, the Go version and every pin.
