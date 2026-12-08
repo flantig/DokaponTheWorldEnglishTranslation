@@ -27,19 +27,19 @@ The preflight (step 6) checks all of these. It never changes a setting.
 
 ## 2. Install ViGEmBus and check its version
 
-The virtual pad needs the ViGEmBus driver from the official ViGEmBus 1.22.0 release setup, `ViGEmBus_1.22.0_x64_x86_arm64.exe` (signed by Nefarius Software Solutions e.U.). That setup carries driver `ViGEmBus.sys` 1.21.442.0 (its INF says `DriverVer = 08/30/2022,1.21.442.0`), so the driver version is 1.21.442.0, not 1.22.0. Install it with the setup named in the bundle's `vigem\PROVENANCE.md` (administrator rights). First check the setup file's hash. It must be `89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A`, the one recorded there:
+The virtual pad needs the ViGEmBus driver from the official ViGEmBus 1.22.0 release setup, `ViGEmBus_1.22.0_x64_x86_arm64.exe` from the nefarius/ViGEmBus GitHub release v1.22.0 (signed by Nefarius Software Solutions e.U.). That setup carries driver `ViGEmBus.sys` 1.21.442.0 (its INF says `DriverVer = 08/30/2022,1.21.442.0`), so the driver version is 1.21.442.0, not 1.22.0. Install it with the setup named in the bundle's `vigem\PROVENANCE.md` (administrator rights). First check the setup file's hash. It must be `89220A7865076B342892F98865F3499FB7C4CFD673159E89D352C360FD014C6A`, the one recorded there:
 
 ```powershell
 Get-FileHash -Algorithm SHA256 -LiteralPath '.\ViGEmBus_1.22.0_x64_x86_arm64.exe'
 ```
 
-After installing, read the driver version back. It must print `1.21.442.0`:
+After installing, read the numeric driver file version back. It must print `1.21.442.0`:
 
 ```powershell
-(Get-Item "$env:SystemRoot\System32\drivers\ViGEmBus.sys").VersionInfo.FileVersion
+(Get-Item "$env:SystemRoot\System32\drivers\ViGEmBus.sys").VersionInfo.FileVersionRaw.ToString()
 ```
 
-The preflight reads the same file version and fails on any other version.
+The preflight reads the same numeric version fields (not the free-text `FileVersion` string, which can differ) and fails on any other version.
 
 ## 3. Unpack the bundle and check the client DLL
 

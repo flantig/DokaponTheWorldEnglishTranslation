@@ -26,8 +26,10 @@ import (
 // sees the virtual pad. The single-owner policy, the producer check and the
 // known-consumer check below are what keep the pad to PCSX2 alone.
 const (
-	probeViGEmBackend    = "vigem-x360"
-	probeViGEmBusVersion = "1.21.442.0"
+	probeViGEmBackend = "vigem-x360"
+	// probeViGEmBusDriverVersion is the four-part ViGEmBus.sys file version.
+	// The ViGEmBus 1.22.0 release setup installs driver 1.21.442.0.
+	probeViGEmBusDriverVersion = "1.21.442.0"
 )
 
 // probeXUSBReport is XUSB_REPORT, the full X360 input state ViGEm sends.
@@ -166,8 +168,8 @@ func serveProbeVirtualPad(ctx context.Context, spec ProbePadSpec, system probeVi
 		return
 	}
 	version, err := system.busVersion()
-	if err != nil || version != probeViGEmBusVersion {
-		fail(fmt.Errorf("ViGEmBus %s is required, found %q: %v", probeViGEmBusVersion, version, err))
+	if err != nil || version != probeViGEmBusDriverVersion {
+		fail(fmt.Errorf("ViGEmBus driver %s is required, found %q: %v", probeViGEmBusDriverVersion, version, err))
 		return
 	}
 	if err := system.connect(); err != nil {

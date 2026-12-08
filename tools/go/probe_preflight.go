@@ -40,7 +40,7 @@ type ProbePreflightCheck struct {
 // pad. TestProbePreflight holds the Windows report to these lists.
 var (
 	probePreflightWindowsChecks = []string{"lifecycle launch contract", "source PCSX2.ini settings contract", "pinned inputs present and matching", "run root private and owned", "run root free space", "no PCSX2 process or PINE endpoint", "controller runs non-elevated", "run root on NTFS", "run root outside OneDrive", "on AC power", "sleep never on AC", "hibernate never on AC", "no lock on idle", "Windows Update paused through the run", "Defender excludes the run root", "crash dialog suppressed (WER DontShowUI)", "PCSX2 reads the pad in the background"}
-	probePreflightViGEmChecks   = []string{"no real controller and no known consumer", "ViGEmBus " + probeViGEmBusVersion + " installed"}
+	probePreflightViGEmChecks   = []string{"no real controller and no known consumer", "ViGEmBus driver " + probeViGEmBusDriverVersion + " installed"}
 )
 
 // probePreflightMinFree is the free space a campaign run root needs.

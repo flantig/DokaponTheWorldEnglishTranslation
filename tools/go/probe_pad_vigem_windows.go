@@ -208,8 +208,9 @@ func (v *probeViGEm) check(proc string, args ...uintptr) error {
 }
 
 // busVersion reads the four-part file version of the installed ViGEmBus
-// driver, the same value PowerShell prints as VersionInfo.FileVersion. The
-// ViGEmBus 1.22.0 release setup installs driver 1.21.442.0.
+// driver from the numeric VS_FIXEDFILEINFO fields, the ones PowerShell prints
+// with VersionInfo.FileVersionRaw.ToString() (not the free-text FileVersion
+// string). The ViGEmBus 1.22.0 release setup installs driver 1.21.442.0.
 func (v *probeViGEm) busVersion() (string, error) {
 	system, err := windows.GetSystemDirectory()
 	if err != nil {

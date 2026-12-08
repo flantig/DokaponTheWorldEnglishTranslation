@@ -2437,12 +2437,13 @@ Behavior details:
   OneDrive, AC power, sleep and hibernate never on AC, no idle lock, Windows
   Update paused past 30 h, a Defender exclusion for the run root, WER
   DontShowUI=1, and for the ViGEm pad no real controller, no known consumer
-  and ViGEmBus driver 1.21.442.0 (from the 1.22.0 release setup). What it cannot read and the owner confirms by hand
-  (background pad input, and the Defender exclusion, which needs
-  administrator rights to read) is listed under `owner_confirm` and does not
-  lower the status. The report also records the `profile_sha256` it
-  checked. In a Windows campaign the owner confirms those items in
-  `owner-confirm.json` in the campaign root (see docs/windows-campaign-run.md).
+  and ViGEmBus driver 1.21.442.0 (from the 1.22.0 release setup). What it
+  cannot read and the owner confirms by hand (background pad input, and the
+  Defender exclusion, which needs administrator rights to read) is listed
+  under `owner_confirm` and does not lower the status. The report also
+  records the `profile_sha256` it checked. In a Windows campaign the owner
+  confirms those items in `owner-confirm.json` in the campaign root (see
+  docs/windows-campaign-run.md).
 - `-zone-battery <recipe.json> -zone-allowlist <allowlist.jsonl> -source
   <image.iso>` checks a `guarded_words`
   counter hook (such as `recipes/diagnostic/probe03-d2-hook.json`)

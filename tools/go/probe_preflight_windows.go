@@ -71,10 +71,10 @@ func preflightProbePlatform(profile ProbeLifecycleProfile) []ProbePreflightCheck
 		system := &probeViGEm{}
 		add("no real controller and no known consumer", checkProbePadMachine(system, -1), "the consumer check knows only its listed image names")
 		version, err := system.busVersion()
-		if err == nil && version != probeViGEmBusVersion {
-			err = fmt.Errorf("ViGEmBus %s found, %s required", version, probeViGEmBusVersion)
+		if err == nil && version != probeViGEmBusDriverVersion {
+			err = fmt.Errorf("ViGEmBus driver %s found, %s required", version, probeViGEmBusDriverVersion)
 		}
-		add("ViGEmBus "+probeViGEmBusVersion+" installed", err, version)
+		add("ViGEmBus driver "+probeViGEmBusDriverVersion+" installed", err, version)
 	}
 	add("PCSX2 reads the pad in the background", probePreflightOwnerConfirm{"not readable here; the owner confirms PCSX2 Settings, Controllers, background input in the W-0 record"}, "")
 	return checks
