@@ -224,8 +224,12 @@ func expectProbeSegment(spec ProbeSegmentSpec, requests int) []ProbeStepExpect {
 // expected status, makes it FAIL; FAIL beats UNKNOWN. In B, a watch that
 // ends OBSERVED or a load-saved that ends UNKNOWN leaves B UNKNOWN (.05 Part
 // 5), and every later mismatch is its consequence, also UNKNOWN. The common
-// checks always run; the kind's own checks run once every step ran. A kind
-// without an encoded check gives UNKNOWN: no check, no credit.
+// checks always run; the kind's own checks run once every step ran. When every
+// step also matched its expect, the report status must be COMPLETED for an
+// all-COMPLETED expect and INCOMPLETE otherwise (the lifecycle marks a run
+// INCOMPLETE at any step that does not complete), else FAIL; a mismatched
+// step is judged by its own reason. A kind without an encoded check gives
+// UNKNOWN: no check, no credit.
 func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentRun) ProbeSegmentVerdict {
 	verdict := ProbeSegmentVerdict{Status: "PASS"}
 	if run.Blocked != "" {
@@ -283,6 +287,7 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 		return verdict
 	}
 	consequence := false // B is UNKNOWN once its watch or load did not hold
+	mismatched := false  // a step's own reason already judges the run
 	for index, operation := range operations {
 		want := expect[index]
 		if index >= len(report.Steps) {
@@ -301,6 +306,7 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 			verdict.add("UNKNOWN", fmt.Sprintf("step %d %s leaves B incomplete: %s %q", index+1, operation, step.Status, step.Reason))
 			continue
 		}
+		mismatched = true
 		status := "FAIL"
 		if consequence || step.Status == "UNKNOWN" && want.Status != "UNKNOWN" {
 			status = "UNKNOWN"
@@ -313,6 +319,13 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 	checkLifecycleCommon(spec.Kind, run, &verdict)
 	if len(report.Steps) != len(operations) || consequence {
 		return verdict
+	}
+	wantStatus := "COMPLETED"
+	if slices.ContainsFunc(expect, func(want ProbeStepExpect) bool { return want.Status != "COMPLETED" }) {
+		wantStatus = "INCOMPLETE"
+	}
+	if !mismatched && report.Status != wantStatus {
+		verdict.add("FAIL", fmt.Sprintf("the report status is %q, expected %q", report.Status, wantStatus))
 	}
 	switch spec.Kind {
 	case "lifecycle-a":
@@ -546,11 +559,32 @@ func probeTestOutcomes(stream []byte) (map[string]probeTestOutcome, bool) {
 // lifecycle segment: a clean controller exit, every startup receipt bound to
 // the private datapath and the pinned program, every source, BIOS, card and
 // controller identity equal to its pin (the M3 guard check), sources
-// unchanged, no residual process or socket, and no deadline reached.
+// unchanged, no residual process or socket, and no deadline reached. On every
+// kind and platform a forced end (any step's or the run's
+// forced_end_unknown, which only the Windows termination path writes), a
+// frame sampler failure, an interruption or an unpublished timing receipt
+// is FAIL; original_return_timing_unknown is a replay-only fact, not judged.
 func checkLifecycleCommon(kind string, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
 	report, profile := run.Report, run.Profile
 	if run.Error != "" {
 		verdict.add("FAIL", "controller error: "+run.Error)
+	}
+	for _, step := range report.Steps {
+		if len(step.ForcedEndUnknown) != 0 {
+			verdict.add("FAIL", "step "+step.Request.Nonce+" ended the emulator by force, so STOP was not graceful")
+		}
+	}
+	if len(report.ForcedEndUnknown) != 0 {
+		verdict.add("FAIL", "the run ended the emulator by force, cleanup included, so STOP was not graceful")
+	}
+	if report.Frames != nil && report.Frames.Failure != "" {
+		verdict.add("FAIL", "the frame sampler failed: "+report.Frames.Failure)
+	}
+	if report.Interruption != nil {
+		verdict.add("FAIL", "the controller was interrupted")
+	}
+	if report.TimingReceiptError != "" {
+		verdict.add("FAIL", "the controller timing receipt was not published: "+report.TimingReceiptError)
 	}
 	limit := probeSegmentLimitSeconds[kind]
 	switch timing := report.Timing; {
@@ -745,8 +779,8 @@ func checkLifecycleC(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *
 
 // checkProbeSmoke is the .06 packet 5.1 rule (the request order is pinned):
 // every frame report is linked to the session and its epoch, warm and cold
-// run in different epochs, and the card is unchanged. The Windows smoke (W-1)
-// also needs a graceful STOP: no step and no cleanup after a forced end. It
+// run in different epochs, and the card is unchanged. A graceful STOP (no
+// forced end) is checkLifecycleCommon's rule. The Windows smoke (W-1)
 // runs only after the Windows rig (W-0), whose native test run carries the
 // refusals (foreign target, second controller, known consumer, pad removal),
 // and it carries that rig's preflight, which must have checked the very
@@ -773,14 +807,6 @@ func checkProbeSmoke(platform string, run ProbeSegmentRun, report ProbeLifecycle
 	}
 	if platform != "windows" {
 		return
-	}
-	for _, step := range report.Steps {
-		if len(step.ForcedEndUnknown) != 0 {
-			verdict.add("FAIL", "step "+step.Request.Nonce+" ended the emulator by force, so STOP was not graceful")
-		}
-	}
-	if len(report.ForcedEndUnknown) != 0 {
-		verdict.add("FAIL", "the run ended the emulator by force, cleanup included, so STOP was not graceful")
 	}
 	profileRaw, _ := json.Marshal(profile)
 	switch {

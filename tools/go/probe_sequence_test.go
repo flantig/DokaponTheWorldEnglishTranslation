@@ -205,6 +205,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 			profile.Requests = append(profile.Requests, request)
 			report.Steps = append(report.Steps, ProbeLifecycleStep{Request: request, Status: "COMPLETED", Epoch: 1, Owned: process(100), CardAfter: "c"})
 		}
+		// The lifecycle ends INCOMPLETE when a step does not complete, as the
+		// canonical expect of some kinds plans.
+		if slices.ContainsFunc(probeSegmentExpect[kind], func(want ProbeStepExpect) bool { return want.Status != "COMPLETED" }) {
+			report.Status = "INCOMPLETE"
+		}
 		spec := ProbeSegmentSpec{ID: "segment", Kind: kind}
 		steps := report.Steps
 		relaunched := func(from int) {
@@ -942,6 +947,37 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}},
 		{name: "a smoke frame off the session is FAIL", kind: "smoke", status: "FAIL", reason: "not linked to the session", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[1].Capture = nil
+		}},
+		// The report status and failure fields, on every kind and platform.
+		{name: "an INCOMPLETE smoke with every step COMPLETED is FAIL", kind: "smoke", status: "FAIL", reason: `the report status is "INCOMPLETE", expected "COMPLETED"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Status = "INCOMPLETE"
+		}},
+		{name: "an INCOMPLETE story with every step COMPLETED is FAIL twice", kind: "story", status: "FAIL", reason: `the report status is "INCOMPLETE", expected "COMPLETED"; source lifecycle failed or incomplete`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Status, run.Profile.Scenario = "INCOMPLETE", &ProbeScenarioSpec{Recipe: "first-create"}
+		}},
+		{name: "an INCOMPLETE cohort with every step COMPLETED is FAIL", kind: "cohort", status: "FAIL", reason: `the report status is "INCOMPLETE", expected "COMPLETED"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Status = "INCOMPLETE"
+		}},
+		{name: "an unexpected UNKNOWN step in an INCOMPLETE report stays UNKNOWN", kind: "lifecycle-a", status: "UNKNOWN", reason: "step 4 load-saved is UNKNOWN", absent: "the report status", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[3].Status, run.Report.Status = "UNKNOWN", "INCOMPLETE"
+		}},
+		{name: "a COMPLETED D report is FAIL", kind: "lifecycle-d", status: "FAIL", reason: `the report status is "COMPLETED", expected "INCOMPLETE"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Status = "COMPLETED"
+		}},
+		{name: "a Linux smoke step after a forced end is FAIL (synthetic)", kind: "smoke", status: "FAIL", reason: "step 7-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[6].ForcedEndUnknown = []string{probePlaytimeFile}
+		}},
+		{name: "a Linux cohort step after a forced end is FAIL (synthetic)", kind: "cohort", status: "FAIL", reason: "step 3-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[2].ForcedEndUnknown = []string{probePlaytimeFile}
+		}},
+		{name: "a frame sampler failure is FAIL", kind: "smoke", status: "FAIL", reason: "the frame sampler failed: journal full", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Frames = &ProbeFrameSummary{Failure: "journal full"}
+		}},
+		{name: "an interrupted controller is FAIL", kind: "lifecycle-a", status: "FAIL", reason: "the controller was interrupted", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Interruption = &ProbeInterruption{Signal: "SIGTERM"}
+		}},
+		{name: "an unpublished timing receipt is FAIL", kind: "lifecycle-c", status: "FAIL", reason: "the controller timing receipt was not published: disk full", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.TimingReceiptError = "disk full"
 		}},
 		{name: "a cohort without its storage row is FAIL", kind: "cohort", status: "FAIL", reason: "names no storage row"},
 	} {
