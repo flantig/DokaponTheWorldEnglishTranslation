@@ -7004,6 +7004,20 @@ func TestProbeLifecycle(t *testing.T) {
 					if !bytes.Equal(carry, savedCard) || row.Carry.SHA256 != fmt.Sprintf("%x", sha256.Sum256(carry)) || row.InitialCardSHA256 != pairedProfile.Inputs["card"].SHA256 {
 						t.Fatal("actual postflush carry binding")
 					}
+					// The story check binds the qualifying report to the run's
+					// session and ISO: another session or ISO hash is refused.
+					otherSession, otherISO := pairedProfile, pairedProfile
+					otherSession.Session += "-other"
+					otherISO.Inputs = maps.Clone(pairedProfile.Inputs)
+					otherISO.Inputs["iso"] = RegistryInput{Path: pairedProfile.Inputs["iso"].Path, Size: pairedProfile.Inputs["iso"].Size, SHA256: strings.Repeat("0", 64)}
+					for _, bound := range []struct {
+						profile ProbeLifecycleProfile
+						reason  string
+					}{{pairedProfile, ""}, {otherSession, "final source report is not bound to the session and ISO"}, {otherISO, "final source report is not bound to the session and ISO"}} {
+						if _, _, reason := checkProbeStory(bound.profile, pairedProfile.Scenario.Recipe, pairedResult, nil, false); reason != bound.reason {
+							t.Fatalf("story %d session and ISO binding: %q, want %q", runIndex+1, reason, bound.reason)
+						}
+					}
 					for _, variant := range []string{"wrong-recipe", "wrong-slot", "missing-terminal", "out-of-order", "unproved-prompt"} {
 						if variant == "unproved-prompt" && runIndex == 2 {
 							continue

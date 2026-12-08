@@ -25,8 +25,9 @@ import (
 // checkProbeStory is the story segment check, shared by the sequence runner,
 // the campaign scheduler and the criteria verdict. The source lifecycle
 // completed every request, its finish checkpoint passes and independently
-// replays, the stop's cleanup receipt proves the native exit and the launcher
-// reaped, and the private postflush card equals the stop step's hash. live
+// replays to a report bound to the profile's session and ISO, the stop's
+// cleanup receipt proves the native exit and the launcher reaped, and the
+// private postflush card equals the stop step's hash. live
 // adds an observation of the stopped process itself; only the machine that
 // ran the story can make it. It returns the finish step and those card bytes
 // for the carry, or the reason the story does not qualify.
@@ -69,6 +70,9 @@ func checkProbeStory(profile ProbeLifecycleProfile, recipe string, result ProbeL
 	qualified, err := reportProbeEvidence(evidenceRaw)
 	if err != nil || qualified.Status != "PASS" || !reflect.DeepEqual(qualified, *story.Checkpoint) {
 		return nil, nil, "final source report does not independently qualify"
+	}
+	if qualified.Session != profile.Session || qualified.ISOSHA256 != profile.Inputs["iso"].SHA256 {
+		return nil, nil, "final source report is not bound to the session and ISO"
 	}
 	if card, err = readProbePrivateCard(profile, stop.CardAfter); err != nil {
 		return nil, nil, err.Error()
