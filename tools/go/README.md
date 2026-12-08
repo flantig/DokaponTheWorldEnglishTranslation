@@ -46,7 +46,7 @@ The build script and the commands below read `extracted/glyphmap.json`, which is
 From the repository root:
 
 ```sh
-go -C tools/go test -race ./...
+go -C tools/go test -timeout 60m ./...
 go -C tools/go vet ./...
 go -C tools/go build -o /var/tmp/dokapon-go-tools .
 /var/tmp/dokapon-go-tools \
@@ -65,6 +65,29 @@ replans, verifies the complete source hash, creates an exclusive copy, guards ol
 bytes and verifies readback. Real-image work also requires two fresh independent
 ordinary reviews and an independent whole-image comparison. Original, shipping,
 custom-art images and the canonical registry remain read-only.
+
+`TestProbeLifecycle` alone takes about 38 minutes (37.7 measured on 2026-12-08,
+without `-race`), more than Go's default 10-minute `-timeout`, which covers a
+package's whole test binary; hence `-timeout 60m` in the test command above.
+`-race` makes the run several times slower and its time is not measured yet, so
+raise `-timeout` with it. The suite can also run in chunks, each well inside its
+`-timeout`:
+
+```sh
+go -C tools/go test -timeout 20m -skip '^TestProbeLifecycle$' ./...
+go -C tools/go test -timeout 20m -run '^TestProbeLifecycle$/^resume$/^boot' .
+go -C tools/go test -timeout 20m -run '^TestProbeLifecycle$/^resume$/^direct-human' .
+go -C tools/go test -timeout 20m -run '^TestProbeLifecycle$/^resume$/^(valid|artifact-hash|native-slot|fingerprint|control|event-order|seeded-prefix|cleanup|already-resumed)$' .
+go -C tools/go test -timeout 20m -run '^TestProbeLifecycle$/^(settings|backend|startup|acquisition|save-dialog|storage|resume-go|launch-verify)$' .
+go -C tools/go test -timeout 20m -run '^TestProbeLifecycle$/^(baseline|sequence|newgame|paired)$' .
+```
+
+The patterns are anchored: `^TestProbeLifecycle` alone also matches
+`TestProbeLifecycleCampaign` and the other lifecycle tests. Go matches one
+pattern per subtest level, split at each `/`, and the resume subtests are named
+`resume/<variant>`, so they sit at the levels `resume` and `<variant>`; that is
+why the resume chunks use `^resume$/^boot`, and why `^resume$` does not take
+`resume-go`. Together the chunks run every subtest of `TestProbeLifecycle` once.
 
 The verified latest-mod build has one entry point from the repository root:
 

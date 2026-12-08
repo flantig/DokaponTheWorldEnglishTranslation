@@ -2493,241 +2493,248 @@ func TestProbeLifecycle(t *testing.T) {
 	if json.Unmarshal(fields["native_settings"], &nativeSettings) != nil || json.Unmarshal(fields["native_settings_cases"], &nativeCases) != nil || len(nativeCases) != 30 {
 		t.Fatal("literal native settings oracle")
 	}
-	for _, version := range []string{"missing", "1", "blank", "0", "2", "case", "duplicate", "repeat-ui", "crlf", "prelaunch-cap", "prelaunch-pending-cap", "cache-grants"} {
-		row := nativeCases[0]
-		row.Name, row.Backend, row.From, row.To, row.Error = "flatpak-version-"+version, "event-sink", "", "", ""
-		row.Flatpak, row.PrivateSettings = true, version == "missing" || version == "1" || version == "repeat-ui" || version == "crlf"
-		row.Reason = "private settings version is unsupported"
-		switch version {
-		case "missing", "crlf":
-			row.Reason = "pad service failed: "
-			row.CRLF = version == "crlf"
-		case "1", "0", "2":
-			row.From, row.To = "[UI]\n", "[UI]\nSettingsVersion="+version+"\n"
-			if version == "1" {
+	// The settings version and native settings rows, a named subtest so a
+	// chunked run can skip them.
+	t.Run("settings", func(t *testing.T) {
+		for _, version := range []string{"missing", "1", "blank", "0", "2", "case", "duplicate", "repeat-ui", "crlf", "prelaunch-cap", "prelaunch-pending-cap", "cache-grants"} {
+			row := nativeCases[0]
+			row.Name, row.Backend, row.From, row.To, row.Error = "flatpak-version-"+version, "event-sink", "", "", ""
+			row.Flatpak, row.PrivateSettings = true, version == "missing" || version == "1" || version == "repeat-ui" || version == "crlf"
+			row.Reason = "private settings version is unsupported"
+			switch version {
+			case "missing", "crlf":
 				row.Reason = "pad service failed: "
-			}
-		case "blank":
-			row.From, row.To = "[UI]\n", "[UI]\nSettingsVersion=\n"
-		case "case":
-			row.From, row.To, row.Reason = "[UI]\n", "[UI]\nsettingsversion=1\n", "private settings version is ambiguous"
-		case "duplicate":
-			row.From, row.To, row.Reason = "[UI]\n", "[UI]\nSettingsVersion=1\nSettingsVersion=1\n", "private settings version is ambiguous"
-		case "repeat-ui":
-			row.From, row.To, row.Reason = "[UI]\n", "[UI]\nSettingsVersion=1\n[UI]\n", "pad service failed: "
-		case "prelaunch-cap":
-			row.PrivateSettings, row.Reason = true, "effect completion publication failed"
-		case "prelaunch-pending-cap":
-			row.PrivateSettings, row.Reason = true, "pending effect publication failed: artifact ordinary capacity exceeded; only reserved finalization remains available"
-		case "cache-grants":
-			row.PrivateSettings, row.Reason = true, "artifact ordinary capacity exceeded"
-		}
-		nativeCases = append(nativeCases, row)
-	}
-	for _, row := range nativeCases {
-		prelaunchCap := row.Name == "flatpak-version-prelaunch-cap"
-		prelaunchPendingCap := row.Name == "flatpak-version-prelaunch-pending-cap"
-		cacheGrants := row.Name == "flatpak-version-cache-grants"
-		candidate := profile
-		candidate.PadBackend = row.Backend
-		candidate.Root = privateProbeTestRoot(t)
-		if !row.Flatpak {
-			if err := os.Mkdir(filepath.Join(candidate.Root, "profile"), 0700); err != nil {
-				t.Fatal(err)
-			}
-		}
-		settings := nativeSettings
-		if row.Flatpak {
-			settings += "[UI]\nStartFullscreen=false\nSetupWizardIncomplete=false\n[EmuCore]\nEnableCheats=false\nEnableFastBoot=true\nEnablePINE=true\nPINESlot=28011\n[MemoryCards]\nMultitap1_Slot2_Enable=false\nMultitap1_Slot3_Enable=false\nMultitap1_Slot4_Enable=false\nMultitap2_Slot2_Enable=false\nMultitap2_Slot3_Enable=false\nMultitap2_Slot4_Enable=false\n"
-		}
-		if row.From != "" {
-			if strings.Count(settings, row.From) != 1 {
-				t.Fatal(row.Name, "mutation is not unique")
-			}
-			settings = strings.Replace(settings, row.From, row.To, 1)
-		}
-		if row.CRLF {
-			settings = strings.ReplaceAll(settings, "\n", "\r\n")
-		}
-		path := filepath.Join(sources, row.Name+".ini")
-		if err := os.WriteFile(path, []byte(settings), 0400); err != nil {
-			t.Fatal(err)
-		}
-		candidate.Inputs = map[string]RegistryInput{}
-		for role, input := range profile.Inputs {
-			candidate.Inputs[role] = input
-		}
-		candidate.Inputs["settings"] = RegistryInput{Path: path, Size: int64(len(settings)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(settings)))}
-		if row.Flatpak {
-			project := candidate.Root
-			if err := os.MkdirAll(filepath.Join(project, "generated", "work"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			candidate.Root = filepath.Join(project, "generated", strings.Repeat("r", 96))
-			if prelaunchCap || prelaunchPendingCap || cacheGrants {
-				candidate.Root = filepath.Join(project, "generated", "cap")
-			}
-			if !prelaunchCap && !prelaunchPendingCap && !cacheGrants && len(filepath.Join(candidate.Root, "pad.sock")) <= 107 {
-				t.Fatal("preparation test must refuse before any launcher through the Unix pathname bound")
-			}
-			if err := os.Mkdir(candidate.Root, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if prelaunchCap || prelaunchPendingCap {
-				candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 60, MaxRetainedFrames: 16, MaxManagedFiles: 64, MaxManagedBytes: 256 << 20, MaxJournalBytes: 1 << 20}
-				ownedFiles := 45
-				if prelaunchPendingCap {
-					ownedFiles--
+				row.CRLF = version == "crlf"
+			case "1", "0", "2":
+				row.From, row.To = "[UI]\n", "[UI]\nSettingsVersion="+version+"\n"
+				if version == "1" {
+					row.Reason = "pad service failed: "
 				}
-				for index := 0; index < ownedFiles; index++ {
-					if err := os.WriteFile(filepath.Join(candidate.Root, fmt.Sprintf("owned-%02d", index)), []byte("x"), 0600); err != nil {
-						t.Fatal(err)
-					}
-				}
+			case "blank":
+				row.From, row.To = "[UI]\n", "[UI]\nSettingsVersion=\n"
+			case "case":
+				row.From, row.To, row.Reason = "[UI]\n", "[UI]\nsettingsversion=1\n", "private settings version is ambiguous"
+			case "duplicate":
+				row.From, row.To, row.Reason = "[UI]\n", "[UI]\nSettingsVersion=1\nSettingsVersion=1\n", "private settings version is ambiguous"
+			case "repeat-ui":
+				row.From, row.To, row.Reason = "[UI]\n", "[UI]\nSettingsVersion=1\n[UI]\n", "pad service failed: "
+			case "prelaunch-cap":
+				row.PrivateSettings, row.Reason = true, "effect completion publication failed"
+			case "prelaunch-pending-cap":
+				row.PrivateSettings, row.Reason = true, "pending effect publication failed: artifact ordinary capacity exceeded; only reserved finalization remains available"
+			case "cache-grants":
+				row.PrivateSettings, row.Reason = true, "artifact ordinary capacity exceeded"
 			}
-			if cacheGrants {
-				// All three actual launch grants exceed this ordinary partition;
-				// deleting one leaves enough room to reach the refused launcher.
-				candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 60, MaxRetainedFrames: 16, MaxManagedFiles: 64, MaxManagedBytes: 8*probeFinalizerArtifactBytes + 216<<20, MaxJournalBytes: 1 << 20}
-			}
-			iso := candidate.Inputs["iso"]
-			iso.Path = filepath.Join(project, "generated", "work", "source.iso")
-			if err := os.WriteFile(iso.Path, []byte("synthetic-iso"), 0400); err != nil {
-				t.Fatal(err)
-			}
-			candidate.Inputs["iso"] = iso
-			candidate.ProgramArgs = []string{}
-			candidate.Flatpak = &ProbeFlatpakLaunch{ProjectRoot: project, Launcher: candidate.Inputs["settings"], RuntimeArgv0: "pcsx2-qt"}
+			nativeCases = append(nativeCases, row)
 		}
-		candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
-		input, _ := json.Marshal(candidate)
-		result, err := runProbeLifecycle(input, time.Now())
-		if row.Error != "" {
-			if err == nil || err.Error() != row.Error {
-				t.Fatalf("%s early refusal: %v", row.Name, err)
-			}
-			if entries, _ := os.ReadDir(candidate.Root); len(entries) != 1 {
-				t.Fatal(row.Name, "unsupported backend produced effects")
-			}
-		} else if err != nil || len(result.Steps) != 2 || !strings.HasPrefix(result.Steps[0].Reason, row.Reason) {
-			t.Fatalf("%s preparation: %+v %v", row.Name, result, err)
-		} else if prelaunchCap && result.Steps[0].Reason == row.Reason {
-			t.Fatalf("%s masked the artifact publication cause", row.Name)
-		} else if prelaunchPendingCap && result.Steps[0].Reason != row.Reason {
-			t.Fatalf("%s pending publication cause differs: %s", row.Name, result.Steps[0].Reason)
-		}
-		for _, name := range []string{"pad.sock", "pad-events.bin", "pad-device.json", "child-epoch-0.log", "owned.json"} {
-			if row.PrivateSettings && (name == "pad-events.bin" || name == "pad-device.json") {
-				continue
-			}
-			if _, err := os.Lstat(filepath.Join(candidate.Root, name)); !os.IsNotExist(err) {
-				t.Fatal(row.Name, "preparation reached pad/child", name)
-			}
-		}
-		if row.PrivateSettings {
-			expected := settings
-			if row.From == "" {
-				ending := "\n"
-				if row.CRLF {
-					ending = "\r\n"
-				}
-				expected = strings.Replace(expected, "[UI]"+ending, "[UI]"+ending+"SettingsVersion=1"+ending, 1)
-			}
-			actual, err := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "inis", "PCSX2.ini"))
-			expectedEffects := []string{"prepare"}
-			if prelaunchCap || prelaunchPendingCap || cacheGrants {
-				expectedEffects = append(expectedEffects, "pad")
-			}
-			proof := result.Steps[0].Evidence
-			if proof == nil || proof.Path != filepath.Join(candidate.Root, "profile", "PCSX2", "inis", "PCSX2.ini") || proof.Size != int64(len(expected)) || proof.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(expected))) {
-				t.Fatal(row.Name, "prepared settings evidence differs from acknowledged writer bytes", proof)
-			}
-			if err != nil || string(actual) != expected || !slices.Equal(result.Steps[0].Effects, expectedEffects) {
-				t.Fatal(row.Name, "private Flatpak version output differs or reached launch", err, result.Steps[0])
-			}
-			if prelaunchCap || prelaunchPendingCap {
-				if result.Steps[1].Reason != "safe stop requires an established owned child" || result.Status != "INCOMPLETE" {
-					t.Fatal("actual prelaunch failure changed its stop refusal", result.Steps[1])
-				}
-				if prelaunchPendingCap {
-					padComplete := filepath.Join(candidate.Root, "receipts", candidate.Requests[0].Nonce+"-01-pad.complete.json")
-					launchPending := filepath.Join(candidate.Root, "receipts", candidate.Requests[0].Nonce+"-02-launch.pending.json")
-					_, padErr := os.Lstat(padComplete)
-					_, launchErr := os.Lstat(launchPending)
-					if padErr != nil || !os.IsNotExist(launchErr) {
-						t.Fatal("pending capacity fault did not follow durable pad completion", padErr, launchErr)
-					}
-				}
-			}
-		} else if row.Flatpak {
-			if _, err := os.Lstat(filepath.Join(candidate.Root, "profile")); !os.IsNotExist(err) {
-				t.Fatal(row.Name, "invalid version created a private profile", err)
-			}
-		} else if entries, _ := os.ReadDir(filepath.Join(candidate.Root, "profile")); len(entries) != 0 {
-			t.Fatal(row.Name, "preparation copied profile inputs")
-		}
-		for role, source := range candidate.Inputs {
-			readback, err := os.ReadFile(source.Path)
-			if err != nil || fmt.Sprintf("%x", sha256.Sum256(readback)) != source.SHA256 {
-				t.Fatal(row.Name, role, "source input changed", err)
-			}
-		}
-		if row.Flatpak {
-			t.Logf("%s actual Flatpak preparation: private_settings=%t source_unchanged=true effects=%v", row.Name, row.PrivateSettings, result.Steps[0].Effects)
-		}
-	}
-	// Exercise effective backend agreement before sequence locks, pending files or runs.
-	for _, variant := range []string{"unsupported", "mixed", "default-equivalent"} {
-		spec := ProbeSequenceSpec{Version: 1, SourceFormat: "go-probe-sequence-v1", Root: t.TempDir(), Seed: 17}
-		_ = os.Chmod(spec.Root, 0700)
-		for index, recipe := range []string{"first-create", "new-game-overwrite", "alternate-slots"} {
+		for _, row := range nativeCases {
+			prelaunchCap := row.Name == "flatpak-version-prelaunch-cap"
+			prelaunchPendingCap := row.Name == "flatpak-version-prelaunch-pending-cap"
+			cacheGrants := row.Name == "flatpak-version-cache-grants"
 			candidate := profile
-			candidate.Root = filepath.Join(spec.Root, fmt.Sprintf("run-%d", index))
-			_ = os.Mkdir(candidate.Root, 0700)
-			candidate.Session = fmt.Sprintf("native-boundary-%d", index)
-			candidate.Scenario = &ProbeScenarioSpec{Recipe: recipe}
-			seed := spec.Seed + uint64(index)
-			candidate.Seed = &seed
-			candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
+			candidate.PadBackend = row.Backend
+			candidate.Root = privateProbeTestRoot(t)
+			if !row.Flatpak {
+				if err := os.Mkdir(filepath.Join(candidate.Root, "profile"), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			settings := nativeSettings
+			if row.Flatpak {
+				settings += "[UI]\nStartFullscreen=false\nSetupWizardIncomplete=false\n[EmuCore]\nEnableCheats=false\nEnableFastBoot=true\nEnablePINE=true\nPINESlot=28011\n[MemoryCards]\nMultitap1_Slot2_Enable=false\nMultitap1_Slot3_Enable=false\nMultitap1_Slot4_Enable=false\nMultitap2_Slot2_Enable=false\nMultitap2_Slot3_Enable=false\nMultitap2_Slot4_Enable=false\n"
+			}
+			if row.From != "" {
+				if strings.Count(settings, row.From) != 1 {
+					t.Fatal(row.Name, "mutation is not unique")
+				}
+				settings = strings.Replace(settings, row.From, row.To, 1)
+			}
+			if row.CRLF {
+				settings = strings.ReplaceAll(settings, "\n", "\r\n")
+			}
+			path := filepath.Join(sources, row.Name+".ini")
+			if err := os.WriteFile(path, []byte(settings), 0400); err != nil {
+				t.Fatal(err)
+			}
 			candidate.Inputs = map[string]RegistryInput{}
 			for role, input := range profile.Inputs {
 				candidate.Inputs[role] = input
 			}
-			if index > 0 {
-				candidate.Inputs["card"] = RegistryInput{}
+			candidate.Inputs["settings"] = RegistryInput{Path: path, Size: int64(len(settings)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(settings)))}
+			if row.Flatpak {
+				project := candidate.Root
+				if err := os.MkdirAll(filepath.Join(project, "generated", "work"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				candidate.Root = filepath.Join(project, "generated", strings.Repeat("r", 96))
+				if prelaunchCap || prelaunchPendingCap || cacheGrants {
+					candidate.Root = filepath.Join(project, "generated", "cap")
+				}
+				if !prelaunchCap && !prelaunchPendingCap && !cacheGrants && len(filepath.Join(candidate.Root, "pad.sock")) <= 107 {
+					t.Fatal("preparation test must refuse before any launcher through the Unix pathname bound")
+				}
+				if err := os.Mkdir(candidate.Root, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if prelaunchCap || prelaunchPendingCap {
+					candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 60, MaxRetainedFrames: 16, MaxManagedFiles: 64, MaxManagedBytes: 256 << 20, MaxJournalBytes: 1 << 20}
+					ownedFiles := 45
+					if prelaunchPendingCap {
+						ownedFiles--
+					}
+					for index := 0; index < ownedFiles; index++ {
+						if err := os.WriteFile(filepath.Join(candidate.Root, fmt.Sprintf("owned-%02d", index)), []byte("x"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+				if cacheGrants {
+					// All three actual launch grants exceed this ordinary partition;
+					// deleting one leaves enough room to reach the refused launcher.
+					candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 60, MaxRetainedFrames: 16, MaxManagedFiles: 64, MaxManagedBytes: 8*probeFinalizerArtifactBytes + 216<<20, MaxJournalBytes: 1 << 20}
+				}
+				iso := candidate.Inputs["iso"]
+				iso.Path = filepath.Join(project, "generated", "work", "source.iso")
+				if err := os.WriteFile(iso.Path, []byte("synthetic-iso"), 0400); err != nil {
+					t.Fatal(err)
+				}
+				candidate.Inputs["iso"] = iso
+				candidate.ProgramArgs = []string{}
+				candidate.Flatpak = &ProbeFlatpakLaunch{ProjectRoot: project, Launcher: candidate.Inputs["settings"], RuntimeArgv0: "pcsx2-qt"}
 			}
-			if index == 1 {
-				switch variant {
-				case "unsupported":
-					candidate.PadBackend = "native"
-				case "mixed":
-					candidate.PadBackend = "uinput"
-				case "default-equivalent":
-					candidate.PadBackend = "event-sink"
+			candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
+			input, _ := json.Marshal(candidate)
+			result, err := runProbeLifecycle(input, time.Now())
+			if row.Error != "" {
+				if err == nil || err.Error() != row.Error {
+					t.Fatalf("%s early refusal: %v", row.Name, err)
+				}
+				if entries, _ := os.ReadDir(candidate.Root); len(entries) != 1 {
+					t.Fatal(row.Name, "unsupported backend produced effects")
+				}
+			} else if err != nil || len(result.Steps) != 2 || !strings.HasPrefix(result.Steps[0].Reason, row.Reason) {
+				t.Fatalf("%s preparation: %+v %v", row.Name, result, err)
+			} else if prelaunchCap && result.Steps[0].Reason == row.Reason {
+				t.Fatalf("%s masked the artifact publication cause", row.Name)
+			} else if prelaunchPendingCap && result.Steps[0].Reason != row.Reason {
+				t.Fatalf("%s pending publication cause differs: %s", row.Name, result.Steps[0].Reason)
+			}
+			for _, name := range []string{"pad.sock", "pad-events.bin", "pad-device.json", "child-epoch-0.log", "owned.json"} {
+				if row.PrivateSettings && (name == "pad-events.bin" || name == "pad-device.json") {
+					continue
+				}
+				if _, err := os.Lstat(filepath.Join(candidate.Root, name)); !os.IsNotExist(err) {
+					t.Fatal(row.Name, "preparation reached pad/child", name)
 				}
 			}
-			spec.Profiles = append(spec.Profiles, candidate)
+			if row.PrivateSettings {
+				expected := settings
+				if row.From == "" {
+					ending := "\n"
+					if row.CRLF {
+						ending = "\r\n"
+					}
+					expected = strings.Replace(expected, "[UI]"+ending, "[UI]"+ending+"SettingsVersion=1"+ending, 1)
+				}
+				actual, err := os.ReadFile(filepath.Join(candidate.Root, "profile", "PCSX2", "inis", "PCSX2.ini"))
+				expectedEffects := []string{"prepare"}
+				if prelaunchCap || prelaunchPendingCap || cacheGrants {
+					expectedEffects = append(expectedEffects, "pad")
+				}
+				proof := result.Steps[0].Evidence
+				if proof == nil || proof.Path != filepath.Join(candidate.Root, "profile", "PCSX2", "inis", "PCSX2.ini") || proof.Size != int64(len(expected)) || proof.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(expected))) {
+					t.Fatal(row.Name, "prepared settings evidence differs from acknowledged writer bytes", proof)
+				}
+				if err != nil || string(actual) != expected || !slices.Equal(result.Steps[0].Effects, expectedEffects) {
+					t.Fatal(row.Name, "private Flatpak version output differs or reached launch", err, result.Steps[0])
+				}
+				if prelaunchCap || prelaunchPendingCap {
+					if result.Steps[1].Reason != "safe stop requires an established owned child" || result.Status != "INCOMPLETE" {
+						t.Fatal("actual prelaunch failure changed its stop refusal", result.Steps[1])
+					}
+					if prelaunchPendingCap {
+						padComplete := filepath.Join(candidate.Root, "receipts", candidate.Requests[0].Nonce+"-01-pad.complete.json")
+						launchPending := filepath.Join(candidate.Root, "receipts", candidate.Requests[0].Nonce+"-02-launch.pending.json")
+						_, padErr := os.Lstat(padComplete)
+						_, launchErr := os.Lstat(launchPending)
+						if padErr != nil || !os.IsNotExist(launchErr) {
+							t.Fatal("pending capacity fault did not follow durable pad completion", padErr, launchErr)
+						}
+					}
+				}
+			} else if row.Flatpak {
+				if _, err := os.Lstat(filepath.Join(candidate.Root, "profile")); !os.IsNotExist(err) {
+					t.Fatal(row.Name, "invalid version created a private profile", err)
+				}
+			} else if entries, _ := os.ReadDir(filepath.Join(candidate.Root, "profile")); len(entries) != 0 {
+				t.Fatal(row.Name, "preparation copied profile inputs")
+			}
+			for role, source := range candidate.Inputs {
+				readback, err := os.ReadFile(source.Path)
+				if err != nil || fmt.Sprintf("%x", sha256.Sum256(readback)) != source.SHA256 {
+					t.Fatal(row.Name, role, "source input changed", err)
+				}
+			}
+			if row.Flatpak {
+				t.Logf("%s actual Flatpak preparation: private_settings=%t source_unchanged=true effects=%v", row.Name, row.PrivateSettings, result.Steps[0].Effects)
+			}
 		}
-		// The existing source-lineage guard is the safe next boundary for defaults.
-		if variant == "default-equivalent" {
-			spec.Profiles[2].Program.SHA256 = strings.Repeat("0", 64)
+	})
+	// Exercise effective backend agreement before sequence locks, pending files
+	// or runs, in a named subtest so a chunked run can skip it.
+	t.Run("backend", func(t *testing.T) {
+		for _, variant := range []string{"unsupported", "mixed", "default-equivalent"} {
+			spec := ProbeSequenceSpec{Version: 1, SourceFormat: "go-probe-sequence-v1", Root: t.TempDir(), Seed: 17}
+			_ = os.Chmod(spec.Root, 0700)
+			for index, recipe := range []string{"first-create", "new-game-overwrite", "alternate-slots"} {
+				candidate := profile
+				candidate.Root = filepath.Join(spec.Root, fmt.Sprintf("run-%d", index))
+				_ = os.Mkdir(candidate.Root, 0700)
+				candidate.Session = fmt.Sprintf("native-boundary-%d", index)
+				candidate.Scenario = &ProbeScenarioSpec{Recipe: recipe}
+				seed := spec.Seed + uint64(index)
+				candidate.Seed = &seed
+				candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
+				candidate.Inputs = map[string]RegistryInput{}
+				for role, input := range profile.Inputs {
+					candidate.Inputs[role] = input
+				}
+				if index > 0 {
+					candidate.Inputs["card"] = RegistryInput{}
+				}
+				if index == 1 {
+					switch variant {
+					case "unsupported":
+						candidate.PadBackend = "native"
+					case "mixed":
+						candidate.PadBackend = "uinput"
+					case "default-equivalent":
+						candidate.PadBackend = "event-sink"
+					}
+				}
+				spec.Profiles = append(spec.Profiles, candidate)
+			}
+			// The existing source-lineage guard is the safe next boundary for defaults.
+			if variant == "default-equivalent" {
+				spec.Profiles[2].Program.SHA256 = strings.Repeat("0", 64)
+			}
+			input, _ := json.Marshal(spec)
+			_, err := runProbeSequence(input)
+			expected := "unsupported owned pad backend"
+			switch variant {
+			case "mixed":
+				expected = "sequence pad backend differs"
+			case "default-equivalent":
+				expected = "sequence source/build/input lineage differs"
+			}
+			if err == nil || err.Error() != expected {
+				t.Fatal(variant, "sequence backend boundary", err)
+			}
+			if entries, _ := os.ReadDir(spec.Root); len(entries) != 3 {
+				t.Fatal(variant, "sequence backend check produced effects")
+			}
 		}
-		input, _ := json.Marshal(spec)
-		_, err := runProbeSequence(input)
-		expected := "unsupported owned pad backend"
-		switch variant {
-		case "mixed":
-			expected = "sequence pad backend differs"
-		case "default-equivalent":
-			expected = "sequence source/build/input lineage differs"
-		}
-		if err == nil || err.Error() != expected {
-			t.Fatal(variant, "sequence backend boundary", err)
-		}
-		if entries, _ := os.ReadDir(spec.Root); len(entries) != 3 {
-			t.Fatal(variant, "sequence backend check produced effects")
-		}
-	}
+	})
 	t.Setenv("DOKAPON_PROBE_LIFECYCLE_CHILD", "1")
 	glyphs := map[string]string{}
 	for character := 32; character < 127; character++ {
@@ -2746,109 +2753,112 @@ func TestProbeLifecycle(t *testing.T) {
 	if err := os.WriteFile(cardPath, card, 0400); err != nil {
 		t.Fatal(err)
 	}
-	for index, variant := range []string{"ready", "unready", "empty", "busy", "text", "source", "mode", "kind", "flags", "page", "reason", "warnings", "extra", "index", "state", "format", "delete", "no-data"} {
-		candidate := profile
-		candidate.Root = filepath.Join(root, fmt.Sprintf("startup-%d", index))
-		if err := os.Mkdir(candidate.Root, 0700); err != nil {
-			t.Fatal(err)
-		}
-		candidate.ReadyTimeoutMS = 10000
-		candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-newgame", "startup-card-"+variant)
-		candidate.Inputs = maps.Clone(profile.Inputs)
-		candidate.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
-		candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 30000, NoTutorial: true, MaxUIReads: 4096}
-		if variant == "ready" || variant == "unready" || variant == "empty" {
-			// The aggregate front-end includes wait-board after the acknowledged boot handoff.
-			candidate.Scenario.FrontEndTimeoutMS = 120000
-		}
-		if variant == "busy" {
-			candidate.Scenario.FrontEndTimeoutMS = 1000
-		}
-		candidate.Requests = nil
-		for ordinal, operation := range []string{"initial", "newgame", "stop"} {
-			candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
-		}
-		input, _ := json.Marshal(candidate)
-		result, err := runProbeLifecycle(input, time.Now())
-		if err != nil || len(result.Steps) != 3 || result.Steps[0].Status != "COMPLETED" || result.Steps[2].Status != "COMPLETED" {
-			t.Fatal("startup fixture lifecycle", variant, result, err)
-		}
-		positive := variant == "ready" || variant == "unready" || variant == "empty"
-		events, err := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !positive {
-			want := "unrecognized startup card prompt"
+	// The startup variants, a named subtest so a chunked run can skip them.
+	t.Run("startup", func(t *testing.T) {
+		for index, variant := range []string{"ready", "unready", "empty", "busy", "text", "source", "mode", "kind", "flags", "page", "reason", "warnings", "extra", "index", "state", "format", "delete", "no-data"} {
+			candidate := profile
+			candidate.Root = filepath.Join(root, fmt.Sprintf("startup-%d", index))
+			if err := os.Mkdir(candidate.Root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			candidate.ReadyTimeoutMS = 10000
+			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-newgame", "startup-card-"+variant)
+			candidate.Inputs = maps.Clone(profile.Inputs)
+			candidate.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
+			candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 30000, NoTutorial: true, MaxUIReads: 4096}
+			if variant == "ready" || variant == "unready" || variant == "empty" {
+				// The aggregate front-end includes wait-board after the acknowledged boot handoff.
+				candidate.Scenario.FrontEndTimeoutMS = 120000
+			}
 			if variant == "busy" {
-				want = "source scenario deadline expired"
+				candidate.Scenario.FrontEndTimeoutMS = 1000
 			}
-			if result.Steps[1].Status != "UNKNOWN" || result.Steps[1].Reason != want {
-				t.Fatal("startup refusal", variant, result.Steps[1])
+			candidate.Requests = nil
+			for ordinal, operation := range []string{"initial", "newgame", "stop"} {
+				candidate.Requests = append(candidate.Requests, ProbeLifecycleRequest{Session: profile.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
 			}
+			input, _ := json.Marshal(candidate)
+			result, err := runProbeLifecycle(input, time.Now())
+			if err != nil || len(result.Steps) != 3 || result.Steps[0].Status != "COMPLETED" || result.Steps[2].Status != "COMPLETED" {
+				t.Fatal("startup fixture lifecycle", variant, result, err)
+			}
+			positive := variant == "ready" || variant == "unready" || variant == "empty"
+			events, err := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !positive {
+				want := "unrecognized startup card prompt"
+				if variant == "busy" {
+					want = "source scenario deadline expired"
+				}
+				if result.Steps[1].Status != "UNKNOWN" || result.Steps[1].Reason != want {
+					t.Fatal("startup refusal", variant, result.Steps[1])
+				}
+				for offset := 0; offset+24 <= len(events); offset += 24 {
+					if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+						t.Fatal("unsupported startup context emitted a key", variant)
+					}
+				}
+				t.Logf("startup-%s refused without key, reason=%s", variant, want)
+				continue
+			}
+			if result.Steps[1].Status != "COMPLETED" {
+				t.Fatal("startup did not reach later supported newgame state", variant, result.Steps[1])
+			}
+			ackRaw, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "startup-card-ack.json"))
+			var ack map[string]int
+			if err != nil || json.Unmarshal(ackRaw, &ack) != nil || ack["ui_reads"] < 2 || (variant == "unready" || variant == "empty") && ack["ui_reads"] < 3 {
+				t.Fatal("startup acknowledgement preceded ready reread", variant, string(ackRaw), err)
+			}
+			presses, released := 0, false
 			for offset := 0; offset+24 <= len(events); offset += 24 {
-				if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
-					t.Fatal("unsupported startup context emitted a key", variant)
+				kind, code, value := binary.LittleEndian.Uint16(events[offset+16:]), binary.LittleEndian.Uint16(events[offset+18:]), binary.LittleEndian.Uint32(events[offset+20:])
+				if kind != 1 {
+					continue
+				}
+				if offset <= ack["press_offset"] && value == 1 {
+					if code != 305 {
+						t.Fatal("unexpected input before checking acknowledgement", variant, code)
+					}
+					presses++
+				} else if offset > ack["press_offset"] && code == 305 && value == 0 {
+					released = true
+					break
+				} else if offset > ack["press_offset"] && value == 1 {
+					t.Fatal("later input preceded checking release", variant)
 				}
 			}
-			t.Logf("startup-%s refused without key, reason=%s", variant, want)
-			continue
-		}
-		if result.Steps[1].Status != "COMPLETED" {
-			t.Fatal("startup did not reach later supported newgame state", variant, result.Steps[1])
-		}
-		ackRaw, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "startup-card-ack.json"))
-		var ack map[string]int
-		if err != nil || json.Unmarshal(ackRaw, &ack) != nil || ack["ui_reads"] < 2 || (variant == "unready" || variant == "empty") && ack["ui_reads"] < 3 {
-			t.Fatal("startup acknowledgement preceded ready reread", variant, string(ackRaw), err)
-		}
-		presses, released := 0, false
-		for offset := 0; offset+24 <= len(events); offset += 24 {
-			kind, code, value := binary.LittleEndian.Uint16(events[offset+16:]), binary.LittleEndian.Uint16(events[offset+18:]), binary.LittleEndian.Uint32(events[offset+20:])
-			if kind != 1 {
-				continue
+			if presses != 1 || !released {
+				t.Fatal("checking acknowledgement lacks exactly one CIRCLE/release", variant, presses, released)
 			}
-			if offset <= ack["press_offset"] && value == 1 {
-				if code != 305 {
-					t.Fatal("unexpected input before checking acknowledgement", variant, code)
+			entries, err := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			warningKept, laterSupported, waited := false, false, false
+			for _, entry := range entries {
+				if !strings.Contains(entry.Name(), "-select-newgame") || !strings.HasSuffix(entry.Name(), ".complete.json") {
+					continue
 				}
-				presses++
-			} else if offset > ack["press_offset"] && code == 305 && value == 0 {
-				released = true
-				break
-			} else if offset > ack["press_offset"] && value == 1 {
-				t.Fatal("later input preceded checking release", variant)
+				raw, err := os.ReadFile(filepath.Join(candidate.Root, "receipts", entry.Name()))
+				var effect ProbeLifecycleEffect
+				var step ProbeLifecycleStep
+				if err != nil || json.Unmarshal(raw, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil {
+					t.Fatal("startup effect receipt missing UI", variant, err)
+				}
+				for _, widget := range step.UI.Widgets {
+					warningKept = warningKept || widget.Unsupported && len(step.UI.Unsupported) == 1 && step.UI.Unsupported[0] == "widget0 glyph pointer unsupported"
+					laterSupported = laterSupported || !widget.Unsupported && strings.HasPrefix(widget.Text, "NewGameFreeBattleContinue")
+					waited = waited || widget.Ready == 0
+				}
 			}
-		}
-		if presses != 1 || !released {
-			t.Fatal("checking acknowledgement lacks exactly one CIRCLE/release", variant, presses, released)
-		}
-		entries, err := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		warningKept, laterSupported, waited := false, false, false
-		for _, entry := range entries {
-			if !strings.Contains(entry.Name(), "-select-newgame") || !strings.HasSuffix(entry.Name(), ".complete.json") {
-				continue
+			if !warningKept || !laterSupported || (variant == "unready" || variant == "empty") && !waited {
+				t.Fatal("startup warning/wait/later state evidence lost", variant, warningKept, waited, laterSupported)
 			}
-			raw, err := os.ReadFile(filepath.Join(candidate.Root, "receipts", entry.Name()))
-			var effect ProbeLifecycleEffect
-			var step ProbeLifecycleStep
-			if err != nil || json.Unmarshal(raw, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil {
-				t.Fatal("startup effect receipt missing UI", variant, err)
-			}
-			for _, widget := range step.UI.Widgets {
-				warningKept = warningKept || widget.Unsupported && len(step.UI.Unsupported) == 1 && step.UI.Unsupported[0] == "widget0 glyph pointer unsupported"
-				laterSupported = laterSupported || !widget.Unsupported && strings.HasPrefix(widget.Text, "NewGameFreeBattleContinue")
-				waited = waited || widget.Ready == 0
-			}
+			t.Logf("startup-%s one CIRCLE/release after ready, warning retained, supported transition", variant)
 		}
-		if !warningKept || !laterSupported || (variant == "unready" || variant == "empty") && !waited {
-			t.Fatal("startup warning/wait/later state evidence lost", variant, warningKept, waited, laterSupported)
-		}
-		t.Logf("startup-%s one CIRCLE/release after ready, warning retained, supported transition", variant)
-	}
+	})
 	// Keep the slow, real polling/resource regression separately selectable.
 	// The child rejects takeover until four held misses have resumed successfully.
 	t.Run("acquisition", func(t *testing.T) {
