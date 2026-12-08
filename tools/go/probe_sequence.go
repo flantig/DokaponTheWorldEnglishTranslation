@@ -260,6 +260,11 @@ var probeDisplayLeaseSeconds = map[string]int{"bundle-s0": 14400, "lifecycle-a":
 //     vigem-x360 pad; a Windows profile has no flatpak block.
 //   - R1: the hook image is pinned only by diagnostic-03 segments, which must
 //     pin it; every other lifecycle segment pins the release image.
+//   - Only a kind whose pinned recipe holds a recover (the .05 scenarios B
+//     and C) may carry a recover request or a recovery budget; a nil policy
+//     is a zero budget.
+//   - Stories keep the built-in order, and a recipe already run by an
+//     earlier story is refused after the order rule: no story reruns.
 //   - A private-x11 segment names its display and no server of its own; the
 //     lease meets the kind's minimum, and segments sharing a display are
 //     consecutive with one identical display entry.
@@ -355,6 +360,8 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			return fmt.Errorf("campaign story %s needs a recipe and either a card or a story to carry from", segment.ID)
 		case segment.Kind == "story" && slices.Contains(dependencyKinds, "story") && profile.Inputs["card"] != (RegistryInput{}):
 			return fmt.Errorf("campaign story %s carries its card from the story it depends on and names none", segment.ID)
+		case !probeSegmentRecovers(segment.Kind) && (profile.Policy != nil && profile.Policy.MaxRecoveries != 0 || slices.ContainsFunc(profile.Requests, func(request ProbeLifecycleRequest) bool { return request.Operation == "recover" })):
+			return fmt.Errorf("campaign segment %s takes no recovery: the campaign allows only the recoveries of the .05 scenarios", segment.ID)
 		}
 		if segment.Kind == "story" {
 			// The stories run in the built-in order, each carrying from the
@@ -372,6 +379,9 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 				return fmt.Errorf("campaign story %s has recipe %q, which is not a built-in story", segment.ID, profile.Scenario.Recipe)
 			case position == 0 && len(carriedFrom) != 0, position > 0 && !slices.Equal(carriedFrom, storyOrder[position-1:position]):
 				return fmt.Errorf("campaign story %s (%s) is out of the story order %v", segment.ID, profile.Scenario.Recipe, storyOrder)
+			}
+			if slices.Contains(slices.Collect(maps.Values(storyRecipes)), profile.Scenario.Recipe) {
+				return fmt.Errorf("campaign story %s repeats recipe %q: the campaign runs no story reruns", segment.ID, profile.Scenario.Recipe)
 			}
 			storyRecipes[segment.ID] = profile.Scenario.Recipe
 		}

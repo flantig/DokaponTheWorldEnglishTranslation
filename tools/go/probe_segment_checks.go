@@ -129,6 +129,15 @@ var probeSegmentOperations = map[string][][]string{
 	"refused-capture": {{"initial", "refuse-capture", "stop"}},
 }
 
+// probeSegmentRecovers reports whether a pinned recipe of kind holds a
+// recover request (today lifecycle-b and -c, the .05 scenarios with a planned
+// relaunch). Only those kinds may carry a recovery budget or a recover step:
+// the spec check refuses the others at load and checkLifecycleCommon FAILs a
+// recover step in their runs.
+func probeSegmentRecovers(kind string) bool {
+	return slices.ContainsFunc(probeSegmentOperations[kind], func(recipe []string) bool { return slices.Contains(recipe, "recover") })
+}
+
 // probeDiagnosticRefusals is the L-03 native refusal table. Each refusal
 // operation replays the last completed observe-diagnostic step's admission
 // with a diagnostic plan the reader must refuse before any packet:
@@ -564,10 +573,15 @@ func probeTestOutcomes(stream []byte) (map[string]probeTestOutcome, bool) {
 // forced_end_unknown, which only the Windows termination path writes), a
 // frame sampler failure, an interruption or an unpublished timing receipt
 // is FAIL; original_return_timing_unknown is a replay-only fact, not judged.
+// A recover step in a kind whose pinned recipe has none is FAIL (the
+// campaign allows only the .05 recoveries; the spec check refuses it first).
 func checkLifecycleCommon(kind string, run ProbeSegmentRun, verdict *ProbeSegmentVerdict) {
 	report, profile := run.Report, run.Profile
 	if run.Error != "" {
 		verdict.add("FAIL", "controller error: "+run.Error)
+	}
+	if !probeSegmentRecovers(kind) && slices.ContainsFunc(report.Steps, func(step ProbeLifecycleStep) bool { return step.Request.Operation == "recover" }) {
+		verdict.add("FAIL", "the segment used a recovery, which the campaign allows only in the .05 scenarios")
 	}
 	for _, step := range report.Steps {
 		if len(step.ForcedEndUnknown) != 0 {
@@ -927,16 +941,14 @@ func checkProbeSoakPace(capFrames uint64, times []float64, verdict *ProbeSegment
 // (windows.06) no blank span (checkProbeCriterionFrame) lasts longer than the
 // capture gap; (5) checkProbeSoakPace, which holds the frame count after the
 // COM handoff for both systems; (6) the emulator log has no fault line. The
-// campaign allows no recovery in the soak (coordinator, 2026-12-05).
+// campaign allows no recovery in the soak (coordinator, 2026-12-05), which
+// checkLifecycleCommon enforces for every kind without a planned recover.
 func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	root := run.localPath(profile.Root)
 	reached := false
 	for _, step := range report.Steps {
 		reached = reached || step.WatchOutcome == "TARGET" || step.WatchOutcome == "FINALE"
-		if step.Request.Operation == "recover" {
-			verdict.add("FAIL", "the soak used a recovery, which the campaign does not allow")
-		}
 	}
 	if report.EndReason != "story_target_reached" || !reached {
 		verdict.add("FAIL", "the soak did not end on the story target")

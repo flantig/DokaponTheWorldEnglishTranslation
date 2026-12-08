@@ -194,7 +194,12 @@ func TestProbeCampaignChecks(t *testing.T) {
 	}
 	segment := func(t *testing.T, kind string) (ProbeSegmentSpec, ProbeSegmentRun) {
 		root := t.TempDir()
-		profile := ProbeLifecycleProfile{Root: root, Session: "campaign", Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: release}, "card": {SHA256: "c"}}, Policy: &ProbeLifecyclePolicy{TerminalRepeats: 10, MaxRecoveries: 1}}
+		profile := ProbeLifecycleProfile{Root: root, Session: "campaign", Program: RegistryInput{SHA256: program}, Inputs: map[string]RegistryInput{"iso": {SHA256: release}, "card": {SHA256: "c"}}, Policy: &ProbeLifecyclePolicy{TerminalRepeats: 10}}
+		// Only the kinds with a planned recover (B and C) carry a recovery
+		// budget; the spec check refuses one anywhere else.
+		if probeSegmentRecovers(kind) {
+			profile.Policy.MaxRecoveries = 1
+		}
 		report := ProbeLifecycleReport{Status: "COMPLETED", SourceSHA256: map[string]string{"iso": release, "card": "c", "program": program}, PadLayoutSHA256: pad, Timing: &ProbeLifecycleTiming{LimitSeconds: 400}}
 		operations := probeSegmentOperations["smoke"][0]
 		if recipes := probeSegmentOperations[kind]; recipes != nil {
@@ -339,6 +344,12 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Fault = &ProbeFaultReport{Session: "campaign", Epoch: 1, Native: *process(100), CardSHA256Before: "c", Signal: "SIGKILL", ExitConfirmedAt: &confirmed}
 		}
 		return spec, run
+	}
+	// recovered appends a completed recover step to a run.
+	recovered := func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+		request := ProbeLifecycleRequest{Session: "campaign", Operation: "recover", Phase: "requested", Nonce: "8-recover"}
+		run.Profile.Requests = append(run.Profile.Requests, request)
+		run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: request, Status: "COMPLETED", Epoch: 2, Owned: process(200)})
 	}
 	for _, row := range []struct {
 		name, kind, status, reason string
@@ -979,6 +990,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "an unpublished timing receipt is FAIL", kind: "lifecycle-c", status: "FAIL", reason: "the controller timing receipt was not published: disk full", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.TimingReceiptError = "disk full"
 		}},
+		// A recover step outside the .05 scenarios B and C is FAIL; no test
+		// covered the soak's own refusal before the rule became common.
+		{name: "a story with a completed recover step is FAIL", kind: "story", status: "FAIL", reason: "the segment used a recovery, which the campaign allows only in the .05 scenarios", change: recovered},
+		{name: "a soak with a completed recover step is FAIL", kind: "soak", status: "FAIL", reason: "the segment used a recovery, which the campaign allows only in the .05 scenarios", change: recovered},
 		{name: "a cohort without its storage row is FAIL", kind: "cohort", status: "FAIL", reason: "names no storage row"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
@@ -1978,6 +1993,33 @@ func TestProbeCampaignChecks(t *testing.T) {
 			spec.Segments = append(slices.Clone(spec.Segments), story("L-06x", "bonus", "c", "rig"))
 			return spec
 		}},
+		// The recovery rule: only B and C recover, and a nil policy or a zero
+		// budget does not admit a recover request.
+		{"takes no recovery: the campaign allows only the recoveries of the .05 scenarios", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			recovering := story("L-06a", "first-create", "c", "rig")
+			recovering.Profile.Policy.MaxRecoveries = 1
+			recovering.Profile.Requests = append(recovering.Profile.Requests, ProbeLifecycleRequest{Operation: "recover"})
+			spec.Segments = append(slices.Clone(spec.Segments), recovering)
+			return spec
+		}},
+		{"campaign segment L-06s takes no recovery", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			return withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Policy = &ProbeLifecyclePolicy{MaxRecoveries: 1} })
+		}},
+		{"campaign segment L-06a takes no recovery", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			recovering := story("L-06a", "first-create", "c", "rig")
+			recovering.Profile.Requests = append(recovering.Profile.Requests, ProbeLifecycleRequest{Operation: "recover"})
+			spec.Segments = append(slices.Clone(spec.Segments), recovering)
+			return spec
+		}},
+		// No story reruns; a repeat out of order keeps the order refusal.
+		{`campaign story L-06a2 repeats recipe "first-create": the campaign runs no story reruns`, func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06a2", "first-create", "c", "rig"))
+			return spec
+		}},
+		{"campaign story L-06d (new-game-overwrite) is out of the story order", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			spec.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06b", "new-game-overwrite", "", "L-06a"), story("L-06c", "alternate-slots", "", "L-06b"), story("L-06d", "new-game-overwrite", "", "L-06c"))
+			return spec
+		}},
 	} {
 		if err := checkProbeCampaignSpec(change.spec(spec)); err == nil || !strings.Contains(err.Error(), change.reason) {
 			t.Fatalf("spec refusal %q: %v", change.reason, err)
@@ -1987,6 +2029,22 @@ func TestProbeCampaignChecks(t *testing.T) {
 	carried.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06b", "new-game-overwrite", "", "L-06a"), story("L-06c", "alternate-slots", "", "L-06b"))
 	if err := checkProbeCampaignSpec(carried); err != nil {
 		t.Fatalf("a carried story refused: %v", err)
+	}
+	// The recovery rule admits B and C with their planned recover and
+	// budget, and a profile with no policy.
+	for _, kind := range []string{"lifecycle-b", "lifecycle-c"} {
+		recovering := spec
+		recovering.Segments = append(slices.Clone(spec.Segments), ProbeSegmentSpec{ID: "L-05S0b", Kind: "bundle-s0b", DependsOn: []string{"L-05S0"}}, ProbeSegmentSpec{ID: "L-05R", Profile: spec.Segments[1].Profile, DependsOn: []string{"L-05S0b"}})
+		recovering = withProfile(recovering, 4, kind, func(profile *ProbeLifecycleProfile) {
+			profile.Policy = &ProbeLifecyclePolicy{PollMS: 1000, MaxRecoveries: 1, Zone: probeTestZone(false)}
+			profile.Requests = []ProbeLifecycleRequest{{Operation: "resume"}, {Operation: "watch"}, {Operation: "stop"}, {Operation: "recover"}}
+		})
+		if err := checkProbeCampaignSpec(recovering); err != nil {
+			t.Fatalf("%s with its recovery refused: %v", kind, err)
+		}
+	}
+	if err := checkProbeCampaignSpec(withProfile(spec, 1, "smoke", func(profile *ProbeLifecycleProfile) { profile.Policy = nil })); err != nil {
+		t.Fatalf("a profile without a policy refused: %v", err)
 	}
 
 	// The story carry binding: the second story must start from the first

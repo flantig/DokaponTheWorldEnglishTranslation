@@ -1149,6 +1149,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			policy := *profile.Policy
 			policy.PollMS, policy.MaxPolls, policy.UntilStory = 1000, 50, 3
 			policy.WarnRepeats, policy.TerminalRepeats = 10, 60
+			policy.MaxRecoveries = 0           // the campaign allows no recovery outside the .05 scenarios B and C
 			policy.Zone = probeTestZone(false) // spec load requires the zone on every watch segment
 			profile.Policy = &policy
 			if segment.frames {
