@@ -84,7 +84,7 @@ func publishProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal
 		return fmt.Errorf("frame publication opened root identity differs")
 	}
 	cardRelative, cardPathErr := filepath.Rel(profile.Root, state.CardPath)
-	if cardPathErr != nil || !filepath.IsLocal(cardRelative) || cardRelative == "." || !filepath.IsAbs(state.CardPath) || filepath.Clean(state.CardPath) != state.CardPath {
+	if cardPathErr != nil || !filepath.IsLocal(cardRelative) || cardRelative == "." || !cleanAbsolutePath(state.CardPath) {
 		return fmt.Errorf("frame publication requires its exact owned card path")
 	}
 	// The source checks free storage before every retained JPEG, including checkpoints.

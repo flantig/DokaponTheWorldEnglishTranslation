@@ -178,7 +178,7 @@ func observeProbeProcess(runtime ProbeMemoryRuntime, pid int, expected *ProbePro
 		for _, entry := range strings.Split(string(data), "\x00") {
 			key, value, _ := strings.Cut(entry, "=")
 			if key == "XDG_RUNTIME_DIR" {
-				if found || !filepath.IsAbs(value) || filepath.Clean(value) != value {
+				if found || !cleanAbsolutePath(value) {
 					return observed, fmt.Errorf("owned emulator runtime directory is ambiguous")
 				}
 				runtimeDir, found = value, true
@@ -459,7 +459,7 @@ func faultProbeNative(raw []byte) (report ProbeFaultReport, result error) {
 		return report, err
 	}
 	hash := regexp.MustCompile(`^[0-9a-f]{64}$`)
-	if profile.Flatpak == nil || !filepath.IsAbs(profile.Root) || filepath.Clean(profile.Root) != profile.Root || !hash.MatchString(profile.Inputs["iso"].SHA256) || !hash.MatchString(profile.Program.SHA256) {
+	if profile.Flatpak == nil || !cleanAbsolutePath(profile.Root) || !hash.MatchString(profile.Inputs["iso"].SHA256) || !hash.MatchString(profile.Program.SHA256) {
 		return report, fmt.Errorf("fault requires an owned Flatpak lifecycle profile with an absolute root and pinned ISO and program")
 	}
 

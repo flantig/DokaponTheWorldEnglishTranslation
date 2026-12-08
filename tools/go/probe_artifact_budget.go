@@ -312,7 +312,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 		maps.Copy(budget.stamps, stamps)
 	}
 	for path, pin := range nativeFiles {
-		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		if !cleanAbsolutePath(path) {
 			return fmt.Errorf("native artifact requires a canonical exact path")
 		}
 		if !probeUnderRoots(budget, path) {
@@ -432,7 +432,7 @@ func accountProbeArtifacts(budget *ProbeArtifactBudget, action ProbeArtifactActi
 	}
 	seenIDs := map[string]bool{}
 	for _, claim := range claims {
-		if claim.ID == "" || seenIDs[claim.ID] || !filepath.IsAbs(claim.Path) || filepath.Clean(claim.Path) != claim.Path || claim.Class > probeArtifactNative || claim.MaxFinalBytes > budget.MaxBytes {
+		if claim.ID == "" || seenIDs[claim.ID] || !cleanAbsolutePath(claim.Path) || claim.Class > probeArtifactNative || claim.MaxFinalBytes > budget.MaxBytes {
 			return fmt.Errorf("artifact claim requires a unique ID, canonical path and bounded class/size")
 		}
 		seenIDs[claim.ID] = true
@@ -777,7 +777,7 @@ func scopeProbeInventory(budget *ProbeArtifactBudget, claims []ProbeArtifactClai
 		files = append(files, path)
 	}
 	for _, claim := range claims {
-		if _, snapshot := budget.SnapshotRoots[claim.Path]; snapshot || !filepath.IsAbs(claim.Path) || filepath.Clean(claim.Path) != claim.Path {
+		if _, snapshot := budget.SnapshotRoots[claim.Path]; snapshot || !cleanAbsolutePath(claim.Path) {
 			continue
 		}
 		directory := filepath.Dir(claim.Path)

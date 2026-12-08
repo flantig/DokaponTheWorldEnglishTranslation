@@ -80,7 +80,7 @@ func validateProbeNativeSettings(settings *ProbeNativeSettings, expected os.File
 	parent := filepath.Dir(path)
 	resolved, resolveErr := filepath.EvalSymlinks(parent)
 	info, statErr := os.Lstat(parent)
-	if resolveErr != nil || statErr != nil || !filepath.IsAbs(path) || filepath.Clean(path) != path || resolved != parent || !info.IsDir() || !os.SameFile(settings.Parent, info) {
+	if resolveErr != nil || statErr != nil || !cleanAbsolutePath(path) || resolved != parent || !info.IsDir() || !os.SameFile(settings.Parent, info) {
 		return nil, fmt.Errorf("native settings parent authority differs")
 	}
 	if _, _, _, err := probeFileAuthority(parent, info, probePrivateDirectory); err != nil {

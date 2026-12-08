@@ -187,7 +187,7 @@ func inventoryProbeArtifacts(budget *ProbeArtifactBudget, dirs, files []string, 
 		info, err := os.Lstat(directory)
 		resolved, resolveErr := filepath.EvalSymlinks(directory)
 		if pin, root := probeArtifactRoot(budget, directory); root {
-			if err != nil || resolveErr != nil || !filepath.IsAbs(directory) || filepath.Clean(directory) != directory || filepath.Dir(directory) == directory || resolved != directory || pin == nil || !info.IsDir() || !os.SameFile(pin, info) {
+			if err != nil || resolveErr != nil || !cleanAbsolutePath(directory) || filepath.Dir(directory) == directory || resolved != directory || pin == nil || !info.IsDir() || !os.SameFile(pin, info) {
 				return nil, fmt.Errorf("artifact root is not its pinned private0700 directory: %s", directory)
 			}
 			if _, _, _, err := probeFileAuthority(directory, info, probePrivateDirectory); err != nil {

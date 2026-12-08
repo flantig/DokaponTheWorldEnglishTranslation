@@ -496,7 +496,7 @@ func (kit *probeKit) addDerived(preflight *ProbeLifecycleProfile) (map[string]st
 // A repository reached only through a later mount or a GIT_DIR setting is not
 // detected.
 func refuseProbeKitOutput(output string) error {
-	if !filepath.IsAbs(output) || filepath.Clean(output) != output {
+	if !cleanAbsolutePath(output) {
 		return fmt.Errorf("kit output needs an absolute, clean path")
 	}
 	if _, err := os.Lstat(output); !os.IsNotExist(err) {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strings"
 )
@@ -58,7 +57,7 @@ func preflightProbeRig(raw []byte) (ProbePreflightReport, error) {
 	if err := json.Unmarshal(raw, &profile); err != nil {
 		return report, fmt.Errorf("preflight requires a lifecycle profile: %w", err)
 	}
-	if !filepath.IsAbs(profile.Root) || filepath.Clean(profile.Root) != profile.Root {
+	if !cleanAbsolutePath(profile.Root) {
 		return report, fmt.Errorf("preflight requires the profile's absolute run root")
 	}
 	report.Root, report.ProfileSHA256 = profile.Root, fmt.Sprintf("%x", sha256.Sum256(raw))

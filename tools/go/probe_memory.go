@@ -117,7 +117,7 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 		if err := decoder.Decode(&runtime); err != nil {
 			return report, err
 		}
-		if !slices.Contains([]string{"synthetic_peer", "live", "owned_go"}, runtime.Provenance) || runtime.TimeoutMS < 1 || runtime.TimeoutMS > 1000 || !filepath.IsAbs(runtime.Root) || filepath.Clean(runtime.Root) != runtime.Root {
+		if !slices.Contains([]string{"synthetic_peer", "live", "owned_go"}, runtime.Provenance) || runtime.TimeoutMS < 1 || runtime.TimeoutMS > 1000 || !cleanAbsolutePath(runtime.Root) {
 			return report, fmt.Errorf("probe runtime requires explicit provenance, private root and1..1000ms deadline")
 		}
 		if runtime.Provenance != "owned_go" && runtime.Evidence != nil || admission.SourceSchema == "go-probe-records-v1" && runtime.Provenance != "owned_go" {
@@ -223,7 +223,7 @@ func readProbeMemory(raw, runtimeRaw []byte) (ProbeMemoryReport, error) {
 				return ProbeMemoryReport{}, err
 			}
 			if phase == 0 {
-				if runtime.Provenance == "owned_go" && records.GoOwner.Profile.Flatpak != nil && (owned.PINESocket == "" || !filepath.IsAbs(owned.PINESocket) || filepath.Clean(owned.PINESocket) != owned.PINESocket) {
+				if runtime.Provenance == "owned_go" && records.GoOwner.Profile.Flatpak != nil && (owned.PINESocket == "" || !cleanAbsolutePath(owned.PINESocket)) {
 					return ProbeMemoryReport{}, fmt.Errorf("owned namespace endpoint is unavailable")
 				}
 				connection, err = connectProbePINE(runtime, owned, plan.BuildSHA256, time.Duration(runtime.TimeoutMS)*time.Millisecond)

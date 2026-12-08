@@ -41,7 +41,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 			return launchProgram, nil, nil, fmt.Errorf("private X11 requires its pinned server, nondefault PINE slot and fresh owned Flatpak epoch")
 		}
 		for _, input := range []RegistryInput{x.Authority, x.ServerProgram} {
-			if !filepath.IsAbs(input.Path) || filepath.Clean(input.Path) != input.Path || input.Size < 1 || input.Size > 256<<20 || len(input.SHA256) != 64 {
+			if !cleanAbsolutePath(input.Path) || input.Size < 1 || input.Size > 256<<20 || len(input.SHA256) != 64 {
 				return launchProgram, nil, nil, fmt.Errorf("private X11 resource identity is invalid")
 			}
 		}
@@ -115,13 +115,13 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		if native.PINESlot < 0 || native.PINESlot > 65535 {
 			return launchProgram, args, nativeArgs, fmt.Errorf("Flatpak PINE slot must be omitted or1..65535")
 		}
-		if len(native.LauncherArgs) > 16 || native.Launcher.Size < 1 || len(native.Launcher.SHA256) != 64 || !filepath.IsAbs(native.Launcher.Path) || filepath.Clean(native.Launcher.Path) != native.Launcher.Path || native.RuntimeArgv0 == "" || len(native.RuntimeArgv0) > 4096 || strings.TrimSpace(native.RuntimeArgv0) != native.RuntimeArgv0 || strings.ContainsAny(native.RuntimeArgv0, "\x00\r\n") {
+		if len(native.LauncherArgs) > 16 || native.Launcher.Size < 1 || len(native.Launcher.SHA256) != 64 || !cleanAbsolutePath(native.Launcher.Path) || native.RuntimeArgv0 == "" || len(native.RuntimeArgv0) > 4096 || strings.TrimSpace(native.RuntimeArgv0) != native.RuntimeArgv0 || strings.ContainsAny(native.RuntimeArgv0, "\x00\r\n") {
 			return launchProgram, args, nativeArgs, fmt.Errorf("unsupported bounded Flatpak launch contract")
 		}
 		project := native.ProjectRoot
 		rootRel, rootErr := filepath.Rel(native.ProjectRoot, profile.Root)
 		isoRel, isoErr := filepath.Rel(native.ProjectRoot, launchISO)
-		if !filepath.IsAbs(project) || filepath.Clean(project) != project || rootErr != nil || !strings.HasPrefix(rootRel, "generated"+string(os.PathSeparator)) || isoErr != nil || isoRel == ".." || strings.HasPrefix(isoRel, ".."+string(os.PathSeparator)) {
+		if !cleanAbsolutePath(project) || rootErr != nil || !strings.HasPrefix(rootRel, "generated"+string(os.PathSeparator)) || isoErr != nil || isoRel == ".." || strings.HasPrefix(isoRel, ".."+string(os.PathSeparator)) {
 			return launchProgram, args, nativeArgs, fmt.Errorf("Flatpak source/profile mapping escapes its explicit project")
 		}
 		for _, arguments := range [][]string{native.LauncherArgs, profile.ProgramArgs} {
@@ -134,7 +134,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		}
 		if native.ISOAlias != "" {
 			portal := filepath.Join("/run/user", strconv.Itoa(os.Getuid()), "doc") + string(os.PathSeparator)
-			if !filepath.IsAbs(native.ISOAlias) || filepath.Clean(native.ISOAlias) != native.ISOAlias || !strings.HasPrefix(native.ISOAlias, portal) || !strings.HasSuffix(native.ISOAlias, string(os.PathSeparator)+isoRel) {
+			if !cleanAbsolutePath(native.ISOAlias) || !strings.HasPrefix(native.ISOAlias, portal) || !strings.HasSuffix(native.ISOAlias, string(os.PathSeparator)+isoRel) {
 				return launchProgram, args, nativeArgs, fmt.Errorf("unsupported source portal ISO spelling")
 			}
 			launchISO = native.ISOAlias
@@ -162,7 +162,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 // File identity and immutable snapshot ownership belong to the caller.
 func validateProbeStartup(log []byte, dataRoot string) (paths map[string]string, complete bool, err error) {
 	paths = map[string]string{"DataRoot": dataRoot, "BIOS": filepath.Join(dataRoot, "bios"), "Snapshots": filepath.Join(dataRoot, "snaps"), "MemoryCards": filepath.Join(dataRoot, "memcards")}
-	if len(log) > 4<<20 || !filepath.IsAbs(dataRoot) || filepath.Clean(dataRoot) != dataRoot {
+	if len(log) > 4<<20 || !cleanAbsolutePath(dataRoot) {
 		return paths, false, fmt.Errorf("startup prefix exceeds its canonical bounded contract")
 	}
 	lastLine := bytes.LastIndexByte(log, '\n')

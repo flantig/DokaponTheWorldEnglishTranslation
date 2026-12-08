@@ -113,7 +113,7 @@ func admitProbeRecords(raw []byte, consumer ProbeRecordConsumer) (ProbeRecordRep
 			return report, planErr
 		}
 		if native := profile.Flatpak; native != nil {
-			if native.RuntimeArgv0 == "" || native.ProjectRoot == "" || step.Launcher == nil || step.Launcher.PID < 1 || step.Launcher.Starttime == 0 || step.Startup == nil || step.Startup.Path != join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", step.Epoch)) || step.Startup.Size < 1 || len(step.Startup.SHA256) != 64 || !filepath.IsAbs(owned.PINESocket) || filepath.Clean(owned.PINESocket) != owned.PINESocket || len(owned.EnvironmentSHA256) != 64 || len(native.Launcher.SHA256) != 64 {
+			if native.RuntimeArgv0 == "" || native.ProjectRoot == "" || step.Launcher == nil || step.Launcher.PID < 1 || step.Launcher.Starttime == 0 || step.Startup == nil || step.Startup.Path != join(profile.Root, fmt.Sprintf("startup-epoch-%d.json", step.Epoch)) || step.Startup.Size < 1 || len(step.Startup.SHA256) != 64 || !cleanAbsolutePath(owned.PINESocket) || len(owned.EnvironmentSHA256) != 64 || len(native.Launcher.SHA256) != 64 {
 				return report, fmt.Errorf("Go Flatpak launcher/native/startup facts differ")
 			}
 			name := "pcsx2.sock"

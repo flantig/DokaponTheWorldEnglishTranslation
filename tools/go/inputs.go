@@ -6,10 +6,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
 )
+
+// cleanAbsolutePath reports whether path is absolute and already clean by
+// this host's path rules. A path recorded on another platform is judged by
+// probeSpecAbsolute and probeRecordedPaths instead.
+func cleanAbsolutePath(path string) bool {
+	return filepath.IsAbs(path) && filepath.Clean(path) == path
+}
 
 // readInput reads a bounded regular artifact and rejects size/mtime drift.
 // Callers own encoding and identity checks; large images use streaming readers.

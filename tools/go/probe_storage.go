@@ -24,7 +24,7 @@ func observeProbeStorage(budget *ProbeArtifactBudget, paths []string) (minimumFr
 		if pin == nil {
 			pin = snapshotPin
 		}
-		if pin == nil || !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		if pin == nil || !cleanAbsolutePath(path) {
 			return 0, fmt.Errorf("storage observation lacks a canonical private pin at %s", path)
 		}
 		if seen[path] {
