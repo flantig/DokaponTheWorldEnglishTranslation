@@ -68,7 +68,7 @@ Save the ZIP in `C:\Dokapon`. Open Windows PowerShell there and paste this block
 }
 ```
 
-`vigem\ViGEmClient.dll` is built from the archived ViGEmClient source. `vigem\PROVENANCE.md` records the commit, the build host, the toolchain, the flags and the hash. Its licence files sit beside it. Check that the DLL hash matches both of these:
+`vigem\ViGEmClient.dll` is built from the archived ViGEmClient source. `vigem\PROVENANCE.md` records the commit, the build host, the toolchain, the flags and the hash. Its licence files sit beside it: `LICENSE-ViGEmBus.txt`, `LICENSE-ViGEmClient.txt` and `NOTICE-ViGEmClient.txt`, which records the copyright line the DLL and its sources carry. Check that the DLL hash matches both of these:
 
 - the hash in `PROVENANCE.md`;
 - the `vigem_client` `sha256` in every profile under `profiles\`.
@@ -233,6 +233,6 @@ GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go bui
 GOFLAGS=-mod=readonly GOPROXY=off CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -trimpath -o kit-build/dokapon-go-tools.test.exe .
 ```
 
-Write a kit profile (`source_format` `go-probe-kit-v1`, `platform` `windows`, `purpose` `rehearsal` or `final`) that pins, by path, size and sha256: both binaries, the spec, the source `PCSX2.ini`, this guide, the W-0 `testdata` files, `ViGEmClient.dll`, its filled build record and the two licence texts. It also records the ViGEmBus 1.22.0 release setup name and hash (step 2), the `pcsx2-qt.exe` hash and the release image hash. Then run `-probe-kit` ([Campaign kits](../README.md#campaign-kits)) with an `--output` outside the repository, named `dokapon-windows-campaign.zip`. Fields that need this PC (the DLL, its record, the ViGEmBus setup, the PCSX2 hash) or the image freeze are refused by name until they are filled. A final kit also needs the PCSX2 hash in the criteria map's `emulators`.
+Write a kit profile (`source_format` `go-probe-kit-v1`, `platform` `windows`, `purpose` `rehearsal` or `final`) that pins, by path, size and sha256: both binaries, the spec, the source `PCSX2.ini`, this guide, the W-0 `testdata` files, `ViGEmClient.dll`, its filled build record and the three licence files (`LICENSE-ViGEmBus.txt`, `LICENSE-ViGEmClient.txt` and `NOTICE-ViGEmClient.txt`). It also records the ViGEmBus 1.22.0 release setup name and hash (step 2), the `pcsx2-qt.exe` hash and the release image hash. Then run `-probe-kit` ([Campaign kits](../README.md#campaign-kits)) with an `--output` outside the repository, named `dokapon-windows-campaign.zip`. Fields that need this PC (the DLL, its record, the ViGEmBus setup, the PCSX2 hash) or the image freeze are refused by name until they are filled. A final kit also needs the PCSX2 hash in the criteria map's `emulators`.
 
 Build the binaries a second time from another clean checkout of the same commit and run `-probe-kit` again. The printed `kit_sha256` must match. Send the owner that hash as the `<zip sha256>` of step 3. The kit's `kit-provenance.json` records the commit, the Go version and every pin.

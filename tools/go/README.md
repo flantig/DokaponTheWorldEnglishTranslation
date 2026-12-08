@@ -2722,8 +2722,11 @@ The kit profile (`source_format` `go-probe-kit-v1`) pins every input by
 path, size and sha256. The
 [Windows campaign guide](docs/windows-campaign-run.md#build-the-kit) lists
 the pins and the build commands; a Linux kit takes the same fields without
-the test binary, `testdata` and ViGEm files. The command reads only those
-files and runs nothing. It refuses:
+the test binary, `testdata` and ViGEm files. A Windows kit ships
+`ViGEmClient.dll` in `vigem/` with exactly the licence files
+`LICENSE-ViGEmBus.txt`, `LICENSE-ViGEmClient.txt` and
+`NOTICE-ViGEmClient.txt` (the DLL's copyright notice). The command reads
+only those files and runs nothing. It refuses:
 
 - every field still empty, `FILL` or zeros, all listed in one message with
   what each waits for (the Windows PC or the image freeze);

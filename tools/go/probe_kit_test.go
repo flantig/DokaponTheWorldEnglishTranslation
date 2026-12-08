@@ -82,7 +82,7 @@ func TestProbeKit(t *testing.T) {
 			client := pin("ViGEmClient.dll", []byte("MZ stand-in client"))
 			record := pin("PROVENANCE.md", []byte("ViGEmClient.dll sha256 "+client.SHA256+"\n"))
 			kit.ViGEmClient, kit.ViGEmRecord = &client, &record
-			kit.ViGEmLicenses = map[string]RegistryInput{"LICENSE-ViGEmClient.txt": pin("l1", []byte("MIT")), "LICENSE-ViGEmBus.txt": pin("l2", []byte("BSD-3-Clause"))}
+			kit.ViGEmLicenses = map[string]RegistryInput{"LICENSE-ViGEmClient.txt": pin("l1", []byte("MIT")), "LICENSE-ViGEmBus.txt": pin("l2", []byte("BSD-3-Clause")), "NOTICE-ViGEmClient.txt": pin("l3", []byte("Copyright notice"))}
 			kit.ViGEmBusSetup = &ProbeKitSetup{Name: "ViGEmBus_1.22.0_x64_x86_arm64.exe", SHA256: strings.Repeat("4", 64)}
 			root, separator = `C:\Dokapon\runs\windows-`+purpose, `\`
 		}
@@ -236,8 +236,9 @@ func TestProbeKit(t *testing.T) {
 					t.Fatal("segment roots", string(contents["campaign/segment-roots.txt"]))
 				}
 				_, hasDLL := contents["vigem/ViGEmClient.dll"]
+				_, hasNotice := contents["vigem/NOTICE-ViGEmClient.txt"]
 				_, hasTests := contents["tests/testdata/probe-records.json"]
-				if hasDLL != (platform == "windows") || hasTests != (platform == "windows") {
+				if hasDLL != (platform == "windows") || hasNotice != (platform == "windows") || hasTests != (platform == "windows") {
 					t.Fatal("platform members", names)
 				}
 			})
@@ -276,6 +277,10 @@ func TestProbeKit(t *testing.T) {
 			os.WriteFile(kit.Controller.Path, data, 0600)
 			kit.Controller.SHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
 			kit.Controller.Size = int64(len(data))
+			return ""
+		}},
+		{name: "missing ViGEmClient notice", platform: "windows", purpose: "rehearsal", refusal: "the licence files [LICENSE-ViGEmBus.txt LICENSE-ViGEmClient.txt NOTICE-ViGEmClient.txt]", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			delete(kit.ViGEmLicenses, "NOTICE-ViGEmClient.txt")
 			return ""
 		}},
 		{name: "Linux kit with ViGEm", platform: "linux", purpose: "rehearsal", refusal: "a Linux kit takes no test binary", edit: func(t *testing.T, kit *ProbeKitProfile) string {
