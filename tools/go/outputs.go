@@ -16,13 +16,18 @@ import (
 
 // storedZip packs members into an uncompressed ZIP in sorted name order with
 // zero modification times, so the same members always give the same bytes.
-// Callers bound the member sizes; names are written as given (forward
-// slashes, no leading slash).
-func storedZip(members map[string][]byte) (*bytes.Buffer, error) {
+// The named executables carry the Unix mode 0755 (so unzip keeps them
+// runnable); every other member carries no mode. Callers bound the member
+// sizes; names are written as given (forward slashes, no leading slash).
+func storedZip(members map[string][]byte, executables ...string) (*bytes.Buffer, error) {
 	var packed bytes.Buffer
 	archive := zip.NewWriter(&packed)
 	for _, name := range slices.Sorted(maps.Keys(members)) {
-		file, err := archive.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		header := &zip.FileHeader{Name: name, Method: zip.Store}
+		if slices.Contains(executables, name) {
+			header.SetMode(0755)
+		}
+		file, err := archive.CreateHeader(header)
 		if err != nil {
 			return nil, err
 		}

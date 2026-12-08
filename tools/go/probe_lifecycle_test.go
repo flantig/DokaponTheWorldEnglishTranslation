@@ -7256,6 +7256,7 @@ func TestProbeLifecycleInputRefusals(t *testing.T) {
 	for _, row := range []struct {
 		name, reason string
 		posix        bool
+		late         bool // the controller started 3 s ago
 		breakInputs  func(t *testing.T, candidate *ProbeLifecycleProfile)
 	}{
 		{name: "iso missing", reason: "lifecycle input role identity differs: iso", breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
@@ -7301,6 +7302,10 @@ func TestProbeLifecycleInputRefusals(t *testing.T) {
 			bios.SHA256 = otherHash
 			candidate.Inputs["bios"], candidate.Program.SHA256 = bios, otherHash
 		}},
+		// The work deadline: the prepare step's own cutoff reason, not an input refusal.
+		{name: "deadline cutoff", reason: probeControllerCutoff, late: true, breakInputs: func(t *testing.T, candidate *ProbeLifecycleProfile) {
+			candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 2, MaxRetainedFrames: 16, MaxManagedFiles: 256, MaxManagedBytes: 512 << 20, MaxJournalBytes: 1 << 20}
+		}},
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			if row.posix && runtime.GOOS == "windows" {
@@ -7321,11 +7326,82 @@ func TestProbeLifecycleInputRefusals(t *testing.T) {
 			}
 			row.breakInputs(t, &candidate)
 			raw, _ := json.Marshal(candidate)
-			outcome, err := runProbeLifecycle(raw, time.Now())
+			started := time.Now()
+			if row.late {
+				started = started.Add(-3 * time.Second)
+			}
+			outcome, err := runProbeLifecycle(raw, started)
 			if err != nil || len(outcome.Steps) == 0 || outcome.Steps[0].Reason != row.reason || outcome.Status != "INCOMPLETE" || outcome.Steps[0].Owned != nil {
 				t.Fatalf("prepare refusal: want %q, got %+v %v", row.reason, outcome.Steps, err)
 			}
 		})
+	}
+
+	// The native roles: the Flatpak launcher, the BIOS companions and the
+	// portal ISO alias follow the five base roles in this order, through the
+	// same check and reasons. A Flatpak profile cannot run offline, so these
+	// rows call the shared role builder and check directly.
+	sources := t.TempDir()
+	native := ProbeLifecycleProfile{Inputs: map[string]RegistryInput{}}
+	for _, name := range []string{"iso.bin", "settings.ini", "bios.bin", "card.ps2", "program", "launcher", "bios.nvm", "alias.iso"} {
+		path := filepath.Join(sources, name)
+		if err := os.WriteFile(path, []byte(name), 0400); err != nil {
+			t.Fatal(err)
+		}
+		input := RegistryInput{Path: path, Size: int64(len(name)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(name)))}
+		switch name {
+		case "program":
+			native.Program = input
+		case "launcher":
+			native.Flatpak = &ProbeFlatpakLaunch{Launcher: input, BIOSCompanions: map[string]RegistryInput{}}
+		case "bios.nvm":
+			native.Flatpak.BIOSCompanions[name] = input
+		case "alias.iso":
+			native.Flatpak.ISOAlias = path
+		default:
+			native.Inputs[strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(name, ".bin"), ".ini"), ".ps2"), ".iso")] = input
+		}
+	}
+	// The alias names the image's own bytes under the portal spelling.
+	if err := os.Remove(native.Flatpak.ISOAlias); err != nil || os.Link(native.Inputs["iso"].Path, native.Flatpak.ISOAlias) != nil {
+		t.Fatal("portal alias", err)
+	}
+	inputs, order, err := probeLifecycleSourceRoles(native)
+	if err != nil || !slices.Equal(order, []string{"iso", "settings", "bios", "card", "program", "launcher", "bios:bios.nvm", "portal-iso"}) {
+		t.Fatal("native role order", order, err)
+	}
+	for _, role := range order {
+		if refusal := checkProbeLifecycleInput(role, inputs[role], nil); refusal != probeInputAccepted {
+			t.Fatal("native role refused", role, refusal.reason(role))
+		}
+	}
+	for role, want := range map[string]string{"launcher": "lifecycle input hash differs: launcher", "bios:bios.nvm": "lifecycle input hash differs: bios:bios.nvm", "portal-iso": "lifecycle input role identity differs: portal-iso"} {
+		input := inputs[role]
+		if role == "portal-iso" {
+			input.Path += ".absent"
+		} else {
+			input.SHA256 = otherHash
+		}
+		if got := checkProbeLifecycleInput(role, input, nil).reason(role); got != want {
+			t.Errorf("%s: want %q, got %q", role, want, got)
+		}
+	}
+	// The launcher, like the program, may be writable; a companion may not.
+	if err := os.Chmod(inputs["launcher"].Path, 0700); err != nil || checkProbeLifecycleInput("launcher", inputs["launcher"], nil) != probeInputAccepted {
+		t.Fatal("writable launcher", err)
+	}
+	if err := os.Chmod(inputs["bios:bios.nvm"].Path, 0600); err != nil || checkProbeLifecycleInput("bios:bios.nvm", inputs["bios:bios.nvm"], nil) != probeInputIdentity {
+		t.Fatal("writable BIOS companion", err)
+	}
+	native.Flatpak.BIOSCompanions = map[string]RegistryInput{"other.nvm": {Path: filepath.Join(sources, "other.nvm")}}
+	if _, _, err := probeLifecycleSourceRoles(native); err == nil || err.Error() != "BIOS companion is outside the pinned source stem" {
+		t.Fatal("companion outside the BIOS stem", err)
+	}
+	// A deadline that passes while hashing reads as a hash refusal; the
+	// prepare step then records its own cutoff (the row above).
+	expired := &ProbeLifecycleTiming{workDeadline: time.Now().Add(-time.Second)}
+	if refusal := checkProbeLifecycleInput("iso", inputs["iso"], expired); refusal != probeInputHash {
+		t.Fatal("expired hashing", refusal.reason("iso"))
 	}
 }
 

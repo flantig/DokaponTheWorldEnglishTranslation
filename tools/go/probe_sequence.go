@@ -256,7 +256,8 @@ var probeDisplayLeaseSeconds = map[string]int{"bundle-s0": 14400, "lifecycle-a":
 //     from.
 //   - Lifecycle kinds carry an untagged profile under the campaign root (the
 //     scheduler stamps the segment) and an expect list with one known status
-//     per request, or none.
+//     per request, or none. A Linux profile has no windows block and no
+//     vigem-x360 pad; a Windows profile has no flatpak block.
 //   - R1: the hook image is pinned only by diagnostic-03 segments, which must
 //     pin it; every other lifecycle segment pins the release image.
 //   - A private-x11 segment names its display and no server of its own; the
@@ -340,6 +341,10 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			return fmt.Errorf("campaign segment %s needs an untagged profile under the campaign root", segment.ID)
 		case profile.Program.SHA256 != spec.ProgramSHA256:
 			return fmt.Errorf("campaign segment %s does not pin the campaign emulator", segment.ID)
+		case spec.Platform == "linux" && (profile.Windows != nil || profile.PadBackend == "vigem-x360"):
+			return fmt.Errorf("campaign segment %s runs on Linux and takes no windows block (its ViGEm DLL) or vigem-x360 pad", segment.ID)
+		case spec.Platform == "windows" && profile.Flatpak != nil:
+			return fmt.Errorf("campaign segment %s runs on Windows and takes no flatpak block", segment.ID)
 		case probeSegmentExpect[segment.Kind] != nil && len(segment.Expect) != 0 && !slices.Equal(segment.Expect, probeSegmentExpect[segment.Kind]):
 			return fmt.Errorf("campaign segment %s changes the canonical expect of %s", segment.ID, segment.Kind)
 		case probeSegmentExpect[segment.Kind] == nil && len(segment.Expect) != 0:

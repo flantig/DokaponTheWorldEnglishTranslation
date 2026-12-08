@@ -100,8 +100,11 @@ func run(args []string, stdout io.Writer) (err error) {
 		}
 		return writeZoneReview(*zoneReview, *sourcePath, stdout)
 	case *probeKitPath != "":
-		if !maps.Equal(set, map[string]bool{"probe-kit": true}) && !maps.Equal(set, map[string]bool{"probe-kit": true, "output": true, "apply": true}) || *output == "" && *apply || flags.NArg() != 0 {
-			return fmt.Errorf("probe kit takes one kit profile, and --output with --apply to write the kit")
+		// Check only: the profile, optionally the --output to check. Write: both and --apply.
+		delete(set, "output")
+		delete(set, "apply")
+		if !maps.Equal(set, map[string]bool{"probe-kit": true}) || *output == "" && *apply || flags.NArg() != 0 {
+			return fmt.Errorf("probe kit takes one kit profile, an optional --output to check, and --apply with --output to write the kit")
 		}
 		return buildProbeKit(*probeKitPath, *output, *apply, stdout)
 	}

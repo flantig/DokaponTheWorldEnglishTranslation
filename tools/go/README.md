@@ -2713,17 +2713,16 @@ platform's final campaign. It is a kit for that run, never a release. One
 command builds the Linux and the Windows kit with the same checks:
 
 ```bash
-tools -probe-kit kit.json                                   # check only
-tools -probe-kit kit.json --output /outside/the/repo/kit.zip --apply
+tools -probe-kit kit.json --output /outside/the/repo/kit.zip          # check only
+tools -probe-kit kit.json --output /outside/the/repo/kit.zip --apply  # write the kit
 ```
 
 The kit profile (`source_format` `go-probe-kit-v1`) pins every input by
-path, size and sha256: the controller built from a clean checkout
-(`-trimpath`, `-buildvcs=true`), the campaign spec, the source `PCSX2.ini`,
-the guide, the PCSX2 program hash and the release image hash. A Windows kit
-also pins the native test binary, its `testdata` files and the ViGEm files
-([Windows campaign guide](docs/windows-campaign-run.md#build-the-kit)). The
-command reads only those files and runs nothing. It refuses:
+path, size and sha256. The
+[Windows campaign guide](docs/windows-campaign-run.md#build-the-kit) lists
+the pins and the build commands; a Linux kit takes the same fields without
+the test binary, `testdata` and ViGEm files. The command reads only those
+files and runs nothing. It refuses:
 
 - every field still empty, `FILL` or zeros, all listed in one message with
   what each waits for (the Windows PC or the image freeze);
@@ -2733,11 +2732,13 @@ command reads only those files and runs nothing. It refuses:
   image, or that cannot satisfy every criterion of its platform even if each
   segment passed;
 - a final kit before the criteria map's `emulators` holds the PCSX2 hash;
-- an output inside any repository, or an existing file.
+- an output that exists, or that lies inside any repository (also through a
+  symlinked folder), on a check-only run too.
 
 It derives `profiles/preflight.profile.json` (the smoke profile the rig
 preflights), `campaign/segment-roots.txt`, `kit-provenance.json` and
-`SHA256SUMS.txt`, and prints the kit's sha256. The same inputs always give
-the same ZIP. Rebuild the binaries from a clean checkout of the same commit
-and build the kit again: the kit hash must match. Profile admission and the
-settings contract are judged by `-probe-preflight` on the target machine.
+`SHA256SUMS.txt`, marks the binaries executable, and prints the kit's sha256
+and file name, never a host path. The same inputs always give the same ZIP.
+Rebuild the binaries from a clean checkout of the same commit and build the
+kit again: the kit hash must match. Profile admission and the settings
+contract are judged by `-probe-preflight` on the target machine.

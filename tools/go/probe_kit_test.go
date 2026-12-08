@@ -186,7 +186,7 @@ func TestProbeKit(t *testing.T) {
 					t.Fatal("two kits from the same inputs differ", err1, err2)
 				}
 				var report ProbeKitReport
-				if err := json.NewDecoder(&stdout).Decode(&report); err != nil || !report.Applied || report.KitSHA256 != fmt.Sprintf("%x", sha256.Sum256(first)) || report.GoVersion != "go1.test" {
+				if err := json.NewDecoder(&stdout).Decode(&report); err != nil || !report.Applied || report.KitSHA256 != fmt.Sprintf("%x", sha256.Sum256(first)) || report.GoVersion != "go1.test" || report.Output != "kit-1.zip" {
 					t.Fatal("kit report", report, err)
 				}
 				archive, err := zip.NewReader(bytes.NewReader(first), int64(len(first)))
@@ -197,6 +197,9 @@ func TestProbeKit(t *testing.T) {
 				for _, file := range archive.File {
 					if file.Method != zip.Store || file.ModifiedDate != 0 || file.ModifiedTime != 0 {
 						t.Fatal("kit member is compressed or dated", file.Name, file.Modified)
+					}
+					if executable := file.Name == "dokapon-go-tools" || strings.HasSuffix(file.Name, ".exe"); executable != (file.Mode().Perm() == 0755) {
+						t.Fatal("kit member executable mode", file.Name, file.Mode())
 					}
 					reader, _ := file.Open()
 					contents[file.Name], _ = io.ReadAll(reader)
@@ -244,6 +247,7 @@ func TestProbeKit(t *testing.T) {
 	// Each refusal names the field or file and what to do.
 	for _, row := range []struct {
 		name, platform, purpose, refusal string
+		checkOnly                        bool
 		editSpec                         func(*ProbeSequenceSpec)
 		edit                             func(t *testing.T, kit *ProbeKitProfile) string // returns the output path, or ""
 	}{
@@ -314,15 +318,67 @@ func TestProbeKit(t *testing.T) {
 			probeCriteriaData = shippedCriteria
 			spec.CriteriaSHA256 = fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData))
 		}},
-		{name: "existing output", platform: "linux", purpose: "rehearsal", refusal: "exists", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+		// Output rules: a new file, absolute and clean, outside any
+		// repository (also through a symlinked parent), checked also when
+		// the run only checks.
+		{name: "existing output, check only", platform: "linux", purpose: "rehearsal", refusal: "already exists", checkOnly: true, edit: func(t *testing.T, kit *ProbeKitProfile) string {
 			output := filepath.Join(t.TempDir(), "kit.zip")
 			os.WriteFile(output, []byte("earlier"), 0600)
 			return output
 		}},
-		{name: "output in a repository", platform: "windows", purpose: "rehearsal", refusal: "is inside the repository", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+		{name: "existing output", platform: "linux", purpose: "rehearsal", refusal: "already exists", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			output := filepath.Join(t.TempDir(), "kit.zip")
+			os.WriteFile(output, []byte("earlier"), 0600)
+			return output
+		}},
+		{name: "relative output", platform: "linux", purpose: "rehearsal", refusal: "absolute, clean path", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			return filepath.Join("release-prep", "kit.zip")
+		}},
+		{name: "unclean output", platform: "linux", purpose: "rehearsal", refusal: "absolute, clean path", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			return t.TempDir() + string(filepath.Separator) + "." + string(filepath.Separator) + "kit.zip"
+		}},
+		{name: "output in a worktree", platform: "windows", purpose: "rehearsal", refusal: "is inside the repository", edit: func(t *testing.T, kit *ProbeKitProfile) string {
 			repository := t.TempDir()
 			os.WriteFile(filepath.Join(repository, ".git"), []byte("gitdir: elsewhere\n"), 0600)
 			return filepath.Join(repository, "release-prep", "kit.zip")
+		}},
+		{name: "output in a repository", platform: "linux", purpose: "rehearsal", refusal: "is inside the repository", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			repository := t.TempDir()
+			os.Mkdir(filepath.Join(repository, ".git"), 0700)
+			return filepath.Join(repository, "kit.zip")
+		}},
+		{name: "output in a bare repository", platform: "linux", purpose: "rehearsal", refusal: "is inside the repository", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			repository := t.TempDir()
+			os.WriteFile(filepath.Join(repository, "HEAD"), []byte("ref: refs/heads/main\n"), 0600)
+			os.Mkdir(filepath.Join(repository, "objects"), 0700)
+			return filepath.Join(repository, "kits", "kit.zip")
+		}},
+		{name: "output through a symlinked parent", platform: "linux", purpose: "rehearsal", refusal: "is inside the repository", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			repository := t.TempDir()
+			os.Mkdir(filepath.Join(repository, ".git"), 0700)
+			os.Mkdir(filepath.Join(repository, "inside"), 0700)
+			link := filepath.Join(t.TempDir(), "outside")
+			if err := os.Symlink(filepath.Join(repository, "inside"), link); err != nil {
+				t.Skip("no symlinks here:", err)
+			}
+			return filepath.Join(link, "kit.zip")
+		}},
+		{name: "guide name", platform: "linux", purpose: "rehearsal", refusal: "must be a plain name", edit: func(t *testing.T, kit *ProbeKitProfile) string {
+			kit.Guide.Path = filepath.Dir(kit.Guide.Path) + string(filepath.Separator) + ".."
+			return ""
+		}},
+		// Platform fields: checkProbeCampaignSpec refuses them for every spec.
+		{name: "Linux spec with a windows block", platform: "linux", purpose: "rehearsal", refusal: "runs on Linux and takes no windows block", editSpec: func(spec *ProbeSequenceSpec) {
+			spec.Segments[1].Profile.Windows = &ProbeWindowsLaunch{WindowClass: "Qt", ViGEmClient: &RegistryInput{Path: `C:\Dokapon\kit\vigem\ViGEmClient.dll`, Size: 1, SHA256: strings.Repeat("c", 64)}}
+		}},
+		{name: "Linux spec with the ViGEm pad", platform: "linux", purpose: "rehearsal", refusal: "or vigem-x360 pad", editSpec: func(spec *ProbeSequenceSpec) {
+			spec.Segments[1].Profile.PadBackend = "vigem-x360"
+		}},
+		{name: "Windows spec with a flatpak block", platform: "windows", purpose: "rehearsal", refusal: "runs on Windows and takes no flatpak block", editSpec: func(spec *ProbeSequenceSpec) {
+			spec.Segments[1].Profile.Flatpak = &ProbeFlatpakLaunch{}
+		}},
+		{name: "Linux rig with a test binary", platform: "linux", purpose: "rehearsal", refusal: "a Windows rig, and only it, pins the native test binary", editSpec: func(spec *ProbeSequenceSpec) {
+			spec.Segments[0].TestBinary = &RegistryInput{Path: "/srv/dokapon/kit/tests.test", Size: 1, SHA256: strings.Repeat("d", 64)}
 		}},
 		{name: "input changed before publication", platform: "linux", purpose: "rehearsal", refusal: "changed before publication", edit: func(t *testing.T, kit *ProbeKitProfile) string {
 			guide := kit.Guide.Path
@@ -343,11 +399,11 @@ func TestProbeKit(t *testing.T) {
 					output = chosen
 				}
 			}
-			err := buildProbeKit(writeProfile(t, kit), output, true, io.Discard)
+			err := buildProbeKit(writeProfile(t, kit), output, !row.checkOnly, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), row.refusal) {
 				t.Fatalf("want a refusal with %q, got %v", row.refusal, err)
 			}
-			if _, statErr := os.Stat(output); row.name != "existing output" && statErr == nil {
+			if _, statErr := os.Stat(output); !strings.HasPrefix(row.name, "existing output") && statErr == nil {
 				t.Fatal("a refused kit was written")
 			}
 		})

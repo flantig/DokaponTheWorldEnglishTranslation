@@ -91,23 +91,36 @@ func probeKitUnpinned(value string) bool {
 	return value == "" || strings.Contains(value, "FILL") || strings.Trim(value, "0") == ""
 }
 
+// probeKitTestBinaryMember is the Windows test binary's place in the kit.
+const probeKitTestBinaryMember = "tests/dokapon-go-tools.test.exe"
+
+// probeKit is one kit being assembled: the decoded profile, the file pins by
+// kit member name, the members read so far and what the checks learned.
+type probeKit struct {
+	profile    ProbeKitProfile
+	windows    bool
+	executable string // the controller's member name
+	specMember string
+	pins       map[string]RegistryInput
+	members    map[string][]byte
+	spec       ProbeSequenceSpec
+	goVersion  string
+}
+
 // buildProbeKit checks a kit profile and assembles the kit; with apply it
 // writes the ZIP to output, a new file outside any repository. It reads only
 // the pinned local files and runs no child process: it never builds,
 // fetches, tags or publishes anything, and the kit is never a release.
 //
-// Refusals, in order: the profile's shape; every unpinned field at once,
-// each with what it waits for (the Windows PC or the image freeze); each
-// pin's size and sha256; the controller (and Windows test binary) build
-// info, executable format and revision; the spec through
-// checkProbeCampaignSpec, against the kit's platform, purpose, PCSX2 and
-// image; every segment profile against the settings (and DLL) pins; every
-// criterion of the platform through missingProbeEvidence over the spec's
-// segments as if each passed, a soak counting by its run-time budget; a
-// final kit's PCSX2 hash in the criteria map's emulators; the filled ViGEm
-// build record. The ZIP is encoded twice and must match itself (the same
-// inputs give the same bytes; reproducing the binaries is the documented
-// two-builds rule), and every input is read again before publication.
+// The refusal stages run once each, in this order: decodeProbeKit (shape and
+// every unpinned field at once), refuseProbeKitOutput, readPins (size and
+// sha256), loadSpec (checkProbeCampaignSpec and the kit's platform, purpose,
+// PCSX2 and image), checkBinaries (format, build settings, revision),
+// checkSegments (settings, DLL and test binary pins, the rig's smoke),
+// checkCriteria (coverage, emulators, the ViGEm build record) and
+// addDerived. Every input is read again before publication. The same
+// members always give the same ZIP; reproducing the binaries is the
+// documented two-builds rule (rebuild, run again, compare kit_sha256).
 //
 // Profile admission and the settings contract are not judged here, on
 // either platform: a Windows profile cannot be admitted on Linux (it stops
@@ -119,49 +132,109 @@ func buildProbeKit(profilePath, output string, apply bool, stdout io.Writer) err
 	if err != nil {
 		return err
 	}
-	if err := checkJSON(checkedJSON{raw: profileRaw, allObjects: true, text: true, nonNull: true}); err != nil {
+	kit, err := decodeProbeKit(profileRaw)
+	if err != nil {
 		return err
-	}
-	var profile ProbeKitProfile
-	decoder := json.NewDecoder(bytes.NewReader(profileRaw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&profile); err != nil {
-		return fmt.Errorf("kit profile: %w", err)
-	}
-	windows := profile.Platform == "windows"
-	switch {
-	case profile.SourceFormat != "go-probe-kit-v1" || profile.Platform != "linux" && !windows || profile.Purpose != "rehearsal" && profile.Purpose != "final":
-		return fmt.Errorf("kit profile needs source_format go-probe-kit-v1, a platform (linux or windows) and a purpose (rehearsal or final)")
-	case !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(profile.Commit):
-		return fmt.Errorf("kit profile needs the controller's full 40-hex commit")
-	case !windows && (profile.TestBinary != nil || len(profile.Testdata) != 0 || profile.ViGEmClient != nil || profile.ViGEmRecord != nil || len(profile.ViGEmLicenses) != 0 || profile.ViGEmBusSetup != nil):
-		return fmt.Errorf("a Linux kit takes no test binary, testdata or ViGEm files")
-	case windows && (profile.TestBinary == nil || !slices.Equal(slices.Sorted(maps.Keys(profile.Testdata)), probeKitW0Testdata) || !slices.Equal(slices.Sorted(maps.Keys(profile.ViGEmLicenses)), probeKitViGEmLicenses)):
-		return fmt.Errorf("a Windows kit needs the test binary, exactly the W-0 testdata %v and the licences %v", probeKitW0Testdata, probeKitViGEmLicenses)
 	}
 	if output != "" {
 		if err := refuseProbeKitOutput(output); err != nil {
 			return err
 		}
 	}
+	if err := kit.readPins(); err != nil {
+		return err
+	}
+	if err := kit.loadSpec(); err != nil {
+		return err
+	}
+	if err := kit.checkBinaries(); err != nil {
+		return err
+	}
+	preflight, err := kit.checkSegments()
+	if err != nil {
+		return err
+	}
+	if err := kit.checkCriteria(); err != nil {
+		return err
+	}
+	sums, err := kit.addDerived(preflight)
+	if err != nil {
+		return err
+	}
+	packed, err := storedZip(kit.members, kit.executable, probeKitTestBinaryMember)
+	if err != nil {
+		return err
+	}
+	for name, input := range kit.pins {
+		current, err := readInput(input.Path, input.Size)
+		if err != nil || !bytes.Equal(current, kit.members[name]) {
+			return fmt.Errorf("kit input %s changed before publication", name)
+		}
+	}
+	if current, err := readInput(profilePath, 1<<20); err != nil || !bytes.Equal(current, profileRaw) {
+		return fmt.Errorf("kit profile changed before publication")
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(packed.Bytes()))
+	if apply {
+		if _, err := writeNewFile(output, nil, bytes.NewReader(packed.Bytes()), int64(packed.Len()), digest, 0600); err != nil {
+			return err
+		}
+	}
+	report := ProbeKitReport{Version: 1, Platform: kit.profile.Platform, Purpose: kit.profile.Purpose, Commit: kit.profile.Commit, GoVersion: kit.goVersion, Applied: apply, KitSHA256: digest, KitSize: packed.Len(), Members: sums,
+		Limits: "Assembles pinned local files only; builds, fetches and publishes nothing. Every pin comes from one operator-written profile, so a coherent but stale set passes. The same inputs give the same ZIP; that the binaries reproduce is shown only by rebuilding from a clean checkout and comparing kit_sha256. Profile admission and the settings contract are left to the native preflight."}
+	if output != "" {
+		report.Output = filepath.Base(output) // never a host path
+	}
+	encoder := json.NewEncoder(stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(report)
+}
 
-	// Every unpinned field is listed at once, in table order, with what it
-	// waits for, so one run shows all that is missing.
+// decodeProbeKit decodes a kit profile strictly, checks its shape (platform
+// fields, the W-0 testdata and licence names, a plain guide file name) and
+// lists every unpinned field at once, in table order, with what it waits
+// for, so one run shows all that is missing.
+func decodeProbeKit(raw []byte) (*probeKit, error) {
+	if err := checkJSON(checkedJSON{raw: raw, allObjects: true, text: true, nonNull: true}); err != nil {
+		return nil, err
+	}
+	kit := &probeKit{executable: "dokapon-go-tools", members: map[string][]byte{}}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&kit.profile); err != nil {
+		return nil, fmt.Errorf("kit profile: %w", err)
+	}
+	profile := &kit.profile
+	kit.windows = profile.Platform == "windows"
+	guide := filepath.Base(profile.Guide.Path)
+	switch {
+	case profile.SourceFormat != "go-probe-kit-v1" || profile.Platform != "linux" && !kit.windows || profile.Purpose != "rehearsal" && profile.Purpose != "final":
+		return nil, fmt.Errorf("kit profile needs source_format go-probe-kit-v1, a platform (linux or windows) and a purpose (rehearsal or final)")
+	case !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(profile.Commit):
+		return nil, fmt.Errorf("kit profile needs the controller's full 40-hex commit")
+	case !kit.windows && (profile.TestBinary != nil || len(profile.Testdata) != 0 || profile.ViGEmClient != nil || profile.ViGEmRecord != nil || len(profile.ViGEmLicenses) != 0 || profile.ViGEmBusSetup != nil):
+		return nil, fmt.Errorf("a Linux kit takes no test binary, testdata or ViGEm files")
+	case kit.windows && (profile.TestBinary == nil || !slices.Equal(slices.Sorted(maps.Keys(profile.Testdata)), probeKitW0Testdata) || !slices.Equal(slices.Sorted(maps.Keys(profile.ViGEmLicenses)), probeKitViGEmLicenses)):
+		return nil, fmt.Errorf("a Windows kit needs the test binary, exactly the W-0 testdata %v and the licences %v", probeKitW0Testdata, probeKitViGEmLicenses)
+	case !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`).MatchString(guide) || strings.Contains(guide, ".."):
+		return nil, fmt.Errorf("kit guide file name %q must be a plain name: letters, digits, dot, hyphen or underscore, no \"..\"", guide)
+	}
+
 	waiting := []string{}
 	pending := func(field string, unpinned bool, reason string) {
 		if unpinned {
 			waiting = append(waiting, field+" ("+reason+")")
 		}
 	}
-	for _, field := range []struct {
-		name  string
-		input *RegistryInput
-	}{{"controller", &profile.Controller}, {"test_binary", profile.TestBinary}, {"spec", &profile.Spec}, {"settings", &profile.Settings}, {"guide", &profile.Guide}} {
-		if windows || field.name != "test_binary" {
-			pending(field.name, field.input == nil || probeKitUnpinned(field.input.Path) || probeKitUnpinned(field.input.SHA256), "build or write it, then pin it")
-		}
+	filePending := func(field string, input *RegistryInput) {
+		pending(field, input == nil || probeKitUnpinned(input.Path) || probeKitUnpinned(input.SHA256), "build or write it, then pin it")
 	}
-	if windows {
+	filePending("controller", &profile.Controller)
+	filePending("spec", &profile.Spec)
+	filePending("settings", &profile.Settings)
+	filePending("guide", &profile.Guide)
+	if kit.windows {
+		filePending("test_binary", profile.TestBinary)
 		pending("vigem_client", profile.ViGEmClient == nil || probeKitUnpinned(profile.ViGEmClient.SHA256), "needs the Windows PC: build ViGEmClient.dll by the build record")
 		pending("vigem_record", profile.ViGEmRecord == nil || probeKitUnpinned(profile.ViGEmRecord.SHA256), "needs the Windows PC: the filled ViGEmClient build record")
 		pending("vigem_bus_setup", profile.ViGEmBusSetup == nil || profile.ViGEmBusSetup.Name == "" || probeKitUnpinned(profile.ViGEmBusSetup.SHA256), "needs the Windows PC: the ViGEmBus "+probeViGEmBusVersion+" setup name and sha256")
@@ -175,29 +248,31 @@ func buildProbeKit(profilePath, output string, apply bool, stdout io.Writer) err
 	}
 	pending("release_image_sha256", probeKitUnpinned(profile.ReleaseImageSHA256), imageWait)
 	if len(waiting) != 0 {
-		return fmt.Errorf("kit profile has unpinned fields: %s", strings.Join(waiting, "; "))
+		return nil, fmt.Errorf("kit profile has unpinned fields: %s", strings.Join(waiting, "; "))
 	}
 
-	// Each pinned file becomes one kit member, read once here and again
-	// before publication.
-	executable := "dokapon-go-tools"
-	if windows {
-		executable += ".exe"
+	if kit.windows {
+		kit.executable += ".exe"
 	}
-	specMember := "campaign/" + profile.Platform + "-" + profile.Purpose + ".json"
-	pins := map[string]RegistryInput{executable: profile.Controller, specMember: profile.Spec, "settings/PCSX2.ini": profile.Settings, "docs/" + filepath.Base(profile.Guide.Path): profile.Guide}
-	if windows {
-		pins["tests/dokapon-go-tools.test.exe"] = *profile.TestBinary
+	kit.specMember = "campaign/" + profile.Platform + "-" + profile.Purpose + ".json"
+	kit.pins = map[string]RegistryInput{kit.executable: profile.Controller, kit.specMember: profile.Spec, "settings/PCSX2.ini": profile.Settings, "docs/" + guide: profile.Guide}
+	if kit.windows {
+		kit.pins[probeKitTestBinaryMember] = *profile.TestBinary
 		for name, input := range profile.Testdata {
-			pins["tests/testdata/"+name] = input
+			kit.pins["tests/testdata/"+name] = input
 		}
-		pins["vigem/ViGEmClient.dll"], pins["vigem/PROVENANCE.md"] = *profile.ViGEmClient, *profile.ViGEmRecord
+		kit.pins["vigem/ViGEmClient.dll"], kit.pins["vigem/PROVENANCE.md"] = *profile.ViGEmClient, *profile.ViGEmRecord
 		for name, input := range profile.ViGEmLicenses {
-			pins["vigem/"+name] = input
+			kit.pins["vigem/"+name] = input
 		}
 	}
-	members := map[string][]byte{}
-	for name, input := range pins {
+	return kit, nil
+}
+
+// readPins reads every pinned file once (1 byte to 128 MiB) and holds it to
+// its size and sha256; buildProbeKit reads each again before publication.
+func (kit *probeKit) readPins() error {
+	for name, input := range kit.pins {
 		if input.Size < 1 || input.Size > 128<<20 {
 			return fmt.Errorf("kit input %s pins %d bytes, outside 1 byte to 128 MiB", name, input.Size)
 		}
@@ -208,22 +283,28 @@ func buildProbeKit(profilePath, output string, apply bool, stdout io.Writer) err
 		if int64(len(data)) != input.Size || fmt.Sprintf("%x", sha256.Sum256(data)) != input.SHA256 {
 			return fmt.Errorf("kit input %s (%s) differs from its pin", name, input.Path)
 		}
-		members[name] = data
+		kit.members[name] = data
 	}
+	return nil
+}
 
-	// The spec, decoded as -probe-sequence decodes it.
-	var spec ProbeSequenceSpec
-	specDecoder := json.NewDecoder(bytes.NewReader(members[specMember]))
-	specDecoder.DisallowUnknownFields()
-	if err := checkJSON(checkedJSON{raw: members[specMember], allObjects: true, text: true, nonNull: true}); err != nil {
+// loadSpec decodes the spec as -probe-sequence does, admits it through
+// checkProbeCampaignSpec and holds it to the kit's platform, purpose, PCSX2
+// program and release image.
+func (kit *probeKit) loadSpec() error {
+	raw := kit.members[kit.specMember]
+	if err := checkJSON(checkedJSON{raw: raw, allObjects: true, text: true, nonNull: true}); err != nil {
 		return fmt.Errorf("kit spec: %w", err)
 	}
-	if err := specDecoder.Decode(&spec); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&kit.spec); err != nil {
 		return fmt.Errorf("kit spec: %w", err)
 	}
-	if err := checkProbeCampaignSpec(spec); err != nil {
+	if err := checkProbeCampaignSpec(kit.spec); err != nil {
 		return fmt.Errorf("kit spec: %w", err)
 	}
+	spec, profile := kit.spec, kit.profile
 	switch {
 	case spec.Platform != profile.Platform || spec.Purpose != profile.Purpose:
 		return fmt.Errorf("kit spec is a %s %s campaign, the kit a %s %s kit", spec.Platform, spec.Purpose, profile.Platform, profile.Purpose)
@@ -232,26 +313,31 @@ func buildProbeKit(profilePath, output string, apply bool, stdout io.Writer) err
 	case spec.ReleaseImageSHA256 != profile.ReleaseImageSHA256:
 		return fmt.Errorf("kit spec pins another release image than release_image_sha256")
 	}
+	return nil
+}
 
-	// The binaries: format, build settings and, for the controller, the
-	// revision. A go test -c binary carries no vcs stamp, so the test binary
-	// is bound to the commit by the spec pin and the two-builds rule.
+// checkBinaries holds the controller (and the Windows test binary) to the
+// kit's platform: the executable format, amd64, -trimpath, no cgo on
+// Windows, the nativex11 tag when Linux segments drive a private-x11 pad,
+// and for the controller the clean revision of the commit. A go test -c
+// binary carries no vcs stamp, so the test binary is bound to the commit by
+// the spec pin and the two-builds rule.
+func (kit *probeKit) checkBinaries() error {
 	x11 := false
-	for _, segment := range spec.Segments {
+	for _, segment := range kit.spec.Segments {
 		x11 = x11 || segment.Profile != nil && segment.Profile.PadBackend == "private-x11"
 	}
-	goVersion := ""
-	for _, binary := range []string{executable, "tests/dokapon-go-tools.test.exe"} {
-		program, present := members[binary]
+	magic := []byte("\x7fELF")
+	if kit.windows {
+		magic = []byte("MZ")
+	}
+	for _, binary := range []string{kit.executable, probeKitTestBinaryMember} {
+		program, present := kit.members[binary]
 		if !present {
 			continue
 		}
-		magic := []byte("\x7fELF")
-		if windows {
-			magic = []byte("MZ")
-		}
 		if !bytes.HasPrefix(program, magic) {
-			return fmt.Errorf("kit binary %s is not a %s executable", binary, profile.Platform)
+			return fmt.Errorf("kit binary %s is not a %s executable", binary, kit.profile.Platform)
 		}
 		info, err := probeKitBuildInfo(program)
 		if err != nil {
@@ -262,60 +348,71 @@ func buildProbeKit(profilePath, output string, apply bool, stdout io.Writer) err
 			settings[setting.Key] = setting.Value
 		}
 		switch {
-		case settings["GOOS"] != profile.Platform || settings["GOARCH"] != "amd64" || settings["-trimpath"] != "true":
-			return fmt.Errorf("kit binary %s is built for %s/%s with -trimpath=%s, not %s/amd64 with -trimpath", binary, settings["GOOS"], settings["GOARCH"], settings["-trimpath"], profile.Platform)
-		case windows && settings["CGO_ENABLED"] != "0":
+		case settings["GOOS"] != kit.profile.Platform || settings["GOARCH"] != "amd64" || settings["-trimpath"] != "true":
+			return fmt.Errorf("kit binary %s is built for %s/%s with -trimpath=%s, not %s/amd64 with -trimpath", binary, settings["GOOS"], settings["GOARCH"], settings["-trimpath"], kit.profile.Platform)
+		case kit.windows && settings["CGO_ENABLED"] != "0":
 			return fmt.Errorf("kit binary %s is built with cgo; the Windows kit needs CGO_ENABLED=0", binary)
-		case !windows && x11 && !slices.Contains(strings.Split(settings["-tags"], ","), "nativex11"):
+		case !kit.windows && x11 && !slices.Contains(strings.Split(settings["-tags"], ","), "nativex11"):
 			return fmt.Errorf("kit binary %s lacks the nativex11 tag its private-x11 segments need", binary)
-		case binary == executable && (settings["vcs.revision"] != profile.Commit || settings["vcs.modified"] != "false"):
-			return fmt.Errorf("kit controller revision is %q (modified %q), not the clean commit %s", settings["vcs.revision"], settings["vcs.modified"], profile.Commit)
+		case binary == kit.executable && (settings["vcs.revision"] != kit.profile.Commit || settings["vcs.modified"] != "false"):
+			return fmt.Errorf("kit controller revision is %q (modified %q), not the clean commit %s", settings["vcs.revision"], settings["vcs.modified"], kit.profile.Commit)
 		}
-		if binary == executable {
-			goVersion = info.GoVersion
+		if binary == kit.executable {
+			kit.goVersion = info.GoVersion
 		}
 	}
+	return nil
+}
 
-	// Every segment against the kit's pins. The rig's test binary is the
-	// kit's, at the guide's path.
+// checkSegments holds every segment to the kit's pins (the PCSX2.ini, on
+// Windows the vigem-x360 pad with the kit's DLL and the rig's test binary at
+// the guide's path) and returns the profile the rig preflights.
+func (kit *probeKit) checkSegments() (*ProbeLifecycleProfile, error) {
 	rig := -1
-	for position, segment := range spec.Segments {
+	for position, segment := range kit.spec.Segments {
 		if segment.Kind == "rig" && rig < 0 {
 			rig = position
 		}
-		if segment.TestBinary != nil && (segment.TestBinary.Path != probeKitTestBinaryPath || segment.TestBinary.Size != profile.TestBinary.Size || segment.TestBinary.SHA256 != profile.TestBinary.SHA256) {
-			return fmt.Errorf("kit spec segment %s pins another test binary than %s with the kit's size and sha256", segment.ID, probeKitTestBinaryPath)
+		// checkProbeCampaignSpec lets only a Windows rig pin a test binary.
+		if testBinary := segment.TestBinary; testBinary != nil && (!kit.windows || testBinary.Path != probeKitTestBinaryPath || testBinary.Size != kit.profile.TestBinary.Size || testBinary.SHA256 != kit.profile.TestBinary.SHA256) {
+			return nil, fmt.Errorf("kit spec segment %s pins another test binary than %s with the kit's size and sha256", segment.ID, probeKitTestBinaryPath)
 		}
 		if segment.Profile == nil {
 			continue
 		}
 		settings := segment.Profile.Inputs["settings"]
-		if settings.Size != profile.Settings.Size || settings.SHA256 != profile.Settings.SHA256 {
-			return fmt.Errorf("kit spec segment %s pins another PCSX2.ini than the kit's settings", segment.ID)
+		if settings.Size != kit.profile.Settings.Size || settings.SHA256 != kit.profile.Settings.SHA256 {
+			return nil, fmt.Errorf("kit spec segment %s pins another PCSX2.ini than the kit's settings", segment.ID)
 		}
-		if windows {
+		if kit.windows {
 			client := segment.Profile.Windows
-			if segment.Profile.PadBackend != "vigem-x360" || client == nil || client.ViGEmClient == nil || client.ViGEmClient.Size != profile.ViGEmClient.Size || client.ViGEmClient.SHA256 != profile.ViGEmClient.SHA256 {
-				return fmt.Errorf("kit spec segment %s does not drive the vigem-x360 pad with the kit's ViGEmClient.dll", segment.ID)
+			if segment.Profile.PadBackend != "vigem-x360" || client == nil || client.ViGEmClient == nil || client.ViGEmClient.Size != kit.profile.ViGEmClient.Size || client.ViGEmClient.SHA256 != kit.profile.ViGEmClient.SHA256 {
+				return nil, fmt.Errorf("kit spec segment %s does not drive the vigem-x360 pad with the kit's ViGEmClient.dll", segment.ID)
 			}
 		}
 	}
 	if rig < 0 {
-		return fmt.Errorf("kit spec has no rig segment")
+		return nil, fmt.Errorf("kit spec has no rig segment")
 	}
-	preflight := probeRigSmokeProfile(spec, rig)
+	preflight := probeRigSmokeProfile(kit.spec, rig)
 	if preflight == nil {
-		return fmt.Errorf("kit spec has no smoke depending on the rig to preflight")
+		return nil, fmt.Errorf("kit spec has no smoke depending on the rig to preflight")
 	}
+	return preflight, nil
+}
 
-	// The spec must be able to satisfy every criterion of its platform:
-	// each segment is credited as if it passed.
+// checkCriteria requires that the spec can satisfy every criterion of its
+// platform, crediting each segment as if it passed (a soak by its
+// frame_sampling.max_run_seconds budget); a final kit's PCSX2 hash in the
+// criteria map's emulators (otherwise every final verdict refuses); and on
+// Windows a build record without FILL that names the DLL's sha256.
+func (kit *probeKit) checkCriteria() error {
 	criteria, err := loadProbeCriteria()
 	if err != nil {
 		return err
 	}
 	passed := []probeCreditedSegment{}
-	for _, segment := range spec.Segments {
+	for _, segment := range kit.spec.Segments {
 		run := ProbeSegmentRun{Profile: segment.Profile}
 		if segment.Profile != nil && segment.Profile.Frames != nil {
 			budget := time.Duration(segment.Profile.Frames.MaxRunSeconds) * time.Second
@@ -324,90 +421,102 @@ func buildProbeKit(profilePath, output string, apply bool, stdout io.Writer) err
 		passed = append(passed, probeCreditedSegment{kind: segment.Kind, run: run})
 	}
 	for _, criterion := range criteria.Criteria {
-		if criterion.Platform != profile.Platform {
+		if criterion.Platform != kit.profile.Platform {
 			continue
 		}
 		if missing := missingProbeEvidence(criterion.Required, passed); missing != "" {
 			return fmt.Errorf("kit spec cannot satisfy %s: %s", criterion.ID, missing)
 		}
 	}
-	if profile.Purpose == "final" && !slices.Contains(criteria.Emulators, profile.PCSX2SHA256) {
+	if kit.profile.Purpose == "final" && !slices.Contains(criteria.Emulators, kit.profile.PCSX2SHA256) {
 		return fmt.Errorf("a final kit needs the PCSX2 hash in the criteria map's emulators; until the freeze every final verdict refuses")
 	}
-	if windows {
-		record := string(members["vigem/PROVENANCE.md"])
-		if strings.Contains(record, "FILL") || !strings.Contains(record, profile.ViGEmClient.SHA256) {
+	if kit.windows {
+		record := string(kit.members["vigem/PROVENANCE.md"])
+		if strings.Contains(record, "FILL") || !strings.Contains(record, kit.profile.ViGEmClient.SHA256) {
 			return fmt.Errorf("the ViGEmClient build record still holds FILL or lacks the DLL's sha256")
 		}
 	}
+	return nil
+}
 
-	// Derived members: the profile the owner preflights (the very bytes W-0
-	// preflights), the segment folders the guide creates, the provenance and
-	// the checksums.
-	members["profiles/preflight.profile.json"], _ = json.Marshal(preflight)
+// addDerived writes the members the command derives, never by hand: the
+// profile the owner preflights (the very bytes W-0 preflights), the segment
+// folders the guide creates, kit-provenance.json and SHA256SUMS.txt (every
+// other member). It returns every member's sha256 for the report.
+func (kit *probeKit) addDerived(preflight *ProbeLifecycleProfile) (map[string]string, error) {
+	preflightRaw, err := json.Marshal(preflight)
+	if err != nil {
+		return nil, err
+	}
+	kit.members["profiles/preflight.profile.json"] = preflightRaw
 	roots := ""
-	for _, segment := range spec.Segments {
+	for _, segment := range kit.spec.Segments {
 		if segment.Profile != nil {
 			roots += segment.ID + "\n"
 		}
 	}
-	members["campaign/segment-roots.txt"] = []byte(roots)
+	kit.members["campaign/segment-roots.txt"] = []byte(roots)
 	sums := map[string]string{}
-	for name, data := range members {
+	for name, data := range kit.members {
 		sums[name] = fmt.Sprintf("%x", sha256.Sum256(data))
 	}
-	provenance := map[string]any{"version": 1, "platform": profile.Platform, "purpose": profile.Purpose, "commit": profile.Commit, "go_version": goVersion, "criteria_sha256": fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), "pcsx2_program_sha256": profile.PCSX2SHA256, "release_image_sha256": profile.ReleaseImageSHA256, "members": sums}
-	if windows {
+	profile := kit.profile
+	provenance := map[string]any{"version": 1, "platform": profile.Platform, "purpose": profile.Purpose, "commit": profile.Commit, "go_version": kit.goVersion, "criteria_sha256": fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), "pcsx2_program_sha256": profile.PCSX2SHA256, "release_image_sha256": profile.ReleaseImageSHA256, "members": maps.Clone(sums)}
+	if kit.windows {
 		provenance["vigem_bus_setup"] = profile.ViGEmBusSetup
 	}
-	members["kit-provenance.json"], _ = json.MarshalIndent(provenance, "", "  ")
-	sums["kit-provenance.json"] = fmt.Sprintf("%x", sha256.Sum256(members["kit-provenance.json"]))
+	provenanceRaw, err := json.MarshalIndent(provenance, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	kit.members["kit-provenance.json"] = provenanceRaw
+	sums["kit-provenance.json"] = fmt.Sprintf("%x", sha256.Sum256(provenanceRaw))
 	lines := []string{}
 	for _, name := range slices.Sorted(maps.Keys(sums)) {
 		lines = append(lines, sums[name]+"  "+name+"\n")
 	}
-	members["SHA256SUMS.txt"] = []byte(strings.Join(lines, ""))
-
-	kit, err := storedZip(members)
-	if err != nil {
-		return err
-	}
-	again, err := storedZip(members)
-	if err != nil || !bytes.Equal(kit.Bytes(), again.Bytes()) {
-		return fmt.Errorf("kit ZIP is not reproducible from the same members")
-	}
-	for name, input := range pins {
-		current, err := readInput(input.Path, input.Size)
-		if err != nil || !bytes.Equal(current, members[name]) {
-			return fmt.Errorf("kit input %s changed before publication", name)
-		}
-	}
-	if current, err := readInput(profilePath, 1<<20); err != nil || !bytes.Equal(current, profileRaw) {
-		return fmt.Errorf("kit profile changed before publication")
-	}
-	digest := fmt.Sprintf("%x", sha256.Sum256(kit.Bytes()))
-	if apply {
-		if _, err := writeNewFile(output, nil, bytes.NewReader(kit.Bytes()), int64(kit.Len()), digest, 0600); err != nil {
-			return err
-		}
-	}
-	sums["SHA256SUMS.txt"] = fmt.Sprintf("%x", sha256.Sum256(members["SHA256SUMS.txt"]))
-	report := ProbeKitReport{Version: 1, Platform: profile.Platform, Purpose: profile.Purpose, Commit: profile.Commit, GoVersion: goVersion, Applied: apply, Output: output, KitSHA256: digest, KitSize: kit.Len(), Members: sums,
-		Limits: "Assembles pinned local files only; builds, fetches and publishes nothing. Every pin comes from one operator-written profile, so a coherent but stale set passes. Proves the ZIP is reproducible from identical inputs, not that the binaries are: rebuild from a clean checkout and compare the kit hash. Profile admission and the settings contract are left to the native preflight."}
-	encoder := json.NewEncoder(stdout)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(report)
+	kit.members["SHA256SUMS.txt"] = []byte(strings.Join(lines, ""))
+	sums["SHA256SUMS.txt"] = fmt.Sprintf("%x", sha256.Sum256(kit.members["SHA256SUMS.txt"]))
+	return sums, nil
 }
 
-// refuseProbeKitOutput refuses a kit path inside any repository (an
-// ancestor folder holding .git, a folder or a worktree file), so a kit is
-// never committed by accident.
+// refuseProbeKitOutput refuses a kit path that is relative or unclean, that
+// already exists (also for a check-only run), or that lies inside a
+// repository. The nearest existing ancestor is resolved through symlinks
+// first, so a symlinked parent cannot lead into a repository; from there
+// every folder up to the root is checked for .git (a folder, or the file of
+// a worktree or submodule) and for a bare repository (HEAD beside objects/).
+// A repository reached only through a later mount or a GIT_DIR setting is not
+// detected.
 func refuseProbeKitOutput(output string) error {
 	if !filepath.IsAbs(output) || filepath.Clean(output) != output {
 		return fmt.Errorf("kit output needs an absolute, clean path")
 	}
-	for folder := filepath.Dir(output); ; folder = filepath.Dir(folder) {
-		if _, err := os.Lstat(filepath.Join(folder, ".git")); err == nil {
+	if _, err := os.Lstat(output); !os.IsNotExist(err) {
+		return fmt.Errorf("kit output %s already exists or cannot be checked; choose a new file", output)
+	}
+	existing := filepath.Dir(output)
+	for {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		parent := filepath.Dir(existing)
+		if parent == existing {
+			return fmt.Errorf("kit output %s has no existing folder above it", output)
+		}
+		existing = parent
+	}
+	resolved, err := filepath.EvalSymlinks(existing)
+	if err != nil {
+		return fmt.Errorf("kit output folder %s: %w", existing, err)
+	}
+	for folder := resolved; ; folder = filepath.Dir(folder) {
+		_, gitErr := os.Lstat(filepath.Join(folder, ".git"))
+		head, headErr := os.Lstat(filepath.Join(folder, "HEAD"))
+		objects, objectsErr := os.Lstat(filepath.Join(folder, "objects"))
+		bare := headErr == nil && head.Mode().IsRegular() && objectsErr == nil && objects.IsDir()
+		if gitErr == nil || bare {
 			return fmt.Errorf("kit output %s is inside the repository at %s; write kits outside any repository", output, folder)
 		}
 		if parent := filepath.Dir(folder); parent == folder {

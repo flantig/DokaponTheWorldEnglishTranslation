@@ -143,16 +143,16 @@ func preflightProbeInputs(profile ProbeLifecycleProfile) (detail string, err err
 		if companion, ok := strings.CutPrefix(role, "bios:"); ok {
 			noun = "BIOS companion " + companion
 		}
-		switch reason := checkProbeLifecycleInput(role, input, nil); {
-		case reason == "":
-		case strings.HasPrefix(reason, "lifecycle input role identity differs"):
+		switch checkProbeLifecycleInput(role, input, nil) {
+		case probeInputAccepted:
+		case probeInputIdentity:
 			if _, statErr := os.Lstat(input.Path); os.IsNotExist(statErr) || input.Path == "" {
 				return "", fmt.Errorf("%s %q not found: copy the pinned file to exactly this path", noun, input.Path)
 			}
 			return "", fmt.Errorf("%s %q is not the pinned file: it must be a regular file of %d bytes at exactly this path, read-only unless it is a program or the DLL", noun, input.Path, input.Size)
-		case reason == "source card is not exclusive":
+		case probeInputCardShared:
 			return "", fmt.Errorf("%s %q has another hard link: give the run its own copy", noun, input.Path)
-		case strings.HasPrefix(reason, "lifecycle input unavailable"):
+		case probeInputUnavailable:
 			return "", fmt.Errorf("%s %q cannot be opened: check that this account may read it", noun, input.Path)
 		default:
 			return "", fmt.Errorf("%s %q has another sha256 than its pin: copy the pinned file again", noun, input.Path)

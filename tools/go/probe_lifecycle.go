@@ -230,8 +230,36 @@ func probeLifecycleSourceRoles(profile ProbeLifecycleProfile) (inputs map[string
 	return inputs, order, nil
 }
 
+// probeInputRefusal is why checkProbeLifecycleInput refused an input;
+// probeInputAccepted means the file is the pin. Its reason is the prepare
+// step's recorded text, which the lifecycle report oracles hold fixed.
+type probeInputRefusal int
+
+const (
+	probeInputAccepted probeInputRefusal = iota
+	probeInputIdentity
+	probeInputCardShared
+	probeInputUnavailable
+	probeInputHash
+)
+
+// reason is the prepare step's refusal text for this refusal of role.
+func (refusal probeInputRefusal) reason(role string) string {
+	switch refusal {
+	case probeInputIdentity:
+		return "lifecycle input role identity differs: " + role
+	case probeInputCardShared:
+		return "source card is not exclusive"
+	case probeInputUnavailable:
+		return "lifecycle input unavailable: " + role
+	case probeInputHash:
+		return "lifecycle input hash differs: " + role
+	}
+	return ""
+}
+
 // checkProbeLifecycleInput checks one pinned source input as the prepare
-// step does and returns its refusal reason, or "" when the file is the pin:
+// step does and returns its refusal, or probeInputAccepted when the file is the pin:
 // a regular file at its canonical absolute path, of the pinned size (1 byte
 // to 8 GiB), an exclusive card (one link), and the streamed sha256 of an
 // unchanged file. Inputs other than the program, the launcher and the ViGEm
@@ -240,31 +268,31 @@ func probeLifecycleSourceRoles(profile ProbeLifecycleProfile) (inputs map[string
 // resume, startup and image inputs; the hash pins stay the integrity guard.
 // Hashing stops between reads once timing expires (nil never expires), which
 // reads as a hash refusal; the caller checks its own deadline.
-func checkProbeLifecycleInput(role string, input RegistryInput, timing *ProbeLifecycleTiming) string {
+func checkProbeLifecycleInput(role string, input RegistryInput, timing *ProbeLifecycleTiming) probeInputRefusal {
 	writable := role == "program" || role == "launcher" || role == "vigem-client"
 	info, statErr := os.Lstat(input.Path)
 	canonical, canonicalErr := filepath.EvalSymlinks(input.Path)
 	if statErr != nil || canonicalErr != nil || !filepath.IsAbs(input.Path) || canonical != input.Path || !info.Mode().IsRegular() || input.Size < 1 || input.Size > 8<<30 || info.Size() != input.Size || len(input.SHA256) != 64 || !writable && info.Mode().Perm()&0222 != 0 {
-		return "lifecycle input role identity differs: " + role
+		return probeInputIdentity
 	}
 	if role == "card" {
 		_, links, _, ownerErr := probeFileAuthority(input.Path, info, probeLinkCount)
 		if ownerErr != nil || links != 1 {
-			return "source card is not exclusive"
+			return probeInputCardShared
 		}
 	}
 	file, openErr := os.Open(input.Path)
 	if openErr != nil {
-		return "lifecycle input unavailable: " + role
+		return probeInputUnavailable
 	}
 	hasher := sha256.New()
 	count, hashErr := io.Copy(hasher, probeLifecycleSourceReader{io.LimitReader(file, input.Size+1), timing})
 	after, afterErr := file.Stat()
 	_ = file.Close()
 	if hashErr != nil || afterErr != nil || count != input.Size || !os.SameFile(info, after) || info.Size() != after.Size() || info.ModTime() != after.ModTime() || fmt.Sprintf("%x", hasher.Sum(nil)) != input.SHA256 {
-		return "lifecycle input hash differs: " + role
+		return probeInputHash
 	}
-	return ""
+	return probeInputAccepted
 }
 
 // probeLifecycleTable is the embedded lifecycle action table
@@ -1182,8 +1210,8 @@ requests:
 				break
 			}
 			input := sourceInputs[role]
-			if reason := checkProbeLifecycleInput(role, input, workTiming); reason != "" {
-				step.Reason, sourceOK = reason, false
+			if refusal := checkProbeLifecycleInput(role, input, workTiming); refusal != probeInputAccepted {
+				step.Reason, sourceOK = refusal.reason(role), false
 				break
 			}
 			report.SourceSHA256[role] = input.SHA256

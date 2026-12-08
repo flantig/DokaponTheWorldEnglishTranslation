@@ -363,8 +363,9 @@ func checkProbeSegment(platform string, spec ProbeSegmentSpec, run ProbeSegmentR
 // (TestProbeRecords), change time (TestProbeArtifactIncremental), the DACL
 // checks and the capture restriction (TestPlatformFiles), the pad transport
 // and its refusals, process observation and the PINE peer, and the
-// preflight item list and its refusal rows. The counts are the t.Run calls each test makes on
-// Windows, so a test that quietly stops running its subtests fails.
+// preflight item list and its refusal rows. The counts are the t.Run calls
+// each test makes on Windows, so a test that quietly stops running its
+// subtests fails.
 var probeW0NativeTests = map[string]int{"TestProbeRecords": 1, "TestProbeArtifactIncremental": 7, "TestPlatformFiles": 0, "TestProbeLocalPadTransport": 0, "TestProbeVirtualPad": 0, "TestWindowsProcessObservation": 3, "TestWindowsPINEPeer": 0, "TestProbePreflight": 19}
 
 // probeW0BinaryLine starts the line TestProbePreflight logs with the sha256
