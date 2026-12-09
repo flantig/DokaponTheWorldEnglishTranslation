@@ -61,48 +61,12 @@ func decodeProbeMemory(requests map[string]ProbeMemoryRequest, payloads map[stri
 				}
 				next += uint64(1) << *request.Opcode
 			}
-			scan := TextScanOptions{Decode: true, Glyphs: glyphs}
-			if decoder.Kind == "fixed" {
-				scan.FixedWords = 8
+			value, tokens, renderErr := renderStoredText(decoder.Kind, data, glyphs)
+			if renderErr != nil {
+				return decoded, renderErr
 			}
-			shape, scanErr := controls(data, scan)
-			if scanErr != nil {
-				if decoder.Kind == "stream" {
-					return decoded, fmt.Errorf("unsupported stored stream: %w", scanErr)
-				}
-				return decoded, fmt.Errorf("unsupported fixed memory field: %w", scanErr)
-			}
-			if decoder.Kind == "stream" && shape.Tokens[len(shape.Tokens)-1].Offset != len(data)-2 {
-				return decoded, fmt.Errorf("stored stream requires first END at final byte offset%d", len(data)-2)
-			}
-			var text strings.Builder
-			for _, token := range shape.Tokens {
-				switch token.Kind {
-				case "space":
-					text.WriteByte(' ')
-				case "glyph":
-					text.WriteString(glyphs[token.Word])
-				case "line":
-					text.WriteByte('|')
-				case "page":
-					text.WriteString("//")
-				case "end":
-				case "hl", "icon":
-					// Preserve only qualified stored syntax. A000 stays opaque;
-					// this is not substitution or native rendering semantics.
-					if token.Word != 0xa000 && (token.Word < 0xb001 || token.Word > 0xb009) {
-						return decoded, fmt.Errorf("unsupported stored stream token %#x at byte%d", token.Word, token.Offset)
-					}
-					fmt.Fprintf(&text, "<0x%04x>", token.Word)
-				default:
-					return decoded, fmt.Errorf("unsupported stored stream token %#x at byte%d", token.Word, token.Offset)
-				}
-			}
-			value := text.String()
-			if decoder.Kind == "fixed" {
-				value = strings.TrimRight(value, sourceWhitespace)
-			} else {
-				result.Tokens = shape.Tokens
+			if decoder.Kind == "stream" {
+				result.Tokens = tokens
 				result.Reason = "stored syntax only; A000 is opaque and no native expansion is inferred"
 			}
 			result.Text = &value
@@ -242,4 +206,53 @@ func decodeProbeMemory(requests map[string]ProbeMemoryRequest, payloads map[stri
 		decoded = append(decoded, result)
 	}
 	return decoded, nil
+}
+
+// renderStoredText decodes a fixed field (kind "fixed", eight words) or a
+// stored stream (kind "stream") into the decoder's text and tokens. A stream
+// must hold its first END at its final word; HL and icon words render
+// opaque. The decoder and the rebind share this one rule.
+func renderStoredText(kind string, data []byte, glyphs map[uint16]string) (string, []TextToken, error) {
+	scan := TextScanOptions{Decode: true, Glyphs: glyphs}
+	if kind == "fixed" {
+		scan.FixedWords = 8
+	}
+	shape, scanErr := controls(data, scan)
+	if scanErr != nil {
+		if kind == "stream" {
+			return "", nil, fmt.Errorf("unsupported stored stream: %w", scanErr)
+		}
+		return "", nil, fmt.Errorf("unsupported fixed memory field: %w", scanErr)
+	}
+	if kind == "stream" && shape.Tokens[len(shape.Tokens)-1].Offset != len(data)-2 {
+		return "", nil, fmt.Errorf("stored stream requires first END at final byte offset%d", len(data)-2)
+	}
+	var text strings.Builder
+	for _, token := range shape.Tokens {
+		switch token.Kind {
+		case "space":
+			text.WriteByte(' ')
+		case "glyph":
+			text.WriteString(glyphs[token.Word])
+		case "line":
+			text.WriteByte('|')
+		case "page":
+			text.WriteString("//")
+		case "end":
+		case "hl", "icon":
+			// Preserve only qualified stored syntax. A000 stays opaque;
+			// this is not substitution or native rendering semantics.
+			if token.Word != 0xa000 && (token.Word < 0xb001 || token.Word > 0xb009) {
+				return "", nil, fmt.Errorf("unsupported stored stream token %#x at byte%d", token.Word, token.Offset)
+			}
+			fmt.Fprintf(&text, "<0x%04x>", token.Word)
+		default:
+			return "", nil, fmt.Errorf("unsupported stored stream token %#x at byte%d", token.Word, token.Offset)
+		}
+	}
+	value := text.String()
+	if kind == "fixed" {
+		return strings.TrimRight(value, sourceWhitespace), nil, nil
+	}
+	return value, shape.Tokens, nil
 }

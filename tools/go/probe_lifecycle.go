@@ -794,41 +794,8 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 			} else {
 				storageBytes = row.SpanBytes
 			}
-			matches := 0
-			for _, entry := range registry.Entries {
-				if entry.ID == row.RecipeID {
-					storageExpected = entry.EN
-					matches++
-				}
-			}
-			if matches != 1 || storageExpected == "" {
-				return report, fmt.Errorf("storage requires one canonical registry wording row")
-			}
-			if row.Kind == "positional" {
-				labels := strings.Split(storageExpected, "|")
-				if len(labels) != row.Cells {
-					return report, fmt.Errorf("registry cell count differs from source grid")
-				}
-				for _, label := range labels {
-					encoded, err := encode(label, nil, encodingGlyphs, TextEncodeOptions{})
-					if err != nil || len(encoded) > row.CellWords*2 {
-						return report, fmt.Errorf("registry label exceeds source cell capacity")
-					}
-					for index := 0; index < row.CellWords; index++ {
-						token := TextToken{Kind: "space", Offset: len(storageExpectedTokens) * 2}
-						if index*2 < len(encoded) {
-							token.Word = binary.LittleEndian.Uint16(encoded[index*2:])
-						}
-						if token.Word >= 0x800 {
-							return report, fmt.Errorf("registry grid labels must contain only plain glyph words")
-						}
-						if token.Word != 0 {
-							token.Kind = "glyph"
-						}
-						storageExpectedTokens = append(storageExpectedTokens, token)
-					}
-				}
-				storageExpectedTokens = append(storageExpectedTokens, TextToken{Kind: "end", Word: 0xf800, Offset: row.SpanBytes - 2})
+			if storageExpected, storageExpectedTokens, err = probeStorageExpectation(row, registry, encodingGlyphs); err != nil {
+				return report, err
 			}
 			storageAddress = uint32(address)
 		}
@@ -1767,31 +1734,11 @@ requests:
 							capacityArtifact = &ProbeCapacityArtifact{Source: input, Offset: inspection.BlobOffset, Bytes: int64(len(inspection.Blob)), SHA256: fmt.Sprintf("%x", sha256.Sum256(inspection.Blob)), Used: inspection.BlobUsed, Cursor: inspection.BlobCursor}
 						case "image":
 							facts := row.Image
-							archive, archiveErr := isoFileExtent(file, input.Size, facts.Archive)
-							var members map[string]fileSpan
-							if archiveErr == nil {
-								members, _, archiveErr = cmbIndex(file, archive, facts.IndexSHA256)
-							}
-							member, exists := members[facts.Member]
-							if archiveErr != nil || !exists || member.offset != facts.Offset || member.size != facts.Bytes || member.size < 12 || member.size > 64<<20 || facts.CLUTOffset < 0 || facts.CLUTBytes != 1024 || int64(facts.CLUTOffset)+int64(facts.CLUTBytes) > member.size {
-								inspectErr = fmt.Errorf("image archive/index/member differs: %v", archiveErr)
-							} else {
-								native := make([]byte, int(member.size))
-								_, inspectErr = file.ReadAt(native, member.offset)
-								if inspectErr == nil {
-									nativeSHA := fmt.Sprintf("%x", sha256.Sum256(native))
-									index, indexErr := indexTextures(native)
-									if indexErr != nil {
-										inspectErr = indexErr
-									} else {
-										_, pixels, decodeErr := texture(native, facts.Selector, nil, nil, "", &index)
-										inspectErr = decodeErr
-										if decodeErr == nil {
-											clut := native[facts.CLUTOffset : facts.CLUTOffset+facts.CLUTBytes]
-											imageData = map[string]any{"asset_id": profile.Storage.ID, "recipe_id": row.RecipeID, "width": facts.Width, "height": facts.Height, "format": "RGBA8", "expected_rgba": storageExpectedRGBA, "actual_rgba": pixels.Pix, "expected_clut": storageExpectedCLUT, "actual_clut": clut, "actual_width": pixels.Bounds().Dx(), "actual_height": pixels.Bounds().Dy(), "clut_sha256": facts.CLUTSHA256, "actual_clut_sha256": fmt.Sprintf("%x", sha256.Sum256(clut)), "iso_sha256": input.SHA256, "source": input, "offset": member.offset, "bytes": member.size, "native_sha256": nativeSHA}
-										}
-									}
-								}
+							decodedImage, decodeErr := probeImageFacts(file, input.Size, *facts)
+							inspectErr = decodeErr
+							if decodeErr == nil {
+								pixels, clut, member := decodedImage.Pixels, decodedImage.CLUT, decodedImage.Member
+								imageData = map[string]any{"asset_id": profile.Storage.ID, "recipe_id": row.RecipeID, "width": facts.Width, "height": facts.Height, "format": "RGBA8", "expected_rgba": storageExpectedRGBA, "actual_rgba": pixels.Pix, "expected_clut": storageExpectedCLUT, "actual_clut": clut, "actual_width": pixels.Bounds().Dx(), "actual_height": pixels.Bounds().Dy(), "clut_sha256": facts.CLUTSHA256, "actual_clut_sha256": fmt.Sprintf("%x", sha256.Sum256(clut)), "iso_sha256": input.SHA256, "source": input, "offset": member.offset, "bytes": member.size, "native_sha256": decodedImage.NativeSHA256}
 							}
 						}
 						after, statErr := file.Stat()

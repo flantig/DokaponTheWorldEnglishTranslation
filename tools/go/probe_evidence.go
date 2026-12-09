@@ -380,7 +380,6 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 			comparisonOrder = append(comparisonOrder, id)
 		}
 	}
-	narrativeControls := regexp.MustCompile(`<0x[0-9a-fA-F]{4}>|<PEN 0x[0-9a-fA-F]{4}>`)
 	for _, id := range comparisonOrder {
 		check, present := checks[id]
 		row := ProbeEvidenceResult{ID: id, Status: "UNKNOWN", Reason: "missing required comparison"}
@@ -438,22 +437,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 						row.Status, row.Reason = "UNKNOWN", "unsupported fixed-field decoding"
 						break
 					}
-					shape, scanErr := controls(data, TextScanOptions{Decode: true, Glyphs: glyphs, FixedWords: 8})
-					if scanErr != nil {
-						row.Status, row.Reason = "UNKNOWN", "unsupported fixed-field decoding"
-						break
-					}
-					var text strings.Builder
-					for _, token := range shape.Tokens {
-						if token.Word == 0 {
-							text.WriteByte(' ')
-						} else {
-							text.WriteString(glyphs[token.Word])
-						}
-					}
-					if strings.TrimRight(text.String(), sourceWhitespace) != *field.Expected {
-						row.Status, row.Reason = "FAIL", "fixed-field text mismatch"
-					}
+					row.Status, row.Reason = compareProbeStorage("fixed", probeStorageValues{Expected: *field.Expected, Bytes: data, Glyphs: glyphs})
 				case "narrative":
 					var field struct {
 						Expected *string `json:"expected"`
@@ -466,23 +450,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 						row.Status, row.Reason = "UNKNOWN", "missing narrative observation"
 						break
 					}
-					values := []string{*field.Expected, *field.Actual}
-					for i, value := range values {
-						value = narrativeControls.ReplaceAllString(value, " ")
-						value = strings.ReplaceAll(strings.ReplaceAll(value, "|", " "), "//", " ")
-						var normalized strings.Builder
-						for _, r := range value {
-							if strings.ContainsRune(sourceWhitespace, r) {
-								normalized.WriteByte(' ')
-							} else {
-								normalized.WriteRune(r)
-							}
-						}
-						values[i] = strings.Join(strings.Fields(normalized.String()), " ")
-					}
-					if values[0] != values[1] {
-						row.Status, row.Reason = "FAIL", "normalized narrative mismatch"
-					}
+					row.Status, row.Reason = compareProbeStorage("narrative", probeStorageValues{Expected: *field.Expected, Text: *field.Actual})
 				case "positional":
 					var field struct {
 						Expected *[]TextToken `json:"expected"`
@@ -498,9 +466,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 						row.Status, row.Reason = "UNKNOWN", "missing positional observation"
 						break
 					}
-					if !reflect.DeepEqual(*field.Expected, *field.Actual) {
-						row.Status, row.Reason = "FAIL", "positional token or scaffold mismatch"
-					}
+					row.Status, row.Reason = compareProbeStorage("positional", probeStorageValues{ExpectedTokens: *field.Expected, Tokens: *field.Actual})
 				case "code":
 					if check.SourceSHA256 == "a06d800442a077971f4be8b463f3059414659c67b1f49b2e31fee6f71e65ac20" {
 						var observed ProbeCapacityObservation
@@ -1536,4 +1502,68 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 		report.ResumeStatus = "QUALIFIED_SAVED_FACTS"
 	}
 	return report, nil
+}
+
+// narrativeControls matches the stored control-code renderings that the
+// narrative comparison turns into spaces.
+var narrativeControls = regexp.MustCompile(`<0x[0-9a-fA-F]{4}>|<PEN 0x[0-9a-fA-F]{4}>`)
+
+// probeStorageValues is one storage row's expected and observed values:
+// Bytes with Glyphs for a fixed field, Text for a narrative, Tokens for a
+// positional grid.
+type probeStorageValues struct {
+	Expected       string
+	ExpectedTokens []TextToken
+	Bytes          []byte
+	Glyphs         map[uint16]string
+	Text           string
+	Tokens         []TextToken
+}
+
+// compareProbeStorage is the verdict's per-kind storage comparison, shared
+// with the rebind: the fixed field renders its eight words (zero is a space)
+// and trims, a narrative compares with control codes, line and page marks
+// and whitespace runs collapsed to single spaces, and a grid compares its
+// tokens exactly. It returns PASS with no reason on a match.
+func compareProbeStorage(kind string, values probeStorageValues) (status, reason string) {
+	normalize := func(value string) string {
+		value = narrativeControls.ReplaceAllString(value, " ")
+		value = strings.ReplaceAll(strings.ReplaceAll(value, "|", " "), "//", " ")
+		var normalized strings.Builder
+		for _, r := range value {
+			if strings.ContainsRune(sourceWhitespace, r) {
+				normalized.WriteByte(' ')
+			} else {
+				normalized.WriteRune(r)
+			}
+		}
+		return strings.Join(strings.Fields(normalized.String()), " ")
+	}
+	switch kind {
+	case "fixed":
+		shape, err := controls(values.Bytes, TextScanOptions{Decode: true, Glyphs: values.Glyphs, FixedWords: 8})
+		if err != nil {
+			return "UNKNOWN", "unsupported fixed-field decoding"
+		}
+		var text strings.Builder
+		for _, token := range shape.Tokens {
+			if token.Word == 0 {
+				text.WriteByte(' ')
+			} else {
+				text.WriteString(values.Glyphs[token.Word])
+			}
+		}
+		if strings.TrimRight(text.String(), sourceWhitespace) != values.Expected {
+			return "FAIL", "fixed-field text mismatch"
+		}
+	case "narrative":
+		if normalize(values.Expected) != normalize(values.Text) {
+			return "FAIL", "normalized narrative mismatch"
+		}
+	case "positional":
+		if !reflect.DeepEqual(values.ExpectedTokens, values.Tokens) {
+			return "FAIL", "positional token or scaffold mismatch"
+		}
+	}
+	return "PASS", ""
 }
