@@ -2719,7 +2719,7 @@ func TestProbeLifecycle(t *testing.T) {
 				spec.Profiles[2].Program.SHA256 = strings.Repeat("0", 64)
 			}
 			input, _ := json.Marshal(spec)
-			_, err := runProbeSequence(input)
+			_, err := runProbeSequence(input, "")
 			expected := "unsupported owned pad backend"
 			switch variant {
 			case "mixed":
@@ -6761,7 +6761,7 @@ func TestProbeLifecycle(t *testing.T) {
 					sequenceSpec.Profiles = append(sequenceSpec.Profiles, candidate)
 				}
 				input, _ := json.Marshal(sequenceSpec)
-				sequenceResult, pairedErr = runProbeSequence(input)
+				sequenceResult, pairedErr = runProbeSequence(input, "")
 				for index, row := range sequenceResult.Runs {
 					profileRaw, _ := os.ReadFile(row.Profile.Path)
 					var actualProfile ProbeLifecycleProfile
@@ -7161,7 +7161,7 @@ func TestProbeLifecycle(t *testing.T) {
 					t.Fatal("sequence original H0 mutated")
 				}
 				input, _ := json.Marshal(sequenceSpec)
-				if _, err := runProbeSequence(input); err == nil {
+				if _, err := runProbeSequence(input, ""); err == nil {
 					t.Fatal("pending/source prefix replay admitted")
 				}
 				for _, variant := range []string{"wrong-carry-claim", "failed-first-run"} {
@@ -7178,7 +7178,7 @@ func TestProbeLifecycle(t *testing.T) {
 						mutant.Profiles[0].Scenario.MaxUIReads = 1
 					}
 					mutantRaw, _ := json.Marshal(mutant)
-					outcome, err := runProbeSequence(mutantRaw)
+					outcome, err := runProbeSequence(mutantRaw, "")
 					if variant == "wrong-carry-claim" {
 						if err == nil || len(outcome.Runs) != 0 {
 							t.Fatal("unqualified carry claim reached execution")

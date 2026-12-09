@@ -43,7 +43,7 @@ func TestSequenceWithoutPad(t *testing.T) {
 		vigem.Profiles = slices.Clone(spec.Profiles)
 		vigem.Profiles[1].PadBackend = probeViGEmBackend
 		raw, _ := json.Marshal(vigem)
-		if report, err := runProbeSequence(raw); err == nil || err.Error() != "the vigem-x360 pad backend requires Windows" || len(report.Runs) != 0 {
+		if report, err := runProbeSequence(raw, ""); err == nil || err.Error() != "the vigem-x360 pad backend requires Windows" || len(report.Runs) != 0 {
 			t.Fatal("ViGEm pad off Windows started a sequence", err)
 		}
 	}
@@ -54,7 +54,7 @@ func TestSequenceWithoutPad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, err := runProbeSequence(raw)
+	report, err := runProbeSequence(raw, "")
 	if err == nil || err.Error() != probePadUnavailable || len(report.Runs) != 0 {
 		t.Fatalf("unavailable provider started a sequence: runs=%d, error=%v", len(report.Runs), err)
 	}
@@ -1580,6 +1580,25 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("verdict row %q: %+v %v", row.reason, report.Segments, err)
 		}
 	}
+	// A -stop-after line ends the index in spec order, whatever the line
+	// order, and only a rehearsal may carry one.
+	stoppedRig := rigEntry
+	stoppedRig.Run.StopAfter = true
+	stoppedSmoke := smokeEntry
+	stoppedSmoke.Run.StopAfter = true
+	for _, row := range []struct {
+		entries []ProbeCampaignIndexEntry
+		reason  string
+	}{
+		{[]ProbeCampaignIndexEntry{stoppedRig, smokeEntry}, "campaign index continues after segment rig, where the run stopped"},
+		{[]ProbeCampaignIndexEntry{smokeEntry, stoppedRig}, "campaign index continues after segment rig, where the run stopped"},
+		{[]ProbeCampaignIndexEntry{rigEntry, stoppedSmoke}, "campaign index segment L-06s stopped the run early (-stop-after), which only a rehearsal may do"},
+	} {
+		write(spec, row.entries...)
+		if _, err := verdictProbeCriteria([]string{root}); err == nil || err.Error() != row.reason {
+			t.Fatalf("verdict admitted %q: %v", row.reason, err)
+		}
+	}
 	// A final root needs a clean controller and a pinned emulator.
 	modifiedRig := rigEntry
 	modifiedRig.Controller = modified.Controller
@@ -2355,9 +2374,126 @@ func TestProbeCampaignChecks(t *testing.T) {
 			{ID: "L-05S0", Kind: "bundle-s0", Profile: &profile, DependsOn: []string{"rig"}, Display: &ProbeSegmentDisplay{Display: ":42", LeaseSeconds: 14400}},
 		}}
 		raw, _ := json.Marshal(bundle)
-		report, err := runProbeSequence(raw)
+		report, err := runProbeSequence(raw, "")
 		if err != nil || report.Status != "HALTED" || len(report.Segments) != 2 || report.Segments[1].Status != "UNKNOWN" || !strings.Contains(strings.Join(report.Segments[1].Reasons, ";"), "display start: no server") {
 			t.Fatalf("display start failure: %+v %v", report, err)
+		}
+	})
+
+	// -stop-after ends a rehearsal cleanly once the named segment's line is
+	// written: refused before any effect for a final, v1, unknown or last
+	// segment; a halt on the named segment still wins; otherwise STOPPED,
+	// with later roots empty and the verdict naming the stop, crediting nothing.
+	t.Run("-stop-after ends a rehearsal cleanly after the named segment", func(t *testing.T) {
+		residue := []string{}
+		probeCampaignFreeDisk = func(*os.File) (uint64, error) { return 50 << 30, nil }
+		probeCampaignResidue = func(*ProbeLifecycleProfile) ([]string, error) { return residue, nil }
+		t.Cleanup(func() {
+			probeCampaignFreeDisk, probeCampaignResidue = probeAvailableStorage, observeProbeCampaignResidue
+		})
+		// stopSpec builds [rig, L-06s, L-05S0] on a fresh root; both later
+		// segments use the private display, so launch planning is deferred.
+		stopSpec := func(t *testing.T) ProbeSequenceSpec {
+			campaign := privateProbeTestRoot(t)
+			display := &ProbeSegmentDisplay{Display: ":42", LeaseSeconds: 14400}
+			spec := ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: campaign, Platform: "linux", Purpose: "rehearsal", ProgramSHA256: program, CriteriaSHA256: criteriaSHA, ReleaseImageSHA256: release, Segments: []ProbeSegmentSpec{{ID: "rig", Kind: "rig"}}}
+			for _, later := range []ProbeSegmentSpec{{ID: "L-06s", Kind: "smoke"}, {ID: "L-05S0", Kind: "bundle-s0"}} {
+				profile := untaggedProfile
+				profile.Root, profile.Session, profile.PadBackend = filepath.Join(campaign, later.ID), later.ID, "private-x11"
+				profile.Requests, profile.ProgramArgs = slices.Clone(profile.Requests), []string{}
+				if err := os.Mkdir(profile.Root, 0700); err != nil {
+					t.Fatal(err)
+				}
+				later.Profile, later.DependsOn, later.Display = &profile, []string{"rig"}, display
+				spec.Segments = append(spec.Segments, later)
+			}
+			return spec
+		}
+		refused := func(t *testing.T, spec ProbeSequenceSpec, stopAfter, refusal string) {
+			raw, _ := json.Marshal(spec)
+			if _, err := runProbeSequence(raw, stopAfter); err == nil || err.Error() != refusal {
+				t.Fatalf("-stop-after %s: %v, want %q", stopAfter, err, refusal)
+			}
+			if _, err := os.Lstat(filepath.Join(spec.Root, "sequence.pending.json")); !os.IsNotExist(err) {
+				t.Fatal("a refused -stop-after published the pending spec")
+			}
+		}
+		final := stopSpec(t)
+		final.Purpose = "final"
+		refused(t, final, "rig", "-stop-after is for a rehearsal campaign; a final campaign runs every segment")
+		refused(t, stopSpec(t), "L-99", `-stop-after names segment "L-99", which the campaign spec lacks`)
+		refused(t, stopSpec(t), "L-05S0", "-stop-after names L-05S0, the last segment; run the campaign without it")
+		version1 := stopSpec(t)
+		version1.Version, version1.SourceFormat, version1.Seed = 1, "go-probe-sequence-v1", 0
+		version1.Profiles = []ProbeLifecycleProfile{*version1.Segments[1].Profile, *version1.Segments[1].Profile, *version1.Segments[1].Profile}
+		version1.Segments = nil
+		refused(t, version1, "rig", "-stop-after takes a version 2 campaign spec")
+
+		// indexLines reads the written index back as entries.
+		indexLines := func(t *testing.T, root string) []ProbeCampaignIndexEntry {
+			raw, err := os.ReadFile(filepath.Join(root, "campaign-index.jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries := []ProbeCampaignIndexEntry{}
+			for line := range bytes.SplitSeq(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\n'}) {
+				var entry ProbeCampaignIndexEntry
+				if err := json.Unmarshal(line, &entry); err != nil {
+					t.Fatal(err)
+				}
+				entries = append(entries, entry)
+			}
+			return entries
+		}
+		// A halt on the named segment is the stronger fact: HALTED, and the
+		// line still records the stop.
+		residue = []string{"PCSX2 process pid 1"}
+		halted := stopSpec(t)
+		raw, _ := json.Marshal(halted)
+		report, err := runProbeSequence(raw, "rig")
+		if lines := indexLines(t, halted.Root); err != nil || report.Status != "HALTED" || len(lines) != 1 || !lines[0].Run.StopAfter {
+			t.Fatalf("halt on the named segment: %+v %v", report, err)
+		}
+		residue = []string{}
+
+		stopped := stopSpec(t)
+		raw, _ = json.Marshal(stopped)
+		report, err = runProbeSequence(raw, "rig")
+		if err != nil || report.Status != "STOPPED" || report.Reason != "stopped after rig as -stop-after asked; not run: L-06s, L-05S0" || len(report.Segments) != 1 || report.Segments[0].Status != "PASS" {
+			t.Fatalf("stopped campaign: %+v %v", report, err)
+		}
+		if lines := indexLines(t, stopped.Root); len(lines) != 1 || !lines[0].Run.StopAfter {
+			t.Fatalf("stopped index: %+v", lines)
+		}
+		for _, later := range stopped.Segments[1:] {
+			if entries, _ := os.ReadDir(later.Profile.Root); len(entries) != 0 {
+				t.Fatal("a segment ran after the stop:", later.ID)
+			}
+		}
+		// The verdict over a copy: rig keeps its status, the rest did not run
+		// because of the stop, and a rehearsal credits nothing.
+		moved := filepath.Join(t.TempDir(), "copied-root")
+		if err := os.CopyFS(moved, os.DirFS(stopped.Root)); err != nil || os.Chmod(moved, 0700) != nil {
+			t.Fatal(err)
+		}
+		verdict, err := verdictProbeCriteria([]string{moved})
+		if err != nil || verdict.Status != "UNKNOWN" || len(verdict.Segments) != 3 || verdict.Segments[0].Status != "PASS" {
+			t.Fatalf("stopped verdict: %+v %v", verdict, err)
+		}
+		for _, outcome := range verdict.Segments[1:] {
+			if outcome.Status != "UNKNOWN" || !slices.Equal(outcome.Reasons, []string{"segment did not run: the run stopped after rig (-stop-after)"}) {
+				t.Fatalf("not-run outcome %+v", outcome)
+			}
+		}
+		for _, outcome := range verdict.Segments {
+			if !outcome.NonCredit {
+				t.Fatalf("a stopped rehearsal gave credit: %+v", outcome)
+			}
+		}
+		for _, criterion := range verdict.Criteria {
+			if criterion.Status != "UNKNOWN" {
+				t.Fatalf("a stopped rehearsal credited %+v", criterion)
+			}
 		}
 	})
 

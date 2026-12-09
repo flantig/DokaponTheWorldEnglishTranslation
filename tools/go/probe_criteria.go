@@ -221,7 +221,9 @@ func (journal *ProbeEventJournal) stamp(segment ProbeSegmentTag) error {
 // .03 tripwire leg (judgeProbeZoneCoverage) also FAILs the criteria the
 // zone trip event serves on a journaled trip or a tripped watch step, and
 // leaves them UNKNOWN when any final watch step is not credited clean. A
-// rehearsal root gives no credit.
+// rehearsal root gives no credit. A -stop-after line must be the last in
+// spec order and only on a rehearsal; the segments after it are UNKNOWN
+// with the stop named.
 func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 	verdict := ProbeCriteriaVerdict{Version: 1, CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), Roots: roots, Inputs: []ProbeVerdictInput{}, Segments: []ProbeSegmentOutcome{}, Criteria: []ProbeCriterionOutcome{}, Limits: "Recorded campaign evidence only: the verdict re-checks pinned outputs and tags where the roots now are; it does not rerun any segment or observe live processes."}
 	criteria, err := loadProbeCriteria()
@@ -296,13 +298,31 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			}
 			entries[entry.Segment.ID] = entry
 		}
+		// A -stop-after line ends a rehearsal: no segment after it in spec order
+		// may have a line, and a final root may not stop early at all.
+		stoppedAt, stopped := len(spec.Segments), ""
+		for position, segment := range spec.Segments {
+			entry, ran := entries[segment.ID]
+			if ran && stopped != "" {
+				return verdict, fmt.Errorf("campaign index continues after segment %s, where the run stopped", stopped)
+			}
+			if ran && entry.Run.StopAfter {
+				stoppedAt, stopped = position, segment.ID
+			}
+		}
+		if stopped != "" && spec.Purpose == "final" {
+			return verdict, fmt.Errorf("campaign index segment %s stopped the run early (-stop-after), which only a rehearsal may do", stopped)
+		}
 		known := map[string]bool{}
 		judged := map[string]ProbeSegmentOutcome{}
 		loaded := map[string]ProbeSegmentRun{}
-		for _, segment := range spec.Segments {
+		for position, segment := range spec.Segments {
 			known[segment.ID] = true
 			tag := ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}
 			outcome := ProbeSegmentOutcome{Root: root, Segment: tag, Status: "UNKNOWN", Reasons: []string{"segment did not run"}, NonCredit: spec.Purpose != "final"}
+			if position > stoppedAt {
+				outcome.Reasons = []string{"segment did not run: the run stopped after " + stopped + " (-stop-after)"}
+			}
 			if entry, ran := entries[segment.ID]; ran {
 				if entry.Segment != tag {
 					return verdict, fmt.Errorf("campaign index segment %s differs from the spec", segment.ID)

@@ -1114,7 +1114,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 	// dependent of that soak (skipped, UNKNOWN), an independent soak that
 	// leaves residue (FAIL, halts) and one segment the halt never reaches.
 	// The criteria verdict re-checks the same outcomes and, the root being a
-	// rehearsal, credits nothing.
+	// rehearsal, credits nothing. A second root stops on the blocked
+	// dependent with -stop-after.
 	t.Run("a v2 campaign continues past failures, skips dependents and halts on residue", func(t *testing.T) {
 		root := privateProbeTestRoot(t)
 		// Segment L-SOAK3 leaves one stray emulator behind.
@@ -1169,13 +1170,13 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		if err := os.WriteFile(stray, []byte("{}"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := runProbeSequence(raw); err == nil || !strings.Contains(err.Error(), "must exist and be empty on a fresh campaign") {
+		if _, err := runProbeSequence(raw, ""); err == nil || !strings.Contains(err.Error(), "must exist and be empty on a fresh campaign") {
 			t.Fatal("a fresh campaign took a used segment root:", err)
 		}
 		if err := os.Remove(stray); err != nil {
 			t.Fatal(err)
 		}
-		report, err := runProbeSequence(raw)
+		report, err := runProbeSequence(raw, "")
 		statuses := map[string]string{}
 		reasons := map[string][]string{}
 		for _, outcome := range report.Segments {
@@ -1254,6 +1255,28 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if criterion.Status != "UNKNOWN" {
 				t.Fatalf("a rehearsal credited %+v", criterion)
 			}
+		}
+		// -stop-after on a blocked segment still stops cleanly: its line is
+		// written, its own UNKNOWN stays in segments, and nothing after runs.
+		blocked := spec
+		blocked.Root = privateProbeTestRoot(t)
+		blocked.Segments = []ProbeSegmentSpec{spec.Segments[0]}
+		for _, kept := range []ProbeSegmentSpec{spec.Segments[2], spec.Segments[3], spec.Segments[5]} {
+			profile := *kept.Profile
+			profile.Root = filepath.Join(blocked.Root, kept.ID)
+			if err := os.Mkdir(profile.Root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			kept.Profile = &profile
+			blocked.Segments = append(blocked.Segments, kept)
+		}
+		blockedRaw, _ := json.Marshal(blocked)
+		report, err = runProbeSequence(blockedRaw, "L-SOAK2-after")
+		if err != nil || report.Status != "STOPPED" || report.Reason != "stopped after L-SOAK2-after as -stop-after asked; not run: L-SOAK4" || len(report.Segments) != 3 || report.Segments[2].Status != "UNKNOWN" {
+			t.Fatalf("stop on a blocked segment: %+v %v", report, err)
+		}
+		if entries, _ := os.ReadDir(filepath.Join(blocked.Root, "L-SOAK4")); len(entries) != 0 {
+			t.Fatal("a segment ran after the stop")
 		}
 	})
 }

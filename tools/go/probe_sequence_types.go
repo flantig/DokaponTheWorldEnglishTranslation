@@ -101,6 +101,10 @@ type ProbeSegmentRun struct {
 	// HaltBeforeRun marks a halt found before the segment ran (disk floor,
 	// display start, refused image): the segment is UNKNOWN, not FAIL.
 	HaltBeforeRun bool `json:"halt_before_run,omitempty"`
+	// StopAfter marks the segment -stop-after named: the run ended cleanly
+	// after this line. Only a rehearsal root may carry it, and it never
+	// changes the segment's verdict.
+	StopAfter bool `json:"stop_after,omitempty"`
 	// TestBinarySHA256 is the native test binary hash the Windows rig read.
 	TestBinarySHA256 string `json:"test_binary_sha256,omitempty"`
 	// OwnerConfirmed lists the preflight owner_confirm items the owner named

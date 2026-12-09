@@ -29,7 +29,8 @@ import (
 // 1) or a campaign of segments (version 2, runProbeCampaign). Pending
 // sequence roots never replay. Carry is copied only after actual source
 // completion, stopped ownership and the controller's stable postflush hash.
-func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
+// stopAfter (rehearsal v2 only) ends the run after that segment's index line.
+func runProbeSequence(raw []byte, stopAfter string) (ProbeSequenceReport, error) {
 	report := ProbeSequenceReport{Version: 1, SourceFormat: "go-probe-sequence-v1", Status: "INCOMPLETE", Runs: []ProbeSequenceRun{}, Limits: "Controlled/offline sequence evidence only. No native stories, device parity, comparison-family coverage, resource/soak agreement or handover acceptance."}
 	if len(raw) == 0 || len(raw) > 4<<20 {
 		return report, fmt.Errorf("sequence input exceeds4MiB")
@@ -58,6 +59,9 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		}
 	} else if spec.Version != 1 || spec.SourceFormat != report.SourceFormat || len(spec.Profiles) != 3 || spec.Seed > ^uint64(0)-2 {
 		return report, fmt.Errorf("sequence requires exactly three bounded source recipes")
+	}
+	if err := checkProbeStopAfter(spec, stopAfter); err != nil {
+		return report, err
 	}
 	root, err := os.Lstat(spec.Root)
 	resolved, resolveErr := filepath.EvalSymlinks(spec.Root)
@@ -169,7 +173,7 @@ func runProbeSequence(raw []byte) (ProbeSequenceReport, error) {
 		return report, fmt.Errorf("pending sequence prevents replay: %w", err)
 	}
 	if campaign {
-		return runProbeCampaign(spec, fmt.Sprintf("%x", sha256.Sum256(raw)), report, directory, root)
+		return runProbeCampaign(spec, fmt.Sprintf("%x", sha256.Sum256(raw)), report, directory, root, stopAfter)
 	}
 	carry := spec.Profiles[0].Inputs["card"]
 	var carryPin os.FileInfo
@@ -557,6 +561,27 @@ type probeCampaignBundle struct {
 	Seed   uint64
 }
 
+// checkProbeStopAfter admits a -stop-after value before any effect, in five
+// cases: "" admits everything; a v1 spec, a final spec, an unknown segment
+// and the last segment are refused. It is a run option, so it stays out of
+// checkProbeCampaignSpec, which the kit and the verdict also call.
+func checkProbeStopAfter(spec ProbeSequenceSpec, stopAfter string) error {
+	position := slices.IndexFunc(spec.Segments, func(segment ProbeSegmentSpec) bool { return segment.ID == stopAfter })
+	switch {
+	case stopAfter == "":
+		return nil
+	case spec.Version != 2:
+		return fmt.Errorf("-stop-after takes a version 2 campaign spec")
+	case spec.Purpose != "rehearsal":
+		return fmt.Errorf("-stop-after is for a rehearsal campaign; a final campaign runs every segment")
+	case position < 0:
+		return fmt.Errorf("-stop-after names segment %q, which the campaign spec lacks", stopAfter)
+	case position == len(spec.Segments)-1:
+		return fmt.Errorf("-stop-after names %s, the last segment; run the campaign without it", stopAfter)
+	}
+	return nil
+}
+
 // runProbeCampaign runs the segments of a validated v2 spec in order on the
 // held, locked campaign root (plan section 1.4). A segment whose dependency
 // did not PASS is recorded UNKNOWN and skipped; independent segments
@@ -566,7 +591,9 @@ type probeCampaignBundle struct {
 // halting failure (rig, residual emulator, changed source or guarded file,
 // release image refused at run time, lost root, display teardown) stops the
 // machine: later segments get no entry and stay UNKNOWN in the verdict.
-func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequenceReport, directory *os.File, root os.FileInfo) (ProbeSequenceReport, error) {
+// The segment stopAfter names ends the run the same way, but cleanly: its
+// line carries stop_after and, unless it also halted, the report is STOPPED.
+func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequenceReport, directory *os.File, root os.FileInfo, stopAfter string) (ProbeSequenceReport, error) {
 	var index probeAppendFile
 	defer index.close()
 	indexPath := filepath.Join(spec.Root, "campaign-index.jsonl")
@@ -675,7 +702,7 @@ func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequen
 		// the spec check guarantees they declare it identically. A segment
 		// that did not pass gets a fresh display for the next one.
 		next := position + 1
-		if stopDisplay != nil && (halt != "" || entry.Verdict.Status != "PASS" || next == len(spec.Segments) || spec.Segments[next].Display == nil || segment.Display == nil || *spec.Segments[next].Display != *segment.Display) {
+		if stopDisplay != nil && (halt != "" || entry.Verdict.Status != "PASS" || next == len(spec.Segments) || segment.ID == stopAfter || spec.Segments[next].Display == nil || segment.Display == nil || *spec.Segments[next].Display != *segment.Display) {
 			if err := stopDisplay(); err != nil && halt == "" {
 				halt = "display teardown: " + err.Error()
 				run.Halt = halt
@@ -693,6 +720,7 @@ func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequen
 			}
 			carries[segment.ID], entry.Carry = carry, &carry
 		}
+		run.StopAfter = segment.ID == stopAfter
 		line, _ := json.Marshal(entry)
 		line = append(line, '\n')
 		if index.file == nil {
@@ -714,6 +742,14 @@ func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequen
 		report.Segments = append(report.Segments, ProbeSegmentOutcome{Root: spec.Root, Segment: tag, Status: entry.Verdict.Status, Reasons: entry.Verdict.Reasons})
 		if halt != "" {
 			report.Status, report.Reason = "HALTED", "halted after "+segment.ID+": "+halt
+			return report, nil
+		}
+		if run.StopAfter {
+			notRun := []string{}
+			for _, later := range spec.Segments[position+1:] {
+				notRun = append(notRun, later.ID)
+			}
+			report.Status, report.Reason = "STOPPED", "stopped after "+segment.ID+" as -stop-after asked; not run: "+strings.Join(notRun, ", ")
 			return report, nil
 		}
 	}

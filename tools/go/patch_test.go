@@ -2510,6 +2510,25 @@ func TestPlanRefusals(t *testing.T) {
 			t.Fatal("capture admitted a competing operation", err)
 		}
 	}
+	// -stop-after needs a value and -probe-sequence; the kit keeps its own refusal.
+	for _, args := range [][]string{{"--stop-after", "W-0"}, {"--probe-lifecycle", "must-not-open", "--stop-after", "W-0"}, {"-probe-sequence", "must-not-open", "-stop-after="}} {
+		var report bytes.Buffer
+		if err := run(args, &report); err == nil || err.Error() != "-stop-after takes a segment id and a -probe-sequence campaign" || report.Len() != 0 {
+			t.Fatal("-stop-after admitted without its campaign", args, err)
+		}
+	}
+	if err := run([]string{"--probe-kit", "must-not-open", "--stop-after", "W-0"}, io.Discard); err == nil || !strings.HasPrefix(err.Error(), "probe kit takes one kit profile") {
+		t.Fatal("the kit admitted -stop-after", err)
+	}
+	// The value reaches the scheduler, which refuses it on a final spec.
+	stopSpec, _ := json.Marshal(ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: t.TempDir(), Platform: "linux", Purpose: "final", ProgramSHA256: strings.Repeat("1", 64), CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), ReleaseImageSHA256: strings.Repeat("2", 64), Segments: []ProbeSegmentSpec{{ID: "rig", Kind: "rig"}}})
+	stopPath := filepath.Join(t.TempDir(), "final.json")
+	if err := os.WriteFile(stopPath, stopSpec, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"-probe-sequence", stopPath, "-stop-after", "rig"}, io.Discard); err == nil || err.Error() != "-stop-after is for a rehearsal campaign; a final campaign runs every segment" {
+		t.Fatal("-stop-after did not reach the scheduler", err)
+	}
 	for _, args := range [][]string{{"--probe-capture", "must-not-open"}, {"--probe-capture-runtime", "must-not-open"}} {
 		var report bytes.Buffer
 		if err := run(args, &report); err == nil || err.Error() != "probe capture requires its explicit runtime descriptor" || report.Len() != 0 {

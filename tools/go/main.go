@@ -40,7 +40,8 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeCapturePath := flags.String("probe-capture", "", "one serialized original-PNG capture with linked typed evidence")
 	probeCaptureRuntime := flags.String("probe-capture-runtime", "", "explicit owned capture roots/backend; requires --probe-capture")
 	probeLifecyclePath := flags.String("probe-lifecycle", "", "bounded owned lifecycle profile; direct-child/event-sink offline slice")
-	probeSequencePath := flags.String("probe-sequence", "", "three immutable source-recipe profiles with verified postflush card carry")
+	probeSequencePath := flags.String("probe-sequence", "", "a sequence spec: version 1 runs three immutable source-recipe profiles with verified postflush card carry, version 2 runs a campaign of segments")
+	stopAfter := flags.String("stop-after", "", "with --probe-sequence on a rehearsal campaign: end cleanly once this segment has run and its index line is written; later segments do not run")
 	probeFaultPath := flags.String("probe-fault", "", "one pinned SIGKILL through a pidfd to the exact owned emulator of a running lifecycle session")
 	probeCardBefore := flags.String("probe-card-before", "", "read-only PS2 memory card image before a save; requires --probe-card-after")
 	probeCardAfter := flags.String("probe-card-after", "", "read-only PS2 memory card image after a save; reports both directory trees and their difference")
@@ -148,6 +149,9 @@ func run(args []string, stdout io.Writer) (err error) {
 	if (*probeCapturePath != "") != (*probeCaptureRuntime != "") {
 		return fmt.Errorf("probe capture requires its explicit runtime descriptor")
 	}
+	if set["stop-after"] && (*stopAfter == "" || *probeSequencePath == "") {
+		return fmt.Errorf("-stop-after takes a segment id and a -probe-sequence campaign")
+	}
 	if *probeRecordsPath != "" || *probeEvidencePath != "" || *probeMemoryPath != "" || *probeCapturePath != "" || *probeLifecyclePath != "" || *probeSequencePath != "" || *probeFaultPath != "" {
 		path, noun, limit := *probeRecordsPath, "records", int64(1<<20)
 		if *probeSequencePath != "" {
@@ -221,7 +225,7 @@ func run(args []string, stdout io.Writer) (err error) {
 			}
 			report, err = result, runErr
 		case "sequence":
-			report, err = runProbeSequence(data)
+			report, err = runProbeSequence(data, *stopAfter)
 		case "fault":
 			result, faultErr := faultProbeNative(data)
 			if faultErr != nil && result.Session != "" {
