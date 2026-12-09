@@ -83,7 +83,10 @@ func checkRebindTextRow(image probeRebindImage, row ProbeObservationRow, registr
 		result.Status, result.Reason = "REVIEW", err.Error()
 		end := firstRebindEND(image, uint32(address))
 		result.EndOffset = &end
-		if span = image.elfAt(uint32(address), end+2); end < 0 || span == nil {
+		if end < 0 {
+			return
+		}
+		if span = image.elfAt(uint32(address), end+2); span == nil {
 			return
 		}
 		result.SpanBytes, result.SpanSHA256 = end+2, fmt.Sprintf("%x", sha256.Sum256(span))
@@ -139,7 +142,11 @@ func checkRebindImageRow(image probeRebindImage, row ProbeObservationRow, result
 	switch {
 	case err != nil:
 		result.Status, result.Reason = "REVIEW", err.Error()
-	case decoded.NativeSHA256 != row.Image.NativeSHA256 || decoded.Pixels.Bounds().Dx() != row.Image.Width || decoded.Pixels.Bounds().Dy() != row.Image.Height || fmt.Sprintf("%x", sha256.Sum256(decoded.Pixels.Pix)) != row.Image.RGBASHA256 || fmt.Sprintf("%x", sha256.Sum256(decoded.CLUT)) != row.Image.CLUTSHA256:
+	case decoded.NativeSHA256 != row.Image.NativeSHA256 ||
+		decoded.Pixels.Bounds().Dx() != row.Image.Width ||
+		decoded.Pixels.Bounds().Dy() != row.Image.Height ||
+		fmt.Sprintf("%x", sha256.Sum256(decoded.Pixels.Pix)) != row.Image.RGBASHA256 ||
+		fmt.Sprintf("%x", sha256.Sum256(decoded.CLUT)) != row.Image.CLUTSHA256:
 		result.Status, result.Reason = "REVIEW", "image native/geometry/RGBA/CLUT differs from the row"
 	}
 }

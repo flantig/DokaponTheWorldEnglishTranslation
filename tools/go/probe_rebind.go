@@ -128,7 +128,11 @@ func admitProbeRebindInputs(profile ProbeRebindProfile) (probeRebindInputs, erro
 		role  string
 		input *RegistryInput
 		file  **os.File
-	}{{"frozen_image", &profile.FrozenImage, &inputs.frozen}, {"bound_image", profile.BoundImage, &inputs.bound}, {"hook_image", profile.HookImage, &inputs.hook}}
+	}{
+		{"frozen_image", &profile.FrozenImage, &inputs.frozen},
+		{"bound_image", profile.BoundImage, &inputs.bound},
+		{"hook_image", profile.HookImage, &inputs.hook},
+	}
 	for _, image := range images {
 		if image.input == nil {
 			continue
@@ -146,7 +150,12 @@ func admitProbeRebindInputs(profile ProbeRebindProfile) (probeRebindInputs, erro
 		role  string
 		input *RegistryInput
 		data  *[]byte
-	}{{"glyphmap", &profile.Glyphmap, &inputs.glyphmap}, {"registry", &profile.Registry, &inputs.registry}, {"freeze_decision", profile.FreezeDecision, &inputs.freezeLine}, {"previous_report", profile.PreviousReport, &inputs.previous}}
+	}{
+		{"glyphmap", &profile.Glyphmap, &inputs.glyphmap},
+		{"registry", &profile.Registry, &inputs.registry},
+		{"freeze_decision", profile.FreezeDecision, &inputs.freezeLine},
+		{"previous_report", profile.PreviousReport, &inputs.previous},
+	}
 	for _, file := range files {
 		if file.input == nil {
 			continue
@@ -184,11 +193,16 @@ func rebindProbeImage(profile ProbeRebindProfile, recipe Recipes, inputs probeRe
 		report.Review = append(report.Review, fmt.Sprintf("word 0x%s changed %s", strings.TrimPrefix(word.VMA, "0x"), word.Near))
 	}
 
-	proposed := proposeRebindRecipe(profile.BoundImage.SHA256, profile.FrozenImage.SHA256, recipe.OutputSHA256, "")
+	proposed, err := proposeRebindRecipe(profile.BoundImage.SHA256, profile.FrozenImage.SHA256, recipe.OutputSHA256, "")
+	if err != nil {
+		return ProbeRebindReport{}, err
+	}
 	if report.HookStates, report.ExpectedHookSHA256, err = checkRebindHook(frozen, proposed, inputs.glyphmap); err != nil {
 		return ProbeRebindReport{}, err
 	}
-	proposed = proposeRebindRecipe(profile.BoundImage.SHA256, profile.FrozenImage.SHA256, recipe.OutputSHA256, report.ExpectedHookSHA256)
+	if proposed, err = proposeRebindRecipe(profile.BoundImage.SHA256, profile.FrozenImage.SHA256, recipe.OutputSHA256, report.ExpectedHookSHA256); err != nil {
+		return ProbeRebindReport{}, err
+	}
 
 	boundBattery, boundRun, err := runRebindBattery(probeHookRecipeData, inputs.bound)
 	if err != nil {
@@ -293,6 +307,9 @@ func verifyProbeRebind(profile ProbeRebindProfile, recipe Recipes, inputs probeR
 		unbound("zone battery FAILs on the frozen image")
 	}
 	verifyRebindFacts(&report, frozen, inputs.previous, unbound)
+	if report.UnpinnableReason != "" {
+		unbound("unpinnable build: %s", report.UnpinnableReason)
+	}
 	if len(report.Unbound) != 0 {
 		report.Status = "UNBOUND"
 		return report, fmt.Errorf("the tree is not bound to the frozen image: %s", strings.Join(report.Unbound, "; "))
@@ -304,9 +321,20 @@ func verifyProbeRebind(profile ProbeRebindProfile, recipe Recipes, inputs probeR
 // newProbeRebindReport starts a report with the tool's own revision, learned
 // as the battery learns it; a modified or unknown build is unpinnable.
 func newProbeRebindReport(mode, frozen string) ProbeRebindReport {
-	report := ProbeRebindReport{Version: 1, SourceFormat: probeRebindFormat, Mode: mode, FrozenImageSHA256: frozen, HookStates: map[string]string{}, NearWords: []ProbeRebindWord{}, Rows: []ProbeRebindRow{}, ScenarioFacts: []ProbeRebindFact{}, Review: []string{}, Battery: ProbeRebindBattery{Delta: []string{}}}
+	report := ProbeRebindReport{
+		Version:           1,
+		SourceFormat:      probeRebindFormat,
+		Mode:              mode,
+		FrozenImageSHA256: frozen,
+		HookStates:        map[string]string{},
+		NearWords:         []ProbeRebindWord{},
+		Rows:              []ProbeRebindRow{},
+		ScenarioFacts:     []ProbeRebindFact{},
+		Review:            []string{},
+		Battery:           ProbeRebindBattery{Delta: []string{}},
+	}
 	report.Limits = "Check only: bytes, layout, static references and the cohorts' offline text comparisons on the frozen image. Runtime behaviour is proved by the tripwire, L-03 and the rehearsal. Pins are committed by hand and the hook image is built by the patch path."
-	switch controller, err := observeProbeController(); {
+	switch controller, err := rebindController(); {
 	case err != nil:
 		report.UnpinnableReason = err.Error()
 	case controller.Revision == "" || controller.Modified:
@@ -319,10 +347,25 @@ func newProbeRebindReport(mode, frozen string) ProbeRebindReport {
 
 // proposeRebindRecipe is the embedded recipe with only its two hash values
 // replaced, every other byte kept. An empty output keeps the old output hash.
-func proposeRebindRecipe(bound, frozen, oldOutput, output string) []byte {
-	proposed := bytes.Replace(probeHookRecipeData, []byte(`"source_sha256": "`+bound+`"`), []byte(`"source_sha256": "`+frozen+`"`), 1)
+// Gotcha: each replaced text must occur exactly once in the recipe, else it
+// errors rather than proposing an unchanged recipe.
+func proposeRebindRecipe(bound, frozen, oldOutput, output string) ([]byte, error) {
+	swaps := []struct{ field, from, to string }{{"source_sha256", bound, frozen}}
 	if output != "" {
-		proposed = bytes.Replace(proposed, []byte(`"output_sha256": "`+oldOutput+`"`), []byte(`"output_sha256": "`+output+`"`), 1)
+		swaps = append(swaps, struct{ field, from, to string }{"output_sha256", oldOutput, output})
 	}
-	return proposed
+
+	proposed := probeHookRecipeData
+	for _, swap := range swaps {
+		from := []byte(`"` + swap.field + `": "` + swap.from + `"`)
+		if bytes.Count(proposed, from) != 1 {
+			return nil, fmt.Errorf("the hook recipe must hold %s exactly once to propose a rebind", from)
+		}
+		proposed = bytes.Replace(proposed, from, []byte(`"`+swap.field+`": "`+swap.to+`"`), 1)
+	}
+	return proposed, nil
 }
+
+// rebindController observes the running tool's build; tests replace it because
+// a test binary carries no source revision.
+var rebindController = observeProbeController

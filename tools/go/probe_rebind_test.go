@@ -200,6 +200,20 @@ func TestProbeRebind(t *testing.T) {
 		}
 	})
 
+	t.Run("recipe text count", func(t *testing.T) {
+		fixture := newRebindFixture(t, nil, 0x100100)
+		pin := fixture.bound.SHA256
+		for name, data := range map[string][]byte{
+			"missing":   bytes.Replace(probeHookRecipeData, []byte(pin), []byte(strings.Repeat("0", 64)), 1),
+			"duplicate": append(append([]byte{}, probeHookRecipeData...), probeHookRecipeData...),
+		} {
+			probeHookRecipeData = data
+			if _, err := proposeRebindRecipe(pin, fixture.frozen.SHA256, strings.Repeat("e", 64), ""); err == nil || !strings.Contains(err.Error(), "exactly once") {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+	})
+
 	t.Run("profile refusals", func(t *testing.T) {
 		fixture := newRebindFixture(t, nil, 0x100100)
 		wrongSize, otherGlyphs := fixture.bound, fixture.pin("glyphmap-2.json", []byte(`{"0":""}`))
@@ -232,12 +246,19 @@ func TestProbeRebind(t *testing.T) {
 		}
 		previous := fixture.pin("rebind-plan.json", []byte(out))
 		probeHookRecipeData = []byte(rebind.ProposedRecipe)
+		proposedRecipe := probeHookRecipeData
 		spanSHA := rebind.Rows[1].SpanSHA256
 		fixture.rows(fixture.frozen.SHA256, 28, spanSHA)
 		freeze := fixture.pin("freeze.txt", []byte("freeze: "+fixture.frozen.SHA256+"\n"))
 		profile := func() map[string]any {
 			return map[string]any{"frozen_image": fixture.frozen, "glyphmap": fixture.glyphmap, "registry": fixture.registry, "freeze_decision": freeze, "previous_report": previous}
 		}
+		fakeRevision := func() (ProbeCampaignController, error) {
+			return ProbeCampaignController{Revision: strings.Repeat("a", 40)}, nil
+		}
+		originalController := rebindController
+		t.Cleanup(func() { rebindController = originalController })
+		rebindController = fakeRevision
 		bound, _, err := fixture.run(profile())
 		if err != nil || bound.Status != "BOUND" || bound.Mode != "verify" {
 			t.Fatalf("T9 BOUND: %v %+v", err, bound.Unbound)
@@ -254,12 +275,22 @@ func TestProbeRebind(t *testing.T) {
 			{"previous facts", "the tree is not bound to the frozen image: scenario fact startup_messages 0x100134 at 0x100134 differs", func(profile map[string]any) {
 				profile["previous_report"] = fixture.pin("rebind-plan-2.json", []byte(otherFacts))
 			}},
+			{"span hash", "the tree is not bound to the frozen image: row 0x100110 source_span_sha256 ", func(map[string]any) { fixture.rows(fixture.frozen.SHA256, 28, strings.Repeat("0", 64)) }},
+			{"badly formed freeze", "no owner freeze decision names " + fixture.frozen.SHA256, func(profile map[string]any) {
+				profile["freeze_decision"] = fixture.pin("freeze-3.txt", []byte("freeze: abc\n"))
+			}},
+			{"hook output hash", "the tree is not bound to the frozen image: hook recipe output_sha256 ", func(map[string]any) {
+				probeHookRecipeData = bytes.Replace(proposedRecipe, []byte(rebind.ExpectedHookSHA256), []byte(strings.Repeat("0", 64)), 1)
+			}},
+			{"hook image read-back", "the tree is not bound to the frozen image: hook image: ", func(profile map[string]any) { profile["hook_image"] = fixture.frozen }},
+			{"unpinnable build", "the tree is not bound to the frozen image: unpinnable build: ", func(map[string]any) { rebindController = observeProbeController }},
 			{"no previous", "the tree is not bound to the frozen image: no previous_report", func(profile map[string]any) { delete(profile, "previous_report") }},
 			{"freeze names another", "no owner freeze decision names " + fixture.frozen.SHA256, func(profile map[string]any) {
 				profile["freeze_decision"] = fixture.pin("freeze-2.txt", []byte("freeze: "+fixture.bound.SHA256+"\n"))
 			}},
 		} {
 			fixture.rows(fixture.frozen.SHA256, 28, spanSHA)
+			probeHookRecipeData, rebindController = proposedRecipe, fakeRevision
 			changed := profile()
 			test.change(changed)
 			if _, _, err := fixture.run(changed); err == nil || !strings.HasPrefix(err.Error(), test.want) {
@@ -275,4 +306,11 @@ func mustReadFile(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return data
+}
+
+// TestRenderStoredTextFixedRefusal pins the fixed-field decoding refusal.
+func TestRenderStoredTextFixedRefusal(t *testing.T) {
+	if _, _, err := renderStoredText("fixed", []byte{0x54}, map[uint16]string{}); err == nil || !strings.HasPrefix(err.Error(), "unsupported fixed memory field: ") {
+		t.Fatalf("fixed refusal: %v", err)
+	}
 }

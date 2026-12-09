@@ -2771,7 +2771,10 @@ ISOs must be read-only at their canonical path.
   battery must not FAIL, the scenario facts must equal the reviewed
   rebind-mode report's, and `freeze_decision` must hold exactly one line
   `freeze: <64 hex>` naming the frozen image. Status `BOUND`; any miss is
-  listed and exits nonzero. The BOUND report is the rebind record.
+  listed and exits nonzero. The BOUND report is the rebind record. `hook_image`
+  is optional in general, but the pin-commit verify run must pass it: without
+  it the built hook image is not read back. A modified or unknown build
+  cannot report BOUND.
 
 At the freeze:
 
