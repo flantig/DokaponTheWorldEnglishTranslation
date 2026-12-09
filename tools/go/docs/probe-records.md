@@ -525,6 +525,8 @@ A tagged run stamps every `events.jsonl` line, effect receipt and step (complete
 - one root's entries were written by different controllers (executable hash and VCS revision), or the two roots were built from different or modified revisions (their executable hashes differ by platform);
 - the two roots pin different game images (release or hook image): both platforms run the same images;
 - a `final` root's controller has no clean VCS revision, or its `program_sha256` is not in the criteria map's `emulators` list (empty until the campaign freeze, so every final verdict refuses until then);
+- an index line follows, in spec order, a line marked `stop_after` (whatever the line order);
+- a `final` root has a line marked `stop_after`: only a rehearsal may stop early.
 - a journal holds an event kind, or an empty kind, missing from the map.
 
 Otherwise each segment is re-checked from its pinned outputs. Its status is the worse of the recomputed and the recorded status, with the reasons sorted. The segment also fails when:
@@ -551,7 +553,7 @@ Freeze checklist. Each item below must be re-measured on real Windows frames fro
 
 ### Campaign scheduler (`go-probe-sequence-v2`)
 
-`-probe-sequence` runs a version 2 spec as a campaign; version 1 specs keep the three-story sequence. A v2 spec has these fields:
+`-probe-sequence` runs a version 2 spec as a campaign; version 1 specs keep the three-story sequence. `-stop-after <id>` ends a rehearsal campaign cleanly after that segment (see `STOPPED` below). A v2 spec has these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -582,6 +584,8 @@ Spec load refuses, before any effect:
 - a private-x11 pad without a `display` entry (or with a server of its own), a lease below the kind's minimum (S0 4 h, A/B/C/D 1 h), a display reused after its teardown, or segments sharing a display that declare it differently.
 - on a fresh campaign (no `campaign-index.jsonl` yet), a lifecycle segment root that does not exist or is not empty. The owner makes each root by hand, private and empty, so a reused rehearsal root cannot replay its receipts as a continuation.
 
+Run option refusals, also before any effect: `-stop-after` with a version 1 spec, with a `final` spec, naming a segment the spec lacks, or naming the last segment.
+
 Segments run in order on the locked root. A segment whose dependency did not PASS is skipped and recorded UNKNOWN (`blocked`); independent segments continue. Each lifecycle segment runs from its completed run-time profile (`<id>.profile.json`: the segment tag, a story card carried from the story it depends on, the S0b resume and seed, the private display), and writes `<id>.stdout.json`.
 
 - For `lifecycle-c` the scheduler waits for the first watch-progress pending receipt of that watch. It parses the receipt and checks its nonce, session, segment and request hash, then sends `--probe-fault` for the newest startup epoch and pins `<id>.fault.json`.
@@ -599,8 +603,10 @@ Segments run in order on the locked root. A segment whose dependency did not PAS
 | `evidence` | the startup receipts, storage evidence and step evidence the checks read |
 | `carry` | a passing story's carried card |
 | `controller` | the controller executable hash, VCS revision and modified flag |
-| `run` | the source and guarded file hashes before and after, the residue after the segment (on Linux: every PCSX2 process, and every Flatpak launcher or bwrap process whose argv names the PCSX2 app id, each with pid, name and argv; every listening PINE socket; the root's pad and peer sockets), free disk, and the scheduler-only facts (`blocked`, `halt`, `halt_before_run`, `fault_error`) |
+| `run` | the source and guarded file hashes before and after, the residue after the segment (on Linux: every PCSX2 process, and every Flatpak launcher or bwrap process whose argv names the PCSX2 app id, each with pid, name and argv; every listening PINE socket; the root's pad and peer sockets), free disk, and the scheduler-only facts (`blocked`, `halt`, `halt_before_run`, `stop_after`, `fault_error`) |
 
 A halt stops the machine with status `HALTED`: a rig failure, free disk below 40 GiB, a residual emulator process or socket, a changed source or guarded file, the game image refused at run time, a display that fails to start or tear down, or a lost root. Segments after a halt get no line and stay UNKNOWN in the verdict. The run report status is otherwise the worst segment status. The residue scan reuses the lifecycle's process selector, with no build or argument filter.
 
-The scheduler starts a private Xephyr with the one command the launch planner also admits (`probeXephyrArgv`), exactly as the .05 packet step 3 does (`timeout --foreground` with the lease, `prlimit`, `nice -n 19`), and checks the server identity. It shares the server across consecutive segments that name the same display and pass. It restarts the server after any segment that did not pass, and stops it after the last segment. Pad backends may differ per segment. `vigem-x360` is accepted on Windows only; the Linux pad services refuse where they are unavailable.
+`-stop-after <id>` ends a rehearsal with status `STOPPED`. The named segment runs (or is blocked) as usual, its residue and source hashes are checked and its display is torn down, and its line carries `stop_after`. A halt on that segment still gives `HALTED`. The report reason names the segments not run; they get no line, and the verdict gives each one UNKNOWN "segment did not run: the run stopped after <id> (-stop-after)". The `STOPPED` status hides any earlier FAIL, so read `segments` for each segment's own status. The root keeps the full spec as `sequence.pending.json`, so it can never continue: the next practice step needs a fresh root.
+
+The scheduler starts a private Xephyr with the one command the launch planner also admits (`probeXephyrArgv`), exactly as the .05 packet step 3 does (`timeout --foreground` with the lease, `prlimit`, `nice -n 19`), and checks the server identity. It shares the server across consecutive segments that name the same display and pass. It restarts the server after any segment that did not pass, and stops it after the last segment or the `-stop-after` segment. Pad backends may differ per segment. `vigem-x360` is accepted on Windows only; the Linux pad services refuse where they are unavailable.

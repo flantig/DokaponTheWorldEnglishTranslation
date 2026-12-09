@@ -2467,6 +2467,13 @@ Behavior details:
   records the `profile_sha256` it checked. In a Windows campaign the owner
   confirms those items in `owner-confirm.json` in the campaign root (see
   docs/windows-campaign-run.md).
+- `-probe-sequence <spec.json>` runs a version 2 spec as a campaign of
+  segments (version 1 keeps the three-story sequence); see
+  docs/probe-records.md, "Campaign scheduler". On a rehearsal spec,
+  `-stop-after <segment>` ends the run cleanly once that segment's index
+  line is written, with status `STOPPED`; later segments do not run and the
+  verdict reports them UNKNOWN. It is refused on a final or version 1 spec,
+  for an unknown segment and for the last segment.
 - `-zone-battery <recipe.json> -zone-allowlist <allowlist.jsonl> -source
   <image.iso>` checks a `guarded_words`
   counter hook (such as `recipes/diagnostic/probe03-d2-hook.json`)

@@ -77,10 +77,10 @@ The controller hashes the DLL again each time it opens it, and refuses a differe
 
 ## 4. Create the run root
 
-Each campaign run gets a fresh root. The root must belong to the owner and grant access only to the owner, SYSTEM and Administrators. Anything else makes the controller refuse it as foreign. Create it with the name the spec pins (here `windows-final`):
+Each campaign run gets a fresh root. The root must belong to the owner and grant access only to the owner, SYSTEM and Administrators. Anything else makes the controller refuse it as foreign. Create it with the name the spec pins: `windows-final` for the final campaign, `windows-rehearsal` for a rehearsal. The commands in this guide show the final name; for a rehearsal, use `windows-rehearsal` in its place (also in steps 6, 7 and 9):
 
 ```powershell
-$root = 'C:\Dokapon\runs\windows-final'
+$root = 'C:\Dokapon\runs\windows-final'   # C:\Dokapon\runs\windows-rehearsal for a rehearsal
 New-Item -ItemType Directory -Path $root | Out-Null
 icacls $root /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
 ```
@@ -91,7 +91,7 @@ Then create one empty folder for each lifecycle segment, named as listed in the 
 Get-Content -LiteralPath 'C:\Dokapon\kit\campaign\segment-roots.txt' | ForEach-Object { New-Item -ItemType Directory -Path (Join-Path $root $_) | Out-Null }
 ```
 
-Put nothing else in the root except `owner-confirm.json` (step 6). The campaign spec stays in the kit (`campaign\windows-final.json`). The scheduler publishes its own copy into the root as `sequence.pending.json`.
+Put nothing else in the root except `owner-confirm.json` (step 6). The campaign spec stays in the kit (`campaign\windows-final.json`, or `campaign\windows-rehearsal.json` in a rehearsal kit). The scheduler publishes its own copy into the root as `sequence.pending.json`. A root that has run once never runs again: before the next rehearsal practice step, rename it and create the root afresh (step 8, "Practice runs").
 
 ## 5. The native tests: the scheduler runs them
 
@@ -135,7 +135,7 @@ Every entry under `checks` must say `PASS`. Fix each `FAIL` and run the prefligh
 '{"version": 1, "confirmed": ["PCSX2 reads the pad in the background"]}' | Set-Content -Encoding ascii -LiteralPath 'C:\Dokapon\runs\windows-final\owner-confirm.json'
 ```
 
-The rig pins the file when the campaign starts. An item the file does not name leaves W-0 UNKNOWN, and a name that is not an `owner_confirm` item fails W-0. Do not change the file after step 8.
+For a rehearsal, write it to `C:\Dokapon\runs\windows-rehearsal\owner-confirm.json`. The rig pins the file when the campaign starts. An item the file does not name leaves W-0 UNKNOWN, and a name that is not an `owner_confirm` item fails W-0. Do not change the file after step 8.
 
 ## 7. Register the scheduled task
 
@@ -148,6 +148,14 @@ schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /T
 - `/IT` runs the task only in the logged-on session.
 - `/RL LIMITED` keeps the task non-elevated.
 - The 23:59 time only satisfies the required schedule; step 8 starts the task by hand.
+
+For a rehearsal kit, the task runs `windows-rehearsal.json`. To practise only the start of the campaign, add `-stop-after` and the last segment to run (here W-0). The run then ends cleanly once that segment is recorded, and later segments do not run. `-stop-after` is refused for a final spec.
+
+```bat
+schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /TR "cmd.exe /d /c C:\Dokapon\kit\dokapon-go-tools.exe -probe-sequence C:\Dokapon\kit\campaign\windows-rehearsal.json -stop-after W-0 > C:\Dokapon\logs\campaign.stdout.json 2> C:\Dokapon\logs\campaign.stderr.txt"
+```
+
+`/Create /F` replaces the task's settings, so after every `/Create`, run the three PowerShell lines below again and read both values back.
 
 The soak runs to its story target; it is credited for length when it ran 30 hours or retained 60,000 frames. A rehearsal kit may carry a 1 h practice soak instead (see "Build the kit"); it earns no credit. A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
 
@@ -179,13 +187,36 @@ The controller starts PCSX2 with `-datapath <segment root>\profile -logfile <seg
 
 `Status: Running` means the campaign is in progress. When the task ends, `campaign.stdout.json` holds the run report.
 
-Do not use `schtasks /End` while the campaign runs. It ends the controller abruptly. The segments that have not finished then have no index line, and the verdict marks them UNKNOWN. If you have to end it, say so in your notes from the run.
+A rehearsal run with `-stop-after` ends with `"status": "STOPPED"`: a clean end, and `reason` names the segments that did not run. That status does not show an earlier failure, so read each segment's own status under `segments`.
+
+Do not use `schtasks /End` while the campaign runs. It ends the controller abruptly. The segments that have not finished then have no index line, and the verdict marks them UNKNOWN. If you have to end it, say so in your notes from the run. To practise only part of the campaign, use a rehearsal kit with `-stop-after` (step 7) instead.
 
 Remove the task after the run:
 
 ```bat
 schtasks /Delete /TN "Dokapon campaign" /F
 ```
+
+### Practice runs (rehearsal only)
+
+A stopped rehearsal root never continues. To practise the next part (for example up to W-1):
+
+1. Rename the stopped root and its logs, so the next run cannot overwrite them:
+
+   ```powershell
+   Rename-Item -LiteralPath 'C:\Dokapon\runs\windows-rehearsal' -NewName 'windows-rehearsal-W0'
+   Rename-Item -LiteralPath 'C:\Dokapon\logs\campaign.stdout.json' -NewName 'campaign-W0.stdout.json'
+   Rename-Item -LiteralPath 'C:\Dokapon\logs\campaign.stderr.txt' -NewName 'campaign-W0.stderr.txt'
+   ```
+
+2. Create the root again at the same path, with the same access list and empty segment folders (step 4), and copy `owner-confirm.json` into it:
+
+   ```powershell
+   Copy-Item -LiteralPath 'C:\Dokapon\runs\windows-rehearsal-W0\owner-confirm.json' -Destination 'C:\Dokapon\runs\windows-rehearsal\owner-confirm.json'
+   ```
+
+3. Repeat step 7 in full with the new `-stop-after` value (for example `-stop-after W-1`): the task was deleted above, and `/Create` resets its settings.
+4. Start the run (step 8). Every run starts again at W-0, including its 1 to 2 hour native and scale tests.
 
 ## 9. Copy the root back
 
@@ -201,6 +232,8 @@ Also send:
 - `C:\Dokapon\logs\preflight.json`;
 - `campaign.stdout.json` and `campaign.stderr.txt`;
 - your notes from the run: anything unusual, such as an ended task.
+
+For a rehearsal, copy `windows-rehearsal` and each renamed practice root (with its renamed logs) the same way, for example `scp -r 'owner@pc:C:/Dokapon/runs/windows-rehearsal-W0' ~/campaign/`.
 
 Copy, never move: the PC keeps its root until the verdict is accepted.
 
@@ -220,7 +253,10 @@ The verdict reads each root where it is now. The index records absolute paths as
 - an index entry was written for another spec;
 - the two roots pin different game images;
 - a spec pins another criteria map;
-- any pinned output no longer matches its hash.
+- any pinned output no longer matches its hash;
+- an index line follows the segment a run stopped at (`stop_after`), or a final root records such a stop.
+
+A rehearsal root, stopped or not, is judged the same way and credits no criterion; the segments after a stop are UNKNOWN, "segment did not run: the run stopped after W-0 (-stop-after)".
 
 Otherwise it re-checks each segment from its pinned outputs and reports PASS, FAIL or UNKNOWN for every criterion (`docs/probe-records.md`, "Segment checks and the criteria verdict"). Both runs must pin the same game image hash, Go commit and criteria map hash.
 
