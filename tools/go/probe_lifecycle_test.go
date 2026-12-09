@@ -2414,31 +2414,28 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 }
 
-// posixPrivateMode reports whether info is a 0700 directory. Windows has no
-// POSIX modes (os.Stat always reports directories as 0777), so it passes there
-// and privacy is asserted through probeFileAuthority instead.
-func posixPrivateMode(info os.FileInfo) bool {
-	return runtime.GOOS == "windows" || info.Mode().Perm() == 0700
-}
-
+// privateProbeTestRoot creates the root with the production private-directory
+// creator (protected DACL and owner on Windows, 0700 on Linux) instead of
+// t.TempDir, whose privacy depends on the TEMP setup and elevation.
 func privateProbeTestRoot(t *testing.T) string {
 	t.Helper()
-	// The directory returned by t.TempDir inherits the process umask.
-	root := t.TempDir()
-	if err := os.Chmod(root, 0700); err != nil {
+	parent, err := os.Open(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer parent.Close()
+	handle, err := openProbeFileAt(parent, "root", os.O_CREATE|os.O_EXCL, os.ModeDir|0700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = handle.Close()
+	root := filepath.Join(parent.Name(), "root")
 	info, err := os.Stat(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !posixPrivateMode(info) {
-		t.Fatalf("private probe root %s has mode %04o, want 0700", root, info.Mode().Perm())
-	}
-	if runtime.GOOS == "windows" {
-		if _, _, _, err := probeFileAuthority(root, info, probePrivateDirectory); err != nil {
-			t.Fatalf("private probe root %s: %v", root, err)
-		}
+	if _, _, _, err := probeFileAuthority(root, info, probePrivateDirectory); err != nil {
+		t.Fatalf("private probe root %s: %v", root, err)
 	}
 	return root
 }
@@ -6076,6 +6073,7 @@ func TestProbeLifecycle(t *testing.T) {
 					// again, and both restriction states are journaled.
 					snaps := filepath.Join(candidate.Root, "profile", "PCSX2", "snaps")
 					info, statErr := os.Lstat(snaps)
+					_, _, _, authErr := probeFileAuthority(snaps, info, probePrivateDirectory)
 					states := []string{}
 					for _, raw := range journalRows {
 						var event struct{ Event, State, Folder, Nonce string }
@@ -6083,7 +6081,7 @@ func TestProbeLifecycle(t *testing.T) {
 							states = append(states, event.State)
 						}
 					}
-					if step.Status != "UNKNOWN" || !strings.HasPrefix(step.Reason, "ordinary frame is unavailable:") || step.Capture == nil || step.Capture.Status == "CAPTURED" || statErr != nil || !posixPrivateMode(info) || !slices.Equal(states, []string{"open", "applied", "restored"}) {
+					if step.Status != "UNKNOWN" || !strings.HasPrefix(step.Reason, "ordinary frame is unavailable:") || step.Capture == nil || step.Capture.Status == "CAPTURED" || statErr != nil || authErr != nil || !slices.Equal(states, []string{"open", "applied", "restored"}) {
 						t.Fatal(row.Name, "refused capture outcome", step, step.Capture, info, statErr, states)
 					}
 					continue
