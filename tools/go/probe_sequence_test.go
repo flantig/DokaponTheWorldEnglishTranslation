@@ -1304,7 +1304,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 	for _, criterion := range report.Criteria {
 		statusOf[criterion.ID] = criterion.Status
 	}
-	if err != nil || report.Event != "campaign" || report.Inputs[0].Credit != "campaign" || statusOf["probe_orchestration_evidence.06"] != "UNKNOWN" || report.Criteria[2].Reason != "needs a passing cohort segment for 0x457e10" || report.Status != "UNKNOWN" || report.Segments[1].Status != "PASS" || statusOf["probe_orchestration_evidence.05"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.03"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.windows.08"] != "UNKNOWN" || len(report.Criteria) != 11 {
+	campaignCredited := err == nil && report.Event == "campaign" && report.Inputs[0].Credit == "campaign"
+	unknownRows := statusOf["probe_orchestration_evidence.06"] == "UNKNOWN" && statusOf["probe_orchestration_evidence.05"] == "UNKNOWN" &&
+		statusOf["probe_orchestration_evidence.03"] == "UNKNOWN" && statusOf["probe_orchestration_evidence.windows.08"] == "UNKNOWN"
+	needsCohort := report.Criteria[2].Reason == "needs a passing cohort segment for 0x457e10"
+	if !campaignCredited || !unknownRows || !needsCohort || report.Status != "UNKNOWN" || report.Segments[1].Status != "PASS" || len(report.Criteria) != 11 {
 		t.Fatalf("campaign verdict: %+v %v", report, err)
 	}
 	// A mis-tagged event fails its segment and names the event (id 2, the
@@ -1417,7 +1421,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 	// keeps every segment from credit.
 	watched.Purpose = "rehearsal"
 	write(watched, rigEntry, smokeEntry)
-	if report, err = verdictProbeCriteria([]string{root}); err != nil || len(report.Segments[2].ZoneSteps) != 1 || !report.Segments[0].NonCredit || report.Inputs[0].Credit != "none: segment L-05S0 has no index line" {
+	report, err = verdictProbeCriteria([]string{root})
+	legJudged := err == nil && len(report.Segments[2].ZoneSteps) == 1
+	noCredit := report.Segments[0].NonCredit && report.Inputs[0].Credit == "none: segment L-05S0 has no index line"
+	if !legJudged || !noCredit {
 		t.Fatalf("a rehearsal root without the tripwire leg: %+v %v", report, err)
 	}
 	// A trip FAILs .03 even when a segment serving it is already UNKNOWN
@@ -1646,20 +1653,34 @@ func TestProbeCampaignChecks(t *testing.T) {
 	failedSmoke.Verdict.Status = "FAIL"
 	dirtyRig.Controller = ProbeCampaignController{SHA256: clean.SHA256, Revision: clean.Revision, Modified: true}
 	dirtySmoke.Controller = dirtyRig.Controller
+	rehearsalSoak := rehearsal
+	rehearsalSoak.Segments = append(slices.Clone(rehearsal.Segments), soakSpec.Segments[len(soakSpec.Segments)-1])
 	unpinnedRehearsal := rehearsal
 	unpinnedRehearsal.CriteriaSHA256 = fmt.Sprintf("%x", sha256.Sum256(shippedCriteria))
+	// The soak outputs were removed above; restore and repin them for the soak row.
+	if os.MkdirAll(filepath.Dir(logPath), 0700) != nil || os.WriteFile(csvPath, []byte("frame,t,mode,story,week\n"), 0600) != nil || os.WriteFile(logPath, []byte("[    0.1996] PCSX2 v2.8.2\n"), 0600) != nil {
+		t.Fatal("soak output fixture")
+	}
+	csvPin, csvErr = pinProbeOutput(csvPath)
+	logPin, logErr = pinProbeOutput(logPath)
+	if csvErr != nil || logErr != nil {
+		t.Fatal(csvErr, logErr)
+	}
+	soakEntry.Evidence = []RegistryInput{*csvPin, *logPin}
 	for _, row := range []struct {
-		spec    ProbeSequenceSpec
-		entries []ProbeCampaignIndexEntry
-		shipped bool // judge with the shipped map, which does not pin the fixture program
-		credit  string
+		spec     ProbeSequenceSpec
+		entries  []ProbeCampaignIndexEntry
+		shipped  bool // judge with the shipped map, which does not pin the fixture program
+		soakHeld bool // the soak segment (index 2) must stay out of credit
+		credit   string
 	}{
-		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, smokeEntry}, false, "rehearsal-1h"},
-		{rehearsal, []ProbeCampaignIndexEntry{stoppedRig}, false, "none: stopped after rig"},
-		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, haltedSmoke}, false, "none: halted at L-06s"},
-		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, failedSmoke}, false, "none: segment L-06s failed"},
-		{rehearsal, []ProbeCampaignIndexEntry{dirtyRig, dirtySmoke}, false, "none: the controller has no clean source revision"},
-		{unpinnedRehearsal, []ProbeCampaignIndexEntry{rigEntry, smokeEntry}, true, "none: program " + program + " is not a pinned emulator"},
+		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, smokeEntry}, false, false, "rehearsal-1h"},
+		{rehearsalSoak, []ProbeCampaignIndexEntry{rigEntry, smokeEntry, soakEntry}, false, true, "rehearsal-1h"},
+		{rehearsal, []ProbeCampaignIndexEntry{stoppedRig}, false, false, "none: stopped after rig"},
+		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, haltedSmoke}, false, false, "none: halted at L-06s"},
+		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, failedSmoke}, false, false, "none: segment L-06s failed"},
+		{rehearsal, []ProbeCampaignIndexEntry{dirtyRig, dirtySmoke}, false, false, "none: the controller has no clean source revision"},
+		{unpinnedRehearsal, []ProbeCampaignIndexEntry{rigEntry, smokeEntry}, true, false, "none: program " + program + " is not a pinned emulator"},
 	} {
 		pinned := probeCriteriaData
 		if row.shipped {
@@ -1672,7 +1693,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 			return criterion.ID == "probe_orchestration_evidence.06" && criterion.Status == "UNKNOWN" && criterion.Reason == "held for the full campaign (soak or stories)"
 		})
 		credits := row.credit == "rehearsal-1h"
-		if err != nil || report.Event != "rehearsal-1h" || report.Inputs[0].Credit != row.credit || report.Segments[0].NonCredit == credits || !held && credits {
+		soakKept := !row.soakHeld || len(report.Segments) > 2 && report.Segments[2].NonCredit
+		if err != nil || report.Event != "rehearsal-1h" || report.Inputs[0].Credit != row.credit || report.Segments[0].NonCredit == credits || !held && credits || !soakKept {
 			t.Fatalf("rehearsal gate %q: %+v %v", row.credit, report, err)
 		}
 	}

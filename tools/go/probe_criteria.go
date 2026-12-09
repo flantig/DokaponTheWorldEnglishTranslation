@@ -253,9 +253,9 @@ func (journal *ProbeEventJournal) stamp(segment ProbeSegmentTag) error {
 // every segment, a rehearsal's too. Roots never mix purposes. Segments are
 // judged first and credited second: a rehearsal root credits only through
 // its gate (gateProbeRehearsal), never from a soak or story, and only the
-// rows with rehearsal_required, the rest held UNKNOWN. A -stop-after line must be the last in
-// spec order and only on a rehearsal; the segments after it are UNKNOWN
-// with the stop named.
+// rows with rehearsal_required, the rest held UNKNOWN. A -stop-after line
+// must be the last in spec order and only on a rehearsal; the segments after
+// it are UNKNOWN with the stop named.
 func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 	verdict := ProbeCriteriaVerdict{Version: 1, CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), Roots: roots, Inputs: []ProbeVerdictInput{}, Segments: []ProbeSegmentOutcome{}, Criteria: []ProbeCriterionOutcome{}, Limits: "Recorded campaign evidence only: the verdict re-checks pinned outputs and tags where the roots now are; it does not rerun any segment or observe live processes."}
 	criteria, err := loadProbeCriteria()

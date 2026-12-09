@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "emulators": ["982c7c62600a999cf15a25c18349426166c785e7867b2fcc5018d733245b71a3"],
+  "emulators": ["982c7c62600a999cf15a25c18349426166c785e7867b2fcc5018d733245b71a3", "cd91d69fe0d299e231dfc3f5606efce72c0b96f131d7b6d1a77c459b97352ed7"],
   "criteria": [
     {"id": "probe_orchestration_evidence.03", "platform": "linux", "required": [
       {"kind": "cohort", "cohorts": ["0x457e10", "0x4755f0", "0x47ea90", "0x47e980", "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},
