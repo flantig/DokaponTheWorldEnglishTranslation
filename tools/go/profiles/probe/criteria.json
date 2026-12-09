@@ -1,11 +1,17 @@
 {
   "version": 1,
-  "emulators": [],
+  "emulators": ["982c7c62600a999cf15a25c18349426166c785e7867b2fcc5018d733245b71a3"],
   "criteria": [
     {"id": "probe_orchestration_evidence.03", "platform": "linux", "required": [
       {"kind": "cohort", "cohorts": ["0x457e10", "0x4755f0", "0x47ea90", "0x47e980", "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},
+      {"kind": "diagnostic-03", "count": 1}],
+     "rehearsal_required": [
+      {"kind": "cohort", "cohorts": ["0x457e10", "0x4755f0", "0x47ea90", "0x47e980", "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},
       {"kind": "diagnostic-03", "count": 1}]},
     {"id": "probe_orchestration_evidence.05", "platform": "linux", "required": [
+      {"kind": "bundle-s0", "count": 1}, {"kind": "bundle-s0b", "count": 1},
+      {"kind": "lifecycle-a", "count": 1}, {"kind": "lifecycle-d", "count": 1}, {"kind": "lifecycle-b", "count": 1}, {"kind": "lifecycle-c", "count": 1}],
+     "rehearsal_required": [
       {"kind": "bundle-s0", "count": 1}, {"kind": "bundle-s0b", "count": 1},
       {"kind": "lifecycle-a", "count": 1}, {"kind": "lifecycle-d", "count": 1}, {"kind": "lifecycle-b", "count": 1}, {"kind": "lifecycle-c", "count": 1}]},
     {"id": "probe_orchestration_evidence.06", "platform": "linux", "required": [
@@ -14,19 +20,27 @@
       {"kind": "story", "recipes": ["first-create", "new-game-overwrite", "alternate-slots"]},
       {"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}]},
     {"id": "probe_orchestration_evidence.windows.01", "platform": "windows", "required": [
-      {"kind": "rig", "count": 1}, {"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}]},
+      {"kind": "rig", "count": 1}, {"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}],
+     "rehearsal_required": [{"kind": "rig", "count": 1}]},
     {"id": "probe_orchestration_evidence.windows.02", "platform": "windows", "required": [
-      {"kind": "smoke", "count": 1}, {"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}]},
-    {"id": "probe_orchestration_evidence.windows.03", "platform": "windows", "required": [{"kind": "smoke", "count": 1}]},
-    {"id": "probe_orchestration_evidence.windows.04", "platform": "windows", "required": [{"kind": "smoke", "count": 1}]},
+      {"kind": "smoke", "count": 1}, {"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}],
+     "rehearsal_required": [{"kind": "smoke", "count": 1}]},
+    {"id": "probe_orchestration_evidence.windows.03", "platform": "windows", "required": [{"kind": "smoke", "count": 1}], "rehearsal_required": [{"kind": "smoke", "count": 1}]},
+    {"id": "probe_orchestration_evidence.windows.04", "platform": "windows", "required": [{"kind": "smoke", "count": 1}], "rehearsal_required": [{"kind": "smoke", "count": 1}]},
     {"id": "probe_orchestration_evidence.windows.05", "platform": "windows", "required": [
+      {"kind": "cohort", "cohorts": ["0x457e10", "0x4755f0", "0x47ea90", "0x47e980", "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},
+      {"kind": "diagnostic-03", "count": 1}],
+     "rehearsal_required": [
       {"kind": "cohort", "cohorts": ["0x457e10", "0x4755f0", "0x47ea90", "0x47e980", "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},
       {"kind": "diagnostic-03", "count": 1}]},
     {"id": "probe_orchestration_evidence.windows.06", "platform": "windows", "required": [
       {"kind": "rig", "count": 1}, {"kind": "refused-capture", "count": 1},
       {"kind": "cohort", "cohorts": ["image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},
-      {"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}]},
-    {"id": "probe_orchestration_evidence.windows.07", "platform": "windows", "required": [{"kind": "rig", "count": 1}]},
+      {"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}],
+     "rehearsal_required": [
+      {"kind": "rig", "count": 1}, {"kind": "refused-capture", "count": 1},
+      {"kind": "cohort", "cohorts": ["image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]}]},
+    {"id": "probe_orchestration_evidence.windows.07", "platform": "windows", "required": [{"kind": "rig", "count": 1}], "rehearsal_required": [{"kind": "rig", "count": 1}]},
     {"id": "probe_orchestration_evidence.windows.08", "platform": "windows", "required": [
       {"kind": "smoke", "count": 1},
       {"kind": "cohort", "cohorts": ["0x457e10", "0x4755f0", "0x47ea90", "0x47e980", "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02"]},

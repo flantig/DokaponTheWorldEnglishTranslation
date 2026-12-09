@@ -2,13 +2,16 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -53,14 +56,17 @@ var probeHookAllowlistData []byte
 // writes, with the extra ids it adds; an event kind missing here is unmapped.
 type ProbeCriteriaMap struct {
 	Version int `json:"version"`
-	// Emulators lists the program hashes a final campaign may credit; the
-	// owner fills it at the campaign freeze. Empty, every final verdict
+	// Emulators lists the program hashes a final campaign may credit (and a
+	// rehearsal root must run to earn credit). Empty, every final verdict
 	// refuses.
 	Emulators []string `json:"emulators"`
 	Criteria  []struct {
 		ID       string                      `json:"id"`
 		Platform string                      `json:"platform"`
 		Required []ProbeCriterionRequirement `json:"required"`
+		// RehearsalRequired is what a passing 1 h rehearsal root must give for
+		// the criterion; empty, only the full campaign credits it.
+		RehearsalRequired []ProbeCriterionRequirement `json:"rehearsal_required,omitempty"`
 	} `json:"criteria"`
 	Kinds  map[string][]string `json:"kinds"`
 	Events map[string][]string `json:"events"`
@@ -127,6 +133,9 @@ func loadProbeCriteria() (ProbeCriteriaMap, error) {
 				return criteria, fmt.Errorf("criteria map criterion %s requires %s evidence that kind does not give", criterion.ID, required.Kind)
 			}
 		}
+		if err := checkProbeRehearsalRequired(criterion.ID, criterion.Required, criterion.RehearsalRequired); err != nil {
+			return criteria, err
+		}
 	}
 	for _, table := range []map[string][]string{criteria.Kinds, criteria.Events} {
 		for key, ids := range table {
@@ -142,6 +151,26 @@ func loadProbeCriteria() (ProbeCriteriaMap, error) {
 		}
 	}
 	return criteria, nil
+}
+
+// checkProbeRehearsalRequired keeps a bad map from crediting the long legs
+// from a 1 h run: a criterion that needs stories takes no rehearsal entries
+// (R3), and each entry is neither a soak nor a story (R2) and deep-equals one
+// of the criterion's own required entries (R1), so it is never looser.
+func checkProbeRehearsalRequired(id string, required, rehearsal []ProbeCriterionRequirement) error {
+	stories := slices.ContainsFunc(required, func(entry ProbeCriterionRequirement) bool { return entry.Kind == "story" })
+	if stories && len(rehearsal) != 0 {
+		return fmt.Errorf("criteria map criterion %s needs stories, so no rehearsal credits it", id)
+	}
+	for _, entry := range rehearsal {
+		if entry.Kind == "soak" || entry.Kind == "story" {
+			return fmt.Errorf("criteria map criterion %s takes %s evidence from a rehearsal", id, entry.Kind)
+		}
+		if !slices.ContainsFunc(required, func(full ProbeCriterionRequirement) bool { return reflect.DeepEqual(full, entry) }) {
+			return fmt.Errorf("criteria map criterion %s has a rehearsal %s entry that is not one of its required entries", id, entry.Kind)
+		}
+	}
+	return nil
 }
 
 // union returns the sorted criteria for one segment and, when event is not
@@ -220,8 +249,11 @@ func (journal *ProbeEventJournal) stamp(segment ProbeSegmentTag) error {
 // final segments meet its required evidence; otherwise it is UNKNOWN. The
 // .03 tripwire leg (judgeProbeZoneCoverage) also FAILs the criteria the
 // zone trip event serves on a journaled trip or a tripped watch step, and
-// leaves them UNKNOWN when any final watch step is not credited clean. A
-// rehearsal root gives no credit. A -stop-after line must be the last in
+// leaves them UNKNOWN when any watch step is not credited clean; it reads
+// every segment, a rehearsal's too. Roots never mix purposes. Segments are
+// judged first and credited second: a rehearsal root credits only through
+// its gate (gateProbeRehearsal), never from a soak or story, and only the
+// rows with rehearsal_required, the rest held UNKNOWN. A -stop-after line must be the last in
 // spec order and only on a rehearsal; the segments after it are UNKNOWN
 // with the stop named.
 func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
@@ -240,6 +272,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 	// One controller per root; across roots (Linux and Windows builds differ)
 	// one clean source revision.
 	controllers := []ProbeCampaignController{}
+	judgedRoots := []probeJudgedRoot{}
 	for _, root := range roots {
 		raw, err := readInput(filepath.Join(root, "sequence.pending.json"), 4<<20)
 		if err != nil {
@@ -264,9 +297,18 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		}
 		specSHA := fmt.Sprintf("%x", sha256.Sum256(raw))
 		input := ProbeVerdictInput{Root: root, Platform: spec.Platform, Purpose: spec.Purpose, SpecSHA256: specSHA, IndexSHA256: fmt.Sprintf("%x", sha256.Sum256(indexRaw)), ReleaseImageSHA256: spec.ReleaseImageSHA256, HookImageSHA256: spec.HookImageSHA256}
+		// One event per verdict: a rehearsal and a final campaign never share
+		// one, so a 1 h credit can never pass for a campaign credit.
+		if len(verdict.Inputs) != 0 && verdict.Inputs[0].Purpose != input.Purpose {
+			return verdict, fmt.Errorf("the campaign roots mix a rehearsal and a final campaign")
+		}
 		// Both machines run the same game images (plan 5.3).
 		if len(verdict.Inputs) != 0 && (verdict.Inputs[0].ReleaseImageSHA256 != input.ReleaseImageSHA256 || verdict.Inputs[0].HookImageSHA256 != input.HookImageSHA256) {
 			return verdict, fmt.Errorf("the two campaign roots pin different game images")
+		}
+		verdict.Event = "campaign"
+		if spec.Purpose != "final" {
+			verdict.Event = "rehearsal-1h"
 		}
 		verdict.Inputs = append(verdict.Inputs, input)
 		if spec.Purpose == "final" && !slices.Contains(criteria.Emulators, spec.ProgramSHA256) {
@@ -320,7 +362,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		for position, segment := range spec.Segments {
 			known[segment.ID] = true
 			tag := ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}
-			outcome := ProbeSegmentOutcome{Root: root, Segment: tag, Status: "UNKNOWN", Reasons: []string{"segment did not run"}, NonCredit: spec.Purpose != "final"}
+			outcome := ProbeSegmentOutcome{Root: root, Segment: tag, Status: "UNKNOWN", Reasons: []string{"segment did not run"}}
 			if position > stoppedAt && !stopHalted {
 				outcome.Reasons = []string{"segment did not run: the run stopped after " + stopped + " (-stop-after)"}
 			}
@@ -356,22 +398,45 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 				outcome.Status = checked.Status
 				outcome.Reasons = slices.Compact(slices.Sorted(slices.Values(slices.Concat(checked.Reasons, entry.Verdict.Reasons))))
 			}
-			if declared := segment.Profile; !outcome.NonCredit && declared != nil && declared.Policy != nil && declared.Policy.Zone != nil {
+			// Every segment with a zone policy is judged for the tripwire leg,
+			// a rehearsal's too: a trip anywhere still FAILs .03.
+			if declared := segment.Profile; declared != nil && declared.Policy != nil && declared.Policy.Zone != nil {
 				outcome.ZoneSteps = judgeProbeZoneCoverage(*declared, loaded[segment.ID].Report, outcome.Status)
 			}
 			judged[segment.ID] = outcome
+		}
+		for id := range entries {
+			if !known[id] {
+				return verdict, fmt.Errorf("campaign index names segment %s, which the spec lacks", id)
+			}
+		}
+		if controller != nil && spec.Purpose == "final" && (controller.Revision == "" || controller.Modified) {
+			return verdict, fmt.Errorf("final campaign controller needs a clean source revision")
+		}
+		gate := gateProbeRehearsal(criteria, spec, entries, judged, controller, stopped)
+		judgedRoots = append(judgedRoots, probeJudgedRoot{spec: spec, judged: judged, loaded: loaded, gate: gate})
+	}
+	if len(controllers) == 2 && (controllers[0].Revision == "" || controllers[0].Modified || controllers[1].Modified || controllers[0].Revision != controllers[1].Revision) {
+		const reason = "the campaign roots were run from different or modified source revisions"
+		if verdict.Event == "campaign" {
+			return verdict, errors.New(reason)
+		}
+		for index := range judgedRoots {
+			judgedRoots[index].gate = cmp.Or(judgedRoots[index].gate, reason)
+		}
+	}
+	// The credit step: each root's outcomes in spec order, its gate deciding
+	// which serve criteria; the tripwire leg reads every outcome.
+	for index, root := range judgedRoots {
+		verdict.Inputs[index].Credit = root.credit()
+		for _, segment := range root.spec.Segments {
+			outcome := root.judged[segment.ID]
+			outcome.NonCredit = root.spec.Purpose != "final" && (root.gate != "" || segment.Kind == "soak" || segment.Kind == "story")
 			verdict.Segments = append(verdict.Segments, outcome)
-			if outcome.NonCredit {
-				continue
-			}
-			ids, _, _ := criteria.union(tag, "")
-			for _, id := range ids {
-				servedBy[id] = append(servedBy[id], outcome)
-			}
 			// A trip or a watch step not credited clean reaches the criteria the
 			// trip event serves (.03, windows.05), whatever the segment's own
 			// criterion: a story keeps its .06 (zone credit plan 3e, M8).
-			for _, id := range criteria.Events[spec.Platform+"/go-zone-tripwire"] {
+			for _, id := range criteria.Events[root.spec.Platform+"/go-zone-tripwire"] {
 				if zoneLeg[id] == nil {
 					zoneLeg[id] = &ProbeSegmentVerdict{Status: "PASS"}
 				}
@@ -384,21 +449,17 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 					}
 				}
 			}
+			if outcome.NonCredit {
+				continue
+			}
+			ids, _, _ := criteria.union(outcome.Segment, "")
+			for _, id := range ids {
+				servedBy[id] = append(servedBy[id], outcome)
+			}
 			if outcome.Status == "PASS" {
-				credited[spec.Platform] = append(credited[spec.Platform], probeCreditedSegment{segment.Kind, loaded[segment.ID]})
+				credited[root.spec.Platform] = append(credited[root.spec.Platform], probeCreditedSegment{segment.Kind, root.loaded[segment.ID]})
 			}
 		}
-		for id := range entries {
-			if !known[id] {
-				return verdict, fmt.Errorf("campaign index names segment %s, which the spec lacks", id)
-			}
-		}
-		if controller != nil && spec.Purpose == "final" && (controller.Revision == "" || controller.Modified) {
-			return verdict, fmt.Errorf("final campaign controller needs a clean source revision")
-		}
-	}
-	if len(controllers) == 2 && (controllers[0].Revision == "" || controllers[0].Modified || controllers[1].Modified || controllers[0].Revision != controllers[1].Revision) {
-		return verdict, fmt.Errorf("the campaign roots were run from different or modified source revisions")
 	}
 	verdict.Status = "PASS"
 	for _, criterion := range criteria.Criteria {
@@ -423,8 +484,18 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			lowered.add(leg.Status, "zone tripwire: "+strings.Join(leg.Reasons, "; "))
 			outcome.Status, outcome.Reason = lowered.Status, strings.Join(lowered.Reasons, "; ")
 		}
-		if outcome.Status == "PASS" {
-			if missing := missingProbeEvidence(criterion.Required, credited[criterion.Platform]); missing != "" {
+		// A 1 h verdict holds the rows only the full campaign can serve, before
+		// any PASS path, and judges the rest by their rehearsal entries.
+		required := criterion.Required
+		if verdict.Event == "rehearsal-1h" {
+			required = criterion.RehearsalRequired
+		}
+		switch {
+		case outcome.Status != "PASS":
+		case len(required) == 0:
+			outcome.Status, outcome.Reason = "UNKNOWN", "held for the full campaign (soak or stories)"
+		default:
+			if missing := missingProbeEvidence(required, credited[criterion.Platform]); missing != "" {
 				outcome.Status, outcome.Reason = "UNKNOWN", missing
 			}
 		}
@@ -444,6 +515,66 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		verdict.Criteria = append(verdict.Criteria, outcome)
 	}
 	return verdict, nil
+}
+
+// probeJudgedRoot is one root after the judging pass: its outcomes and loaded
+// runs by segment id, and the first reason its rehearsal gate refuses credit
+// ("" for a final root or a rehearsal that credits).
+type probeJudgedRoot struct {
+	spec   ProbeSequenceSpec
+	judged map[string]ProbeSegmentOutcome
+	loaded map[string]ProbeSegmentRun
+	gate   string
+}
+
+// credit is the root's ProbeVerdictInput.Credit.
+func (root probeJudgedRoot) credit() string {
+	switch {
+	case root.spec.Purpose == "final":
+		return "campaign"
+	case root.gate != "":
+		return "none: " + root.gate
+	}
+	return "rehearsal-1h"
+}
+
+// gateProbeRehearsal returns why a rehearsal root credits nothing, or "" when
+// it may: it ran every spec segment, with no -stop-after, no halt and no
+// FAIL, every segment but a soak or story PASSed, and its program is pinned
+// and its controller revision clean. A final root returns "": its program
+// and controller are hard errors elsewhere. The cross-root revision check is
+// the caller's, after both roots are judged.
+func gateProbeRehearsal(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, entries map[string]ProbeCampaignIndexEntry, judged map[string]ProbeSegmentOutcome, controller *ProbeCampaignController, stopped string) string {
+	if spec.Purpose == "final" {
+		return ""
+	}
+	if stopped != "" {
+		return "stopped after " + stopped
+	}
+	for _, segment := range spec.Segments {
+		if entry, ran := entries[segment.ID]; ran && entry.Run.Halt != "" {
+			return "halted at " + segment.ID
+		}
+	}
+	for _, segment := range spec.Segments {
+		status := judged[segment.ID].Status
+		if _, ran := entries[segment.ID]; !ran {
+			return "segment " + segment.ID + " has no index line"
+		}
+		if status == "FAIL" {
+			return "segment " + segment.ID + " failed"
+		}
+		if status != "PASS" && segment.Kind != "soak" && segment.Kind != "story" {
+			return "segment " + segment.ID + " did not pass"
+		}
+	}
+	if !slices.Contains(criteria.Emulators, spec.ProgramSHA256) {
+		return "program " + spec.ProgramSHA256 + " is not a pinned emulator"
+	}
+	if controller == nil || controller.Revision == "" || controller.Modified {
+		return "the controller has no clean source revision"
+	}
+	return ""
 }
 
 // judgeProbeZoneCoverage judges each watch step a segment declares for the

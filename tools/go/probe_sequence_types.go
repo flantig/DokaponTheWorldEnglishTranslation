@@ -178,6 +178,9 @@ type ProbeCriteriaVerdict struct {
 	Version        int      `json:"version"`
 	CriteriaSHA256 string   `json:"criteria_sha256"`
 	Roots          []string `json:"roots"`
+	// Event is campaign for final roots and rehearsal-1h for rehearsal
+	// roots, which credit only the criteria a 1 h run can serve.
+	Event string `json:"event"`
 	// Status is the worst criterion status: PASS only when every criterion
 	// passes.
 	Status string `json:"status"`
@@ -207,7 +210,9 @@ type ProbeSegmentOutcome struct {
 	// ZoneBatteryCounts counts the pinned battery report's findings for a
 	// diagnostic-03 segment, the numbers the .03 credit quotes.
 	ZoneBatteryCounts *ProbeZoneBatteryCounts `json:"zone_battery_counts,omitempty"`
-	// NonCredit marks a rehearsal root's segment, which serves no criterion.
+	// NonCredit marks a segment that serves no criterion: every segment of a
+	// rehearsal root that failed its gate, and a passing rehearsal's soak and
+	// story segments. The tripwire leg still reads it.
 	NonCredit bool `json:"non_credit,omitempty"`
 }
 
@@ -224,6 +229,9 @@ type ProbeVerdictInput struct {
 	// (plan 5.3).
 	ReleaseImageSHA256 string `json:"release_image_sha256,omitempty"`
 	HookImageSHA256    string `json:"hook_image_sha256,omitempty"`
+	// Credit is campaign for a final root, rehearsal-1h for a rehearsal
+	// root that passed its gate, or "none: " and the first gate reason.
+	Credit string `json:"credit"`
 }
 
 // ProbeCriterionOutcome is one roadmap criterion and the segments it takes

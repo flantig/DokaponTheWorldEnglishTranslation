@@ -151,7 +151,7 @@ func TestProbeKit(t *testing.T) {
 		}
 		probeCriteriaData = shippedCriteria
 		if purpose == "final" {
-			probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": []`), []byte(`"emulators": ["`+pcsx2+`"]`), 1)
+			probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": [`), []byte(`"emulators": ["`+pcsx2+`", `), 1)
 		}
 		spec.CriteriaSHA256 = fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData))
 		if editSpec != nil {

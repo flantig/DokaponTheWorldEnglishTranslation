@@ -1228,10 +1228,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 	// The verdict re-checks a written campaign root: a passing smoke, a
 	// failing story, and the S0 bundle that never ran.
 	root := t.TempDir()
-	// A final verdict credits only a program the map pins; the shipped map
-	// pins none until the campaign freeze.
+	// A final verdict credits only a program the map pins; the test adds the
+	// fixture program to the shipped pins.
 	shippedCriteria := probeCriteriaData
-	probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": []`), []byte(`"emulators": ["`+program+`"]`), 1)
+	probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": [`), []byte(`"emulators": ["`+program+`", `), 1)
 	t.Cleanup(func() { probeCriteriaData = shippedCriteria })
 	criteriaSHA := fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData))
 	smokeSpec, smokeRun := segment(t, "smoke")
@@ -1304,7 +1304,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 	for _, criterion := range report.Criteria {
 		statusOf[criterion.ID] = criterion.Status
 	}
-	if err != nil || statusOf["probe_orchestration_evidence.06"] != "UNKNOWN" || report.Criteria[2].Reason != "needs a passing cohort segment for 0x457e10" || report.Status != "UNKNOWN" || report.Segments[1].Status != "PASS" || statusOf["probe_orchestration_evidence.05"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.03"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.windows.08"] != "UNKNOWN" || len(report.Criteria) != 11 {
+	if err != nil || report.Event != "campaign" || report.Inputs[0].Credit != "campaign" || statusOf["probe_orchestration_evidence.06"] != "UNKNOWN" || report.Criteria[2].Reason != "needs a passing cohort segment for 0x457e10" || report.Status != "UNKNOWN" || report.Segments[1].Status != "PASS" || statusOf["probe_orchestration_evidence.05"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.03"] != "UNKNOWN" || statusOf["probe_orchestration_evidence.windows.08"] != "UNKNOWN" || len(report.Criteria) != 11 {
 		t.Fatalf("campaign verdict: %+v %v", report, err)
 	}
 	// A mis-tagged event fails its segment and names the event (id 2, the
@@ -1413,10 +1413,12 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("an UNKNOWN leg on a passing .03: %+v", criterion)
 		}
 	}
+	// A rehearsal root judges the leg too, though the bundle's missing line
+	// keeps every segment from credit.
 	watched.Purpose = "rehearsal"
 	write(watched, rigEntry, smokeEntry)
-	if report, err = verdictProbeCriteria([]string{root}); err != nil || report.Segments[2].ZoneSteps != nil {
-		t.Fatalf("a rehearsal root judged the tripwire leg: %+v %v", report.Segments, err)
+	if report, err = verdictProbeCriteria([]string{root}); err != nil || len(report.Segments[2].ZoneSteps) != 1 || !report.Segments[0].NonCredit || report.Inputs[0].Credit != "none: segment L-05S0 has no index line" {
+		t.Fatalf("a rehearsal root without the tripwire leg: %+v %v", report, err)
 	}
 	// A trip FAILs .03 even when a segment serving it is already UNKNOWN
 	// (the diagnostic-03 segment that never ran, whose watch step is then
@@ -1520,6 +1522,26 @@ func TestProbeCampaignChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The map loader keeps the long legs from a 1 h credit (R1 to R3): no
+	// soak or story entry, none on a criterion that needs stories, and each
+	// entry one of the criterion's own required entries.
+	soakJSON := `{"kind": "soak", "count": 1, "min_seconds": 108000, "min_frames": 60000}`
+	for _, row := range []struct{ old, new, refusal string }{
+		{`"rehearsal_required": [{"kind": "rig", "count": 1}]}`, `"rehearsal_required": [{"kind": "rig", "count": 1}, ` + soakJSON + `]}`, "windows.01 takes soak evidence from a rehearsal"},
+		{`"rehearsal_required": [{"kind": "smoke", "count": 1}]}`, `"rehearsal_required": [{"kind": "story", "recipes": ["first-create"]}]}`, "windows.02 takes story evidence from a rehearsal"},
+		{soakJSON + "]},\n    {\"id\": \"probe_orchestration_evidence.windows.01\"", soakJSON + "], \"rehearsal_required\": [{\"kind\": \"smoke\", \"count\": 1}]},\n    {\"id\": \"probe_orchestration_evidence.windows.01\"", "evidence.06 needs stories"},
+		{soakJSON + "]}\n  ],", soakJSON + "], \"rehearsal_required\": [{\"kind\": \"smoke\", \"count\": 1}]}\n  ],", "windows.08 needs stories"},
+		{`"required": [{"kind": "rig", "count": 1}], "rehearsal_required": [{"kind": "rig", "count": 1}]}`, `"required": [{"kind": "rig", "count": 1}], "rehearsal_required": [{"kind": "rig", "count": 2}]}`, "windows.07 has a rehearsal rig entry that is not one of its required entries"},
+	} {
+		pinned := probeCriteriaData
+		probeCriteriaData = bytes.Replace(pinned, []byte(row.old), []byte(row.new), 1)
+		_, err := loadProbeCriteria()
+		changed := !bytes.Equal(probeCriteriaData, pinned)
+		probeCriteriaData = pinned
+		if !changed || err == nil || !strings.Contains(err.Error(), row.refusal) {
+			t.Fatalf("criteria map admitted %q (edited %v): %v", row.refusal, changed, err)
+		}
+	}
 	for tag, want := range map[ProbeSegmentTag][]string{
 		{ID: "L-06a", Kind: "story", Platform: "linux"}:        {"probe_orchestration_evidence.03", "probe_orchestration_evidence.06"},
 		{ID: "W-06a", Kind: "story", Platform: "windows"}:      {"probe_orchestration_evidence.windows.05", "probe_orchestration_evidence.windows.08"},
@@ -1613,7 +1635,47 @@ func TestProbeCampaignChecks(t *testing.T) {
 	if _, err := verdictProbeCriteria([]string{root}); err == nil || !strings.Contains(err.Error(), "is not a pinned emulator") {
 		t.Fatalf("unpinned final program admitted: %v", err)
 	}
-	probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": []`), []byte(`"emulators": ["`+program+`"]`), 1)
+	probeCriteriaData = bytes.Replace(shippedCriteria, []byte(`"emulators": [`), []byte(`"emulators": ["`+program+`", `), 1)
+	// The 1 h gate on one complete rehearsal root (rig and smoke): it credits
+	// only when nothing stopped, halted or failed and its program and
+	// controller are pinned and clean, and .06 is held for the campaign.
+	rehearsal := spec
+	rehearsal.Purpose, rehearsal.Segments = "rehearsal", spec.Segments[:2]
+	haltedSmoke, failedSmoke, dirtyRig, dirtySmoke := smokeEntry, smokeEntry, rigEntry, smokeEntry
+	haltedSmoke.Run.Halt = "the display did not start"
+	failedSmoke.Verdict.Status = "FAIL"
+	dirtyRig.Controller = ProbeCampaignController{SHA256: clean.SHA256, Revision: clean.Revision, Modified: true}
+	dirtySmoke.Controller = dirtyRig.Controller
+	unpinnedRehearsal := rehearsal
+	unpinnedRehearsal.CriteriaSHA256 = fmt.Sprintf("%x", sha256.Sum256(shippedCriteria))
+	for _, row := range []struct {
+		spec    ProbeSequenceSpec
+		entries []ProbeCampaignIndexEntry
+		shipped bool // judge with the shipped map, which does not pin the fixture program
+		credit  string
+	}{
+		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, smokeEntry}, false, "rehearsal-1h"},
+		{rehearsal, []ProbeCampaignIndexEntry{stoppedRig}, false, "none: stopped after rig"},
+		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, haltedSmoke}, false, "none: halted at L-06s"},
+		{rehearsal, []ProbeCampaignIndexEntry{rigEntry, failedSmoke}, false, "none: segment L-06s failed"},
+		{rehearsal, []ProbeCampaignIndexEntry{dirtyRig, dirtySmoke}, false, "none: the controller has no clean source revision"},
+		{unpinnedRehearsal, []ProbeCampaignIndexEntry{rigEntry, smokeEntry}, true, "none: program " + program + " is not a pinned emulator"},
+	} {
+		pinned := probeCriteriaData
+		if row.shipped {
+			probeCriteriaData = shippedCriteria
+		}
+		write(row.spec, row.entries...)
+		report, err := verdictProbeCriteria([]string{root})
+		probeCriteriaData = pinned
+		held := slices.ContainsFunc(report.Criteria, func(criterion ProbeCriterionOutcome) bool {
+			return criterion.ID == "probe_orchestration_evidence.06" && criterion.Status == "UNKNOWN" && criterion.Reason == "held for the full campaign (soak or stories)"
+		})
+		credits := row.credit == "rehearsal-1h"
+		if err != nil || report.Event != "rehearsal-1h" || report.Inputs[0].Credit != row.credit || report.Segments[0].NonCredit == credits || !held && credits {
+			t.Fatalf("rehearsal gate %q: %+v %v", row.credit, report, err)
+		}
+	}
 	// Two roots: Linux and Windows controllers differ in hash but must
 	// share one clean revision, and both pin the same game images (plan 5.3).
 	windowsRoot := t.TempDir()
@@ -1635,6 +1697,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 		notes                     []string
 		status                    string // the rig's status, when the row checks it
 		passing                   bool   // the rig is otherwise PASS: pinned preflight and passing runs of the spec's binary
+		linux                     string // the Linux root: final when empty; rehearsal (rig and smoke) or rehearsal-short (the bundle never ran)
+		credits                   [2]string
+		passes                    []string // the criteria that PASS
 	}{
 		{revision: clean.Revision, release: release},
 		{revision: "fedcba98", release: release, reason: "different or modified source revisions"},
@@ -1653,7 +1718,17 @@ func TestProbeCampaignChecks(t *testing.T) {
 		// UNKNOWN on a final root, only a reason on a rehearsal.
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, status: "PASS"},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open", status: "UNKNOWN"},
-		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, purpose: "rehearsal", notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open", status: "PASS"},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, purpose: "rehearsal", notes: []string{"native tests: a child process kept the output pipe open"}, outcome: "native tests: a child process kept the output pipe open", status: "PASS", linux: "rehearsal"},
+		// The 1 h credit per root: a complete pair credits windows.01 and .07
+		// from the rig; a root that fails its gate credits nothing while the
+		// other still earns; two revisions gate both roots. A final pair and
+		// a mixed pair as before.
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, status: "PASS", credits: [2]string{"campaign", "campaign"}, passes: []string{"probe_orchestration_evidence.windows.07"}},
+		{revision: clean.Revision, release: release, purpose: "rehearsal", reason: "the campaign roots mix a rehearsal and a final campaign"},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, purpose: "rehearsal", linux: "rehearsal", status: "PASS", credits: [2]string{"rehearsal-1h", "rehearsal-1h"}, passes: []string{"probe_orchestration_evidence.windows.01", "probe_orchestration_evidence.windows.07"}},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, purpose: "rehearsal", linux: "rehearsal-short", status: "PASS", credits: [2]string{"none: segment L-05S0 has no index line", "rehearsal-1h"}, passes: []string{"probe_orchestration_evidence.windows.01", "probe_orchestration_evidence.windows.07"}},
+		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", purpose: "rehearsal", linux: "rehearsal", credits: [2]string{"rehearsal-1h", "none: segment W-rig failed"}, passes: []string{}},
+		{revision: "fedcba98", release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, copy: "MZ copy", passing: true, purpose: "rehearsal", linux: "rehearsal", status: "PASS", credits: [2]string{"none: the campaign roots were run from different or modified source revisions", "none: the campaign roots were run from different or modified source revisions"}, passes: []string{}},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\owner-confirm.json`},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, file: confirmFile, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index pins another or a second owner-confirm.json: C:\campaign\W-rig\owner-confirm.json`},
 		{revision: clean.Revision, release: release, confirmed: []string{"PCSX2 reads the pad in the background"}, extra: `C:\campaign\W-rig\owner-confirm.json`, outcome: `the index owner confirmations differ from the pinned owner-confirm.json`},
@@ -1708,13 +1783,24 @@ func TestProbeCampaignChecks(t *testing.T) {
 		if os.WriteFile(filepath.Join(windowsRoot, "sequence.pending.json"), windowsRaw, 0600) != nil || os.WriteFile(filepath.Join(windowsRoot, "campaign-index.jsonl"), append(line, '\n'), 0600) != nil {
 			t.Fatal("windows campaign fixture")
 		}
-		write(spec, rigEntry, smokeEntry)
+		switch row.linux {
+		case "":
+			write(spec, rigEntry, smokeEntry)
+		case "rehearsal":
+			write(rehearsal, rigEntry, smokeEntry)
+		case "rehearsal-short":
+			short := spec
+			short.Purpose = "rehearsal"
+			write(short, rigEntry, smokeEntry)
+		}
 		report, err := verdictProbeCriteria([]string{root, windowsRoot})
 		switch {
 		case row.reason == "" && (err != nil || len(report.Inputs) != 2):
 			t.Fatalf("two roots from one revision refused: %v", err)
 		case row.reason != "" && (err == nil || !strings.Contains(err.Error(), row.reason)):
 			t.Fatalf("two roots from different revisions admitted: %v", err)
+		case row.credits != [2]string{} && (report.Inputs[0].Credit != row.credits[0] || report.Inputs[1].Credit != row.credits[1]):
+			t.Fatalf("credits %v, want %v", []string{report.Inputs[0].Credit, report.Inputs[1].Credit}, row.credits)
 		}
 		for _, outcome := range report.Segments {
 			if outcome.Segment.ID != "W-rig" {
@@ -1725,6 +1811,11 @@ func TestProbeCampaignChecks(t *testing.T) {
 			})
 			if row.outcome == "" && evidence || row.outcome != "" && !slices.Contains(outcome.Reasons, row.outcome) || row.status != "" && outcome.Status != row.status {
 				t.Fatalf("owner confirmations %v with file %q and %q, copy %q: %s %v", row.confirmed, row.file, row.extra, row.copy, outcome.Status, outcome.Reasons)
+			}
+		}
+		for _, criterion := range report.Criteria {
+			if row.passes != nil && (criterion.Status == "PASS") != slices.Contains(row.passes, criterion.ID) {
+				t.Fatalf("credits %v: %s is %s, %s", row.credits, criterion.ID, criterion.Status, criterion.Reason)
 			}
 		}
 	}
@@ -2102,6 +2193,26 @@ func TestProbeCampaignChecks(t *testing.T) {
 	carried.Segments = append(slices.Clone(spec.Segments), story("L-06a", "first-create", "c", "rig"), story("L-06b", "new-game-overwrite", "", "L-06a"), story("L-06c", "alternate-slots", "", "L-06b"))
 	if err := checkProbeCampaignSpec(carried); err != nil {
 		t.Fatalf("a carried story refused: %v", err)
+	}
+	// A zone trip journaled by a rehearsal story FAILs .03, though the
+	// story serves no criterion and the root credits nothing.
+	tripStory := rehearsal
+	tripStory.Segments = append(slices.Clone(rehearsal.Segments), story("L-06a", "first-create", "c", "rig"))
+	storyTag := ProbeSegmentTag{ID: "L-06a", Kind: "story", Platform: "linux"}
+	tripProfile := *tripStory.Segments[2].Profile
+	tripProfile.Segment = &storyTag
+	tripProfileRaw, _ := json.Marshal(tripProfile)
+	tripEntry := ProbeCampaignIndexEntry{Version: 1, Segment: storyTag, Verdict: ProbeSegmentVerdict{Status: "PASS"}, Profile: writePinned("L-06a.profile.json", tripProfileRaw), Report: writePinned("L-06a.stdout.json", reportRaw), Journal: writePinned("L-06a.events.jsonl", journal(storyTag, 1, "go-zone-tripwire")), Run: smokeRun}
+	write(tripStory, rigEntry, smokeEntry, tripEntry)
+	report, err = verdictProbeCriteria([]string{root})
+	tripped = ProbeCriterionOutcome{}
+	for _, criterion := range report.Criteria {
+		if criterion.ID == "probe_orchestration_evidence.03" {
+			tripped = criterion
+		}
+	}
+	if err != nil || tripped.Status != "FAIL" || !strings.Contains(tripped.Reason, "zone tripwire: segment L-06a journaled zone trip event 1") || !report.Segments[2].NonCredit || !strings.HasPrefix(report.Inputs[0].Credit, "none: ") {
+		t.Fatalf("a rehearsal story's zone trip: %+v %+v %v", tripped, report.Inputs, err)
 	}
 	// The recovery rule admits B and C with their planned recover and
 	// budget, and a profile with no policy.
