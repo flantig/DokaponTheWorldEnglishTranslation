@@ -1351,3 +1351,26 @@ func zoneTestISO(elfData []byte) []byte {
 	}
 	return iso
 }
+
+// TestReadBootELFRefusals pins both refusal texts of readBootELF: an offset
+// off the directory's extent, and a header whose length leaves the extent.
+func TestReadBootELFRefusals(t *testing.T) {
+	words, _ := zoneTestHook()
+	elf := zoneTestELF(words, 0x100100)
+	oversized := bytes.Clone(elf)
+	binary.LittleEndian.PutUint32(oversized[32:], 0x7ffffff0)
+	for _, test := range []struct {
+		name   string
+		elf    []byte
+		offset uint64
+		want   string
+	}{
+		{"offset", elf, 0x9800, "recipe ISO ELF offset 0x9800 is not the SLPM_657.50 extent at 0x9000"},
+		{"length", oversized, 0x9000, "ELF at the recipe offset does not fit the SLPM_657.50 extent"},
+	} {
+		iso := zoneTestISO(test.elf)
+		if _, err := readBootELF(bytes.NewReader(iso), int64(len(iso)), test.offset); err == nil || err.Error() != test.want {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+	}
+}

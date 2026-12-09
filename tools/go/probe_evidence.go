@@ -1524,21 +1524,9 @@ type probeStorageValues struct {
 // with the rebind: the fixed field renders its eight words (zero is a space)
 // and trims, a narrative compares with control codes, line and page marks
 // and whitespace runs collapsed to single spaces, and a grid compares its
-// tokens exactly. It returns PASS with no reason on a match.
+// tokens exactly. It returns PASS with no reason on a match and UNKNOWN for
+// a kind it does not know.
 func compareProbeStorage(kind string, values probeStorageValues) (status, reason string) {
-	normalize := func(value string) string {
-		value = narrativeControls.ReplaceAllString(value, " ")
-		value = strings.ReplaceAll(strings.ReplaceAll(value, "|", " "), "//", " ")
-		var normalized strings.Builder
-		for _, r := range value {
-			if strings.ContainsRune(sourceWhitespace, r) {
-				normalized.WriteByte(' ')
-			} else {
-				normalized.WriteRune(r)
-			}
-		}
-		return strings.Join(strings.Fields(normalized.String()), " ")
-	}
 	switch kind {
 	case "fixed":
 		shape, err := controls(values.Bytes, TextScanOptions{Decode: true, Glyphs: values.Glyphs, FixedWords: 8})
@@ -1557,6 +1545,19 @@ func compareProbeStorage(kind string, values probeStorageValues) (status, reason
 			return "FAIL", "fixed-field text mismatch"
 		}
 	case "narrative":
+		normalize := func(value string) string {
+			value = narrativeControls.ReplaceAllString(value, " ")
+			value = strings.ReplaceAll(strings.ReplaceAll(value, "|", " "), "//", " ")
+			var normalized strings.Builder
+			for _, r := range value {
+				if strings.ContainsRune(sourceWhitespace, r) {
+					normalized.WriteByte(' ')
+				} else {
+					normalized.WriteRune(r)
+				}
+			}
+			return strings.Join(strings.Fields(normalized.String()), " ")
+		}
 		if normalize(values.Expected) != normalize(values.Text) {
 			return "FAIL", "normalized narrative mismatch"
 		}
@@ -1564,6 +1565,8 @@ func compareProbeStorage(kind string, values probeStorageValues) (status, reason
 		if !reflect.DeepEqual(values.ExpectedTokens, values.Tokens) {
 			return "FAIL", "positional token or scaffold mismatch"
 		}
+	default:
+		return "UNKNOWN", "unsupported storage kind"
 	}
 	return "PASS", ""
 }

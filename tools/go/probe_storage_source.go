@@ -72,7 +72,13 @@ func probeImageFacts(source io.ReaderAt, size int64, facts ProbeImageSpec) (prob
 		members, _, err = cmbIndex(source, archive, facts.IndexSHA256)
 	}
 	member, exists := members[facts.Member]
-	if err != nil || !exists || member.offset != facts.Offset || member.size != facts.Bytes || member.size < 12 || member.size > 64<<20 || facts.CLUTOffset < 0 || facts.CLUTBytes != 1024 || int64(facts.CLUTOffset)+int64(facts.CLUTBytes) > member.size {
+	if err != nil || !exists ||
+		member.offset != facts.Offset ||
+		member.size != facts.Bytes ||
+		member.size < 12 || member.size > 64<<20 ||
+		facts.CLUTOffset < 0 ||
+		facts.CLUTBytes != 1024 ||
+		int64(facts.CLUTOffset)+int64(facts.CLUTBytes) > member.size {
 		return probeImageDecoded{}, fmt.Errorf("image archive/index/member differs: %v", err)
 	}
 	native := make([]byte, int(member.size))
