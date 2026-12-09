@@ -11,7 +11,7 @@
     "recipes/checks/pointer-checks.json": "b8f6f993ab2e8b8764defcc06eaae2b4404e8b9f967dc3d2c7666560ee79e8f4",
     "recipes/checks/unregistered-short-rebuild-recipe.json": "6f89a5f327f7d0ba2442abbf5c813125605daf3245c32658797eb3cda1cfbbdc",
     "recipes/code/loader-code.json": "c7d9ecef16b94b8986741d33f5843a9674f12576f4ef99bb2724c8b387190bbd",
-    "recipes/diagnostic/probe03-d2-hook.json": "5c2724ebfda1cf2a49595a64d38e430531e384fbad4c9de815c6f2bb75f69940",
+    "recipes/diagnostic/probe03-d2-hook.json": "93d9c2bdebe83db606ab58b44f03532ab5a6bbfd2e888c082d04acc5be77fb2b",
     "recipes/fixed-fields.json": "d94d8e917faf54d1b557319d4ddd1ae1dc2a9578a98a32264494d34d6d0dbd8b",
     "recipes/initialized/menu-boy.json": "cd72415631456465d7b9dfdf78b3731195038a510ac14318d0fdd51e440a967c",
     "recipes/initialized/menu-labels.json": "7b5ec0ebcb889bca2671647dae7ac963f0e267bdd57818d34ad0d4084de3fadc",

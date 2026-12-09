@@ -8,19 +8,19 @@
       "comparison_source_sha256": "ec3ed1a8d92fbc5502851b5c0a41e2a1afeb8278a02875943165936cae500d99",
       "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",
       "historical_static_iso_sha256": "817962e211e7d17fa2d04383c3b698a275ee41e114900743bf1fceca554226c3",
-      "source_iso_sha256": "dfb9ffa2105cd3ce1a87debb4e440e525dbfc777300099deadd5754005fc9e56",
-      "authority": "evidence/fixed-field-inventory.json row0x457e10 independent_new_hex; recipes/fixed-fields.json exact eight-u16/no-END field; evidence/fixed-fields-current-proof.json all_new_spans_match_shipping. Original e9074e32 is only the patch preimage. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. The 16 stored bytes and their glyph text (POOP MAN) are equal on both images.",
-      "limits": "Two sequential Read64 observations are non-atomic and storage-only, source-qualified against the dfb9ffa2 ELF32LE PT_LOAD (bytes equal to retained 83cb) and the declared100x16B rename pool. The controller hashes the exact ISO input and guards its process/peer/session separately; this does not attest installed RAM or rename-screen/index/displayed UI. No checkpoint/gameplay coverage follows."
+      "source_iso_sha256": "020fa11a41187bb528e9667d65653e10d998e6a40029a9071482ba2fad5ed2c2",
+      "authority": "evidence/fixed-field-inventory.json row0x457e10 independent_new_hex; recipes/fixed-fields.json exact eight-u16/no-END field; evidence/fixed-fields-current-proof.json all_new_spans_match_shipping. Original e9074e32 is only the patch preimage. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. The 16 stored bytes and their glyph text (POOP MAN) are equal on both images. Rebound 2026-12-09 to fixed-menus build three 020fa11a4118, the owner's freeze: the 16 stored bytes and their glyph text are equal.",
+      "limits": "Two sequential Read64 observations are non-atomic and storage-only, source-qualified against the fixed-menus build three 020fa11a4118 ELF32LE PT_LOAD (bytes equal to retained 83cb and to dfb9ffa2) and the declared100x16B rename pool. The controller hashes the exact ISO input and guards its process/peer/session separately; this does not attest installed RAM or rename-screen/index/displayed UI. No checkpoint/gameplay coverage follows."
     },
     "0x4755f0": {
       "kind": "narrative",
       "recipe_id": "0x4755f0",
-      "span_bytes": 26,
-      "source_span_sha256": "cec83b0658282050fab92702591dbdd428661608ce877b090096afce29af0e87",
+      "span_bytes": 28,
+      "source_span_sha256": "48db8b371acb8727fa69094be0da44e26e4cd5b7cd3f9d16a3ea6c84671967c3",
       "comparison_source_sha256": "c816f9baccffd75c38a2b0fd2dec707c5e194ff50c78896e1abbe7dd8201fded",
       "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",
-      "source_iso_sha256": "dfb9ffa2105cd3ce1a87debb4e440e525dbfc777300099deadd5754005fc9e56",
-      "authority": "Retained83cb initialized PT_LOAD span at4755f0, first END at byte24; stored pointer51ffe8=4755f0 and LUI/ADDIU32b870/32b878=3c040047/248455f0. Source receipt /var/tmp/dokapon-probe06-narrative-selection-dfC8HdNr/manifest.json8e26624a431e6d05d909923303721dbc45243c688c85e9613ff388b8307f7d53. Expected wording remains Registry-owned. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. Span hash, pointer 51ffe8 and LUI/ADDIU words are equal on both images.",
+      "source_iso_sha256": "020fa11a41187bb528e9667d65653e10d998e6a40029a9071482ba2fad5ed2c2",
+      "authority": "Retained83cb initialized PT_LOAD span at4755f0, first END at byte24 there; stored pointer51ffe8=4755f0 and LUI/ADDIU32b870/32b878=3c040047/248455f0. Source receipt /var/tmp/dokapon-probe06-narrative-selection-dfC8HdNr/manifest.json8e26624a431e6d05d909923303721dbc45243c688c85e9613ff388b8307f7d53. Expected wording remains Registry-owned. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. Span hash, pointer 51ffe8 and LUI/ADDIU words are equal on both images. Rebound 2026-12-09 to fixed-menus build three 020fa11a4118, the owner's freeze: build three 7c11 inserted one space word after the prefix ({hero} woke up!), so the first END is at byte26 and the span is 28 bytes (hash 48db8b37); pointer 51ffe8 and LUI/ADDIU 32b870/32b878 are unchanged, the Registry wording is unchanged and the normalized compare passes.",
       "limits": "Stored narrative-body check only. Four sequential observations are non-atomic. Prefix HL/A000/HL stays literal and A000 opaque, with no actor expansion or full control/script parity. Static pointer/code bindings are not live execution or a widget/display predicate. No native/checkpoint/gameplay coverage follows."
     },
     "0x47ea90": {
@@ -32,14 +32,14 @@
       "source_span_sha256": "f25f2d3c58bf5054888f2d4f84c5f5e8941d16d85c3329f25154aee792da5af2",
       "comparison_source_sha256": "cb34703c7174a3712b3aa1d9f7875a4fc4cf17d24293c47468db9a3d5b132048",
       "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",
-      "source_iso_sha256": "dfb9ffa2105cd3ce1a87debb4e440e525dbfc777300099deadd5754005fc9e56",
-      "authority": "Current83cb initialized9x4 words and storedEND, bound by reader[28a4dc,28a594) d898087b74fa6acc079c27ed95b085993a4a10a4c7b87380acfd6ef03d2b913f and source selection f6ba91fd09aa3a9e4f05619d9f92838e844d34af1b2e296c163029ea7760fef0. Canonical Registry owns labels and empty cells. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. Span hash and reader range hash are equal on both images.",
+      "source_iso_sha256": "020fa11a41187bb528e9667d65653e10d998e6a40029a9071482ba2fad5ed2c2",
+      "authority": "Current83cb initialized9x4 words and storedEND, bound by reader[28a4dc,28a594) d898087b74fa6acc079c27ed95b085993a4a10a4c7b87380acfd6ef03d2b913f and source selection f6ba91fd09aa3a9e4f05619d9f92838e844d34af1b2e296c163029ea7760fef0. Canonical Registry owns labels and empty cells. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. Span hash and reader range hash are equal on both images. Rebound 2026-12-09 to fixed-menus build three 020fa11a4118, the owner's freeze: span hash and cell tokens are equal.",
       "limits": "Stored cell words/SPACE positions and storedEND only, via non-atomic sequential reads. Static reader Y parameters30..270/X434 are source evidence, never acquired runtime coordinates or arguments. The storedEND is not copied by the reader. No flattened-widget, physical fit, UI/native, Settings23-run script parity or checkpoint coverage claim."
     },
     "0x47e980": {
       "kind": "code",
       "recipe_id": "0x47e980",
-      "source_iso_sha256": "dfb9ffa2105cd3ce1a87debb4e440e525dbfc777300099deadd5754005fc9e56",
+      "source_iso_sha256": "020fa11a41187bb528e9667d65653e10d998e6a40029a9071482ba2fad5ed2c2",
       "comparison_source_sha256": "a06d800442a077971f4be8b463f3059414659c67b1f49b2e31fee6f71e65ac20",
       "capacity": {
         "iso_elf_offset": "0x9f800",
@@ -77,18 +77,18 @@
         "window_bytes": 1048576,
         "artifact_offset": 5085184,
         "artifact_bytes": 655360,
-        "artifact_sha256": "715ee03a28e450f1e622f42754284918b282087b4eba93688985b620335ebe94",
-        "artifact_used": 632718,
-        "artifact_cursor": 632720
+        "artifact_sha256": "0aab0acac920fa0fb41b5e1f201a602678bca8143d6681c7f30163bd99a294c0",
+        "artifact_used": 633834,
+        "artifact_cursor": 633840
       },
-      "authority": "Capacity facts measured by inspect stream_capacity_observation on dfb9ffa2 (fixed-menus build three, 2026-12-04). Loader, seek LSN, window LUI and SRL words and both ISO records equal those on 83cb765a; build three added stream text, so the serialized blob hash, used and cursor are new (83cb765a had d7f4eed1, 585066, 585072).",
+      "authority": "Capacity facts measured by inspect stream_capacity_observation on dfb9ffa2 (fixed-menus build three, 2026-12-04). Loader, seek LSN, window LUI and SRL words and both ISO records equal those on 83cb765a; build three added stream text, so the serialized blob hash, used and cursor are new (83cb765a had d7f4eed1, 585066, 585072). Rebound 2026-12-09 to fixed-menus build three 020fa11a4118, the owner's freeze: loader, seek LSN, window LUI and SRL words and both ISO records are equal; the serialized blob hash, used and cursor were remeasured by inspect stream_capacity_observation (dfb9ffa2 had 715ee03a, 632718, 632720).",
       "limits": "Configured code and serialized artifact facts only. Subject47e980/logical04000030 is not a read address. Thirteen sequential scalar reads are non-atomic. Serialized extent/highwater/cursor are not runtime allocation/usage, free-space ownership, currentSUBST parity, native/UI/checkpoint or script coverage."
     },
     "image:graphic/event.cmb/event/guide/mini_g02.txd/guide/mini_g02": {
       "kind": "image",
       "recipe_id": "mini_g02.source-cache-current-approved.v1",
       "comparison_source_sha256": "2ea30c3f8832a37ad461bab3c4865cd1229727473c3e9787f299adbaacf36f1c",
-      "source_iso_sha256": "dfb9ffa2105cd3ce1a87debb4e440e525dbfc777300099deadd5754005fc9e56",
+      "source_iso_sha256": "020fa11a41187bb528e9667d65653e10d998e6a40029a9071482ba2fad5ed2c2",
       "image": {
         "archive": "GRAPHIC/EVENT.CMB",
         "index_sha256": "8772c37a59452a579789b9663f075c8f54917699de5235412edf7ebb92be2eee",
@@ -105,7 +105,7 @@
         "clut_bytes": 1024,
         "clut_sha256": "54d9f293f5d0841d330c39dc83c8eb7d06f5e98a3704218a1812e45353db604b"
       },
-      "authority": "Approved mini_g02 source-cache-current-approved.v1 profile2ea30c3f; reconstruction-row-proof current_raster_criterion_assessment and independent753633 review. Expected approvedPNG5499197a and preserved raw nativeCLUT54d9 are independent of acquired sourceISO83cb. Source058264ed/indexaddendumdf0d718a pins the complete current native2b8 and strict CMB index8772c37a. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. Native member hash 2b8bb500 is equal on both images and no CMB byte differs.",
+      "authority": "Approved mini_g02 source-cache-current-approved.v1 profile2ea30c3f; reconstruction-row-proof current_raster_criterion_assessment and independent753633 review. Expected approvedPNG5499197a and preserved raw nativeCLUT54d9 are independent of acquired sourceISO83cb. Source058264ed/indexaddendumdf0d718a pins the complete current native2b8 and strict CMB index8772c37a. Rebound 2026-12-04 from ISO 83cb765a to fixed-menus build three dfb9ffa2: the two images differ only inside the ELF and the stream blob, never in this row's bytes. Native member hash 2b8bb500 is equal on both images and no CMB byte differs. Rebound 2026-12-09 to fixed-menus build three 020fa11a4118, the owner's freeze: native member, geometry, RGBA and CLUT hashes are equal.",
       "limits": "Native-asset artifact observation only. Complete approved PNG RGBA and preserved rawCLUT are compared with the separately source-hashed ISO/CMB/native member decode. No screenshot-to-palette inference, installed RAM/runtime CLUT/display, atomic frame, checkpoint, script, full.06 or gameplay coverage follows."
     }
   }

@@ -58,12 +58,12 @@
       "child_argument": "stream-match",
       "actual_hex": "02b000a008b04100390035002f0000003f003a000b00001000f8",
       "replies": [
-        "0d0000000002b000a008b04100",
-        "0d00000000390035002f000000",
-        "0d000000003f003a000b000010",
-        "070000000000f8"
+        "0d0000000002b000a008b00000",
+        "0d000000004100390035002f00",
+        "0d0000000000003f003a000b00",
+        "0900000000001000f8"
       ],
-      "decoded": "<0xb002><0xa000><0xb008>woke up!//",
+      "decoded": "<0xb002><0xa000><0xb008> woke up!//",
       "row_status": "PASS",
       "report_status": "UNKNOWN",
       "reason": ""
@@ -75,12 +75,12 @@
       "child_argument": "stream-mismatch",
       "actual_hex": "02b000a008b03900390035002f0000003f003a000b00001000f8",
       "replies": [
-        "0d0000000002b000a008b03900",
-        "0d00000000390035002f000000",
-        "0d000000003f003a000b000010",
-        "070000000000f8"
+        "0d0000000002b000a008b00000",
+        "0d000000003900390035002f00",
+        "0d0000000000003f003a000b00",
+        "0900000000001000f8"
       ],
-      "decoded": "<0xb002><0xa000><0xb008>ooke up!//",
+      "decoded": "<0xb002><0xa000><0xb008> ooke up!//",
       "row_status": "FAIL",
       "report_status": "FAIL",
       "reason": "normalized narrative mismatch"
@@ -93,11 +93,11 @@
       "actual_hex": "02b000a008b000f8390035002f0000003f003a000b00001000f8",
       "replies": [
         "0d0000000002b000a008b000f8",
-        "0d00000000390035002f000000",
-        "0d000000003f003a000b000010",
-        "070000000000f8"
+        "0d000000004100390035002f00",
+        "0d0000000000003f003a000b00",
+        "0900000000001000f8"
       ],
-      "refusal": "stored stream requires first END at final byte offset24"
+      "refusal": "stored stream requires first END at final byte offset26"
     },
     {
       "name": "missing-stream-END",
@@ -106,10 +106,10 @@
       "child_argument": "stream-missing-end",
       "actual_hex": "02b000a008b04100390035002f0000003f003a000b0000100000",
       "replies": [
-        "0d0000000002b000a008b04100",
-        "0d00000000390035002f000000",
-        "0d000000003f003a000b000010",
-        "07000000000000"
+        "0d0000000002b000a008b00000",
+        "0d000000004100390035002f00",
+        "0d0000000000003f003a000b00",
+        "090000000000100000"
       ],
       "refusal": "unsupported stored stream: missing END"
     },
@@ -120,10 +120,10 @@
       "child_argument": "stream-unknown",
       "actual_hex": "01e000a008b04100390035002f0000003f003a000b00001000f8",
       "replies": [
-        "0d0000000001e000a008b04100",
-        "0d00000000390035002f000000",
-        "0d000000003f003a000b000010",
-        "070000000000f8"
+        "0d0000000001e000a008b00000",
+        "0d000000004100390035002f00",
+        "0d0000000000003f003a000b00",
+        "0900000000001000f8"
       ],
       "refusal": "unsupported stored stream token 0xe001 at byte0"
     },
@@ -1012,7 +1012,7 @@
     "0900000003f0554700",
     "0900000003f8554700",
     "090000000300564700",
-    "090000000108564700"
+    "090000000208564700"
   ],
   "stream_tokens": [
     {
@@ -1031,54 +1031,59 @@
       "Offset": 4
     },
     {
-      "Kind": "glyph",
-      "Word": 65,
+      "Kind": "space",
+      "Word": 0,
       "Offset": 6
     },
     {
       "Kind": "glyph",
-      "Word": 57,
+      "Word": 65,
       "Offset": 8
     },
     {
       "Kind": "glyph",
-      "Word": 53,
+      "Word": 57,
       "Offset": 10
     },
     {
       "Kind": "glyph",
-      "Word": 47,
+      "Word": 53,
       "Offset": 12
+    },
+    {
+      "Kind": "glyph",
+      "Word": 47,
+      "Offset": 14
     },
     {
       "Kind": "space",
       "Word": 0,
-      "Offset": 14
-    },
-    {
-      "Kind": "glyph",
-      "Word": 63,
       "Offset": 16
     },
     {
       "Kind": "glyph",
-      "Word": 58,
+      "Word": 63,
       "Offset": 18
     },
     {
       "Kind": "glyph",
-      "Word": 11,
+      "Word": 58,
       "Offset": 20
+    },
+    {
+      "Kind": "glyph",
+      "Word": 11,
+      "Offset": 22
     },
     {
       "Kind": "page",
       "Word": 4096,
-      "Offset": 22
+      "Offset": 24
     },
     {
       "Kind": "end",
       "Word": 63488,
-      "Offset": 24
+      "Offset": 26
     }
   ],
   "grid_words": [

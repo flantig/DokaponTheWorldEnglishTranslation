@@ -2326,19 +2326,19 @@ func TestProbeLifecycleChild(t *testing.T) {
 					copy(reply[5:], field[address-0x47ea90:address-0x47ea90+uint32(width)])
 				case len(payload) == 5 && payload[0] <= 3 && streamVariant != "":
 					address := binary.LittleEndian.Uint32(payload[1:])
-					field := []byte{2, 0xb0, 0, 0xa0, 8, 0xb0, 0x41, 0, 0x39, 0, 0x35, 0, 0x2f, 0, 0, 0, 0x3f, 0, 0x3a, 0, 0xb, 0, 0, 0x10, 0, 0xf8}
+					field := []byte{2, 0xb0, 0, 0xa0, 8, 0xb0, 0, 0, 0x41, 0, 0x39, 0, 0x35, 0, 0x2f, 0, 0, 0, 0x3f, 0, 0x3a, 0, 0xb, 0, 0, 0x10, 0, 0xf8}
 					switch streamVariant {
 					case "stream-mismatch":
-						field[6] = 0x39
+						field[8] = 0x39
 					case "stream-early-end":
 						field[6], field[7] = 0, 0xf8
 					case "stream-missing-end":
-						field[25] = 0
+						field[27] = 0
 					case "stream-unknown":
 						field[0], field[1] = 1, 0xe0
 					}
 					width := 1 << payload[0]
-					if address < 0x4755f0 || uint64(address)+uint64(width) > 0x47560a {
+					if address < 0x4755f0 || uint64(address)+uint64(width) > 0x47560c {
 						t.Fatal("unexpected narrative storage request", payload)
 					}
 					reply = make([]byte, 5+width)
@@ -3339,7 +3339,7 @@ func TestProbeLifecycle(t *testing.T) {
 		// genuinely hashed tiny fixture, without a product override or private ISO dependency.
 		originalFacts := bytes.Clone(probeObservationData)
 		originalFactsSHA := sha256.Sum256(originalFacts)
-		const currentISO = "dfb9ffa2105cd3ce1a87debb4e440e525dbfc777300099deadd5754005fc9e56"
+		const currentISO = "020fa11a41187bb528e9667d65653e10d998e6a40029a9071482ba2fad5ed2c2"
 		if bytes.Count(originalFacts, []byte(currentISO)) != 5 {
 			t.Fatal("real source ISO authority differs")
 		}
@@ -3442,7 +3442,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if expected.Kind == "narrative" {
 				tokens := slices.Clone(oracle.StreamTokens)
 				if expected.Child == "stream-mismatch" {
-					tokens[3].Word = 0x39
+					tokens[4].Word = 0x39
 				}
 				if step.Memory.Decoded[0].Kind != "stream" || !reflect.DeepEqual(tokens, step.Memory.Decoded[0].Tokens) || !strings.Contains(step.Memory.Decoded[0].Reason, "A000 is opaque") {
 					t.Fatalf("%s lost literal source control/token facts: %+v", expected.Name, step.Memory.Decoded)
@@ -3580,7 +3580,7 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Fatal("capacity test projection")
 		}
 		definition := projected.Rows["0x47e980"]
-		if definition.Capacity == nil || definition.Capacity.Stream.ZeroEnd != "0x204d9800" || definition.Capacity.ArtifactSHA256 != "715ee03a28e450f1e622f42754284918b282087b4eba93688985b620335ebe94" {
+		if definition.Capacity == nil || definition.Capacity.Stream.ZeroEnd != "0x204d9800" || definition.Capacity.ArtifactSHA256 != "0aab0acac920fa0fb41b5e1f201a602678bca8143d6681c7f30163bd99a294c0" {
 			t.Fatal("real capacity authority differs")
 		}
 		definition.SourceISOSHA256 = capacityOracle.Synthetic.SHA
