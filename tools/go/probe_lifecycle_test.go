@@ -2414,6 +2414,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 }
 
+// posixPrivateMode reports whether info is a 0700 directory. Windows has no
+// POSIX modes (os.Stat always reports directories as 0777), so it passes there
+// and privacy is asserted through probeFileAuthority instead.
+func posixPrivateMode(info os.FileInfo) bool {
+	return runtime.GOOS == "windows" || info.Mode().Perm() == 0700
+}
+
 func privateProbeTestRoot(t *testing.T) string {
 	t.Helper()
 	// The directory returned by t.TempDir inherits the process umask.
@@ -2425,8 +2432,13 @@ func privateProbeTestRoot(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode := info.Mode().Perm(); mode != 0700 {
-		t.Fatalf("private probe root %s has mode %04o, want 0700", root, mode)
+	if !posixPrivateMode(info) {
+		t.Fatalf("private probe root %s has mode %04o, want 0700", root, info.Mode().Perm())
+	}
+	if runtime.GOOS == "windows" {
+		if _, _, _, err := probeFileAuthority(root, info, probePrivateDirectory); err != nil {
+			t.Fatalf("private probe root %s: %v", root, err)
+		}
 	}
 	return root
 }
@@ -6071,7 +6083,7 @@ func TestProbeLifecycle(t *testing.T) {
 							states = append(states, event.State)
 						}
 					}
-					if step.Status != "UNKNOWN" || !strings.HasPrefix(step.Reason, "ordinary frame is unavailable:") || step.Capture == nil || step.Capture.Status == "CAPTURED" || statErr != nil || info.Mode().Perm() != 0700 || !slices.Equal(states, []string{"open", "applied", "restored"}) {
+					if step.Status != "UNKNOWN" || !strings.HasPrefix(step.Reason, "ordinary frame is unavailable:") || step.Capture == nil || step.Capture.Status == "CAPTURED" || statErr != nil || !posixPrivateMode(info) || !slices.Equal(states, []string{"open", "applied", "restored"}) {
 						t.Fatal(row.Name, "refused capture outcome", step, step.Capture, info, statErr, states)
 					}
 					continue
