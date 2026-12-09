@@ -2763,7 +2763,8 @@ only those files and runs nothing. It refuses:
   information has another platform, revision or a modified tree;
 - a spec that `checkProbeCampaignSpec` refuses, that pins another PCSX2 or
   image, or that cannot satisfy every criterion of its platform even if each
-  segment passed;
+  segment passed (a rehearsal kit's soak counts from 1 h, a final kit's from
+  30 h; a rehearsal is never credited);
 - a final kit before the criteria map's `emulators` holds the PCSX2 hash;
 - an output that exists, or that lies inside any repository (also through a
   symlinked folder), on a check-only run too.

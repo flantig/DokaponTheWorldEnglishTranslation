@@ -85,6 +85,11 @@ var probeKitViGEmLicenses = []string{"LICENSE-ViGEmBus.txt", "LICENSE-ViGEmClien
 // Windows rig segment must pin exactly this path.
 const probeKitTestBinaryPath = `C:\Dokapon\kit\tests\dokapon-go-tools.test.exe`
 
+// probeRehearsalSoakSeconds is the shortest soak a rehearsal kit may declare.
+// It applies only to the kit's coverage check: a rehearsal root is never
+// credited, and the verdict reads measured length only.
+const probeRehearsalSoakSeconds = 3600
+
 // probeKitBuildInfo reads a binary's Go build information; tests replace it
 // for stand-in binaries.
 var probeKitBuildInfo = func(program []byte) (*debug.BuildInfo, error) {
@@ -123,10 +128,11 @@ type probeKit struct {
 // sha256), loadSpec (checkProbeCampaignSpec and the kit's platform, purpose,
 // PCSX2 and image), checkBinaries (format, build settings, revision),
 // checkSegments (settings, DLL and test binary pins, the rig's smoke),
-// checkCriteria (coverage, emulators, the ViGEm build record) and
-// addDerived. Every input is read again before publication. The same
-// members always give the same ZIP; reproducing the binaries is the
-// documented two-builds rule (rebuild, run again, compare kit_sha256).
+// checkCriteria (coverage, a rehearsal soak from 1 h, emulators, the ViGEm
+// build record) and addDerived. Every input is read again before
+// publication. The same members always give the same ZIP; reproducing the
+// binaries is the documented two-builds rule (rebuild, run again, compare
+// kit_sha256).
 //
 // Profile admission and the settings contract are not judged here, on
 // either platform: a Windows profile cannot be admitted on Linux (it stops
@@ -409,9 +415,11 @@ func (kit *probeKit) checkSegments() (*ProbeLifecycleProfile, error) {
 
 // checkCriteria requires that the spec can satisfy every criterion of its
 // platform, crediting each segment as if it passed (a soak by its
-// frame_sampling.max_run_seconds budget); a final kit's PCSX2 hash in the
-// criteria map's emulators (otherwise every final verdict refuses); and on
-// Windows a build record without FILL that names the DLL's sha256.
+// frame_sampling.max_run_seconds budget; a rehearsal kit's soak counts from
+// probeRehearsalSoakSeconds, and a length refusal names the floor); a final
+// kit's PCSX2 hash in the criteria map's emulators (otherwise every final
+// verdict refuses); and on Windows a build record without FILL that names the
+// DLL's sha256.
 func (kit *probeKit) checkCriteria() error {
 	criteria, err := loadProbeCriteria()
 	if err != nil {
@@ -430,7 +438,17 @@ func (kit *probeKit) checkCriteria() error {
 		if criterion.Platform != kit.profile.Platform {
 			continue
 		}
-		if missing := missingProbeEvidence(criterion.Required, passed); missing != "" {
+		for _, requirement := range criterion.Required {
+			if kit.profile.Purpose == "rehearsal" && requirement.MinSeconds != 0 {
+				requirement.MinSeconds = min(requirement.MinSeconds, probeRehearsalSoakSeconds)
+			}
+			missing := missingProbeEvidence([]ProbeCriterionRequirement{requirement}, passed)
+			if missing == "" {
+				continue
+			}
+			if requirement.MinSeconds != 0 {
+				missing += fmt.Sprintf(" (a %s soak counts from %d s of frame_sampling.max_run_seconds)", kit.profile.Purpose, requirement.MinSeconds)
+			}
 			return fmt.Errorf("kit spec cannot satisfy %s: %s", criterion.ID, missing)
 		}
 	}

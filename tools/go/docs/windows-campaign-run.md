@@ -149,7 +149,7 @@ schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /T
 - `/RL LIMITED` keeps the task non-elevated.
 - The 23:59 time only satisfies the required schedule; step 8 starts the task by hand.
 
-The soak runs to its story target; it is credited for length when it ran 30 hours or retained 60,000 frames. A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
+The soak runs to its story target; it is credited for length when it ran 30 hours or retained 60,000 frames. A rehearsal kit may carry a 1 h practice soak instead (see "Build the kit"); it earns no credit. A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
 
 ```powershell
 Set-ScheduledTask -TaskName 'Dokapon campaign' -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -Priority 4)
@@ -282,5 +282,7 @@ Every sha256 is 64 lowercase hex characters. `-probe-kit` refuses unknown fields
   "release_image_sha256": "FILL"
 }
 ```
+
+A rehearsal kit may carry a 1 h practice soak: its spec may give the soak as little as 3,600 s of `max_run_seconds` (a final kit needs 108,000 s). Give that soak an `until_story` it reaches within the hour, `max_polls` of at most 4,096 (the lifecycle start refuses more for a 1 h run unless `poll_ms` is under 879) and `max_retained_frames` below 60,000 (gate 4 rule 5 then reports UNKNOWN instead of judging a 1 h run by the 60,000-frame pace). Length is credited only from measured time or verified frames, and a rehearsal is never credited.
 
 Build the binaries a second time from another clean checkout of the same commit and run `-probe-kit` again. The printed `kit_sha256` must match. Send the owner that hash as the `<zip sha256>` of step 3. The kit's `kit-provenance.json` records the commit, the Go version and every pin.

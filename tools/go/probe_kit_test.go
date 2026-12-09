@@ -135,7 +135,11 @@ func TestProbeKit(t *testing.T) {
 			previous = id
 		}
 		soak := watched(prefix+"SOAK", release, probeTestZone(false))
+		// A rehearsal kit declares its soak at exactly the rehearsal floor.
 		soak.Frames = &ProbeFramePolicy{MaxRunSeconds: 108000}
+		if purpose == "rehearsal" {
+			soak.Frames.MaxRunSeconds = probeRehearsalSoakSeconds
+		}
 		spec.Segments = append(spec.Segments, ProbeSegmentSpec{ID: prefix + "SOAK", Kind: "soak", Profile: soak, DependsOn: []string{rig.ID}})
 		if !windows {
 			spec.Segments = append(spec.Segments, ProbeSegmentSpec{ID: "L-05S0", Kind: "bundle-s0", Profile: profile("L-05S0", release), DependsOn: []string{rig.ID}}, ProbeSegmentSpec{ID: "L-05S0b", Kind: "bundle-s0b", DependsOn: []string{"L-05S0"}})
@@ -248,7 +252,7 @@ func TestProbeKit(t *testing.T) {
 	// Each refusal names the field or file and what to do.
 	for _, row := range []struct {
 		name, platform, purpose, refusal string
-		checkOnly                        bool
+		checkOnly, exact                 bool
 		editSpec                         func(*ProbeSequenceSpec)
 		edit                             func(t *testing.T, kit *ProbeKitProfile) string // returns the output path, or ""
 	}{
@@ -307,15 +311,29 @@ func TestProbeKit(t *testing.T) {
 			kit.ViGEmRecord.SHA256, kit.ViGEmRecord.Size = fmt.Sprintf("%x", sha256.Sum256(data)), int64(len(data))
 			return ""
 		}},
-		{name: "missing story", platform: "windows", purpose: "rehearsal", refusal: "cannot satisfy probe_orchestration_evidence.windows.08: needs a passing story segment for alternate-slots", editSpec: func(spec *ProbeSequenceSpec) {
+		{name: "missing story", platform: "windows", purpose: "rehearsal", exact: true, refusal: "kit spec cannot satisfy probe_orchestration_evidence.windows.08: needs a passing story segment for alternate-slots", editSpec: func(spec *ProbeSequenceSpec) {
 			spec.Segments = slices.DeleteFunc(spec.Segments, func(segment ProbeSegmentSpec) bool {
 				return segment.Profile != nil && segment.Profile.Scenario != nil && segment.Profile.Scenario.Recipe == "alternate-slots"
 			})
 		}},
-		{name: "short soak", platform: "linux", purpose: "rehearsal", refusal: "cannot satisfy probe_orchestration_evidence.06: needs 1 passing soak segments, has 0", editSpec: func(spec *ProbeSequenceSpec) {
+		{name: "short final soak", platform: "linux", purpose: "final", refusal: "cannot satisfy probe_orchestration_evidence.06: needs 1 passing soak segments, has 0 (a final soak counts from 108000 s of frame_sampling.max_run_seconds)", editSpec: func(spec *ProbeSequenceSpec) {
 			for _, segment := range spec.Segments {
 				if segment.Kind == "soak" {
 					segment.Profile.Frames.MaxRunSeconds = 6000
+				}
+			}
+		}},
+		{name: "rehearsal soak below the floor", platform: "linux", purpose: "rehearsal", refusal: "cannot satisfy probe_orchestration_evidence.06: needs 1 passing soak segments, has 0 (a rehearsal soak counts from 3600 s of frame_sampling.max_run_seconds)", editSpec: func(spec *ProbeSequenceSpec) {
+			for _, segment := range spec.Segments {
+				if segment.Kind == "soak" {
+					segment.Profile.Frames.MaxRunSeconds = 3599
+				}
+			}
+		}},
+		{name: "rehearsal soak below the floor on Windows", platform: "windows", purpose: "rehearsal", refusal: "cannot satisfy probe_orchestration_evidence.windows.01: needs 1 passing soak segments, has 0 (a rehearsal soak counts from 3600 s of frame_sampling.max_run_seconds)", editSpec: func(spec *ProbeSequenceSpec) {
+			for _, segment := range spec.Segments {
+				if segment.Kind == "soak" {
+					segment.Profile.Frames.MaxRunSeconds = 3599
 				}
 			}
 		}},
@@ -407,6 +425,9 @@ func TestProbeKit(t *testing.T) {
 			err := buildProbeKit(writeProfile(t, kit), output, !row.checkOnly, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), row.refusal) {
 				t.Fatalf("want a refusal with %q, got %v", row.refusal, err)
+			}
+			if row.exact && err.Error() != row.refusal {
+				t.Fatalf("want exactly %q, got %q", row.refusal, err)
 			}
 			if _, statErr := os.Stat(output); !strings.HasPrefix(row.name, "existing output") && statErr == nil {
 				t.Fatal("a refused kit was written")

@@ -2188,6 +2188,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{soakCap, []probeCreditedSegment{soak(108000, 1)}, ""},
 		{soakCap, []probeCreditedSegment{soak(1, 60000)}, ""},
 		{soakCap, []probeCreditedSegment{soak(107999, 59999)}, "needs 1 passing soak segments, has 0"},
+		// The kit's rehearsal floor never reaches the verdict: a 1 h soak earns no credit.
+		{soakCap, []probeCreditedSegment{soak(probeRehearsalSoakSeconds, 0)}, "needs 1 passing soak segments, has 0"},
 		// The frame bound counts the checkpoint frames too.
 		{soakCap, []probeCreditedSegment{credit("soak", func(_ *ProbeLifecycleProfile, report *ProbeLifecycleReport) {
 			report.Timing, report.Frames = &ProbeLifecycleTiming{ElapsedNS: int64(time.Second)}, &ProbeFrameSummary{SelectedCommits: 59990, CheckpointCommits: 10}
