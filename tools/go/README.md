@@ -2740,6 +2740,61 @@ Behavior details:
   sampling with a `go-artifact-refusal` event; the run still finalizes. See
   [probe records](docs/probe-records.md) for the audit schedule.
 
+## Rebinding at the image freeze
+
+The hook recipe, its golden fixture, the hook ELF pin and the five
+observation rows each name a release image. `-probe-rebind` moves no pin:
+it checks a frozen image against the tree and prints a report. The embedded
+hook recipe picks the mode.
+
+```sh
+./dokapon-tools -probe-rebind rebind.json > rebind-plan.json
+```
+
+The profile (`source_format` `go-probe-rebind-v1`, unknown fields refused)
+pins each input as `{path, size, sha256}`: `frozen_image`, `glyphmap` (the
+recipe's), `registry` (the string registry), and either `bound_image` (the
+image the recipe pins: rebind mode) or `freeze_decision`, `previous_report`
+and an optional `hook_image` (the recipe pins the frozen image: verify mode).
+ISOs must be read-only at their canonical path.
+
+- **Rebind mode** compares the two boot ELFs (layout, changed words near the
+  hook, the site function's hash), checks every hook entry's bytes, prints
+  the proposed recipe (only `source_sha256` and `output_sha256` change) and
+  its sha256, streams the hook image hash without writing it, runs the zone
+  battery on both images, runs each observation row's own comparison on the
+  frozen bytes and compares the file-backed scenario facts. Status `READY`
+  or `REVIEW` (each item listed); a battery FAIL prints the report with no
+  proposal and exits nonzero.
+- **Verify mode** runs at the pin commit, from a clean build: every pin
+  must name the frozen image, every row must pass with its span hash, the
+  battery must not FAIL, the scenario facts must equal the reviewed
+  rebind-mode report's, and `freeze_decision` must hold exactly one line
+  `freeze: <64 hex>` naming the frozen image. Status `BOUND`; any miss is
+  listed and exits nonzero. The BOUND report is the rebind record.
+
+At the freeze:
+
+1. Rebind mode on the frozen image; settle every REVIEW item.
+2. The pin commit, by hand, limited to the fields the report names: the
+   recipe text, its pin in `testdata/runtime-tables.json`, the golden line
+   in `testdata/probe03-d2-hook.json`, the hook ELF pin in
+   `zone_battery_test.go`, the rows' `source_iso_sha256`, the capacity
+   facts, a changed narrative span, and the tests that pin them.
+3. Build the hook image with the patch path at that commit, into a folder
+   outside every repository (`git -C <folder> rev-parse` must fail; the
+   patch path does not check it), then `chmod 0444` it:
+   `./dokapon-tools -recipes recipes/diagnostic/probe03-d2-hook.json -source
+   <frozen ISO> -glyphmap <glyphmap.json> -registry <string-registry.json>
+   -output <folder>/<frozen12>-d2hook.iso --apply`. It refuses any hash but
+   the recipe's `output_sha256`.
+4. Extract the frozen ELF for the tests: `dd if=<frozen ISO> of=<elf>
+   bs=2048 skip=319 count=2164`, then `truncate -s 4430000 <elf>`; its
+   sha256 must equal the report's `frozen_elf_sha256`. With
+   `DOKAPON_ZONE_BATTERY_HOOK_ELF` set to it, `go test -v -run
+   'TestZoneBattery/<frozen8>_D2_hook'` must show PASS, not SKIP.
+5. Verify mode with the rebind-mode report as `previous_report`.
+
 ## Campaign kits
 
 A campaign kit is the ZIP an operator carries to the machine that runs one
