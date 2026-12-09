@@ -2455,6 +2455,37 @@ func TestProbeCampaignChecks(t *testing.T) {
 			t.Fatalf("halt on the named segment: %+v %v", report, err)
 		}
 		residue = []string{}
+		// copyRoot copies a written root so the verdict reads it where it now is.
+		copyRoot := func(t *testing.T, root string) string {
+			moved := filepath.Join(t.TempDir(), "copied-root")
+			if err := os.CopyFS(moved, os.DirFS(root)); err != nil || os.Chmod(moved, 0700) != nil {
+				t.Fatal(err)
+			}
+			return moved
+		}
+
+		// A stop segment that halted before it ran: the halt, not the stop,
+		// is why the later segment did not run, as the report says HALTED.
+		// The rig observes the disk once and passes; every later look is below the floor.
+		looks := 0
+		probeCampaignFreeDisk = func(*os.File) (uint64, error) {
+			looks++
+			if looks == 1 {
+				return 50 << 30, nil
+			}
+			return 1 << 30, nil
+		}
+		haltedStop := stopSpec(t)
+		raw, _ = json.Marshal(haltedStop)
+		report, err = runProbeSequence(raw, "L-06s")
+		probeCampaignFreeDisk = func(*os.File) (uint64, error) { return 50 << 30, nil }
+		if lines := indexLines(t, haltedStop.Root); err != nil || report.Status != "HALTED" || len(lines) != 2 || !lines[1].Run.StopAfter || !lines[1].Run.HaltBeforeRun {
+			t.Fatalf("halt before the stop segment ran: %+v %v", report, err)
+		}
+		haltedVerdict, err := verdictProbeCriteria([]string{copyRoot(t, haltedStop.Root)})
+		if err != nil || len(haltedVerdict.Segments) != 3 || !slices.Equal(haltedVerdict.Segments[2].Reasons, []string{"segment did not run"}) {
+			t.Fatalf("halted stop verdict: %+v %v", haltedVerdict, err)
+		}
 
 		stopped := stopSpec(t)
 		raw, _ = json.Marshal(stopped)
@@ -2472,11 +2503,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}
 		// The verdict over a copy: rig keeps its status, the rest did not run
 		// because of the stop, and a rehearsal credits nothing.
-		moved := filepath.Join(t.TempDir(), "copied-root")
-		if err := os.CopyFS(moved, os.DirFS(stopped.Root)); err != nil || os.Chmod(moved, 0700) != nil {
-			t.Fatal(err)
-		}
-		verdict, err := verdictProbeCriteria([]string{moved})
+		verdict, err := verdictProbeCriteria([]string{copyRoot(t, stopped.Root)})
 		if err != nil || verdict.Status != "UNKNOWN" || len(verdict.Segments) != 3 || verdict.Segments[0].Status != "PASS" {
 			t.Fatalf("stopped verdict: %+v %v", verdict, err)
 		}

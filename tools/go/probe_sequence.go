@@ -720,6 +720,7 @@ func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequen
 			}
 			carries[segment.ID], entry.Carry = carry, &carry
 		}
+		// Safe after checkProbeSegment: StopAfter never changes the segment verdict.
 		run.StopAfter = segment.ID == stopAfter
 		line, _ := json.Marshal(entry)
 		line = append(line, '\n')

@@ -2521,7 +2521,7 @@ func TestPlanRefusals(t *testing.T) {
 		t.Fatal("the kit admitted -stop-after", err)
 	}
 	// The value reaches the scheduler, which refuses it on a final spec.
-	stopSpec, _ := json.Marshal(ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: t.TempDir(), Platform: "linux", Purpose: "final", ProgramSHA256: strings.Repeat("1", 64), CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), ReleaseImageSHA256: strings.Repeat("2", 64), Segments: []ProbeSegmentSpec{{ID: "rig", Kind: "rig"}}})
+	stopSpec, _ := json.Marshal(ProbeSequenceSpec{Version: 2, SourceFormat: "go-probe-sequence-v2", Root: t.TempDir(), Platform: "linux", Purpose: "final", ProgramSHA256: strings.Repeat("1", 64), CriteriaSHA256: fmt.Sprintf("%x", sha256.Sum256(probeCriteriaData)), ReleaseImageSHA256: strings.Repeat("2", 64), Segments: []ProbeSegmentSpec{{ID: "rig", Kind: "rig"}, {ID: "rig-2", Kind: "rig"}}})
 	stopPath := filepath.Join(t.TempDir(), "final.json")
 	if err := os.WriteFile(stopPath, stopSpec, 0600); err != nil {
 		t.Fatal(err)

@@ -300,7 +300,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 		}
 		// A -stop-after line ends a rehearsal: no segment after it in spec order
 		// may have a line, and a final root may not stop early at all.
-		stoppedAt, stopped := len(spec.Segments), ""
+		stoppedAt, stopped, stopHalted := len(spec.Segments), "", false
 		for position, segment := range spec.Segments {
 			entry, ran := entries[segment.ID]
 			if ran && stopped != "" {
@@ -308,6 +308,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			}
 			if ran && entry.Run.StopAfter {
 				stoppedAt, stopped = position, segment.ID
+				stopHalted = entry.Run.Halt != ""
 			}
 		}
 		if stopped != "" && spec.Purpose == "final" {
@@ -320,7 +321,7 @@ func verdictProbeCriteria(roots []string) (ProbeCriteriaVerdict, error) {
 			known[segment.ID] = true
 			tag := ProbeSegmentTag{ID: segment.ID, Kind: segment.Kind, Platform: spec.Platform}
 			outcome := ProbeSegmentOutcome{Root: root, Segment: tag, Status: "UNKNOWN", Reasons: []string{"segment did not run"}, NonCredit: spec.Purpose != "final"}
-			if position > stoppedAt {
+			if position > stoppedAt && !stopHalted {
 				outcome.Reasons = []string{"segment did not run: the run stopped after " + stopped + " (-stop-after)"}
 			}
 			if entry, ran := entries[segment.ID]; ran {

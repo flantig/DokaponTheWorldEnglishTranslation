@@ -438,19 +438,27 @@ func (kit *probeKit) checkCriteria() error {
 		if criterion.Platform != kit.profile.Platform {
 			continue
 		}
-		for _, requirement := range criterion.Required {
-			if kit.profile.Purpose == "rehearsal" && requirement.MinSeconds != 0 {
-				requirement.MinSeconds = min(requirement.MinSeconds, probeRehearsalSoakSeconds)
+		// Clamp on a clone so the shared criteria stay untouched.
+		required := slices.Clone(criterion.Required)
+		if kit.profile.Purpose == "rehearsal" {
+			for index := range required {
+				if required[index].MinSeconds != 0 {
+					required[index].MinSeconds = min(required[index].MinSeconds, probeRehearsalSoakSeconds)
+				}
 			}
-			missing := missingProbeEvidence([]ProbeCriterionRequirement{requirement}, passed)
-			if missing == "" {
-				continue
-			}
-			if requirement.MinSeconds != 0 {
-				missing += fmt.Sprintf(" (a %s soak counts from %d s of frame_sampling.max_run_seconds)", kit.profile.Purpose, requirement.MinSeconds)
-			}
-			return fmt.Errorf("kit spec cannot satisfy %s: %s", criterion.ID, missing)
 		}
+		missing := missingProbeEvidence(required, passed)
+		if missing == "" {
+			continue
+		}
+		// The message names the failing kind; add the floor hint when that kind has a soak bound.
+		for _, requirement := range required {
+			if requirement.MinSeconds != 0 && strings.Contains(missing, " passing "+requirement.Kind+" segment") {
+				missing += fmt.Sprintf(" (a %s soak counts from %d s of frame_sampling.max_run_seconds)", kit.profile.Purpose, requirement.MinSeconds)
+				break
+			}
+		}
+		return fmt.Errorf("kit spec cannot satisfy %s: %s", criterion.ID, missing)
 	}
 	if kit.profile.Purpose == "final" && !slices.Contains(criteria.Emulators, kit.profile.PCSX2SHA256) {
 		return fmt.Errorf("a final kit needs the PCSX2 hash in the criteria map's emulators; until the freeze every final verdict refuses")
