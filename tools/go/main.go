@@ -48,6 +48,7 @@ func run(args []string, stdout io.Writer) (err error) {
 	probeVerdictRoot := flags.String("probe-criteria-verdict", "", "read-only criteria verdict over a campaign root; a second root (the other platform) may follow as an argument")
 	probeKitPath := flags.String("probe-kit", "", "check a campaign kit profile and assemble its kit ZIP from the pinned local files; with --apply and --output (outside any repository) write it; builds, fetches and publishes nothing")
 	probePreflightPath := flags.String("probe-preflight", "", "read-only rig check for a lifecycle profile: run root, residue and, on Windows, power, lock, update, Defender, crash dialog and pad facts; changes nothing")
+	probeRebindPath := flags.String("probe-rebind", "", "check-only rebind of the image pins to a frozen release image, or verify mode at the pin commit; prints the report, writes nothing")
 	zoneBattery := flags.String("zone-battery", "", "read-only landing-zone battery for a guarded_words hook recipe, on the --source image the recipe pins; changes nothing")
 	zoneFindings := flags.String("zone-findings", "", "read-only: write findings.csv for the zone review to standard output from a pinnable zone battery report")
 	zoneReview := flags.String("zone-review", "", "merge the two zone reviews in this review folder against the --source ELF: writes index.md, spot-check.md and disagreements.md there and the allowlist records to standard output")
@@ -85,6 +86,11 @@ func run(args []string, stdout io.Writer) (err error) {
 	set := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	switch {
+	case *probeRebindPath != "":
+		if !maps.Equal(set, map[string]bool{"probe-rebind": true}) || flags.NArg() != 0 {
+			return fmt.Errorf("probe rebind takes one rebind profile; nothing is written")
+		}
+		return runProbeRebind(*probeRebindPath, stdout)
 	case *zoneBattery != "":
 		if !maps.Equal(set, map[string]bool{"zone-battery": true, "zone-allowlist": true, "source": true}) || flags.NArg() != 0 {
 			return fmt.Errorf("zone battery takes one hook recipe, its --zone-allowlist file and its --source image; nothing is written")
