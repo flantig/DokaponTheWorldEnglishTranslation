@@ -3373,6 +3373,29 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 		})
 		probeObservationData = bytes.ReplaceAll(originalFacts, []byte(currentISO), []byte(profile.Inputs["iso"].SHA256))
+		// The registry refusals at spec load, pinned before the expected-text
+		// setup moved into probeStorageExpectation.
+		for index, refusal := range []struct{ id, registry, want string }{
+			{"0x4755f0", `{"entries":5}`, "storage registry/recipe contract differs"},
+			{"0x4755f0", `{"entries":[{"id":"0x4755f0","en":"a"},{"id":"0x4755f0","en":"b"}]}`, "storage requires one canonical registry wording row"},
+			{"0x47ea90", `{"entries":[{"id":"0x47ea90","en":"A|B"}]}`, "registry cell count differs from source grid"},
+			{"0x47ea90", `{"entries":[{"id":"0x47ea90","en":"Hiragana|Kata|ABC||Next|Back|Del||OK"}]}`, "registry label exceeds source cell capacity"},
+		} {
+			path := filepath.Join(sources, fmt.Sprintf("refused-registry-%d.json", index))
+			if err := os.WriteFile(path, []byte(refusal.registry), 0400); err != nil {
+				t.Fatal(err)
+			}
+			refused := storage
+			refused.ID, refused.Recipe = refusal.id, nil
+			refused.Registry = RegistryInput{Path: path, Size: int64(len(refusal.registry)), SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(refusal.registry)))}
+			selected := profile
+			selected.Root = privateProbeTestRoot(t)
+			selected.Storage = &refused
+			raw, _ := json.Marshal(selected)
+			if _, err := runProbeLifecycle(raw, time.Now()); err == nil || err.Error() != refusal.want {
+				t.Fatalf("registry refusal %d: got %v, want %q", index, err, refusal.want)
+			}
+		}
 		for _, expected := range oracle.Cases {
 			selectedStorage := storage
 			requestHex := oracle.Requests

@@ -1399,6 +1399,132 @@
       }
     },
     {
+      "name": "fixed field undecodable",
+      "changes": [
+        {
+          "path": [
+            "checks",
+            "0",
+            "data",
+            "actual_hex"
+          ],
+          "value": "0200"
+        }
+      ],
+      "expected": {
+        "status": "UNKNOWN",
+        "covered_areas": [],
+        "rows": [
+          {
+            "id": "fixed",
+            "kind": "fixed",
+            "event_id": 11,
+            "status": "UNKNOWN",
+            "reason": "unsupported fixed-field decoding"
+          },
+          {
+            "id": "narrative",
+            "kind": "narrative",
+            "event_id": 11,
+            "status": "PASS"
+          },
+          {
+            "id": "grid",
+            "kind": "positional",
+            "event_id": 11,
+            "status": "PASS"
+          },
+          {
+            "id": "code",
+            "kind": "code",
+            "event_id": 11,
+            "status": "PASS"
+          },
+          {
+            "id": "image",
+            "kind": "image",
+            "event_id": 11,
+            "status": "PASS"
+          }
+        ],
+        "checkpoints": [
+          {
+            "checkpoint": 1,
+            "slot": 2,
+            "area": 8,
+            "warm": true,
+            "cold": true,
+            "advanced": true,
+            "status": "UNKNOWN",
+            "reason": "comparison cohort incomplete"
+          }
+        ]
+      }
+    },
+    {
+      "name": "narrative observation missing",
+      "changes": [
+        {
+          "path": [
+            "checks",
+            "1",
+            "data",
+            "actual"
+          ],
+          "value": null
+        }
+      ],
+      "expected": {
+        "status": "UNKNOWN",
+        "covered_areas": [],
+        "rows": [
+          {
+            "id": "fixed",
+            "kind": "fixed",
+            "event_id": 11,
+            "status": "PASS"
+          },
+          {
+            "id": "narrative",
+            "kind": "narrative",
+            "event_id": 11,
+            "status": "UNKNOWN",
+            "reason": "missing narrative observation"
+          },
+          {
+            "id": "grid",
+            "kind": "positional",
+            "event_id": 11,
+            "status": "PASS"
+          },
+          {
+            "id": "code",
+            "kind": "code",
+            "event_id": 11,
+            "status": "PASS"
+          },
+          {
+            "id": "image",
+            "kind": "image",
+            "event_id": 11,
+            "status": "PASS"
+          }
+        ],
+        "checkpoints": [
+          {
+            "checkpoint": 1,
+            "slot": 2,
+            "area": 8,
+            "warm": true,
+            "cold": true,
+            "advanced": true,
+            "status": "UNKNOWN",
+            "reason": "comparison cohort incomplete"
+          }
+        ]
+      }
+    },
+    {
       "name": "narrative mismatch",
       "changes": [
         {
