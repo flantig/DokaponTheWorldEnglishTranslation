@@ -2472,7 +2472,10 @@ Behavior details:
   docs/probe-records.md, "Campaign scheduler". On a rehearsal spec,
   `-stop-after <segment>` ends the run cleanly once that segment's index
   line is written, with status `STOPPED`; later segments do not run and the
-  verdict reports them UNKNOWN. It is refused on a final or version 1 spec,
+  verdict reports them UNKNOWN, and the stopped root credits nothing (its
+  `credit` reads `none: stopped after <segment>`). A complete rehearsal earns
+  the `rehearsal-1h` credit of the criteria with `rehearsal_required` in
+  `profiles/probe/criteria.json`. It is refused on a final or version 1 spec,
   for an unknown segment and for the last segment.
 - `-zone-battery <recipe.json> -zone-allowlist <allowlist.jsonl> -source
   <image.iso>` checks a `guarded_words`
@@ -2771,7 +2774,8 @@ only those files and runs nothing. It refuses:
 - a spec that `checkProbeCampaignSpec` refuses, that pins another PCSX2 or
   image, or that cannot satisfy every criterion of its platform even if each
   segment passed (a rehearsal kit's soak counts from 1 h, a final kit's from
-  30 h; a rehearsal is never credited);
+  30 h; a rehearsal soak is never credited, and a rehearsal credits only the
+  rows with `rehearsal_required`);
 - a final kit before the criteria map's `emulators` holds the PCSX2 hash;
 - an output that exists, or that lies inside any repository (also through a
   symlinked folder), on a check-only run too.

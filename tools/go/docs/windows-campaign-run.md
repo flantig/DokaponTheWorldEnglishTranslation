@@ -157,7 +157,7 @@ schtasks /Create /TN "Dokapon campaign" /SC ONCE /ST 23:59 /IT /RL LIMITED /F /T
 
 `/Create /F` replaces the task's settings, so after every `/Create`, run the three PowerShell lines below again and read both values back.
 
-The soak runs to its story target; it is credited for length when it ran 30 hours or retained 60,000 frames. A rehearsal kit may carry a 1 h practice soak instead (see "Build the kit"); it earns no credit. A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
+The soak runs to its story target; it is credited for length when it ran 30 hours or retained 60,000 frames. A rehearsal kit may carry a 1 h practice soak instead (see "Build the kit"); the soak itself earns no credit, but a complete 1 h rehearsal credits the rows a short run can serve (step 10). A task created this way is stopped after 72 hours, which would cut the campaign short. It also runs below normal priority (7), so other programs can slow it down, and the soak's pace rule (gate 4 rule 5) measures the gaps between frames, which is sensitive to that. Remove the time limit and set normal priority (4) in Windows PowerShell, then read both back. The second line must print `PT0S` (no limit), the third `4`:
 
 ```powershell
 Set-ScheduledTask -TaskName 'Dokapon campaign' -Settings (New-ScheduledTaskSettingsSet -ExecutionTimeLimit 0 -Priority 4)
@@ -247,16 +247,17 @@ dokapon-go-tools -probe-criteria-verdict ~/campaign/linux-final ~/campaign/windo
 
 The verdict reads each root where it is now. The index records absolute paths as they were on the PC. The verdict moves each path under the recorded root to the same place under the root's current folder, so a Windows root copied back is judged as written. It refuses the pair when any of these holds:
 
-- the two roots were built from different or modified revisions;
+- one root is a rehearsal and the other a final campaign;
+- two final roots were built from different or modified revisions;
 - a final root's controller has no clean revision;
-- a final root's program is not in the criteria map's `emulators` list (that list stays empty until the campaign freeze, so every final verdict refuses until then);
+- a final root's program is not in the criteria map's `emulators` list (the PCSX2 2.8.2 `pcsx2-qt.exe`);
 - an index entry was written for another spec;
 - the two roots pin different game images;
 - a spec pins another criteria map;
 - any pinned output no longer matches its hash;
 - an index line follows the segment a run stopped at (`stop_after`), or a final root records such a stop.
 
-A rehearsal root, stopped or not, is judged the same way and credits no criterion; the segments after a stop are UNKNOWN, "segment did not run: the run stopped after W-0 (-stop-after)".
+A rehearsal root is judged the same way, and the verdict's event is `rehearsal-1h`. It credits only when complete: no `-stop-after`, an index line for every segment, no halt, no FAIL, every segment but the soak and stories PASS, a pinned program and a clean revision (shared by both roots). Otherwise its `credit` reads `none:` and the first reason, for example `none: stopped after W-0`, and the segments after a stop are UNKNOWN, "segment did not run: the run stopped after W-0 (-stop-after)". Each root is gated on its own. A complete Windows rehearsal can PASS `windows.01` to `.07` from the rig, smoke, cohorts, refused capture and W-03; their soak legs, and all of `windows.08`, stay with the 30 h campaign and read UNKNOWN, "held for the full campaign (soak or stories)". A zone trip in any segment, the soak and stories included, still FAILs `windows.05`.
 
 Otherwise it re-checks each segment from its pinned outputs and reports PASS, FAIL or UNKNOWN for every criterion (`docs/probe-records.md`, "Segment checks and the criteria verdict"). Both runs must pin the same game image hash, Go commit and criteria map hash.
 
@@ -319,6 +320,6 @@ Every sha256 is 64 lowercase hex characters. `-probe-kit` refuses unknown fields
 }
 ```
 
-A rehearsal kit may carry a 1 h practice soak: its spec may give the soak as little as 3,600 s of `max_run_seconds` (a final kit needs 108,000 s). Give that soak an `until_story` it reaches within the hour, `max_polls` of at most 4,096 (the lifecycle start refuses more for a 1 h run unless `poll_ms` is under 879) and `max_retained_frames` below 60,000 (gate 4 rule 5 then reports UNKNOWN instead of judging a 1 h run by the 60,000-frame pace). Length is credited only from measured time or verified frames, and a rehearsal is never credited.
+A rehearsal kit may carry a 1 h practice soak: its spec may give the soak as little as 3,600 s of `max_run_seconds` (a final kit needs 108,000 s). Give that soak an `until_story` it reaches within the hour, `max_polls` of at most 4,096 (the lifecycle start refuses more for a 1 h run unless `poll_ms` is under 879) and `max_retained_frames` below 60,000 (gate 4 rule 5 then reports UNKNOWN instead of judging a 1 h run by the 60,000-frame pace). Length is credited only from measured time or verified frames, and a rehearsal soak is never credited: its FAIL blocks the root's whole 1 h credit, its UNKNOWN does not.
 
 Build the binaries a second time from another clean checkout of the same commit and run `-probe-kit` again. The printed `kit_sha256` must match. Send the owner that hash as the `<zip sha256>` of step 3. The kit's `kit-provenance.json` records the commit, the Go version and every pin.
