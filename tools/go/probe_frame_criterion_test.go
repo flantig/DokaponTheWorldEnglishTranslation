@@ -314,9 +314,9 @@ func TestProbeCriterionFrame(t *testing.T) {
 	// Gate 4 rule 6 over the logs where the lifecycle writes them
 	// (probeEmulogFiles), each pinned. The real lines are PCSX2 v2.8.2 output
 	// copied as literals: the clean excerpt from the first R5900 lines of
-	// /home/franklinl/Documents/Dokapon World Mod/generated/text-probe/83cb765a/20261113-025622/run-1/profile/emulog.txt
+	// the private work tree's generated/text-probe/.../run-1/profile/emulog.txt
 	// and lines 3 and 34 of the human-play log, and the TLB miss from line
-	// 109 of /home/franklinl/.var/app/net.pcsx2.PCSX2/data/human-play/PCSX2/logs/emulog.txt.
+	// 109 of the human-play emulog.txt in the PCSX2 flatpak data folder.
 	// The rows marked synthetic are built from the binary's format strings.
 	clean := "[    0.1996] PCSX2 v2.8.2\n[    0.2311]   R5900 Recompiler Cache           @ 0x00007FD618F00000 -> 0x00007FD61CF00000 [64mb]\n[    0.3220]   Serial: SLPM-65750\n[    0.3496] EE/iR5900 Recompiler Reset\n"
 	untimed := regexp.MustCompile(`(?m)^\[ *[0-9]+\.[0-9]+\] `).ReplaceAllString(clean, "")
