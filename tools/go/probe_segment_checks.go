@@ -972,6 +972,9 @@ func checkProbeSoak(platform string, run ProbeSegmentRun, report ProbeLifecycleR
 	csvPin, pinned := run.evidence[csvPath]
 	rows, err := readInput(csvPath, probeVerdictReadBytes)
 	switch {
+	case errors.Is(err, os.ErrNotExist):
+		verdict.add("UNKNOWN", "no frames.csv")
+		return
 	case !pinned:
 		verdict.add("UNKNOWN", "frames.csv is not pinned")
 		return
@@ -1154,6 +1157,9 @@ func (event probeSoakFrameEvent) matches(fields []string) bool {
 // line is first read for its event kind; a line that does not decode, or a
 // frame event that does not, makes the journal unreadable (the reason), as
 // in probeFirstComparedPoll: skipping a line could shift every later row.
+// A retained event with no jpeg_sha256 makes it invalid the same way
+// (UNKNOWN): its frame could not be bound to the journal, so it is not
+// skipped.
 func probeSoakFrameEvents(run ProbeSegmentRun) (retained []probeSoakFrameEvent, checkpoints int, reason string) {
 	lines, err := probeSegmentJournal(run)
 	if err != nil {
@@ -1174,7 +1180,11 @@ func probeSoakFrameEvents(run ProbeSegmentRun) (retained []probeSoakFrameEvent, 
 			if json.Unmarshal([]byte(line), &event) != nil {
 				return nil, 0, "the journal is unreadable"
 			}
-			if event.Checkpoint == 0 {
+			switch {
+			case event.Checkpoint != 0:
+			case event.JPEGSHA256 == "":
+				return nil, 0, "the journal has a retained frame event with no hash"
+			default:
 				retained = append(retained, event)
 			}
 		}
@@ -1212,11 +1222,13 @@ func checkProbeSoakLogs(root string, run ProbeSegmentRun, verdict *ProbeSegmentV
 }
 
 // scanProbeSoakLog reads one pinned emulator log in a single streaming pass:
-// the bytes of the regular file Lstat saw feed both a sha256 and a line
-// scanner (lines up to 1 MiB) that counts probeSoakFaultLine matches and
-// keeps the first. A log of another size or hash than its pin changed after
-// pinning (FAIL); a match is FAIL with the count and the first line; a line
-// over 1 MiB or a read error is UNKNOWN. A clean log gives "", "".
+// the bytes of the regular file Lstat saw, up to one past the pinned size,
+// feed both a sha256 and a line scanner (lines up to 1 MiB) that counts
+// probeSoakFaultLine matches and keeps the first. A log of another size or
+// hash than its pin changed after pinning (FAIL), judged before any scanner
+// error; a match is FAIL with the count and the first line; a line over
+// 1 MiB in the pinned bytes or a read error is UNKNOWN. A clean log gives
+// "", "".
 func scanProbeSoakLog(path string, pin RegistryInput) (status, reason string) {
 	name := filepath.Base(path)
 	info, err := os.Lstat(path)
@@ -1235,7 +1247,8 @@ func scanProbeSoakLog(path string, pin RegistryInput) (status, reason string) {
 		return "FAIL", "the emulator log changed after it was pinned: " + name
 	}
 	digest := sha256.New()
-	lines := bufio.NewScanner(io.TeeReader(file, digest))
+	stream := io.TeeReader(io.LimitReader(file, pin.Size+1), digest)
+	lines := bufio.NewScanner(stream)
 	lines.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	faults, first := 0, ""
 	for lines.Scan() {
@@ -1246,11 +1259,18 @@ func scanProbeSoakLog(path string, pin RegistryInput) (status, reason string) {
 			faults++
 		}
 	}
+	// A scanner that stopped early (a line over 1 MiB) leaves bytes unhashed;
+	// they are hashed before the scanner error is read, so a replaced log
+	// reads as changed. One byte past the pin makes a grown log's hash differ.
+	_, drainErr := io.Copy(io.Discard, stream)
+	changed := fmt.Sprintf("%x", digest.Sum(nil)) != pin.SHA256
 	switch {
+	case drainErr == nil && changed:
+		return "FAIL", "the emulator log changed after it was pinned: " + name
 	case lines.Err() != nil:
 		return "UNKNOWN", "the emulator log is unreadable: " + name + ": " + lines.Err().Error()
-	case fmt.Sprintf("%x", digest.Sum(nil)) != pin.SHA256:
-		return "FAIL", "the emulator log changed after it was pinned: " + name
+	case drainErr != nil:
+		return "UNKNOWN", "the emulator log is unreadable: " + name + ": " + drainErr.Error()
 	case faults != 0:
 		return "FAIL", fmt.Sprintf("the emulator log %s has %d fault lines, the first: %s", name, faults, strings.TrimSpace(first))
 	}
@@ -1667,9 +1687,9 @@ func (counts ProbeZoneBatteryCounts) String() string {
 }
 
 // probeVerdictReadBytes is the largest pinned output the segment checks and
-// the verdict read whole (the readInput maximum); the spec check bounds the
-// journal and frames.csv by it.
-const probeVerdictReadBytes = 128 << 20
+// the verdict read whole (maxInputBytes, the readInput maximum); the spec
+// check bounds the journal and frames.csv by it.
+const probeVerdictReadBytes = maxInputBytes
 
 // probeSegmentJournal reads a segment run's events.jsonl (pinned by the
 // index) as its lines, for the segment checks that judge journaled events.

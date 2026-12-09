@@ -31,6 +31,14 @@ import (
 // errProbeWindowsLaunch refuses a launch of the Windows block elsewhere.
 var errProbeWindowsLaunch = errors.New("the windows launch block requires Windows")
 
+// probeArgNamesProfile reports whether a launch argument names the emulator's
+// data path or log file, which the launch itself names on both the Windows
+// and the Flatpak paths. Leading dashes and case are ignored.
+func probeArgNamesProfile(argument string) bool {
+	option := strings.ToLower(strings.TrimLeft(argument, "-"))
+	return strings.HasPrefix(option, "datapath") || strings.HasPrefix(option, "logfile")
+}
+
 // planProbeLaunch is the lexical launch contract shared by lifecycle, saved
 // admission and sequence preflight. It opens no paths and preserves literal profiles.
 func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput, args []string, nativeArgs []string, err error) {
@@ -99,10 +107,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		return launchProgram, args, nativeArgs, fmt.Errorf("flatpak and windows launch blocks are exclusive")
 	case !regexp.MustCompile(`^Qt[0-9]+QWindowIcon$`).MatchString(native.WindowClass):
 		return launchProgram, args, nativeArgs, fmt.Errorf("windows launch block requires the pinned Qt main-window class")
-	case slices.ContainsFunc(profile.ProgramArgs, func(argument string) bool {
-		option := strings.ToLower(strings.TrimLeft(argument, "-"))
-		return strings.HasPrefix(option, "datapath") || strings.HasPrefix(option, "logfile")
-	}):
+	case slices.ContainsFunc(profile.ProgramArgs, probeArgNamesProfile):
 		// The launch names the private profile and its log itself.
 		return launchProgram, args, nativeArgs, fmt.Errorf("launch prefix overrides canonical grants or runtime identity")
 	}
@@ -127,7 +132,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		for _, arguments := range [][]string{native.LauncherArgs, profile.ProgramArgs} {
 			for _, argument := range arguments {
 				option := strings.ToLower(strings.TrimLeft(argument, "-"))
-				if argument == "" || len(argument) > 4096 || strings.ContainsAny(argument, "\x00\r\n") || strings.TrimSpace(argument) != argument || !strings.HasPrefix(argument, "-") || strings.HasPrefix(option, "filesystem") || strings.HasPrefix(option, "env") || strings.HasPrefix(option, "command") || strings.HasPrefix(option, "datapath") || strings.HasPrefix(option, "logfile") || strings.HasPrefix(option, "batch") || strings.HasPrefix(option, "portable") || strings.HasPrefix(option, "elf") || strings.HasPrefix(option, "bios") {
+				if argument == "" || len(argument) > 4096 || strings.ContainsAny(argument, "\x00\r\n") || strings.TrimSpace(argument) != argument || !strings.HasPrefix(argument, "-") || strings.HasPrefix(option, "filesystem") || strings.HasPrefix(option, "env") || strings.HasPrefix(option, "command") || probeArgNamesProfile(argument) || strings.HasPrefix(option, "batch") || strings.HasPrefix(option, "portable") || strings.HasPrefix(option, "elf") || strings.HasPrefix(option, "bios") {
 					return launchProgram, args, nativeArgs, fmt.Errorf("launch prefix overrides canonical grants or runtime identity")
 				}
 			}

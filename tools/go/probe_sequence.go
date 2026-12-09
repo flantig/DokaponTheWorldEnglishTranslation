@@ -363,7 +363,7 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 		case segment.Kind == "story" && slices.Contains(dependencyKinds, "story") && profile.Inputs["card"] != (RegistryInput{}):
 			return fmt.Errorf("campaign story %s carries its card from the story it depends on and names none", segment.ID)
 		case profile.Frames != nil && profile.Frames.MaxJournalBytes > probeVerdictReadBytes:
-			return fmt.Errorf("campaign segment %s bounds its journal above 128 MiB, the verdict's read bound", segment.ID)
+			return fmt.Errorf("campaign segment %s bounds its journal above %d MiB, the verdict's read bound", segment.ID, probeVerdictReadBytes>>20)
 		case !probeSegmentRecovers(segment.Kind) && (profile.Policy != nil && profile.Policy.MaxRecoveries != 0 || slices.ContainsFunc(profile.Requests, func(request ProbeLifecycleRequest) bool { return request.Operation == "recover" })):
 			return fmt.Errorf("campaign segment %s takes no recovery: the campaign allows only the recoveries of the .05 scenarios", segment.ID)
 		}

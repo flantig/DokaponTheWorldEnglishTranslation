@@ -257,6 +257,19 @@ func TestProbeCriterionFrame(t *testing.T) {
 		{"an undecodable journal line", "linux", pair, "", "the journal is unreadable", false, func(t *testing.T, run ProbeSegmentRun, _ *ProbeLifecycleReport) {
 			edit(t, run, "events.jsonl", `"mode":432`, `"mode":"0x1b0"`)
 		}},
+		{"a retained event with no hash", "linux", pair, "", "the journal has a retained frame event with no hash", false, func(t *testing.T, run ProbeSegmentRun, _ *ProbeLifecycleReport) {
+			path := filepath.Join(run.Profile.Root, "events.jsonl")
+			raw, _ := os.ReadFile(path)
+			emptied := regexp.MustCompile(`"jpeg_sha256":"[0-9a-f]{64}"`).ReplaceAll(raw, []byte(`"jpeg_sha256":""`))
+			if bytes.Equal(raw, emptied) || os.WriteFile(path, emptied, 0600) != nil {
+				t.Fatal("no hash to empty")
+			}
+		}},
+		{"no frames.csv", "linux", pair, "", "no frames.csv", false, func(t *testing.T, run ProbeSegmentRun, _ *ProbeLifecycleReport) {
+			if err := os.Remove(filepath.Join(run.Profile.Root, "frames.csv")); err != nil {
+				t.Fatal(err)
+			}
+		}},
 		{"selected frames that differ from the summary", "linux", pair, "", "the frame counts differ from the verified frames", false, func(_ *testing.T, _ ProbeSegmentRun, report *ProbeLifecycleReport) {
 			report.Frames.SelectedCommits++
 		}},
@@ -308,15 +321,20 @@ func TestProbeCriterionFrame(t *testing.T) {
 	clean := "[    0.1996] PCSX2 v2.8.2\n[    0.2311]   R5900 Recompiler Cache           @ 0x00007FD618F00000 -> 0x00007FD61CF00000 [64mb]\n[    0.3220]   Serial: SLPM-65750\n[    0.3496] EE/iR5900 Recompiler Reset\n"
 	untimed := regexp.MustCompile(`(?m)^\[ *[0-9]+\.[0-9]+\] `).ReplaceAllString(clean, "")
 	miss := "[   44.5364] TLB Miss, pc=0x1070c4 addr=0x8 [load]"
+	// longLine is over the scanner's 1 MiB line bound; filler is the same
+	// size in short lines, so a log can be swapped for one of its pinned size.
+	longLine := clean + strings.Repeat("x", 1<<20+1) + "\n"
+	filler := clean + strings.Repeat(".\n", 1<<19+1)
 	for _, row := range []struct {
 		name   string
 		logs   map[string]string // file name under <root>/profile to its text
 		pinned []string          // the pinned logs, every log when nil
 		after  string            // text appended to the live log after its pin
-		status string            // "" for no log reason
-		reason string
+		swap   string            // text written over the live log after its pin
+		status string            // the log verdict alone: PASS, FAIL or UNKNOWN
+		reason string            // "" for no log reason
 	}{
-		{name: "the real clean excerpt passes", logs: map[string]string{"emulog.txt": clean}},
+		{name: "the real clean excerpt passes", logs: map[string]string{"emulog.txt": clean}, status: "PASS"},
 		{name: "the real TLB miss fails", logs: map[string]string{"emulog.txt": clean + miss + "\n"}, status: "FAIL", reason: "the emulator log emulog.txt has 1 fault lines, the first: " + miss},
 		{name: "a synthetic EE address error fails", logs: map[string]string{"emulog.txt": clean + "[   50.0000] Address Error, addr=0x8 [load]\n"}, status: "FAIL", reason: "has 1 fault lines, the first: [   50.0000] Address Error"},
 		{name: "a synthetic EE bus error fails", logs: map[string]string{"emulog.txt": clean + "[   50.0000] Bus Error, addr=0x1f801000 [store]\n"}, status: "FAIL", reason: "the first: [   50.0000] Bus Error"},
@@ -324,16 +342,18 @@ func TestProbeCriterionFrame(t *testing.T) {
 		{name: "a synthetic cpuTlbMiss trace fails", logs: map[string]string{"emulog.txt": clean + "[   50.0000] cpuTlbMiss pc:1070c4, cycl:1a2b, addr: 8, status=40000000, code=8\n"}, status: "FAIL", reason: "the first: [   50.0000] cpuTlbMiss pc:1070c4"},
 		{name: "a synthetic EXL exception trace fails", logs: map[string]string{"emulog.txt": clean + "[   50.0000] cpuException: Status.EXL = 1 cause 8\n"}, status: "FAIL", reason: "the first: [   50.0000] cpuException: Status.EXL = 1 cause 8"},
 		{name: "a synthetic nested exception fails", logs: map[string]string{"emulog.txt": clean + "[   50.0000] *PCSX2* FIX ME: Level 2 cpuException\n"}, status: "FAIL", reason: "the first: [   50.0000] *PCSX2* FIX ME: Level 2 cpuException"},
-		{name: "the clean excerpt without timestamps passes", logs: map[string]string{"emulog.txt": untimed}},
+		{name: "the clean excerpt without timestamps passes", logs: map[string]string{"emulog.txt": untimed}, status: "PASS"},
 		{name: "the TLB miss without its timestamp fails", logs: map[string]string{"emulog.txt": untimed + strings.TrimPrefix(miss, "[   44.5364] ") + "\n"}, status: "FAIL", reason: "the first: TLB Miss, pc=0x1070c4"},
 		{name: "an indented TLB miss fails", logs: map[string]string{"emulog.txt": clean + "[   44.5364]    TLB Miss, pc=0x1070c4 addr=0x8 [load]\n"}, status: "FAIL", reason: "has 1 fault lines"},
 		{name: "a fault in an archived epoch log fails", logs: map[string]string{"emulog.txt": clean, "emulog-epoch-0.txt": clean + miss + "\n"}, status: "FAIL", reason: "the emulator log emulog-epoch-0.txt has 1 fault lines"},
-		{name: "archives that are not an epoch's are ignored", logs: map[string]string{"emulog.txt": clean, "emulog-epoch-01.txt": miss + "\n", "emulog-epoch--1.txt": miss + "\n"}, pinned: []string{"emulog.txt"}},
+		{name: "archives that are not an epoch's are ignored", logs: map[string]string{"emulog.txt": clean, "emulog-epoch-01.txt": miss + "\n", "emulog-epoch--1.txt": miss + "\n"}, pinned: []string{"emulog.txt"}, status: "PASS"},
 		{name: "a log appended after its pin fails", logs: map[string]string{"emulog.txt": clean}, after: miss + "\n", status: "FAIL", reason: "the emulator log changed after it was pinned: emulog.txt"},
 		{name: "an unpinned log is UNKNOWN", logs: map[string]string{"emulog.txt": clean}, pinned: []string{}, status: "UNKNOWN", reason: "the emulator log emulog.txt is not pinned"},
 		{name: "no live log is UNKNOWN", logs: map[string]string{"emulog-epoch-0.txt": clean}, status: "UNKNOWN", reason: "the soak left no emulator log"},
+		{name: "a line over 1 MiB is UNKNOWN", logs: map[string]string{"emulog.txt": longLine}, status: "UNKNOWN", reason: "the emulator log is unreadable: emulog.txt"},
+		{name: "a log swapped after its pin for one with a line over 1 MiB fails", logs: map[string]string{"emulog.txt": filler}, swap: longLine, status: "FAIL", reason: "the emulator log changed after it was pinned: emulog.txt"},
 	} {
-		run, report := writeSoak(t, pair, false)
+		run, _ := writeSoak(t, pair, false)
 		folder := filepath.Join(run.Profile.Root, "profile")
 		if err := os.Mkdir(folder, 0700); err != nil {
 			t.Fatal(err)
@@ -355,14 +375,22 @@ func TestProbeCriterionFrame(t *testing.T) {
 		if row.after != "" {
 			edit(t, run, filepath.Join("profile", "emulog.txt"), clean, clean+row.after)
 		}
+		if row.swap != "" {
+			if len(row.swap) != len(row.logs["emulog.txt"]) || os.WriteFile(filepath.Join(folder, "emulog.txt"), []byte(row.swap), 0600) != nil {
+				t.Fatal("swap the live log for one of its pinned size")
+			}
+		}
+		// The logs are judged alone, on a fresh verdict, so the status read
+		// is theirs and not the rest of the fixture's.
 		verdict := ProbeSegmentVerdict{Status: "PASS"}
-		checkProbeSoak("linux", run, *report, &verdict)
-		logReasons := slices.DeleteFunc(slices.Clone(verdict.Reasons), func(reason string) bool { return !strings.Contains(reason, "emulator log") })
+		checkProbeSoakLogs(run.Profile.Root, run, &verdict)
 		switch {
-		case row.status == "" && len(logReasons) != 0:
-			t.Errorf("%s: unexpected log reason: %q", row.name, logReasons)
-		case row.status != "" && (len(logReasons) != 1 || !strings.Contains(logReasons[0], row.reason) || row.status == "UNKNOWN" && verdict.Status == "PASS"):
-			t.Errorf("%s: want %s %q, got %s %q", row.name, row.status, row.reason, verdict.Status, logReasons)
+		case verdict.Status != row.status:
+			t.Errorf("%s: want %s, got %s %q", row.name, row.status, verdict.Status, verdict.Reasons)
+		case row.reason == "" && len(verdict.Reasons) != 0:
+			t.Errorf("%s: unexpected log reason: %q", row.name, verdict.Reasons)
+		case row.reason != "" && (len(verdict.Reasons) != 1 || !strings.Contains(verdict.Reasons[0], row.reason)):
+			t.Errorf("%s: want %q, got %q", row.name, row.reason, verdict.Reasons)
 		}
 	}
 }

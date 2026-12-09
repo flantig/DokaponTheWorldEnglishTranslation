@@ -19,10 +19,15 @@ func cleanAbsolutePath(path string) bool {
 	return filepath.IsAbs(path) && filepath.Clean(path) == path
 }
 
+// maxInputBytes is the largest file readInput reads whole: its own limit
+// check refuses any larger bound, and the probe verdict reads up to it
+// (probeVerdictReadBytes).
+const maxInputBytes = 128 << 20
+
 // readInput reads a bounded regular artifact and rejects size/mtime drift.
 // Callers own encoding and identity checks; large images use streaming readers.
 func readInput(path string, limit int64) ([]byte, error) {
-	if limit < 1 || limit > 128<<20 {
+	if limit < 1 || limit > maxInputBytes {
 		return nil, fmt.Errorf("invalid input byte limit")
 	}
 	// Known special files must be rejected before open can wait for a producer.
