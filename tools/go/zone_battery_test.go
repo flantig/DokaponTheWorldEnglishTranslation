@@ -1072,27 +1072,7 @@ func TestZoneBattery(t *testing.T) {
 		// The whole command on an ISO whose directory holds the ELF at LBA 18.
 		words, recipes = zoneTestHook()
 		elfData := zoneTestELF(words, 0x100100)
-		iso := make([]byte, 18*isoSector+len(elfData))
-		copy(iso[18*isoSector:], elfData)
-		copy(iso[16*isoSector:], []byte{1, 'C', 'D', '0', '0', '1', 1})
-		binary.LittleEndian.PutUint16(iso[16*isoSector+128:], isoSector)
-		binary.BigEndian.PutUint16(iso[16*isoSector+130:], isoSector)
-		for _, record := range []struct {
-			at, lba, size int
-			name          string
-			flags         byte
-		}{{16*isoSector + 156, 17, isoSector, "\x00", 2}, {17 * isoSector, 18, len(elfData), zoneBootELF + ";1", 0}} {
-			n := 33 + len(record.name) + 1 - len(record.name)%2
-			rec := iso[record.at : record.at+n]
-			rec[0], rec[25], rec[32] = byte(n), record.flags, byte(len(record.name))
-			binary.LittleEndian.PutUint32(rec[2:], uint32(record.lba))
-			binary.BigEndian.PutUint32(rec[6:], uint32(record.lba))
-			binary.LittleEndian.PutUint32(rec[10:], uint32(record.size))
-			binary.BigEndian.PutUint32(rec[14:], uint32(record.size))
-			binary.LittleEndian.PutUint16(rec[28:], 1)
-			binary.BigEndian.PutUint16(rec[30:], 1)
-			copy(rec[33:], record.name)
-		}
+		iso := zoneTestISO(elfData)
 		isoPath := filepath.Join(t.TempDir(), "hook.iso")
 		if err := os.WriteFile(isoPath, iso, 0o600); err != nil {
 			t.Fatal(err)
@@ -1343,4 +1323,31 @@ func zoneTestHook() ([]uint32, Recipes) {
 		"0x100018": {ExpectedHex: strings.Repeat("00", 20), Words: []Word{{Hex: "0x8fa20000"}, {Hex: "0x8f88ff40"}, {Hex: "0x25080001"}, {Hex: "0x08040003"}, {Hex: "0xaf88ff40"}}},
 		"0x100040": {ExpectedHex: "00000000", Words: []Word{{Hex: "0x0"}}, Evidence: "Rising counter: the test counter."},
 	}}
+}
+
+// zoneTestISO wraps elfData in a minimal ISO whose root directory holds it
+// as zoneBootELF at LBA 18, as the battery and the rebind read an image.
+func zoneTestISO(elfData []byte) []byte {
+	iso := make([]byte, 18*isoSector+len(elfData))
+	copy(iso[18*isoSector:], elfData)
+	copy(iso[16*isoSector:], []byte{1, 'C', 'D', '0', '0', '1', 1})
+	binary.LittleEndian.PutUint16(iso[16*isoSector+128:], isoSector)
+	binary.BigEndian.PutUint16(iso[16*isoSector+130:], isoSector)
+	for _, record := range []struct {
+		at, lba, size int
+		name          string
+		flags         byte
+	}{{16*isoSector + 156, 17, isoSector, "\x00", 2}, {17 * isoSector, 18, len(elfData), zoneBootELF + ";1", 0}} {
+		n := 33 + len(record.name) + 1 - len(record.name)%2
+		rec := iso[record.at : record.at+n]
+		rec[0], rec[25], rec[32] = byte(n), record.flags, byte(len(record.name))
+		binary.LittleEndian.PutUint32(rec[2:], uint32(record.lba))
+		binary.BigEndian.PutUint32(rec[6:], uint32(record.lba))
+		binary.LittleEndian.PutUint32(rec[10:], uint32(record.size))
+		binary.BigEndian.PutUint32(rec[14:], uint32(record.size))
+		binary.LittleEndian.PutUint16(rec[28:], 1)
+		binary.BigEndian.PutUint16(rec[30:], 1)
+		copy(rec[33:], record.name)
+	}
+	return iso
 }

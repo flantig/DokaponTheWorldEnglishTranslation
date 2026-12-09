@@ -2246,25 +2246,8 @@ func runZoneBattery(recipeData, allowlist []byte, source *os.File) (ZoneBatteryR
 	if report.SourceSHA256 = fmt.Sprintf("%x", hash.Sum(nil)); report.SourceSHA256 != recipes.SourceSHA256 {
 		return report, fmt.Errorf("source hash differs from the recipe")
 	}
-	// The recipe offset must be where the ISO directory puts the boot ELF,
-	// and the ELF, which ends with its section headers, must fit its extent.
-	extent, err := isoFileExtent(source, recipes.SourceSize, zoneBootELF)
+	data, err := readBootELF(source, recipes.SourceSize, elfOffset)
 	if err != nil {
-		return report, err
-	}
-	if extent.offset != int64(elfOffset) {
-		return report, fmt.Errorf("recipe ISO ELF offset 0x%x is not the %s extent at 0x%x", elfOffset, zoneBootELF, extent.offset)
-	}
-	var header [52]byte
-	if _, err := source.ReadAt(header[:], int64(elfOffset)); err != nil {
-		return report, err
-	}
-	size := int64(binary.LittleEndian.Uint32(header[32:])) + int64(binary.LittleEndian.Uint16(header[46:]))*int64(binary.LittleEndian.Uint16(header[48:]))
-	if size < 52 || size > extent.size {
-		return report, fmt.Errorf("ELF at the recipe offset does not fit the %s extent", zoneBootELF)
-	}
-	data := make([]byte, size)
-	if _, err := source.ReadAt(data, int64(elfOffset)); err != nil {
 		return report, err
 	}
 	report.ELFSHA256 = fmt.Sprintf("%x", sha256.Sum256(data))
@@ -2285,4 +2268,31 @@ func runZoneBattery(recipeData, allowlist []byte, source *os.File) (ZoneBatteryR
 	}
 	report.Status = verdict.Status
 	return report, nil
+}
+
+// readBootELF reads the boot ELF of an ISO of size bytes at elfOffset, which
+// must be where the ISO directory puts zoneBootELF. The ELF ends with its
+// section headers, so its length comes from the header and must fit the
+// extent; the battery and the rebind read the ELF this one way.
+func readBootELF(source io.ReaderAt, size int64, elfOffset uint64) ([]byte, error) {
+	extent, err := isoFileExtent(source, size, zoneBootELF)
+	if err != nil {
+		return nil, err
+	}
+	if extent.offset != int64(elfOffset) {
+		return nil, fmt.Errorf("recipe ISO ELF offset 0x%x is not the %s extent at 0x%x", elfOffset, zoneBootELF, extent.offset)
+	}
+	var header [52]byte
+	if _, err := source.ReadAt(header[:], int64(elfOffset)); err != nil {
+		return nil, err
+	}
+	length := int64(binary.LittleEndian.Uint32(header[32:])) + int64(binary.LittleEndian.Uint16(header[46:]))*int64(binary.LittleEndian.Uint16(header[48:]))
+	if length < 52 || length > extent.size {
+		return nil, fmt.Errorf("ELF at the recipe offset does not fit the %s extent", zoneBootELF)
+	}
+	data := make([]byte, length)
+	if _, err := source.ReadAt(data, int64(elfOffset)); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
