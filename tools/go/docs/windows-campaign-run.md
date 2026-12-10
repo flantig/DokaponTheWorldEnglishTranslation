@@ -21,7 +21,7 @@ Do these once, as the owner. Administrator rights are needed only where a step s
 - **Updates and Defender:** pause Windows Update for longer than the campaign. Add a Defender exclusion for `C:\Dokapon\runs`; this needs administrator rights.
 - **Crash dialogs:** set `HKCU\Software\Microsoft\Windows\Windows Error Reporting` value `DontShowUI` (DWORD) to `1`, so a crash never waits for a click.
 - **Controllers:** unplug every real game controller. Quit Steam, DS4Windows, DSX and reWASD. The preflight refuses while any of them is running, but it only knows these image names.
-- **PCSX2:** in PCSX2 Settings, Controllers, turn on background input.
+- **PCSX2:** check that PCSX2 Settings, Interface, Pause on focus loss is off (`PauseOnFocusLoss = false` in PCSX2.ini). PCSX2 2.8.2 has no separate background input option; W-1's pad action proves the pad is read while PCSX2 is not focused.
 
 The preflight (step 6) checks all of these. It never changes a setting.
 

@@ -242,8 +242,8 @@ func (start probeLifecycleStart) checkProbeSourceSettings() (settings []byte, va
 	// Native Windows pins: STOP closes the main window, so no confirm or
 	// save-state on shutdown; no update check, pause on focus loss or
 	// separate render window; only SDL reads the virtual pad; the Vulkan
-	// renderer (14) keeps the Linux cache file list. Key names and
-	// background input are confirmed in the Windows rehearsal.
+	// renderer (14) keeps the Linux cache file list. Key names are confirmed in
+	// the Windows rehearsal; pad reads while unfocused are shown by W-1.
 	if profile.Windows != nil {
 		for key, value := range map[string]string{"UI.ConfirmShutdown": "false", "EmuCore.SaveStateOnShutdown": "false", "AutoUpdater.CheckAtStartup": "false", "UI.PauseOnFocusLoss": "false", "UI.RenderToSeparateWindow": "false", "UI.HideMainWindowWhenRunning": "false", "InputSources.XInput": "false", "InputSources.DInput": "false", "EmuCore/GS.Renderer": "14"} {
 			required[key] = value

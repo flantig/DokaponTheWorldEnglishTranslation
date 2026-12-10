@@ -76,7 +76,7 @@ func preflightProbePlatform(profile ProbeLifecycleProfile) []ProbePreflightCheck
 		}
 		add("ViGEmBus driver "+probeViGEmBusDriverVersion+" installed", err, version)
 	}
-	add("PCSX2 reads the pad in the background", probePreflightOwnerConfirm{"not readable here; the owner confirms PCSX2 Settings, Controllers, background input in the W-0 record"}, "")
+	add("PCSX2 reads the pad in the background", probePreflightOwnerConfirm{"not readable here; the owner confirms Pause on focus loss is off in the W-0 record; PCSX2 2.8.2 has no separate background input option, and W-1 proves pad input while unfocused"}, "")
 	return checks
 }
 
