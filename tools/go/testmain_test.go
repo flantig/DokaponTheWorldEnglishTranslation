@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +14,11 @@ import (
 // fixture a refused pin. Gotcha: only the tests' own folder is rewritten;
 // production keeps refusing short or link paths.
 func TestMain(m *testing.M) {
-	if long, err := filepath.EvalSymlinks(os.TempDir()); err == nil && long != os.TempDir() {
+	long, err := filepath.EvalSymlinks(os.TempDir())
+	switch {
+	case err != nil:
+		fmt.Fprintf(os.Stderr, "TestMain: cannot canonicalize temporary folder %q: %v\n", os.TempDir(), err)
+	case long != os.TempDir():
 		for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
 			_ = os.Setenv(name, long)
 		}
