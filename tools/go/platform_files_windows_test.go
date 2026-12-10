@@ -467,3 +467,46 @@ func openProbeTestLog(path string) (*os.File, error) {
 	}
 	return os.Open(path)
 }
+
+// TestProbeInputShortPath builds an 8.3 short form of a pinned fixture and
+// checks both halves of the W-0 short %TEMP% fix: the pinned-input check
+// still refuses the short form (fail-closed), and filepath.EvalSymlinks
+// expands it to the long form that TestMain relies on. It skips when the
+// volume keeps no 8.3 names.
+func TestProbeInputShortPath(t *testing.T) {
+	directory := filepath.Join(t.TempDir(), "long-directory-name")
+	if err := os.Mkdir(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	long := filepath.Join(directory, "pinned.bin")
+	data := []byte("pinned bytes")
+	if err := os.WriteFile(long, data, 0400); err != nil {
+		t.Fatal(err)
+	}
+	wide, err := windows.UTF16PtrFromString(directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buffer := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(wide, &buffer[0], uint32(len(buffer)))
+	if err != nil || n == 0 || n >= uint32(len(buffer)) {
+		t.Fatal("short path name", n, err)
+	}
+	short := filepath.Join(windows.UTF16ToString(buffer[:n]), "pinned.bin")
+	if short == long {
+		t.Skip("this volume keeps no 8.3 short names")
+	}
+
+	pin := RegistryInput{Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
+	pin.Path = long
+	if got := checkProbeLifecycleInput("iso", pin, nil); got != probeInputAccepted {
+		t.Fatalf("long form %q refused: %v", long, got)
+	}
+	pin.Path = short
+	if got := checkProbeLifecycleInput("iso", pin, nil); got != probeInputIdentity {
+		t.Fatalf("short form %q not refused as identity: %v", short, got)
+	}
+	if expanded, err := filepath.EvalSymlinks(short); err != nil || expanded != long {
+		t.Fatalf("EvalSymlinks(%q) = %q, %v; want %q", short, expanded, err, long)
+	}
+}
