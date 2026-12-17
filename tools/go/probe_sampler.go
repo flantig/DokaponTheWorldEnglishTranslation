@@ -261,9 +261,14 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		} else if receipt.ManagedPineAttempted {
 			state.Summary.PineErrors++
 		}
+		// An interruption that lands inside the capture is the orderly stop: the
+		// slot is released as for a transient, and nothing counts as a failure.
+		cutoff := receipt.Reason == probeControllerCutoff
 		if captureErr != nil || receipt.Status != "SAMPLED" {
-			state.Summary.CaptureErrors++
-			transient := slices.ContainsFunc(probeTransientCaptureFailures, func(prefix string) bool {
+			if !cutoff {
+				state.Summary.CaptureErrors++
+			}
+			transient := cutoff || slices.ContainsFunc(probeTransientCaptureFailures, func(prefix string) bool {
 				return strings.HasPrefix(receipt.Reason, prefix)
 			})
 			if transient {
@@ -286,6 +291,9 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 					break
 				}
 				state.NativeSlot = nil
+				if cutoff {
+					return fmt.Errorf(probeControllerCutoff)
+				}
 				break
 			}
 			if receipt.ManagedFailure != probeCaptureObservation {

@@ -640,9 +640,12 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, samples: 2, pineWindow: 3 * time.Second, endReason: "pine_unreachable"},
 		{name: "a missed snapshot deadline ends the run with its causes journaled", child: "watch-campaign-target", extra: "frame-late-on-stop", until: 3, frames: true, captureFailure: true, endReason: "runner_error"},
 		{name: "SIGTERM stops work and still disposes", child: "watch-campaign-target", until: 99, frames: true, interruptAfter: 3 * time.Second, endReason: "runner_error"},
+		{name: "SIGTERM inside a capture is the orderly cutoff, not a capture failure", child: "watch-campaign-target", extra: "capture-pre-read-held", until: 99, frames: true, endReason: "runner_error"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			if row.interruptAfter > 0 && goruntime.GOOS == "windows" {
+			// The held pre-read row signals once the child marks the capture under way.
+			held := row.extra == "capture-pre-read-held"
+			if (row.interruptAfter > 0 || held) && goruntime.GOOS == "windows" {
 				t.Skip("Windows has no SIGTERM for a process to send itself")
 			}
 			args := []string{row.child}
@@ -707,6 +710,16 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			if row.interruptAfter > 0 {
 				// The controller installs its handler first, so this never kills the test.
 				time.AfterFunc(row.interruptAfter, func() { _ = signalProbeTestSelf(false) })
+			}
+			if held {
+				go func() {
+					for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+						if _, err := os.Lstat(probeFixtureSidePath(profile.Root, "capture-pre-read-held")); err == nil {
+							_ = signalProbeTestSelf(false)
+							return
+						}
+					}
+				}()
 			}
 			result, err := runProbeLifecycle(input, time.Now())
 			if row.zone == "counter-journal-break" {
@@ -825,8 +838,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 					}
 					return
 				}
-				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() || watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" {
-					t.Fatalf("interruption: %+v %+v", result.Interruption, watch)
+				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() || watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" || result.Frames == nil || result.Frames.Failure != "" || result.Frames.CaptureErrors != 0 {
+					t.Fatalf("interruption: %+v %+v frames=%+v", result.Interruption, watch, result.Frames)
 				}
 				return
 			}

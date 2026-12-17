@@ -177,6 +177,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 	// ends it) or that is cut short with the connection closed.
 	preReadTimeout := slices.Contains(os.Args, "capture-pre-read-timeout")
 	preReadShort := slices.Contains(os.Args, "capture-pre-read-short")
+	// The second capture's pre-read reply (the third tag read: each capture reads
+	// before and after) is held after marking it, so the test signals inside a
+	// capture once one sample has succeeded.
+	preReadHeld, heldPreReads := slices.Contains(os.Args, "capture-pre-read-held"), 0
 	exitMarker := ""
 	for _, argument := range os.Args {
 		if strings.HasPrefix(argument, "watch-exit=") {
@@ -605,6 +609,15 @@ func TestProbeLifecycleChild(t *testing.T) {
 				preReadTimeout = false
 				time.Sleep(3 * time.Second)
 				break
+			}
+			if preReadHeld && frameIndex == 0 && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}) {
+				heldPreReads++
+			}
+			if preReadHeld && heldPreReads == 3 {
+				// Well inside the controller's read deadline (at most 1 s), then answered.
+				preReadHeld = false
+				_ = os.WriteFile(probeFixtureSidePath(root, "capture-pre-read-held"), nil, 0600)
+				time.Sleep(500 * time.Millisecond)
 			}
 			if preReadRefusal && frameIndex == 0 && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}) {
 				// Only a capture opens its connection with a tag read; refuse the first one.
