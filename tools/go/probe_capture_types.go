@@ -70,10 +70,14 @@ type ProbeCaptureRuntime struct {
 
 // The original PNG and its source log/typed observations are separate evidence.
 // No normalized Pillow/JPEG image is produced or implied by this receipt.
+// The Managed fields stay in memory: ManagedCutoff is set only by the admission
+// check that stops a capture at the controller cutoff, so the sampler needs no
+// reason-text inference.
 type ProbeCaptureReceipt struct {
 	ManagedFailure       ProbeCaptureFailureKind `json:"-"`
 	ManagedPineAttempted bool                    `json:"-"`
 	ManagedPineAt        time.Time               `json:"-"`
+	ManagedCutoff        bool                    `json:"-"`
 	Version              int                     `json:"version"`
 	SourceSHA256         string                  `json:"source_sha256"`
 	PadSourceSHA256      string                  `json:"pad_source_sha256"`

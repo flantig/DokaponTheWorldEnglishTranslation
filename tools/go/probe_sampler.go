@@ -261,22 +261,12 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		} else if receipt.ManagedPineAttempted {
 			state.Summary.PineErrors++
 		}
-		// An interruption that lands inside the capture is the orderly stop: the
-		// slot is released as for a transient, and nothing counts as a failure.
-		// Only captureProbeEvidence's admission check after the backend peer
-		// check sets this reason, with no error, no snapshot and the default
-		// authority kind; anything else carrying the text stays a real failure.
-		cutoff = receipt.Reason == probeControllerCutoff &&
-			captureErr == nil &&
-			receipt.Snapshot == "" &&
-			receipt.ManagedFailure == probeCaptureAuthority
 		if captureErr != nil || receipt.Status != "SAMPLED" {
+			var transient bool
+			cutoff, transient = classifyProbeCaptureFailure(receipt)
 			if !cutoff {
 				state.Summary.CaptureErrors++
 			}
-			transient := cutoff || slices.ContainsFunc(probeTransientCaptureFailures, func(prefix string) bool {
-				return strings.HasPrefix(receipt.Reason, prefix)
-			})
 			if transient {
 				if strings.HasPrefix(receipt.Reason, probeCapturePreReadTimeout) {
 					state.Summary.PreReadTimeouts++
@@ -394,11 +384,26 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			state.Summary.Failure = failure.Error()
 		}
 	}
-	// After the same bookkeeping as any tick, the cutoff stops work without a failure.
+	// After the same bookkeeping as any tick, the cutoff stops work without a
+	// failure. A failed native-slot release (or a refusal report) set failure
+	// above, and that failure takes precedence over the cutoff.
 	if failure == nil && cutoff {
 		return fmt.Errorf(probeControllerCutoff)
 	}
 	return failure
+}
+
+// classifyProbeCaptureFailure sorts a capture that did not sample. The flagged
+// controller cutoff (set only by captureProbeEvidence's admission check) is the
+// orderly stop: transient, so the native slot is released, and no capture error.
+// Listed reason prefixes are transient too; anything else ends the sampler.
+func classifyProbeCaptureFailure(receipt ProbeCaptureReceipt) (cutoff, transient bool) {
+	if receipt.ManagedCutoff {
+		return true, true
+	}
+	return false, slices.ContainsFunc(probeTransientCaptureFailures, func(prefix string) bool {
+		return strings.HasPrefix(receipt.Reason, prefix)
+	})
 }
 
 // probeCaptureFailureFacts is the go-frame-capture-failure journal event for a

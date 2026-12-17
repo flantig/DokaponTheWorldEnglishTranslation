@@ -412,7 +412,7 @@ transaction:
 		}
 		if timing.expired(time.Now()) {
 			_ = pad.Close()
-			receipt.Reason = probeControllerCutoff
+			receipt.Reason, receipt.ManagedCutoff = probeControllerCutoff, true
 			break
 		}
 		// Once admitted, finish the original bounded GUIDE transaction, including its ACK.

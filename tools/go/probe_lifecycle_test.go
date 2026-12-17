@@ -180,7 +180,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 	// The second capture's pre-read reply (the third tag read: each capture reads
 	// before and after) is held after marking it, so the test signals inside a
 	// capture once one sample has succeeded.
-	preReadHeld, heldPreReads := slices.Contains(os.Args, "capture-pre-read-held"), 0
+	preReadHeld := slices.Contains(os.Args, "capture-pre-read-held")
+	heldPreReads := 0
 	exitMarker := ""
 	for _, argument := range os.Args {
 		if strings.HasPrefix(argument, "watch-exit=") {
@@ -616,6 +617,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 			if preReadHeld && heldPreReads == 3 {
 				// Well inside the controller's read deadline (at most 1 s), then answered.
 				preReadHeld = false
+				// dupe:allow the private file mode every fixture side file uses
 				_ = os.WriteFile(probeFixtureSidePath(root, "capture-pre-read-held"), nil, 0600)
 				time.Sleep(500 * time.Millisecond)
 			}

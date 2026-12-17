@@ -711,22 +711,26 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				// The controller installs its handler first, so this never kills the test.
 				time.AfterFunc(row.interruptAfter, func() { _ = signalProbeTestSelf(false) })
 			}
-			// The watcher stops, and is waited for, before the run's signal handler goes.
+			// The held row's watcher stops, and is waited for, before the run's signal handler goes.
 			stopWatch, watchDone := make(chan struct{}), make(chan struct{})
-			go func() {
-				defer close(watchDone)
-				for held {
-					select {
-					case <-stopWatch:
-						return
-					case <-time.After(5 * time.Millisecond):
+			if held {
+				go func() {
+					defer close(watchDone)
+					for {
+						select {
+						case <-stopWatch:
+							return
+						case <-time.After(5 * time.Millisecond):
+						}
+						if _, err := os.Lstat(probeFixtureSidePath(profile.Root, "capture-pre-read-held")); err == nil {
+							_ = signalProbeTestSelf(false)
+							return
+						}
 					}
-					if _, err := os.Lstat(probeFixtureSidePath(profile.Root, "capture-pre-read-held")); err == nil {
-						_ = signalProbeTestSelf(false)
-						return
-					}
-				}
-			}()
+				}()
+			} else {
+				close(watchDone)
+			}
 			result, err := runProbeLifecycle(input, time.Now())
 			close(stopWatch)
 			<-watchDone
@@ -846,11 +850,20 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 					}
 					return
 				}
+				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() {
+					t.Fatalf("interruption: %+v", result.Interruption)
+				}
+				if watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" {
+					t.Fatalf("cutoff: status %s watch %+v", result.Status, watch)
+				}
+				if result.Frames == nil || result.Frames.Failure != "" || result.Frames.CaptureErrors != 0 {
+					t.Fatalf("cutoff counted as a capture failure: frames=%+v", result.Frames)
+				}
 				// For the held row: the second capture was admitted and the first
 				// succeeded, so the signal landed inside the second capture before
 				// its own expiry check (a later signal lets that capture succeed).
-				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() || watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" || result.Frames == nil || result.Frames.Failure != "" || result.Frames.CaptureErrors != 0 || held && (result.Frames.Attempts != 2 || result.Frames.SampleSuccesses != 1) {
-					t.Fatalf("interruption: %+v %+v frames=%+v", result.Interruption, watch, result.Frames)
+				if held && (result.Frames.Attempts != 2 || result.Frames.SampleSuccesses != 1) {
+					t.Fatalf("held signal missed the second capture: frames=%+v", result.Frames)
 				}
 				return
 			}
