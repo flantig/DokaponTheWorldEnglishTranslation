@@ -2073,7 +2073,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 							if err != nil {
 								t.Fatal(err)
 							}
-							for index := len(entries); index < 470; index++ {
+							for index := len(entries); index < probeLifecycleReceiptCap-42; index++ {
 								if err := os.WriteFile(filepath.Join(receipts, fmt.Sprintf("fixture-%03d.json", index)), []byte("{}"), 0600); err != nil {
 									t.Fatal(err)
 								}
@@ -2903,7 +2903,7 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal(row.Name, "held tick lost pending capture, spun on its wake, or acquired", state)
 			}
 		}
-		for _, variant := range []string{"retry", "handoff-wrong-peer", "handoff-wrong-current", "handoff-wrong-area", "unsupported-move", "receipt-bound", "unexplained-byte"} {
+		for _, variant := range []string{"retry", "handoff-wrong-peer", "handoff-wrong-current", "handoff-wrong-area", "unsupported-move", "receipt-bound", "receipt-newgame", "unexplained-byte"} {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
 			factsPath := filepath.Join(sources, "acquisition-facts-"+variant+".json")
@@ -2917,6 +2917,20 @@ func TestProbeLifecycle(t *testing.T) {
 				candidate.Frames = nil
 				candidate.ProgramArgs = append(candidate.ProgramArgs, "acquisition-receipt-bound")
 				candidate.Scenario.WaitTimeoutMS = 5000
+			}
+			if variant == "receipt-newgame" {
+				// A live S0 fresh new game (tutorial unseen) arrives with about 130
+				// front-end inputs at 2 receipt files each and about 10 acquisition
+				// misses at about 20 each; the held acquisition must still complete.
+				receipts := filepath.Join(candidate.Root, "receipts")
+				if err := os.Mkdir(receipts, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for index := range 130*2 + 10*20 {
+					if err := os.WriteFile(filepath.Join(receipts, fmt.Sprintf("fixture-%03d.json", index)), []byte("{}"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			if variant == "unsupported-move" {
 				candidate.Frames = nil
@@ -2964,7 +2978,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			if variant == "receipt-bound" {
 				entries, readErr := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
-				if err != nil || readErr != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "board acquisition receipt reserve exhausted" || result.Steps[2].Status != "COMPLETED" || len(entries) > 512 || !slices.Equal(result.Steps[1].Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running", "wait-board", "status-running"}) {
+				if err != nil || readErr != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "board acquisition receipt reserve exhausted" || result.Steps[2].Status != "COMPLETED" || len(entries) > probeLifecycleReceiptCap || !slices.Equal(result.Steps[1].Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running", "wait-board", "status-running"}) {
 					t.Fatal("receipt exhaustion must refuse before pausing and retain owned stop", result, len(entries), err, readErr)
 				}
 				t.Logf("receipt reserve refused acquisition before input; owned stop completed with %d files", len(entries))
@@ -3004,7 +3018,7 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal("real compact polling/held misses/resume facts", string(factsRaw), err)
 			}
 			entries, err := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
-			if err != nil || len(entries) >= 512 {
+			if err != nil || len(entries) >= probeLifecycleReceiptCap {
 				t.Fatal("receipt reserve exceeded", len(entries), err)
 			}
 			handoffBounds := map[int]map[string]map[string]int64{}

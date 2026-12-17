@@ -465,6 +465,13 @@ func admitProbeLifecycleStart(raw []byte) (start probeLifecycleStart, err error)
 	return start, nil
 }
 
+// probeLifecycleReceiptCap bounds the files in one run's receipts folder: the
+// per-request budget and the board-acquisition reserve both check against it.
+// A live S0 fresh new game with the tutorial unseen needs about 130 front-end
+// inputs (2 files each) and about 10 acquisition misses (about 20 files each),
+// near 460 files before the later requests, so 512 left too little headroom.
+const probeLifecycleReceiptCap = 2048
+
 // runProbeLifecycle owns one bounded direct-child session. Immutable pending
 // receipts are directory-synced before effects; incomplete effects never replay.
 // Native pad selection validates a fixed settings contract, without qualifying hardware.
@@ -1276,7 +1283,7 @@ requests:
 			runErr = err
 			break requests
 		}
-		if len(existing) > 512 {
+		if len(existing) > probeLifecycleReceiptCap {
 			runErr = fmt.Errorf("lifecycle receipt budget exceeded")
 			break requests
 		}
@@ -4917,7 +4924,7 @@ requests:
 								needed += 2*len(table.Actions["stop"].Effects) + 1
 							}
 						}
-						if len(existing)+needed > 512 {
+						if len(existing)+needed > probeLifecycleReceiptCap {
 							step.Reason = "board acquisition receipt reserve exhausted"
 							break actions
 						}
