@@ -711,17 +711,25 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				// The controller installs its handler first, so this never kills the test.
 				time.AfterFunc(row.interruptAfter, func() { _ = signalProbeTestSelf(false) })
 			}
-			if held {
-				go func() {
-					for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-						if _, err := os.Lstat(probeFixtureSidePath(profile.Root, "capture-pre-read-held")); err == nil {
-							_ = signalProbeTestSelf(false)
-							return
-						}
+			// The watcher stops, and is waited for, before the run's signal handler goes.
+			stopWatch, watchDone := make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(watchDone)
+				for held {
+					select {
+					case <-stopWatch:
+						return
+					case <-time.After(5 * time.Millisecond):
 					}
-				}()
-			}
+					if _, err := os.Lstat(probeFixtureSidePath(profile.Root, "capture-pre-read-held")); err == nil {
+						_ = signalProbeTestSelf(false)
+						return
+					}
+				}
+			}()
 			result, err := runProbeLifecycle(input, time.Now())
+			close(stopWatch)
+			<-watchDone
 			if row.zone == "counter-journal-break" {
 				// The child appends to the journal at the trip poll, so the
 				// trip event write fails: the watch still ends as a trip, and
@@ -838,7 +846,10 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 					}
 					return
 				}
-				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() || watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" || result.Frames == nil || result.Frames.Failure != "" || result.Frames.CaptureErrors != 0 {
+				// For the held row: the second capture was admitted and the first
+				// succeeded, so the signal landed inside the second capture before
+				// its own expiry check (a later signal lets that capture succeed).
+				if result.Interruption == nil || result.Interruption.Signal != syscall.SIGTERM.String() || watch.Reason != probeControllerCutoff || result.Status != "INCOMPLETE" || result.Frames == nil || result.Frames.Failure != "" || result.Frames.CaptureErrors != 0 || held && (result.Frames.Attempts != 2 || result.Frames.SampleSuccesses != 1) {
 					t.Fatalf("interruption: %+v %+v frames=%+v", result.Interruption, watch, result.Frames)
 				}
 				return

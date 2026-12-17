@@ -134,7 +134,7 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		return nil
 	}
 	var failure error
-	attempted := false
+	attempted, cutoff := false, false
 	for {
 		if state.Summary.Failure != "" {
 			failure = fmt.Errorf("frame sampler already failed: %s", state.Summary.Failure)
@@ -263,7 +263,13 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		}
 		// An interruption that lands inside the capture is the orderly stop: the
 		// slot is released as for a transient, and nothing counts as a failure.
-		cutoff := receipt.Reason == probeControllerCutoff
+		// Only captureProbeEvidence's admission check after the backend peer
+		// check sets this reason, with no error, no snapshot and the default
+		// authority kind; anything else carrying the text stays a real failure.
+		cutoff = receipt.Reason == probeControllerCutoff &&
+			captureErr == nil &&
+			receipt.Snapshot == "" &&
+			receipt.ManagedFailure == probeCaptureAuthority
 		if captureErr != nil || receipt.Status != "SAMPLED" {
 			if !cutoff {
 				state.Summary.CaptureErrors++
@@ -291,9 +297,6 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 					break
 				}
 				state.NativeSlot = nil
-				if cutoff {
-					return fmt.Errorf(probeControllerCutoff)
-				}
 				break
 			}
 			if receipt.ManagedFailure != probeCaptureObservation {
@@ -390,6 +393,10 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		if state.Summary.Failure == "" {
 			state.Summary.Failure = failure.Error()
 		}
+	}
+	// After the same bookkeeping as any tick, the cutoff stops work without a failure.
+	if failure == nil && cutoff {
+		return fmt.Errorf(probeControllerCutoff)
 	}
 	return failure
 }
