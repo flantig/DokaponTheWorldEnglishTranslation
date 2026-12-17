@@ -470,6 +470,8 @@ func admitProbeLifecycleStart(raw []byte) (start probeLifecycleStart, err error)
 // A live S0 fresh new game with the tutorial unseen needs about 130 front-end
 // inputs (2 files each) and about 10 acquisition misses (about 20 files each),
 // near 460 files before the later requests, so 512 left too little headroom.
+// Cost: each acquisition miss lists the folder once (os.ReadDir), so a miss
+// near the cap reads up to 2048 names; small next to the miss itself.
 const probeLifecycleReceiptCap = 2048
 
 // runProbeLifecycle owns one bounded direct-child session. Immutable pending

@@ -2068,16 +2068,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						if acquisitionReceiptBound && uiBatch && acquisitionPolls == 1 {
 							// Fill only this unsampled controlled run's owned receipt
 							// namespace; acquisition must preserve space for stop.
-							receipts := filepath.Join(root, "receipts")
-							entries, err := os.ReadDir(receipts)
-							if err != nil {
-								t.Fatal(err)
-							}
-							for index := len(entries); index < probeLifecycleReceiptCap-42; index++ {
-								if err := os.WriteFile(filepath.Join(receipts, fmt.Sprintf("fixture-%03d.json", index)), []byte("{}"), 0600); err != nil {
-									t.Fatal(err)
-								}
-							}
+							fillProbeTestReceipts(t, filepath.Join(root, "receipts"), probeLifecycleReceiptCap-probeTestReceiptBoundMargin)
 						}
 					}
 					if acquisitionFacts != "" {
@@ -2926,11 +2917,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if err := os.Mkdir(receipts, 0700); err != nil {
 					t.Fatal(err)
 				}
-				for index := range 130*2 + 10*20 {
-					if err := os.WriteFile(filepath.Join(receipts, fmt.Sprintf("fixture-%03d.json", index)), []byte("{}"), 0600); err != nil {
-						t.Fatal(err)
-					}
-				}
+				fillProbeTestReceipts(t, receipts, 130*2+10*20)
 			}
 			if variant == "unsupported-move" {
 				candidate.Frames = nil
@@ -8028,6 +8015,29 @@ func TestProbeRestoreContextTransition(t *testing.T) {
 				t.Fatalf("context match = %v, want %v", got, test.want)
 			}
 		})
+	}
+}
+
+// probeTestReceiptBoundMargin is how far below probeLifecycleReceiptCap the
+// receipt-bound fixture fills. It is coupled to the board-acquisition reserve
+// (`needed` in runProbeLifecycle: 47 files at that held acquisition with one
+// later stop, checked about 4 files after the fill): below that sum the reserve
+// refuses, while the stop request still fits its own per-request budget.
+const probeTestReceiptBoundMargin = 42
+
+// fillProbeTestReceipts tops the receipts folder up to total files with
+// fixture-NNN.json stand-ins, numbered on from the current count. The names
+// match no lifecycle receipt, so replay ignores them; a running sampler
+// refuses them unless they exist before its first inventory walk.
+func fillProbeTestReceipts(t *testing.T, receipts string, total int) {
+	entries, err := os.ReadDir(receipts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index := len(entries); index < total; index++ {
+		if err := os.WriteFile(filepath.Join(receipts, fmt.Sprintf("fixture-%03d.json", index)), []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
