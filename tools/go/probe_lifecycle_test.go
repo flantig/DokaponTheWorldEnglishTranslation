@@ -2067,8 +2067,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						if acquisitionReceiptBound && uiBatch && acquisitionPolls == 1 {
 							// Fill only this unsampled controlled run's owned receipt
-							// namespace; acquisition must preserve space for stop.
-							fillProbeTestReceipts(t, filepath.Join(root, "receipts"), probeLifecycleReceiptCap-probeTestReceiptBoundMargin)
+							// namespace, to 5 files short of the reserve: the about 4
+							// files written before its census still leave it short,
+							// while the stop request, checked at its start, still fits.
+							margin := probeTestAcquisitionReserve(t) - 5
+							fillProbeTestReceipts(t, root, probeLifecycleReceiptCap-margin)
 						}
 					}
 					if acquisitionFacts != "" {
@@ -2894,6 +2897,17 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal(row.Name, "held tick lost pending capture, spun on its wake, or acquired", state)
 			}
 		}
+		// Each refused variant runs unsampled with its child argument and must
+		// refuse the scenario step with reason, before the native write that the
+		// named side file would record.
+		refusals := map[string]struct{ arg, reason, write string }{
+			"handoff-wrong-peer":    {"handoff-wrong-peer", "held board handoff owner changed", "human-handoff-write.bin"},
+			"handoff-wrong-current": {"handoff-wrong-current", "held board handoff owner changed", "human-handoff-write.bin"},
+			"handoff-wrong-area":    {"handoff-wrong-area", "held board handoff owner changed", "human-handoff-write.bin"},
+			"unsupported-move":      {"acquisition-unsupported", "source board/Move/task context is not eligible", "scenario-write.bin"},
+			"receipt-bound":         {"acquisition-receipt-bound", "board acquisition receipt reserve exhausted", "scenario-write.bin"},
+			"unexplained-byte":      {"acquisition-unexplained", "source widget/player owner changed before takeover", "scenario-write.bin"},
+		}
 		for _, variant := range []string{"retry", "handoff-wrong-peer", "handoff-wrong-current", "handoff-wrong-area", "unsupported-move", "receipt-bound", "receipt-newgame", "unexplained-byte"} {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
@@ -2903,36 +2917,17 @@ func TestProbeLifecycle(t *testing.T) {
 			candidate.Inputs = maps.Clone(profile.Inputs)
 			candidate.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
 			candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 180000, MaxUIReads: 4096}
-			candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 300, MaxRetainedFrames: 64, MaxManagedFiles: 2048, MaxManagedBytes: 1 << 30, MaxJournalBytes: 8 << 20}
-			if variant == "receipt-bound" {
+			candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 300, MaxRetainedFrames: 64, MaxManagedFiles: 2 * probeLifecycleReceiptCap, MaxManagedBytes: 1 << 30, MaxJournalBytes: 8 << 20}
+			refusal, refused := refusals[variant]
+			if refused {
 				candidate.Frames = nil
-				candidate.ProgramArgs = append(candidate.ProgramArgs, "acquisition-receipt-bound")
+				candidate.ProgramArgs = append(candidate.ProgramArgs, refusal.arg)
 				candidate.Scenario.WaitTimeoutMS = 5000
 			}
 			if variant == "receipt-newgame" {
-				// A live S0 fresh new game (tutorial unseen) arrives with about 130
-				// front-end inputs at 2 receipt files each and about 10 acquisition
-				// misses at about 20 each; the held acquisition must still complete.
-				receipts := filepath.Join(candidate.Root, "receipts")
-				if err := os.Mkdir(receipts, 0700); err != nil {
-					t.Fatal(err)
-				}
-				fillProbeTestReceipts(t, receipts, 130*2+10*20)
-			}
-			if variant == "unsupported-move" {
-				candidate.Frames = nil
-				candidate.ProgramArgs = append(candidate.ProgramArgs, "acquisition-unsupported")
-				candidate.Scenario.WaitTimeoutMS = 5000
-			}
-			if variant == "handoff-wrong-peer" || variant == "handoff-wrong-current" || variant == "handoff-wrong-area" {
-				candidate.Frames = nil
-				candidate.ProgramArgs = append(candidate.ProgramArgs, variant)
-				candidate.Scenario.WaitTimeoutMS = 5000
-			}
-			if variant == "unexplained-byte" {
-				candidate.Frames = nil
-				candidate.ProgramArgs = append(candidate.ProgramArgs, "acquisition-unexplained")
-				candidate.Scenario.WaitTimeoutMS = 5000
+				// A live S0 fresh new game arrives with its receipts; the held
+				// acquisition must still complete.
+				fillProbeTestReceipts(t, candidate.Root, probeTestNewGameReceipts)
 			}
 			candidate.Requests = nil
 			for ordinal, operation := range []string{"initial", "scenario", "stop"} {
@@ -2940,35 +2935,26 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			input, _ := json.Marshal(candidate)
 			result, err := runProbeLifecycle(input, time.Now())
-			if variant == "handoff-wrong-peer" || variant == "handoff-wrong-current" || variant == "handoff-wrong-area" {
-				_, writeErr := os.Lstat(probeFixtureSidePath(candidate.Root, "human-handoff-write.bin"))
-				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "held board handoff owner changed" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) {
-					t.Fatal("non-A27 peer controls must refuse without a write and retain stop", result, err, writeErr)
+			if refused {
+				_, writeErr := os.Lstat(probeFixtureSidePath(candidate.Root, refusal.write))
+				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[2].Status != "COMPLETED" {
+					t.Fatal(variant, "must end INCOMPLETE with the owned stop completed", result, err)
 				}
-				continue
-			}
-			if variant == "unsupported-move" {
-				_, writeErr := os.Lstat(probeFixtureSidePath(candidate.Root, "scenario-write.bin"))
-				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "source board/Move/task context is not eligible" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) || len(result.Steps[1].Skips) != 0 {
-					t.Fatal("stable unsupported Move must refuse without retry/write and retain stop", result, err, writeErr)
+				if result.Steps[1].Reason != refusal.reason || !os.IsNotExist(writeErr) {
+					t.Fatal(variant, "must refuse before its native write", result.Steps[1].Reason, writeErr)
 				}
-				t.Log("stable canonical Move char2047 refused without retry or takeover; stop completed")
-				continue
-			}
-			if variant == "unexplained-byte" {
-				_, writeErr := os.Lstat(probeFixtureSidePath(candidate.Root, "scenario-write.bin"))
-				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "source widget/player owner changed before takeover" || result.Steps[2].Status != "COMPLETED" || !os.IsNotExist(writeErr) {
-					t.Fatal("unexplained non-control drift must refuse before the first native write", result, err, writeErr)
+				switch variant {
+				case "unsupported-move":
+					if len(result.Steps[1].Skips) != 0 {
+						t.Fatal("stable unsupported Move must refuse without retry", result.Steps[1].Skips)
+					}
+				case "receipt-bound":
+					entries, readErr := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
+					if readErr != nil || len(entries) > probeLifecycleReceiptCap || !slices.Equal(result.Steps[1].Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running", "wait-board", "status-running"}) {
+						t.Fatal("receipt exhaustion must refuse before pausing and retain owned stop", result, len(entries), readErr)
+					}
 				}
-				t.Log("unexplained non-control player byte refused without takeover; stop completed")
-				continue
-			}
-			if variant == "receipt-bound" {
-				entries, readErr := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
-				if err != nil || readErr != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[1].Reason != "board acquisition receipt reserve exhausted" || result.Steps[2].Status != "COMPLETED" || len(entries) > probeLifecycleReceiptCap || !slices.Equal(result.Steps[1].Effects, []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running", "wait-board", "status-running"}) {
-					t.Fatal("receipt exhaustion must refuse before pausing and retain owned stop", result, len(entries), err, readErr)
-				}
-				t.Logf("receipt reserve refused acquisition before input; owned stop completed with %d files", len(entries))
+				t.Logf("%s refused (%s); owned stop completed", variant, refusal.reason)
 				continue
 			}
 			if err != nil || result.Status != "COMPLETED" || len(result.Steps) != 3 || result.Steps[1].Capture == nil || result.Steps[1].Capture.Status != "CAPTURED" || result.Steps[2].Status != "COMPLETED" {
@@ -3005,6 +2991,7 @@ func TestProbeLifecycle(t *testing.T) {
 				t.Fatal("real compact polling/held misses/resume facts", string(factsRaw), err)
 			}
 			entries, err := os.ReadDir(filepath.Join(candidate.Root, "receipts"))
+			// MaxManagedFiles is above the cap, so this is the receipt cap at work.
 			if err != nil || len(entries) >= probeLifecycleReceiptCap {
 				t.Fatal("receipt reserve exceeded", len(entries), err)
 			}
@@ -8018,18 +8005,42 @@ func TestProbeRestoreContextTransition(t *testing.T) {
 	}
 }
 
-// probeTestReceiptBoundMargin is how far below probeLifecycleReceiptCap the
-// receipt-bound fixture fills. It is coupled to the board-acquisition reserve
-// (`needed` in runProbeLifecycle: 47 files at that held acquisition with one
-// later stop, checked about 4 files after the fill): below that sum the reserve
-// refuses, while the stop request still fits its own per-request budget.
-const probeTestReceiptBoundMargin = 42
+// probeTestNewGameReceipts is the receipts a live S0 fresh new game (tutorial
+// unseen) holds before its held acquisition: about 130 front-end inputs at 2
+// files each and about 10 acquisition misses at about 20 files each.
+const probeTestNewGameReceipts = 130*2 + 10*20
 
-// fillProbeTestReceipts tops the receipts folder up to total files with
-// fixture-NNN.json stand-ins, numbered on from the current count. The names
-// match no lifecycle receipt, so replay ignores them; a running sampler
-// refuses them unless they exist before its first inventory walk.
-func fillProbeTestReceipts(t *testing.T, receipts string, total int) {
+// probeTestAcquisitionReserve is the board-acquisition reserve that the
+// scenario's pausing toggle-pause checks with one later stop, computed from the
+// built-in action table by the production formula.
+func probeTestAcquisitionReserve(t *testing.T) int {
+	t.Helper()
+	var table probeLifecycleTable
+	if err := json.Unmarshal(probeLifecycleActions, &table); err != nil {
+		t.Fatal(err)
+	}
+	// dupe:allow the built-in action name, as in every scenario request
+	effects := table.Actions["scenario"].Effects
+	pause := slices.Index(effects, "acquire-board") - 2
+	later := []ProbeLifecycleRequest{{Operation: "stop"}}
+	needed, held := probeAcquisitionReceiptReserve(effects, table.Actions["stop"].Effects, pause, later)
+	if !held {
+		t.Fatal("the scenario action has no held board acquisition")
+	}
+	return needed
+}
+
+// fillProbeTestReceipts tops root's receipts folder (created if missing) up to
+// total files with fixture-NNN.json stand-ins, numbered on from the current
+// count. The names match no lifecycle receipt, so replay ignores them; a
+// running sampler refuses them unless they exist before its first inventory walk.
+func fillProbeTestReceipts(t *testing.T, root string, total int) {
+	t.Helper()
+	receipts := filepath.Join(root, "receipts")
+	// dupe:allow the private folder mode every fixture folder uses
+	if err := os.MkdirAll(receipts, 0700); err != nil {
+		t.Fatal(err)
+	}
 	entries, err := os.ReadDir(receipts)
 	if err != nil {
 		t.Fatal(err)
