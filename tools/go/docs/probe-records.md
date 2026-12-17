@@ -369,6 +369,13 @@ that deletes/recreates an already pinned file remains refused. No renderer/cache
 setting is changed. R4's cache refusal and resulting stop-publication cascade stay
 historical evidence; the new exact grants still need a separately admitted native run.
 
+The 16 MiB reserve does not cap the emulator log. A log that grows past it is
+charged at its true measured size against `frames.max_managed_bytes`, never
+hidden. A Go run writes about 250 B/s of PINE connect lines plus 497 B per frame,
+which projects to about 58 MB for a 30 h, 60,000-frame soak. The example
+campaign cap is 32 GiB, so that log is about 0.2% of it; the family contract
+value is 2 GiB.
+
 Before launch, the authenticated private-server connection disables the exact
 Xephyr physical keyboard/mouse forwarders. Setup binds their distinct IDs by
 keyboard/mouse role only after both change from enabled attached slaves to
