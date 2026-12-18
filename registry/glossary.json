@@ -461,7 +461,7 @@
     },
     {
       "jp": "フリーモード",
-      "en": "Free Mode",
+      "en": "Free Battle",
       "provenance": "web",
       "source": "Dokapon Wiki, Dokapon the World page (modes: Story Mode, Free Mode)",
       "usage_note": "World's second mode. Locked EN.",
@@ -5146,7 +5146,7 @@
     },
     {
       "jp": "ミナデロンの書",
-      "en": "Mass Outbreak",
+      "en": "Area Conjure Scroll",
       "definition": "A field spell that summons monsters in every village of the user's Area.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532ef0 and native-linked description; user_issue_triage semantic review2026-11-12",
@@ -6386,7 +6386,7 @@
     },
     {
       "jp": "モンモン大発生",
-      "en": "Monmon Outbreak",
+      "en": "Chimpy Outbreak",
       "provenance": "in-game",
       "source": "registry:0x4acc80",
       "usage_note": "Reviewed in full source context; retain distinct meanings of identical English labels.",
@@ -10114,7 +10114,7 @@
     },
     {
       "jp": "土下座",
-      "en": "Dogeza",
+      "en": "Grovel",
       "definition": "Pays some carried gold to obtain forgiveness.",
       "provenance": "in-game",
       "source": "registry:0x5342ea; description:0x46c0e0",
@@ -12386,7 +12386,7 @@
     },
     {
       "jp": "図鑑",
-      "en": "List",
+      "en": "Collection",
       "definition": "The reference lists of jobs, foes, equipment and specialties.",
       "provenance": "in-game",
       "source": "registry:0x47a0d0",
@@ -12711,7 +12711,7 @@
     },
     {
       "jp": "ページ",
-      "en": "Page",
+      "en": "Instant",
       "definition": "The text-display setting that shows a whole message at once.",
       "provenance": "in-game",
       "source": "registry:0x4ebbf6",
@@ -12719,7 +12719,7 @@
     },
     {
       "jp": "文字",
-      "en": "Character",
+      "en": "Typed",
       "definition": "The text-display setting that reveals letters one at a time.",
       "provenance": "in-game",
       "source": "registry:0x4ebbf6",
@@ -12771,7 +12771,19 @@
       "definition": "Disables the selected setting.",
       "provenance": "in-game",
       "source": "registry:0x4ebd48",
-      "usage_note": "Explicit source-defined setting/category; identical words in unrelated prose are excluded."
+      "usage_note": "Explicit source-defined setting/category; identical words in unrelated prose are excluded.",
+      "contexts": [
+        {
+          "id": "toggle",
+          "term": "OFF",
+          "definition": "Disables the selected setting."
+        },
+        {
+          "id": "battle-skip",
+          "term": "None",
+          "definition": "The battle-display setting that shows every battle."
+        }
+      ]
     },
     {
       "jp": "ALL",
@@ -12783,7 +12795,7 @@
     },
     {
       "jp": "COM",
-      "en": "COM",
+      "en": "CPU",
       "definition": "A computer-controlled adventurer.",
       "provenance": "in-game",
       "source": "registry:0x4ebeb0",
@@ -12791,12 +12803,12 @@
       "contexts": [
         {
           "id": "controller",
-          "term": "COM",
+          "term": "CPU",
           "definition": "A computer-controlled adventurer."
         },
         {
           "id": "battle-skip",
-          "term": "COM",
+          "term": "CPU",
           "definition": "The battle-display setting that skips battles between computer players."
         }
       ]
@@ -12851,7 +12863,7 @@
     },
     {
       "jp": "目標期間",
-      "en": "Target Period",
+      "en": "Week Limit",
       "definition": "The number of weeks selected as a Free Battle time limit.",
       "provenance": "in-game",
       "source": "registry:0x4ef1f0",
@@ -12859,7 +12871,7 @@
     },
     {
       "jp": "目標金額",
-      "en": "Target Amount",
+      "en": "Gold Goal",
       "definition": "The gold target selected for a Free Battle game.",
       "provenance": "in-game",
       "source": "registry:0x4ef210",
@@ -13074,7 +13086,7 @@
     },
     {
       "jp": "雷系",
-      "en": "Thunder",
+      "en": "Volt",
       "definition": "The lightning element of field magic.",
       "provenance": "project",
       "source": "Reviewed live-source corpus, registry rows 0x4e81e0/0x4e8290/0x535a90 and supplemental equipment descriptions 0x408a0fc-0x408a6dc; 2026-11-13."
@@ -13102,7 +13114,7 @@
     },
     {
       "jp": "ウィウィ大発生",
-      "en": "Wiwi Swarm",
+      "en": "Wabbit Swarm",
       "definition": "A world event involving an outbreak of the lucky Wiwi monsters.",
       "provenance": "project",
       "source": "Current decoded image wording in glossary-corpus.json, reviewed 2026-11-13. Keys prefixed image: are source-qualified concept IDs, not attested Japanese spellings."
