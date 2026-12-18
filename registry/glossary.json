@@ -1,6 +1,6 @@
 {
   "schema_version": "0.2",
-  "last_updated": "2026-11-13",
+  "last_updated": "2026-12-17",
   "scope": "Project-wide approved terminology: recurring system terms, named characters, revised item/spell names, and documented UI/image exceptions. Originally bootstrapped for title screen -> prologue; reconciled against registry/string-registry.json and docs/TRANSLATION-DECISIONS.md on 2026-10-16. This is a curated terminology guide, not a second string registry or proof of native verification. Preserve canonical names outside explicitly local aliases; update this file whenever a terminology decision changes. Historical rationale below remains dated evidence, not a reason to restore superseded wording.",
   "entries": [
     {
@@ -416,8 +416,8 @@
       "en": "Demon",
       "provenance": "web",
       "source": "Standard EN",
-      "usage_note": "Generic demon/monster threat. Proper names and approved titles such as Devilman are separate terms; do not flatten them to Demon just because the generic noun is locked.",
-      "definition": "A demonic creature, distinct from the Devilman transformation."
+      "usage_note": "Generic demon/monster threat. Proper names and approved titles such as Deviler Man are separate terms; do not flatten them to Demon just because the generic noun is locked.",
+      "definition": "A demonic creature, distinct from the Deviler Man transformation."
     },
     {
       "jp": "王様",
@@ -708,7 +708,7 @@
       "provenance": "web",
       "source": "Term-consistency audit 2026-09-03 (agent3); matches the already-locked glossary entry あくま (hiragana, same word) = 'Demon' in registry/glossary.json",
       "usage_note": "3 of 7 occurrences (0x487dd0 x2 internal uses, 0x489d30, 0x4d1310) used 'devil'/'devils' instead of the majority 'demon' (4 of 7: 0x486e90, 0x4870c0, 0x487760, 0x4d0ce0). No note documents 'devil' as a deliberate register choice - realigned to 'demon' to match both the within-term majority and the pre-existing あくま lock.",
-      "definition": "A demonic creature, distinct from the Devilman transformation.",
+      "definition": "A demonic creature, distinct from the Deviler Man transformation.",
       "contexts": [
         {
           "id": "creature",
@@ -772,10 +772,10 @@
     },
     {
       "jp": "ヘイカモン",
-      "en": "Roll Call",
+      "en": "Come Here",
       "provenance": "authored",
       "source": "Term-consistency audit 2026-09-03 (agent1), exact match to Dark Art effect description 0x4eca10",
-      "usage_note": "ヘイ+カモン ('Hey, come on!') - pulls everyone onto your panel. Cleanest of the 5 scroll-renames, no conflict with any prior decision.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. ヘイ+カモン ('Hey, come on!') - pulls everyone onto your panel. Cleanest of the 5 scroll-renames, no conflict with any prior decision.",
       "definition": "An effect that brings other adventurers to the user's panel."
     },
     {
@@ -924,18 +924,18 @@
     },
     {
       "jp": "イマーヘン",
-      "en": "Imahhen",
+      "en": "Imahen",
       "provenance": "web",
       "source": "October 15 World story/bestiary audit in docs/audits/2026-10/2026-10-15-probe-visual-and-names.md; registry 0x5375b0 and 0x48d200",
-      "usage_note": "Canonical World boss spelling, replacing Imahen. The nameplate omits the Ancient Idol role for fit.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. The nameplate omits the Ancient Idol role for fit.",
       "definition": "An ancient-idol story boss."
     },
     {
       "jp": "ウンフーク",
-      "en": "Unphook",
+      "en": "One Hook",
       "provenance": "web",
       "source": "October 15 World story/bestiary audit in docs/audits/2026-10/2026-10-15-probe-visual-and-names.md; registry 0x537690 and 0x48d220",
-      "usage_note": "Canonical World boss spelling, replacing Unfuku. The nameplate omits the koala-man role for fit.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Canonical World boss spelling, replacing Unfuku. The nameplate omits the koala-man role for fit.",
       "definition": "A koala-man story boss."
     },
     {
@@ -1036,26 +1036,26 @@
     },
     {
       "jp": "ハズシャーン",
-      "en": "Dazzle",
+      "en": "Blind",
       "provenance": "authored",
       "source": "Owner-approved effect-based rename F043; registry 0x5333a6; tools/fix_effect_based_names_2026_10_07.py",
-      "usage_note": "Inflicts Blind. Replaces the misleading Disarm name; it does not strip equipment. Match the established status name Blind in descriptions.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Inflicts Blind. Replaces the misleading Disarm name; it does not strip equipment. Match the established status name Blind in descriptions.",
       "definition": "A spell that inflicts Blind."
     },
     {
       "jp": "シャキット",
-      "en": "Magic Ward",
+      "en": "MG Charge",
       "provenance": "authored",
       "source": "Owner-approved effect-based rename F043; registry 0x5336a2; tools/fix_effect_based_names_2026_10_07.py",
-      "usage_note": "Reduces magic damage and raises Magic. Replaces Haste; do not confuse its effect with Speed or the separate Magic Guard spell family.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reduces magic damage and raises Magic. Replaces Haste; do not confuse its effect with Speed or the separate Magic Guard spell family.",
       "definition": "A defensive spell that reduces magic damage and raises Magic."
     },
     {
       "jp": "ドギューン",
-      "en": "Swift Ward",
+      "en": "SP Charge",
       "provenance": "authored",
       "source": "Owner-approved effect-based rename F043; registry 0x5336b4; tools/fix_effect_based_names_2026_10_07.py",
-      "usage_note": "Reduces magic damage and raises Speed. Replaces Power Surge; older guesses that it might be an attack spell are superseded.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reduces magic damage and raises Speed. Replaces Power Surge; older guesses that it might be an attack spell are superseded.",
       "definition": "A defensive spell that reduces magic damage and raises Speed."
     },
     {
@@ -1068,18 +1068,18 @@
     },
     {
       "jp": "ドマホガド",
-      "en": "Greater Magic Guard",
+      "en": "Magic Guard+",
       "provenance": "authored",
       "source": "registry 0x533662; docs/TRANSLATION-DECISIONS.md and owner-approved local-name/fit plan",
-      "usage_note": "Keep this full canonical name outside local display aliases. The magic shop uses Great Guard; short battle-button labels are also local. Do not globally rename the spell or conflate it with Mega Magic Guard.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Keep this full canonical name outside local display aliases. The magic shop uses Great Guard; short battle-button labels are also local. Do not globally rename the spell or conflate it with Mega Magic Guard.",
       "definition": "A stronger member of the Magic Guard defensive-spell family."
     },
     {
       "jp": "ドマホガドラ",
-      "en": "Mega Magic Guard",
+      "en": "Magic Guard DX",
       "provenance": "authored",
       "source": "registry 0x533674; docs/TRANSLATION-DECISIONS.md and owner-approved local-name/fit plan",
-      "usage_note": "Keep the full canonical name in data/prose. The magic shop uses Mega Guard; narrow battle buttons use local short labels. Other menus solve clipping with measured local scaling rather than another global rename.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Keep the full canonical name in data/prose. The magic shop uses Mega Guard; narrow battle buttons use local short labels. Other menus solve clipping with measured local scaling rather than another global rename.",
       "definition": "A stronger member of the Magic Guard defensive-spell family."
     },
     {
@@ -1176,7 +1176,7 @@
     },
     {
       "jp": "戦士",
-      "en": "Warrior",
+      "en": "Fighter",
       "definition": "A job specializing in physical attacks.",
       "provenance": "authored",
       "source": "World registry 0x5345c6; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1209,7 +1209,7 @@
     {
       "jp": "ナイト",
       "en": "Knight",
-      "definition": "An advanced Warrior job.",
+      "definition": "An advanced Fighter job.",
       "provenance": "authored",
       "source": "World registry 0x5345ee; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
       "usage_note": "Existing project label retained. Definition reviewed against World source text; occurrence mapping is tracked separately in the semantic audit."
@@ -1224,7 +1224,7 @@
     },
     {
       "jp": "神官",
-      "en": "Cleric",
+      "en": "High Priest",
       "definition": "An advanced Priest job that heals HP and ailments.",
       "provenance": "authored",
       "source": "World registry 0x534600; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1240,7 +1240,7 @@
     },
     {
       "jp": "怪獣使い",
-      "en": "Beast Tamer",
+      "en": "Monster Master",
       "definition": "A job that summons a random monster to fight.",
       "provenance": "authored",
       "source": "World registry 0x53460e; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1248,8 +1248,8 @@
     },
     {
       "jp": "ソードマスター",
-      "en": "Swordmaster",
-      "definition": "A top Warrior job specializing in physical combat.",
+      "en": "Sword Master",
+      "definition": "A top Fighter job specializing in physical combat.",
       "provenance": "authored",
       "source": "World registry 0x53461a; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
       "usage_note": "Existing project label retained. Definition reviewed against World source text; occurrence mapping is tracked separately in the semantic audit."
@@ -1308,7 +1308,7 @@
     },
     {
       "jp": "格闘士",
-      "en": "Martial Artist",
+      "en": "Grappler",
       "definition": "An advanced Monk job specializing in unarmed combat.",
       "provenance": "authored",
       "source": "World registry 0x534670; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1316,7 +1316,7 @@
     },
     {
       "jp": "宇宙人",
-      "en": "Alien",
+      "en": "ET",
       "definition": "A male-only job obtained through alien abduction.",
       "provenance": "authored",
       "source": "World registry 0x534678; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1348,7 +1348,7 @@
     },
     {
       "jp": "精霊使い",
-      "en": "Elementalist",
+      "en": "Shaman",
       "definition": "A female-only job that draws power from spirits.",
       "provenance": "authored",
       "source": "World registry 0x5346a0; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1356,7 +1356,7 @@
     },
     {
       "jp": "機械の体",
-      "en": "Cyborg",
+      "en": "Machine Body",
       "definition": "A mechanical job that copies an opponent's abilities.",
       "provenance": "authored",
       "source": "World registry 0x5346aa; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1372,7 +1372,7 @@
     },
     {
       "jp": "王族",
-      "en": "Royal",
+      "en": "Royalty",
       "definition": "The ultimate job unlocked by taking every other job.",
       "provenance": "authored",
       "source": "World registry 0x5346c6; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1380,7 +1380,7 @@
     },
     {
       "jp": "デビラーマン",
-      "en": "Devilman",
+      "en": "Deviler Man",
       "definition": "A temporary dark transformation powered by hatred.",
       "provenance": "authored",
       "source": "World registry 0x5346ce; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
@@ -1520,20 +1520,20 @@
     },
     {
       "jp": "石化",
-      "en": "Petrify",
+      "en": "Petrification",
       "definition": "An ailment that prevents movement and blocks physical hits.",
       "provenance": "authored",
       "source": "World registry 0x534816; job descriptions or help pages 0x4eb650/0x4eb810/0x4eb9c0",
-      "usage_note": "Existing project label retained. Definition reviewed against World source text; occurrence mapping is tracked separately in the semantic audit.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Definition reviewed against World source text; occurrence mapping is tracked separately in the semantic audit.",
       "contexts": [
         {
           "id": "status",
-          "term": "Petrify",
+          "term": "Petrification",
           "definition": "An ailment that prevents movement and blocks physical hits."
         },
         {
           "id": "skill",
-          "term": "Petrify",
+          "term": "Petrification",
           "definition": "Temporarily prevents the opponent from acting."
         }
       ]
@@ -1804,11 +1804,11 @@
     },
     {
       "jp": "守護獣シロクマラ",
-      "en": "Shirokumara",
+      "en": "Polar Bearra",
       "definition": "A guardian beast encountered in the story.",
       "provenance": "authored",
       "source": "World character-nameplate registry and current approved project name mapping, 2026-11-12 semantic review",
-      "usage_note": "Retains the current project name. Context-specific titles remain mapped in the separate occurrence audit; no global spelling replacement."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Retains the current project name. Context-specific titles remain mapped in the separate occurrence audit; no global spelling replacement."
     },
     {
       "jp": "格闘家シャオロン",
@@ -2198,20 +2198,20 @@
     },
     {
       "jp": "キリガッツ",
-      "en": "Guts Up",
+      "en": "AT Charge+",
       "definition": "A named battle enhancement.",
       "provenance": "authored",
       "source": "World status label 0x534872; corresponding effect descriptions where established",
-      "usage_note": "Definition identifies the confirmed category only where detailed mechanics remain unverified. Do not infer additional numeric effects.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Definition identifies the confirmed category only where detailed mechanics remain unverified. Do not infer additional numeric effects.",
       "contexts": [
         {
           "id": "status",
-          "term": "Guts Up",
+          "term": "AT Charge+",
           "definition": "A named battle enhancement."
         },
         {
           "id": "spell",
-          "term": "Guts Up",
+          "term": "AT Charge+",
           "definition": "A defensive spell that reduces magic damage and uses Magic to boost Attack."
         }
       ]
@@ -2322,11 +2322,11 @@
     },
     {
       "jp": "雄たけび",
-      "en": "War Cry",
+      "en": "Roar",
       "definition": "Sharply raises Attack while lowering Magic.",
       "provenance": "authored",
       "source": "World status label 0x53495c; corresponding effect descriptions where established",
-      "usage_note": "Definition identifies the confirmed category only where detailed mechanics remain unverified. Do not infer additional numeric effects."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Definition identifies the confirmed category only where detailed mechanics remain unverified. Do not infer additional numeric effects."
     },
     {
       "jp": "コスプレ",
@@ -2574,11 +2574,11 @@
     },
     {
       "jp": "竹ざお",
-      "en": "Bamboo Rod",
+      "en": "Bamboo Pole",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x5338de; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "こんぼう",
@@ -2590,43 +2590,43 @@
     },
     {
       "jp": "出刃ぼうちょう",
-      "en": "Cleaver",
+      "en": "Deba Knife",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x5338f2; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "青龍刀",
-      "en": "Azure Blade",
+      "en": "Azure Dragon Blade",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533910; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "にょいぼう",
-      "en": "Ruyi Staff",
+      "en": "Magic Staff",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533918; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "アツアツおでん",
-      "en": "Hot Oden",
+      "en": "Piping Hot Oden",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533924; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "しゃくじょう",
-      "en": "Shakujo",
+      "en": "Khakkhara",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533940; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "和銅一文字",
@@ -2638,11 +2638,11 @@
     },
     {
       "jp": "王者のツメ",
-      "en": "Champion Claw",
+      "en": "Champion's Claw",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x53395c; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "レイピア",
@@ -2662,11 +2662,11 @@
     },
     {
       "jp": "ナイトランス",
-      "en": "Knight's Lance",
+      "en": "Knight Lance",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x53398e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "メイス",
@@ -2710,19 +2710,19 @@
     },
     {
       "jp": "木こりのオノ",
-      "en": "Logger's Axe",
+      "en": "Lumberjack Ax",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x5339ec; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "のうふのカマ",
-      "en": "Farm Sickle",
+      "en": "Farmer's Sickle",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x5339fe; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "巨大きづち",
@@ -2750,11 +2750,11 @@
     },
     {
       "jp": "導師の杖",
-      "en": "Sage's Staff",
+      "en": "Guru's Staff",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533a40; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ドカポソソード",
@@ -2798,19 +2798,19 @@
     },
     {
       "jp": "バトルアックス",
-      "en": "Battle Axe",
+      "en": "Battle Ax",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533aa0; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "おおかなづち",
-      "en": "Giant Hammer",
+      "en": "Giant Sledgehammer",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533ab0; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ハヤブサの槍",
@@ -2838,11 +2838,11 @@
     },
     {
       "jp": "黄金の杖",
-      "en": "Golden Staff",
+      "en": "Golden Cane",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533af0; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "タンバリン",
@@ -2870,11 +2870,11 @@
     },
     {
       "jp": "毒手",
-      "en": "Poison Palm",
+      "en": "Poisonous Hand",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533b2a; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "スネークロッド",
@@ -2910,27 +2910,27 @@
     },
     {
       "jp": "特大ノコギリ",
-      "en": "Giant Saw",
+      "en": "Oversized Saw",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533b80; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "デジ剣",
-      "en": "Digi-Blade",
+      "en": "Digi-sword",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533b8e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ごくあく注射器",
-      "en": "Wicked Syringe",
+      "en": "Heinous Syringe",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533b98; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "真紅のロウソク",
@@ -2950,11 +2950,11 @@
     },
     {
       "jp": "海神のモリ",
-      "en": "Triton Harpoon",
+      "en": "Sea God's Harpoon",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533bca; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "コアラのぼう",
@@ -2966,19 +2966,19 @@
     },
     {
       "jp": "アサシンダガー",
-      "en": "Killer Dagger",
+      "en": "Assassin Dagger",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533bee; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "破壊のオノ",
-      "en": "Destroyer Axe",
+      "en": "Ax of Destruction",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c00; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "やいばのおうぎ",
@@ -2990,51 +2990,51 @@
     },
     {
       "jp": "竜殺しの剣",
-      "en": "Dragon Slayer",
+      "en": "Dragonslayer Sword",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c20; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "よみのカマ",
-      "en": "Sickle of the Underworld",
+      "en": "Scythe of the Underworld",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c2c; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ゴッドブロー",
-      "en": "Divine Blow",
+      "en": "God Blow",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c3c; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "めいふの杖",
-      "en": "Staff of Hades",
+      "en": "Underworld Staff",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c4e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "狂剣ジャブロー",
-      "en": "Mad Jabro",
+      "en": "Mad-Sword Jaburo",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c5c; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "おしおき棒",
-      "en": "Discipline Rod",
+      "en": "Punishment Stick",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c70; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ビートホーク",
@@ -3046,11 +3046,11 @@
     },
     {
       "jp": "吹雪の杖",
-      "en": "Blizzard Staff",
+      "en": "Snowstorm Wand",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533c8e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ドカポンソード",
@@ -3062,11 +3062,11 @@
     },
     {
       "jp": "支配のナイフ",
-      "en": "Dominion Knife",
+      "en": "Domination Knife",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533cb0; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "バケモノの槍",
@@ -3078,11 +3078,11 @@
     },
     {
       "jp": "妖刀ニヒル",
-      "en": "Cursed Nihil",
+      "en": "Cursed Blade Nihil",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533cce; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "神魔合竜剣",
@@ -3142,11 +3142,11 @@
     },
     {
       "jp": "れんじゅの杖",
-      "en": "Renju Staff",
+      "en": "Renju Wand",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533d50; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ルーンスタッフ",
@@ -3166,27 +3166,27 @@
     },
     {
       "jp": "にくかい",
-      "en": "Hunk of Meat",
+      "en": "Lump of Meat",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533d7e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "はりぼての盾",
-      "en": "Paper Shield",
+      "en": "Papier-mache Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533d8e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ウッドシールド",
-      "en": "Wood Shield",
+      "en": "Wooden Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533d9e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "石の盾",
@@ -3206,19 +3206,19 @@
     },
     {
       "jp": "忍びの盾",
-      "en": "Ninja's Shield",
+      "en": "Ninja Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533dc4; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "おんみょうの盾",
-      "en": "Onmyoji Shield",
+      "en": "Yin-Yang Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533dd2; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "バックラー",
@@ -3278,11 +3278,11 @@
     },
     {
       "jp": "おおわしの盾",
-      "en": "Eagle Shield",
+      "en": "Great Eagle Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533e60; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ドクロの盾",
@@ -3302,19 +3302,19 @@
     },
     {
       "jp": "破邪の盾",
-      "en": "Ward Shield",
+      "en": "Evil-Banishing Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533e90; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "石仮面の盾",
-      "en": "Stone Mask",
+      "en": "Stone Mask Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533e9a; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "黄金の盾",
@@ -3350,11 +3350,11 @@
     },
     {
       "jp": "勇者の盾",
-      "en": "Hero's Shield",
+      "en": "Hero Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533eec; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "アイ戦士の盾",
@@ -3398,19 +3398,19 @@
     },
     {
       "jp": "ふくじゅうの盾",
-      "en": "Vassal Shield",
+      "en": "Shield of Obedience",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533f4a; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "魔の盾ソロモン",
-      "en": "Solomon Shield",
+      "en": "Demon Shield of Solomon",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533f60; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "血ぬりの盾",
@@ -3430,11 +3430,11 @@
     },
     {
       "jp": "赤き星の盾",
-      "en": "Red Star",
+      "en": "Red Star Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533f90; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "メタルシールド",
@@ -3446,11 +3446,11 @@
     },
     {
       "jp": "兵士の盾",
-      "en": "Soldier's Kite",
+      "en": "Soldier Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "authored",
       "source": "World equipment label 0x533fb0; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "力のグローブ",
@@ -3486,11 +3486,11 @@
     },
     {
       "jp": "体のグローブ",
-      "en": "Vitality Gloves",
+      "en": "Health Gloves",
       "definition": "An equippable accessory.",
       "provenance": "authored",
       "source": "World equipment label 0x533ffe; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "女神のリング",
@@ -3502,11 +3502,11 @@
     },
     {
       "jp": "破壊のリング",
-      "en": "Destruction Ring",
+      "en": "Ring of Destruction",
       "definition": "An equippable accessory.",
       "provenance": "authored",
       "source": "World equipment label 0x53401e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "神速のリング",
@@ -3566,27 +3566,27 @@
     },
     {
       "jp": "ハートのくつ",
-      "en": "Heart Shoes",
+      "en": "Heart Boots",
       "definition": "An equippable accessory.",
       "provenance": "authored",
       "source": "World equipment label 0x5340a0; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "勇者のくつ",
-      "en": "Hero's Boots",
+      "en": "Hero Boots",
       "definition": "An equippable accessory.",
       "provenance": "authored",
       "source": "World equipment label 0x5340ae; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "金のくつ",
-      "en": "Golden Shoes",
+      "en": "Gold Boots",
       "definition": "An equippable accessory.",
       "provenance": "authored",
       "source": "World equipment label 0x5340bc; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "ピーポのバッジ",
@@ -3630,11 +3630,11 @@
     },
     {
       "jp": "極悪ピアス",
-      "en": "Wicked Earring",
+      "en": "Heinous Earring",
       "definition": "An equippable accessory.",
       "provenance": "authored",
       "source": "World equipment label 0x53411c; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "魔王の王かん",
@@ -3662,11 +3662,11 @@
     },
     {
       "jp": "法のグローブ",
-      "en": "Sorcery Gloves",
+      "en": "Arcane Gloves",
       "definition": "An equippable accessory.",
       "provenance": "authored",
       "source": "World equipment label 0x53415e; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained. Detailed equipment effects remain separate from this label definition."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Detailed equipment effects remain separate from this label definition."
     },
     {
       "jp": "忍のグローブ",
@@ -3718,43 +3718,43 @@
     },
     {
       "jp": "ヨワッチ",
-      "en": "Weaken",
+      "en": "Attack Down",
       "definition": "An attack spell that deals small damage and lowers Attack.",
       "provenance": "authored",
       "source": "World spell label 0x5332f4 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "フニャリ",
-      "en": "Enfeeble",
+      "en": "Defense Down",
       "definition": "An attack spell that deals small damage and lowers Defense.",
       "provenance": "authored",
       "source": "World spell label 0x533302 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ボケラ",
-      "en": "Muddle",
+      "en": "Magic Down",
       "definition": "An attack spell that deals small damage and lowers Magic.",
       "provenance": "authored",
       "source": "World spell label 0x533312 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ノロ~",
-      "en": "Slow",
+      "en": "Speed Down",
       "definition": "An attack spell that deals small damage and lowers Speed.",
       "provenance": "authored",
       "source": "World spell label 0x533320 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ネムネム",
-      "en": "Sleep",
-      "definition": "A spell that inflicts the Sleep ailment.",
+      "en": "Sleepy Time",
+      "definition": "A spell that inflicts the Sleepy Time ailment.",
       "provenance": "authored",
       "source": "World spell label 0x533328 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ドクラマグラ",
@@ -3766,51 +3766,51 @@
     },
     {
       "jp": "ウラミム",
-      "en": "Grudge",
+      "en": "Curse",
       "definition": "An attack spell that deals small damage and inflicts Curse.",
       "provenance": "authored",
       "source": "World spell label 0x533346 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "クルパー",
-      "en": "Bewilder",
+      "en": "Confusion",
       "definition": "An attack spell that deals small damage and inflicts Confusion.",
       "provenance": "authored",
       "source": "World spell label 0x533352 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ラストルズ",
-      "en": "Last Rites",
+      "en": "Rust",
       "definition": "An attack spell that deals medium damage and destroys equipment.",
       "provenance": "authored",
       "source": "World spell label 0x533362 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ゴウトゥヘル",
-      "en": "Go to Hell",
+      "en": "Banish",
       "definition": "An instant-death spell that also puts its caster at risk when successful.",
       "provenance": "authored",
       "source": "World spell label 0x533374 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ATマホケス",
-      "en": "Attack Dispel",
+      "en": "Attack Magic Break",
       "definition": "An attack spell that deals small damage and erases the foe's Attack Magic.",
       "provenance": "authored",
       "source": "World spell label 0x533386 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "DFマホケス",
-      "en": "Defense Dispel",
+      "en": "Defense Magic Break",
       "definition": "An attack spell that deals small damage and erases the foe's Defense Magic.",
       "provenance": "authored",
       "source": "World spell label 0x533396 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "エネゲット",
@@ -3838,27 +3838,27 @@
     },
     {
       "jp": "バーニー",
-      "en": "Blaze",
+      "en": "Burny",
       "definition": "A medium-damage fire spell that may lower Defense.",
       "provenance": "authored",
       "source": "World spell label 0x5333e0 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "バーニング",
-      "en": "Inferno",
+      "en": "Burning",
       "definition": "A large-damage fire spell that may lower Defense.",
       "provenance": "authored",
       "source": "World spell label 0x5333ea and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "フリジ",
-      "en": "Frost",
+      "en": "Frigid",
       "definition": "A small-damage ice spell that may lower Attack.",
       "provenance": "authored",
       "source": "World spell label 0x5333fc and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "フリーズ",
@@ -3870,35 +3870,35 @@
     },
     {
       "jp": "フリーザー",
-      "en": "Blizzard",
+      "en": "Freezer",
       "definition": "A large-damage ice spell that may lower Attack.",
       "provenance": "authored",
       "source": "World spell label 0x533412 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "エレク",
-      "en": "Shock",
+      "en": "Zap",
       "definition": "A small-damage lightning spell that may lower Magic.",
       "provenance": "authored",
       "source": "World spell label 0x533424 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "エレクト",
-      "en": "Jolt",
+      "en": "Zapper",
       "definition": "A medium-damage lightning spell that may lower Magic.",
       "provenance": "authored",
       "source": "World spell label 0x533430 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "エレクトラ",
-      "en": "Thunder",
+      "en": "Electra",
       "definition": "A large-damage lightning spell that may lower Magic.",
       "provenance": "authored",
       "source": "World spell label 0x53343a and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ハリー",
@@ -3910,11 +3910,11 @@
     },
     {
       "jp": "ハリーク",
-      "en": "Gale",
+      "en": "Guster",
       "definition": "A medium-damage wind spell that may lower Speed.",
       "provenance": "authored",
       "source": "World spell label 0x533458 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ハリケーン",
@@ -3926,27 +3926,27 @@
     },
     {
       "jp": "ガッツリ",
-      "en": "Power Boost",
+      "en": "AT Charge",
       "definition": "A defensive spell that reduces magic damage and raises Attack.",
       "provenance": "authored",
       "source": "World spell label 0x533686 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ガチコン",
-      "en": "Harden",
+      "en": "Defense Charge",
       "definition": "A defensive spell that reduces magic damage and raises Defense.",
       "provenance": "authored",
       "source": "World spell label 0x533692 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ミナアップ",
-      "en": "Group Boost",
+      "en": "Charge All",
       "definition": "A defensive spell that reduces magic damage and raises Attack, Defense, Magic and Speed.",
       "provenance": "authored",
       "source": "World spell label 0x5336c4 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "リカバ",
@@ -3958,19 +3958,19 @@
     },
     {
       "jp": "ドリカバ",
-      "en": "Greater Recover",
+      "en": "Dorecover",
       "definition": "A defensive spell that reduces magic damage and restores a moderate amount of HP.",
       "provenance": "authored",
       "source": "World spell label 0x5336f0 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ドリカバラ",
-      "en": "Mega Recover",
+      "en": "Dorecoverer",
       "definition": "A defensive spell that reduces magic damage and fully restores HP.",
       "provenance": "authored",
       "source": "World spell label 0x5336fa and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "キュア",
@@ -3982,35 +3982,35 @@
     },
     {
       "jp": "ドキュア",
-      "en": "Greater Cure",
+      "en": "Docure",
       "definition": "A defensive spell that reduces magic damage and cures all ailments.",
       "provenance": "authored",
       "source": "World spell label 0x533718 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "リキュア",
-      "en": "Grand Cure",
+      "en": "Recure",
       "definition": "A defensive spell that reduces magic damage, restores some HP and cures ailments.",
       "provenance": "authored",
       "source": "World spell label 0x533722 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ドリキュアラ",
-      "en": "Mega Cure",
+      "en": "Dorecure",
       "definition": "A defensive spell that reduces magic damage, fully restores HP and cures ailments.",
       "provenance": "authored",
       "source": "World spell label 0x533732 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "マホタブー",
-      "en": "Magic Taboo",
+      "en": "Magic Seal",
       "definition": "A defensive spell that reduces magic damage and seals a magic type.",
       "provenance": "authored",
       "source": "World spell label 0x533752 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "バインド",
@@ -4022,11 +4022,11 @@
     },
     {
       "jp": "マホリタン",
-      "en": "Magic Reflect",
+      "en": "Bounce",
       "definition": "A defensive spell that completely reflects Attack Magic.",
       "provenance": "authored",
       "source": "World spell label 0x533772 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; source spans and spell/status context are tracked separately."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Source spans and spell/status context are tracked separately."
     },
     {
       "jp": "ミチエーリの子供A",
@@ -4510,19 +4510,19 @@
     },
     {
       "jp": "雷おこし",
-      "en": "Thunder Crackers",
+      "en": "Rice Crackers",
       "definition": "A Specialty produced in Tokyo.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531ca0 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "牛どん",
-      "en": "Beef Bowl",
+      "en": "Gyudon",
       "definition": "A Specialty produced in Tokyo.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531caa and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "うめぼし",
@@ -4534,11 +4534,11 @@
     },
     {
       "jp": "木ぼりのクマ",
-      "en": "Carved Bear",
+      "en": "Tree Climbing Bear",
       "definition": "A Specialty produced in Sapporo.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531cc2 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "メロン",
@@ -4590,19 +4590,19 @@
     },
     {
       "jp": "ダージリン",
-      "en": "Darjeeling",
+      "en": "Darjeeling Tea",
       "definition": "A Specialty produced in India.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531d28 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "じゅうたん",
-      "en": "Rug",
+      "en": "Carpet",
       "definition": "A Specialty produced in Pakistan.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531d34 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "キムチ",
@@ -4702,11 +4702,11 @@
     },
     {
       "jp": "ダブルデッカー",
-      "en": "Double-Decker",
+      "en": "Double Decker Bus",
       "definition": "A Specialty produced in Britain.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531de2 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ボルシチ",
@@ -4726,11 +4726,11 @@
     },
     {
       "jp": "ピロシキ",
-      "en": "Pirozhki",
+      "en": "Piroshki",
       "definition": "A Specialty produced in Sakha.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531e20 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "キャビア",
@@ -4806,11 +4806,11 @@
     },
     {
       "jp": "タコス",
-      "en": "Tacos",
+      "en": "Taco",
       "definition": "A Specialty produced in Mexico.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531eb8 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "テキーラ",
@@ -4894,11 +4894,11 @@
     },
     {
       "jp": "いも虫",
-      "en": "Grub",
+      "en": "Hornworm",
       "definition": "A Specialty produced in Melbourne.",
       "provenance": "authored",
       "source": "World item/scroll label 0x531f32 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ミイラ",
@@ -5042,43 +5042,43 @@
     },
     {
       "jp": "ヨワッチの書",
-      "en": "Weakening Scroll",
+      "en": "AT Down Scroll",
       "definition": "A scroll that temporarily lowers a target's Attack.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e02 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "フニャリの書",
-      "en": "Enfeeble Scroll",
+      "en": "DF Down Scroll",
       "definition": "A scroll that temporarily lowers a target's Defense.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e16 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ボケラの書",
-      "en": "Muddling Scroll",
+      "en": "MG Down Scroll",
       "definition": "A scroll that temporarily lowers a target's Magic.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e26 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ノロ~の書",
-      "en": "Slowing Scroll",
+      "en": "SP Down Scroll",
       "definition": "A scroll that temporarily lowers a target's Speed.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e34 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ダウンの書",
-      "en": "All Down Scroll",
+      "en": "Down Scroll",
       "definition": "A scroll that temporarily lowers Attack, Defense, Magic and Speed.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e44 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "プリオンの書",
@@ -5090,59 +5090,59 @@
     },
     {
       "jp": "ビクビクの書",
-      "en": "Fright Scroll",
+      "en": "Fraidy-cat Scroll",
       "definition": "A scroll that inflicts Cowardice.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e66 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ピョコタンの書",
-      "en": "Hobbling Scroll",
+      "en": "Frogify Scroll",
       "definition": "A scroll that inflicts Hobbled.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e76 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ネムネムの書",
-      "en": "Sleep Scroll",
+      "en": "Sleepy Time Scroll",
       "definition": "A scroll that inflicts Sleep.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532e90 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ツカエンゾの書",
-      "en": "Sealing Scroll",
+      "en": "Lock Scroll",
       "definition": "A scroll that inflicts Seal.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532eac and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ヘイカモンの書",
-      "en": "Roll Call Scroll",
+      "en": "Come Here Scroll",
       "definition": "A scroll that gathers everyone onto the user's panel.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532ec0 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "デロンの書",
-      "en": "Outbreak Scroll",
+      "en": "Conjure Scroll",
       "definition": "A scroll that summons a monster onto a target's panel.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532ed0 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ムラデロンの書",
-      "en": "Village Outbreak",
+      "en": "Town Conjure Scroll",
       "definition": "A field spell that summons a monster in a chosen village.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532edc and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ミナデロンの書",
@@ -5154,43 +5154,43 @@
     },
     {
       "jp": "ヘルプュウの書",
-      "en": "Distress Scroll",
+      "en": "Help You Scroll",
       "definition": "A scroll that heals a rival or monster and also boosts monster stats.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f00 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "メッセヨの書",
-      "en": "Ruin Scroll",
+      "en": "Purse Cut Scroll",
       "definition": "A scroll that destroys one item or spell held by a target.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f10 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "バランバの書",
-      "en": "Imbalance Scroll",
+      "en": "Mix-up Scroll",
       "definition": "A scroll that shuffles everyone's positions, belongings, equipment or cash.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f1e and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "シニガーミの書",
-      "en": "Doom Scroll",
+      "en": "Death Call Scroll",
       "definition": "A scroll that places Doom on a rival while also risking the user's life.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f2e and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ビビデブゥの書",
-      "en": "Bibbidi Scroll",
+      "en": "Mystery Scroll",
       "definition": "A scroll whose magical effects cannot be predicted.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f40 and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "マグの書",
@@ -5202,43 +5202,43 @@
     },
     {
       "jp": "マグファの書",
-      "en": "Magmafire Scroll",
+      "en": "Magma+ Scroll",
       "definition": "A scroll that deals medium damage to a chosen target.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f5a and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "コチの書",
-      "en": "Chill Scroll",
+      "en": "Ice Scroll",
       "definition": "A scroll that deals small damage on a chosen panel.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f6e and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "コチリコの書",
-      "en": "Deepfrost Scroll",
+      "en": "Ice+ Scroll",
       "definition": "A scroll that deals medium damage on a chosen panel.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f7a and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ゴロの書",
-      "en": "Rumble Scroll",
+      "en": "Volt Scroll",
       "definition": "A scroll that deals small damage throughout a chosen Area.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f8e and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ゴロピカの書",
-      "en": "Bolt Scroll",
+      "en": "Volt+ Scroll",
       "definition": "A scroll that deals medium damage throughout a chosen Area.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532f9a and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ヒュの書",
@@ -5250,35 +5250,35 @@
     },
     {
       "jp": "ヒュウイの書",
-      "en": "Breeze Scroll",
+      "en": "Wind+ Scroll",
       "definition": "A scroll that deals medium mapwide damage to players and may blow them away.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532fba and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "グラの書",
-      "en": "Tremor Scroll",
+      "en": "Earthquake Scroll",
       "definition": "A scroll that deals small damage to players worldwide.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532fce and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "グラゴゴの書",
-      "en": "Quake Scroll",
+      "en": "Earthquake+ Scroll",
       "definition": "A scroll that deals medium damage to players worldwide.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532fda and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "ポカドンの書",
-      "en": "Bonk Scroll",
+      "en": "Flash Bomb Scroll",
       "definition": "A scroll that deals huge damage to all players on the same map.",
       "provenance": "authored",
       "source": "World item/scroll label 0x532fee and native-linked description; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Existing project label retained; named effects and production locations follow the in-game descriptions."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named effects and production locations follow the in-game descriptions."
     },
     {
       "jp": "オールゼロの書",
@@ -5482,11 +5482,11 @@
     },
     {
       "jp": "チェコ",
-      "en": "Czechia",
+      "en": "Czech Republic",
       "definition": "A region or location on the world map.",
       "provenance": "authored",
       "source": "World place labels 0x534f98; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
     },
     {
       "jp": "ベルギー",
@@ -5530,11 +5530,11 @@
     },
     {
       "jp": "イギリス",
-      "en": "Britain",
+      "en": "England",
       "definition": "A region or location on the world map.",
       "provenance": "authored",
       "source": "World place labels 0x534fea; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
     },
     {
       "jp": "モスクワ",
@@ -5562,11 +5562,11 @@
     },
     {
       "jp": "ウドムルト",
-      "en": "Udmurtia",
+      "en": "Udmurt",
       "definition": "A region or location on the world map.",
       "provenance": "authored",
       "source": "World place labels 0x53502a; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
     },
     {
       "jp": "ブリヤード",
@@ -5634,11 +5634,11 @@
     },
     {
       "jp": "L.A.",
-      "en": "L.A.",
+      "en": "Los Angeles",
       "definition": "A region or location on the world map.",
       "provenance": "authored",
       "source": "World place labels 0x5350b6; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
     },
     {
       "jp": "シカゴ",
@@ -5650,11 +5650,11 @@
     },
     {
       "jp": "N.Y.",
-      "en": "N.Y.",
+      "en": "New York",
       "definition": "A region or location on the world map.",
       "provenance": "authored",
       "source": "World place labels 0x5350d0; user_issue_triage semantic review2026-11-12",
-      "usage_note": "Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Named place or floor marker. Navigation connectors are not part of the name; approved local aliases remain in the occurrence audit."
     },
     {
       "jp": "ワシントン",
@@ -6173,7 +6173,7 @@
       "en": "King of Career-Changers",
       "provenance": "in-game",
       "source": "registry:0x4f0b60, ending award narration",
-      "usage_note": "An ending award description, not the Dokapon King character or Royal job.",
+      "usage_note": "An ending award description, not the Dokapon King character or Royalty job.",
       "definition": "The ending award for having held the most jobs."
     },
     {
@@ -6194,10 +6194,10 @@
     },
     {
       "jp": "雪原人",
-      "en": "Snowlander",
+      "en": "Snowfield Man",
       "provenance": "in-game",
       "source": "registry:0x49c930",
-      "usage_note": "Reviewed in full source context; retain distinct meanings of identical English labels.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed in full source context; retain distinct meanings of identical English labels.",
       "definition": "A member of Michieri's clan living in Russia's snowy mountains."
     },
     {
@@ -6210,10 +6210,10 @@
     },
     {
       "jp": "ペロ",
-      "en": "Pero",
+      "en": "Licky",
       "provenance": "in-game",
       "source": "registry:0x4a6400",
-      "usage_note": "Reviewed in full source context; retain distinct meanings of identical English labels.",
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed in full source context; retain distinct meanings of identical English labels.",
       "definition": "Alisa's creature that takes the form of a plush toy."
     },
     {
@@ -6450,27 +6450,27 @@
     },
     {
       "jp": "フランケンハンド",
-      "en": "Franken-Hand",
+      "en": "Frankenhand",
       "definition": "A piece of a corpse that escaped mid-experiment.",
       "provenance": "in-game",
       "source": "registry:0x4d0470; registry:0x4d0ee0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ビクビクゴースト",
-      "en": "Jittery Ghost",
+      "en": "Trembling Ghost",
       "definition": "A timid ghost that's always on edge.",
       "provenance": "in-game",
       "source": "registry:0x4d0490; registry:0x4d0f80",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ブラックアーマー",
-      "en": "Black Armor",
+      "en": "Black Armour",
       "definition": "Once worn, they say, by a paladin of noble lineage - now possessed by a will of evil.",
       "provenance": "in-game",
       "source": "registry:0x4d04b0; registry:0x4d1170",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "シベリアオオカミ",
@@ -6482,19 +6482,19 @@
     },
     {
       "jp": "雪原人ミチエーリ",
-      "en": "Michieri the Snowlander",
+      "en": "Michieri the Snowfield Man",
       "definition": "Chief of the Snowlanders and a glutton.",
       "provenance": "in-game",
       "source": "registry:0x4d04f0; registry:0x4d15f0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "マジックマッシュ",
-      "en": "Magic Mush",
+      "en": "Magic Mushroom",
       "definition": "A living poison mushroom.",
       "provenance": "in-game",
       "source": "registry:0x4d0510; registry:0x4d1740",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ワンダーゴースト",
@@ -6562,11 +6562,11 @@
     },
     {
       "jp": "サビトマトガエル",
-      "en": "Rust Tomato Frog",
+      "en": "False Tomato Frog",
       "definition": "A frog born of rust.",
       "provenance": "in-game",
       "source": "registry:0x4d0630; registry:0x4d27e0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ピラニアペンギン",
@@ -6610,11 +6610,11 @@
     },
     {
       "jp": "ヤタガラス",
-      "en": "Yatagarasu",
+      "en": "Three-Legged Crow",
       "definition": "A crow that lives in the gap between the real world and the world of Dokapon.",
       "provenance": "in-game",
       "source": "registry:0x537110; registry:0x4d06f0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ノラ犬",
@@ -6642,11 +6642,11 @@
     },
     {
       "jp": "キノコこぞう",
-      "en": "Mushroom Sprite",
+      "en": "Mushroom Kid",
       "definition": "A mushroom touched by an evil power, turned into a monster.",
       "provenance": "in-game",
       "source": "registry:0x537148; registry:0x4d0810",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "人食いパンダ",
@@ -6666,27 +6666,27 @@
     },
     {
       "jp": "子供キョンシー",
-      "en": "Child Kyonshi",
+      "en": "Child Jiangshi",
       "definition": "A zombie found in the Asia Area.",
       "provenance": "in-game",
       "source": "registry:0x537180; registry:0x4d08e0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "霊幻導師",
-      "en": "Master Reigen",
+      "en": "Phantom Priest",
       "definition": "A priest who makes kyonshi work for him so he can take it easy.",
       "provenance": "in-game",
       "source": "registry:0x537190; registry:0x4d0930",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ムノチュワ",
-      "en": "Munochuwa",
+      "en": "Fire Ball",
       "definition": "A formless monster of light.",
       "provenance": "in-game",
       "source": "registry:0x5371a0; registry:0x4d0990",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ハヌマ-ン",
@@ -6698,19 +6698,19 @@
     },
     {
       "jp": "マメコウモリ",
-      "en": "Pipistrelle",
+      "en": "Small Bat",
       "definition": "A small, silent bat that drains life.",
       "provenance": "in-game",
       "source": "registry:0x5371c0; registry:0x4d0a20",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "山賊ネズミ",
-      "en": "Bandit Rat",
+      "en": "Bandit Mice",
       "definition": "A territorial rat that attacks in swarms.",
       "provenance": "in-game",
       "source": "registry:0x5371d0; registry:0x4d0a60",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ゴクウ",
@@ -6770,11 +6770,11 @@
     },
     {
       "jp": "コロボックル",
-      "en": "Koropokkuru",
+      "en": "Korpokkur",
       "definition": "A mischievous fairy.",
       "provenance": "in-game",
       "source": "registry:0x537250; registry:0x4d0d90",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "十字軍兵",
@@ -6786,11 +6786,11 @@
     },
     {
       "jp": "雪ガラス",
-      "en": "Snow Crow",
+      "en": "Snow Raven",
       "definition": "A white crow that radiates cold.",
       "provenance": "in-game",
       "source": "registry:0x537270; registry:0x4d0e30",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ゴブリン",
@@ -6802,11 +6802,11 @@
     },
     {
       "jp": "さまよう魂",
-      "en": "Wandering Soul",
+      "en": "Wandering Spirit",
       "definition": "The soul of someone who died with regrets.",
       "provenance": "in-game",
       "source": "registry:0x537290; registry:0x4d0f30",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "オオカミ男",
@@ -6898,27 +6898,27 @@
     },
     {
       "jp": "氷玉",
-      "en": "Ice Orb",
+      "en": "Ice Ball",
       "definition": "Created by the Cool Devil from the frozen souls of the dead.",
       "provenance": "in-game",
       "source": "registry:0x537350; registry:0x4d13e0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "フリーズガスト",
-      "en": "Freeze Gust",
+      "en": "Freeze Ghast",
       "definition": "Born when a snow cloud became charged with powerful magic.",
       "provenance": "in-game",
       "source": "registry:0x537360; registry:0x4d1420",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "大王イカ",
-      "en": "Giant Squid",
+      "en": "Giant-King Squid",
       "definition": "A giant squid that attacks people in the frigid sea.",
       "provenance": "in-game",
       "source": "registry:0x537370; registry:0x4d1460",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "石喰らい",
@@ -6938,11 +6938,11 @@
     },
     {
       "jp": "雪原人キッズ",
-      "en": "Snowlander Kid",
+      "en": "Snowfield Children",
       "definition": "A Snowlander child.",
       "provenance": "in-game",
       "source": "registry:0x5373a0; registry:0x4d1570",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ブラッドジェル",
@@ -6954,11 +6954,11 @@
     },
     {
       "jp": "プレーリーズ",
-      "en": "Prairie Dog",
+      "en": "Prairies",
       "definition": "A small grassland burrower.",
       "provenance": "in-game",
       "source": "registry:0x5373d0; registry:0x4d16b0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "コヨーテ",
@@ -6978,11 +6978,11 @@
     },
     {
       "jp": "ワタリコウモリ",
-      "en": "Migratory Bat",
+      "en": "Wandering Bat",
       "definition": "A drifter - but a bat, not a crow.",
       "provenance": "in-game",
       "source": "registry:0x537400; registry:0x4d1810",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ヘルシャーマン",
@@ -7026,19 +7026,19 @@
     },
     {
       "jp": "さまようムクロ",
-      "en": "Wandering Husk",
+      "en": "Wandering Corpse",
       "definition": "The body left behind by a Wandering Ghost, roaming in search of its soul.",
       "provenance": "in-game",
       "source": "registry:0x537460; registry:0x4d1a00",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "神の目",
-      "en": "Eye of God",
+      "en": "God's Eye",
       "definition": "A giant one-eyed monster.",
       "provenance": "in-game",
       "source": "registry:0x537470; registry:0x4d1a40",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ケルベロス",
@@ -7066,51 +7066,51 @@
     },
     {
       "jp": "トーテマン",
-      "en": "Totem Man",
+      "en": "Totemman",
       "definition": "A battle-hardened tree spirit.",
       "provenance": "in-game",
       "source": "registry:0x5374b0; registry:0x4d1bb0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "パッチー1号",
-      "en": "Patchy No. 1",
+      "en": "Patch No. 1",
       "definition": "Pirate captain Viral's right-hand man.",
       "provenance": "in-game",
       "source": "registry:0x5374d0; registry:0x4d1c70",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "パッチー36号",
-      "en": "Patchy No. 36",
+      "en": "Patch No. 36",
       "definition": "The pirate captain Viral's newest recruit.",
       "provenance": "in-game",
       "source": "registry:0x5374e0; registry:0x4d1cc0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "パッチューズ",
-      "en": "Patchooz",
+      "en": "Patches",
       "definition": "Patchy No. 36's pet.",
       "provenance": "in-game",
       "source": "registry:0x5374f0; registry:0x4d1d00",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ヨロイエビ",
-      "en": "Armor Shrimp",
+      "en": "Armour Lobster",
       "definition": "A giant shrimp with a body of iron.",
       "provenance": "in-game",
       "source": "registry:0x537500; registry:0x4d1d50",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "フックの魂",
-      "en": "Hook's Soul",
+      "en": "Hook's Spirit",
       "definition": "A pirate who once sought treasure in life, still wandering in search of it after death.",
       "provenance": "in-game",
       "source": "registry:0x537510; registry:0x4d1da0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "テンタクルズ",
@@ -7154,11 +7154,11 @@
     },
     {
       "jp": "クビカリ族",
-      "en": "Headhunter Tribe",
+      "en": "Headhunting Tribesman",
       "definition": "An ancient tribe of assassins.",
       "provenance": "in-game",
       "source": "registry:0x537570; registry:0x4d1fc0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ククルカン",
@@ -7194,11 +7194,11 @@
     },
     {
       "jp": "モウセンゴケ",
-      "en": "Sundew",
+      "en": "Roundleaf Sundew",
       "definition": "A giant man-eating plant.",
       "provenance": "in-game",
       "source": "registry:0x5375d0; registry:0x4d21f0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "マタンゴ",
@@ -7210,11 +7210,11 @@
     },
     {
       "jp": "ペロリンガ",
-      "en": "Perolinga",
+      "en": "Perolynga",
       "definition": "Kin to the Stone Eater.",
       "provenance": "in-game",
       "source": "registry:0x5375f0; registry:0x4d2270",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ウォッチャー",
@@ -7258,11 +7258,11 @@
     },
     {
       "jp": "コビトペンギン",
-      "en": "Little Penguin",
+      "en": "Small Penguin",
       "definition": "The smallest penguin in the world.",
       "provenance": "in-game",
       "source": "registry:0x537650; registry:0x4d2470",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ケーブクロウ",
@@ -7274,11 +7274,11 @@
     },
     {
       "jp": "ドロウアーム",
-      "en": "Dragged Arm",
+      "en": "Mud Arm",
       "definition": "An arm dragged to the realm of the dead by a Cave Crow.",
       "provenance": "in-game",
       "source": "registry:0x537670; registry:0x4d24f0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "アースドラゴン",
@@ -7322,11 +7322,11 @@
     },
     {
       "jp": "レイラケルタ",
-      "en": "Reilacerta",
+      "en": "Lacerta",
       "definition": "Descended from dragons - the mightiest of all lizardman races.",
       "provenance": "in-game",
       "source": "registry:0x5376f0; registry:0x4d2910",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "海竜",
@@ -7354,27 +7354,27 @@
     },
     {
       "jp": "呪われし者",
-      "en": "The Cursed",
+      "en": "Cursed Person",
       "definition": "One who defiled an ancient royal tomb and was cursed for it.",
       "provenance": "in-game",
       "source": "registry:0x537730; registry:0x4d2a50",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "死の呼び子",
-      "en": "Herald of Death",
+      "en": "Death Whistle",
       "definition": "A messenger of the god Osiris.",
       "provenance": "in-game",
       "source": "registry:0x537740; registry:0x4d2aa0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ニセ宝箱",
-      "en": "Fake Chest",
+      "en": "Fake Treasure Chest",
       "definition": "Disguised as a treasure chest, it attacks those who come seeking treasure.",
       "provenance": "in-game",
       "source": "registry:0x537750; registry:0x4d2af0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "シビトコウモリ",
@@ -7394,11 +7394,11 @@
     },
     {
       "jp": "ファラオの兵",
-      "en": "Pharaoh's Soldier",
+      "en": "Pharaoh Soldier",
       "definition": "A former soldier of the ancient king.",
       "provenance": "in-game",
       "source": "registry:0x537788; registry:0x4d2c30",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "スフィンクス",
@@ -7410,19 +7410,19 @@
     },
     {
       "jp": "土の精",
-      "en": "Earth Sprite",
+      "en": "Earth Spirit",
       "definition": "An earth spirit made of clumped soil.",
       "provenance": "in-game",
       "source": "registry:0x5377a8; registry:0x4d2cc0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ホルス神",
-      "en": "Horus",
+      "en": "God Horus",
       "definition": "The sky god with eyes of moon and sun.",
       "provenance": "in-game",
       "source": "registry:0x5377b0; registry:0x4d2d10",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ゴーストレオ",
@@ -7442,11 +7442,11 @@
     },
     {
       "jp": "闇の落とし子",
-      "en": "Child of Darkness",
+      "en": "Dark Spawn",
       "definition": "Born from darkness, formed from the gathered dark hearts of many people.",
       "provenance": "in-game",
       "source": "registry:0x5377e0; registry:0x4d2de0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "氷の刃",
@@ -7458,11 +7458,11 @@
     },
     {
       "jp": "オオアザラシ",
-      "en": "Elephant Seal",
+      "en": "Great Seal",
       "definition": "Always asleep, it's grown round and plump.",
       "provenance": "in-game",
       "source": "registry:0x5377f8; registry:0x4d2e70",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "キラーポーラズ",
@@ -7506,11 +7506,11 @@
     },
     {
       "jp": "シロクマラ",
-      "en": "Shirokumara",
+      "en": "Polar Bearra",
       "definition": "A guardian beast encountered in the story.",
       "provenance": "in-game",
       "source": "registry:0x537860; registry:0x4d3040",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ハーミット",
@@ -7562,11 +7562,11 @@
     },
     {
       "jp": "ムーの使い",
-      "en": "Mu's Servant",
+      "en": "Envoy of Mu",
       "definition": "A stone statue made by Mu's people.",
       "provenance": "in-game",
       "source": "registry:0x5378e0; registry:0x4d3320",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "パンドラの箱",
@@ -7578,43 +7578,43 @@
     },
     {
       "jp": "ムーの心",
-      "en": "Mu's Heart",
+      "en": "Heart of Mu",
       "definition": "A mindless remnant of Mu's people that attacks intruders.",
       "provenance": "in-game",
       "source": "registry:0x537900; registry:0x4d33d0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ムーの戦士",
-      "en": "Mu's Warrior",
+      "en": "Warrior of Mu",
       "definition": "A soldier who fought the evil god.",
       "provenance": "in-game",
       "source": "registry:0x537910; registry:0x4d3430",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ムーの番兵",
-      "en": "Mu's Sentry",
+      "en": "Sentinel of Mu",
       "definition": "An invincible robot built from all Mu's power to fight the evil god.",
       "provenance": "in-game",
       "source": "registry:0x537920; registry:0x4d3490",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "モンモン",
-      "en": "Monmon",
+      "en": "Chimpy",
       "definition": "A frightening monkey carrying the Plague Virus.",
       "provenance": "in-game",
       "source": "registry:0x537930; registry:0x4d3540",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ウィウィ",
-      "en": "Wiwi",
+      "en": "Wabbit",
       "definition": "The world's rarest creature.",
       "provenance": "in-game",
       "source": "registry:0x537940; registry:0x4d35f0",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "ガママル",
@@ -7634,11 +7634,11 @@
     },
     {
       "jp": "マコンデの分身",
-      "en": "Makonde's Doppelganger",
+      "en": "Makonde Clone",
       "definition": "A repeatedly reviving double created by Makonde.",
       "provenance": "in-game",
       "source": "registry:0x537990; registry:0x4d3820",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "セルモン",
@@ -7666,11 +7666,11 @@
     },
     {
       "jp": "?ミミック",
-      "en": "? Mimic",
+      "en": "Red Mimic",
       "definition": "Appears on ? Chest Panels, drags heroes into battle, and sometimes drops treasure.",
       "provenance": "in-game",
       "source": "registry:0x537a08; registry:0x4d3b70",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "白ミミック",
@@ -7690,11 +7690,11 @@
     },
     {
       "jp": "鍵ミミック",
-      "en": "Key Mimic",
+      "en": "Lockbox Mimic",
       "definition": "A key-chest monster on Key Chest Panels.",
       "provenance": "in-game",
       "source": "registry:0x537a38; registry:0x4d3c80",
-      "usage_note": "Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Reviewed complete native-linked bestiary label and description. Preserve current names and contextual short labels."
     },
     {
       "jp": "HONEROCK",
@@ -7730,19 +7730,19 @@
     },
     {
       "jp": "ショバチェンの書",
-      "en": "Swapping Scroll",
+      "en": "Transfer Scroll",
       "definition": "A consumable magic scroll.",
       "provenance": "in-game",
       "source": "registry:0x464720",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ネンドリーキの書",
-      "en": "Telekin Scroll",
+      "en": "Psychokinesis Scroll",
       "definition": "A consumable magic scroll.",
       "provenance": "in-game",
       "source": "registry:0x464740",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "バキュムーンの書",
@@ -7754,59 +7754,59 @@
     },
     {
       "jp": "マグファイアの書",
-      "en": "Hellfire Scroll",
+      "en": "Magma DX Scroll",
       "definition": "A consumable magic scroll.",
       "provenance": "in-game",
       "source": "registry:0x4647c0",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "コチコッチンの書",
-      "en": "Everfrost Scroll",
+      "en": "Ice DX Scroll",
       "definition": "A consumable magic scroll.",
       "provenance": "in-game",
       "source": "registry:0x4647e0",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ゴロサンダーの書",
-      "en": "Storm Scroll",
+      "en": "Volt DX Scroll",
       "definition": "A consumable magic scroll.",
       "provenance": "in-game",
       "source": "registry:0x464800",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ヒュギューオの書",
-      "en": "Tornado Scroll",
+      "en": "Wind DX Scroll",
       "definition": "A consumable magic scroll.",
       "provenance": "in-game",
       "source": "registry:0x464820",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "グラズシーンの書",
-      "en": "Cataclysm Scroll",
+      "en": "Earthquake DX Scroll",
       "definition": "A consumable magic scroll.",
       "provenance": "in-game",
       "source": "registry:0x464840",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "魔女ッ子ステッキ",
-      "en": "Witchy Wand",
+      "en": "Magical Girl Wand",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "in-game",
       "source": "registry:0x466940",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ペロペロハンマー",
-      "en": "Lolly Hammer",
+      "en": "Lollipop Hammer",
       "definition": "A weapon that can be equipped for battle.",
       "provenance": "in-game",
       "source": "registry:0x466960",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "モーニングスター",
@@ -7930,19 +7930,19 @@
     },
     {
       "jp": "マンモスシールド",
-      "en": "Mammoth Guard",
+      "en": "Mammoth Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "in-game",
       "source": "registry:0x468d50",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "モノアイシールド",
-      "en": "Cyclops Shield",
+      "en": "Mono Eye Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "in-game",
       "source": "registry:0x468d70",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "シルバーシールド",
@@ -7970,11 +7970,11 @@
     },
     {
       "jp": "ジュラルミンの盾",
-      "en": "Dural Shield",
+      "en": "Duralumin Shield",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "in-game",
       "source": "registry:0x468df0",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ボヨヨンシールド",
@@ -8034,11 +8034,11 @@
     },
     {
       "jp": "バタフライガード",
-      "en": "Papillon Guard",
+      "en": "Butterfly Guard",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "in-game",
       "source": "registry:0x468ef0",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ウォンバットの盾",
@@ -8050,19 +8050,19 @@
     },
     {
       "jp": "メカニカルガード",
-      "en": "Mecha Guard",
+      "en": "Mechanical Guard",
       "definition": "A shield that can be equipped for battle.",
       "provenance": "in-game",
       "source": "registry:0x468f30",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ロードオブリング",
-      "en": "Lord of the Ring",
+      "en": "Lord of Ring",
       "definition": "An equippable accessory.",
       "provenance": "in-game",
       "source": "registry:0x46a140",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "水晶のネックレス",
@@ -8082,11 +8082,11 @@
     },
     {
       "jp": "ぼうえんゴーグル",
-      "en": "Scope Goggles",
+      "en": "Telescope Goggles",
       "definition": "An equippable accessory.",
       "provenance": "in-game",
       "source": "registry:0x46a1a0",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "みかわしゴーグル",
@@ -8114,19 +8114,19 @@
     },
     {
       "jp": "ヒョウがら額当て",
-      "en": "Leopard Headband",
+      "en": "Leopard Bandana",
       "definition": "An equippable accessory.",
       "provenance": "in-game",
       "source": "registry:0x46a220",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ゼブラがら額当て",
-      "en": "Zebra Headband",
+      "en": "Zebra Bandana",
       "definition": "An equippable accessory.",
       "provenance": "in-game",
       "source": "registry:0x46a240",
-      "usage_note": "Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete literal label reviewed in its equipment or scroll category; no unverified effect inferred."
     },
     {
       "jp": "ドカポンクラウン",
@@ -9790,7 +9790,7 @@
     },
     {
       "jp": "アナザーデビラー",
-      "en": "Another Devilar",
+      "en": "Another Deviler",
       "definition": "The being associated with the Demon King emblem.",
       "provenance": "in-game",
       "source": "registry:0x46ac10",
@@ -9918,11 +9918,11 @@
     },
     {
       "jp": "気合い",
-      "en": "Kiai",
+      "en": "War Cry",
       "definition": "May raise Attack at the start of a turn.",
       "provenance": "in-game",
       "source": "registry:0x5341c0; description:0x46af70",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "連魔",
@@ -9986,27 +9986,27 @@
     },
     {
       "jp": "忍法",
-      "en": "Ninja Art",
+      "en": "Ninja Arts",
       "definition": "Uses Ninja techniques such as Vanish, Great Escape and Toad Form.",
       "provenance": "in-game",
       "source": "registry:0x534200; description:0x46b230",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "連続使用",
-      "en": "Repeat Use",
+      "en": "Continuous Use",
       "definition": "Allows one item and one magic use in either order.",
       "provenance": "in-game",
       "source": "registry:0x534206; description:0x46b2a0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "闇撃",
-      "en": "Dark Strike",
+      "en": "Dark Shot",
       "definition": "Uses random magic against someone and may backfire.",
       "provenance": "in-game",
       "source": "registry:0x534222; description:0x46b380",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "奇跡",
@@ -10018,19 +10018,19 @@
     },
     {
       "jp": "博打",
-      "en": "Gamble",
+      "en": "Gambling",
       "definition": "A chosen card determines how many items and spells can be used.",
       "provenance": "in-game",
       "source": "registry:0x534236; description:0x46b450",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "職人芸",
-      "en": "Artisan's Skill",
+      "en": "Craftsmanship",
       "definition": "Develops an owned settlement or makes a rival settlement decline.",
       "provenance": "in-game",
       "source": "registry:0x53423e; description:0x46b4c0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "めいそう",
@@ -10050,19 +10050,19 @@
     },
     {
       "jp": "ぞうしょく",
-      "en": "Multiply",
+      "en": "Duplicate",
       "definition": "May duplicate a held item or magic at turn start.",
       "provenance": "in-game",
       "source": "registry:0x534262; description:0x46b620",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "入院",
-      "en": "Hospitalize",
+      "en": "Hospitalization",
       "definition": "Spends a day restoring HP and curing ailments except Plague.",
       "provenance": "in-game",
       "source": "registry:0x534274; description:0x46b680",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "かわいがる",
@@ -10074,11 +10074,11 @@
     },
     {
       "jp": "精霊の召嗅",
-      "en": "Spirit Summon",
+      "en": "Spirit Summoning",
       "definition": "Borrows spirits’ power to attack another adventurer.",
       "provenance": "in-game",
       "source": "registry:0x534294; description:0x46b7f0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "砲撃",
@@ -10106,19 +10106,19 @@
     },
     {
       "jp": "暗黒超闘気",
-      "en": "Dark Hyper Aura",
-      "definition": "Builds dark power for disasters greater than Devilman’s.",
+      "en": "Extreme Dark Aura",
+      "definition": "Builds dark power for disasters greater than Deviler Man’s.",
       "provenance": "in-game",
       "source": "registry:0x5342d2; description:0x46b9d0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "土下座",
-      "en": "Grovel",
+      "en": "Dogeza",
       "definition": "Pays some carried gold to obtain forgiveness.",
       "provenance": "in-game",
       "source": "registry:0x5342ea; description:0x46c0e0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "力ため",
@@ -10154,27 +10154,27 @@
     },
     {
       "jp": "禁呪",
-      "en": "Forbidden Spell",
+      "en": "Forbidden Curse",
       "definition": "Seals the opponent’s Attack and Defense commands.",
       "provenance": "in-game",
       "source": "registry:0x53432a; description:0x46c250",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "奇跡の祈り",
-      "en": "Miracle Prayer",
+      "en": "Miraculous Prayer",
       "definition": "Fully heals HP and ailments and raises Defense.",
       "provenance": "in-game",
       "source": "registry:0x534336; description:0x46c2a0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "暗殺",
-      "en": "Assassinate",
+      "en": "Assassination",
       "definition": "Attempts an instant kill; a failed attempt still halves HP.",
       "provenance": "in-game",
       "source": "registry:0x534344; description:0x46c2f0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "呼ぶ",
@@ -10194,43 +10194,43 @@
     },
     {
       "jp": "命令",
-      "en": "Command",
+      "en": "Order",
       "definition": "Orders ordinary monsters and village bosses away.",
       "provenance": "in-game",
       "source": "registry:0x53436a; description:0x46c450",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "いかさま",
-      "en": "Cheat",
+      "en": "Cheating",
       "definition": "Manipulates Battle Cards and commands to the user’s advantage.",
       "provenance": "in-game",
       "source": "registry:0x534376; description:0x46c4c0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "べらんめぇ!",
-      "en": "Big Mouth",
+      "en": "Foul Mouth",
       "definition": "Greatly raises Attack while lowering Magic.",
       "provenance": "in-game",
       "source": "registry:0x534382; description:0x46c530",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "闘いの炎",
-      "en": "Flames of Battle",
+      "en": "Battle Blaze",
       "definition": "Raises all stats except HP, then leaves HP at one after battle.",
       "provenance": "in-game",
       "source": "registry:0x534396; description:0x46c590",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "怒りの炎",
-      "en": "Flames of Rage",
+      "en": "Raging Blaze",
       "definition": "Raises Attack when the user takes physical damage.",
       "provenance": "in-game",
       "source": "registry:0x5343a2; description:0x46c5f0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "退場",
@@ -10250,11 +10250,11 @@
     },
     {
       "jp": "邪法",
-      "en": "Dark Rite",
+      "en": "Black Arts",
       "definition": "Inflicts one or more ailments on the opponent.",
       "provenance": "in-game",
       "source": "registry:0x5343c6; description:0x46c700",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "精霊の加護",
@@ -10282,59 +10282,59 @@
     },
     {
       "jp": "消す",
-      "en": "Erase",
+      "en": "Delete",
       "definition": "Erases an opponent’s item, magic or money.",
       "provenance": "in-game",
       "source": "registry:0x53441a; description:0x46c980",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "消しまくる",
-      "en": "Erase Frenzy",
+      "en": "Frenzied Delete",
       "definition": "Erases an opponent’s item, magic, equipment or village.",
       "provenance": "in-game",
       "source": "registry:0x534426; description:0x46c9e0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "身構える",
-      "en": "Brace",
+      "en": "On Guard",
       "definition": "Raises Defense by bracing.",
       "provenance": "in-game",
       "source": "registry:0x534434; description:0x46ca50",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "いだてん",
-      "en": "Idaten",
+      "en": "Speed Boost",
       "definition": "Raises Speed through doping.",
       "provenance": "in-game",
       "source": "registry:0x534442; description:0x46ca80",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "吸血",
-      "en": "Blood Drain",
+      "en": "Blood-Sucking",
       "definition": "Takes half the opponent’s current HP and adds it to the user’s.",
       "provenance": "in-game",
       "source": "registry:0x534452; description:0x46cab0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "ブチカマシ",
-      "en": "Bull Rush",
+      "en": "Reckless Charge",
       "definition": "Attempts to halve both combatants’ HP.",
       "provenance": "in-game",
       "source": "registry:0x53445e; description:0x46caf0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "凶器攻撃",
-      "en": "Deadly Weapon",
+      "en": "Lethal Attack",
       "definition": "Inflicts Bleeding with a weapon blow.",
       "provenance": "in-game",
       "source": "registry:0x534480; description:0x46cbf0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "ウィルス",
@@ -10346,11 +10346,11 @@
     },
     {
       "jp": "ホゲ~♪",
-      "en": "Hoge~♪",
+      "en": "Sing",
       "definition": "Causes Confusion by singing off-key.",
       "provenance": "in-game",
       "source": "registry:0x53449a; description:0x46cc60",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "ものまね",
@@ -10362,51 +10362,51 @@
     },
     {
       "jp": "斬鉄剣",
-      "en": "Zantetsuken",
+      "en": "Iron-Cutting Sword",
       "definition": "Attempts to break the opponent’s shield.",
       "provenance": "in-game",
       "source": "registry:0x5344ba; description:0x46cd00",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "装備狙い",
-      "en": "Target Equipment",
+      "en": "Aim for Equipment",
       "definition": "Marks equipment so a subsequent physical hit breaks it.",
       "provenance": "in-game",
       "source": "registry:0x5344c8; description:0x46cd40",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "命狙い",
-      "en": "Go for the Kill",
+      "en": "Aim for Life",
       "definition": "Marks a weak point so a subsequent physical hit kills instantly.",
       "provenance": "in-game",
       "source": "registry:0x5344d2; description:0x46cdb0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "おどかし",
-      "en": "Intimidate",
+      "en": "Threaten",
       "definition": "Temporarily prevents use of certain commands.",
       "provenance": "in-game",
       "source": "registry:0x5344e0; description:0x46ce10",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "ガス抜き",
-      "en": "Vent",
+      "en": "Degassing",
       "definition": "Lowers the opponent’s Attack to one.",
       "provenance": "in-game",
       "source": "registry:0x5344fe; description:0x46cee0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "魔引き",
-      "en": "Magic Draw",
+      "en": "Magic Pull",
       "definition": "Lowers the opponent’s Magic to one.",
       "provenance": "in-game",
       "source": "registry:0x53450a; description:0x46cf10",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "こりほぐし",
@@ -10418,35 +10418,35 @@
     },
     {
       "jp": "ひこう突き",
-      "en": "Sky Thrust",
+      "en": "Flying Stab",
       "definition": "Strikes a pressure point to sharply reduce HP.",
       "provenance": "in-game",
       "source": "registry:0x534524; description:0x46cf80",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "道連れ",
-      "en": "Drag Down",
+      "en": "Suicide Strike",
       "definition": "Attempts to take the opponent down with the user; failure kills only the user.",
       "provenance": "in-game",
       "source": "registry:0x534534; description:0x46cfc0",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "復活の呪文",
-      "en": "Revival Incantation",
+      "en": "Resurrection Spell",
       "definition": "Fully restores both combatants’ HP.",
       "provenance": "in-game",
       "source": "registry:0x534540; description:0x46d010",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "しもべ召嗅",
-      "en": "Servant Summon",
+      "en": "Summon Servant",
       "definition": "Summons one of three servants to raise Attack, Magic or Defense.",
       "provenance": "in-game",
       "source": "registry:0x53454c; description:0x46d050",
-      "usage_note": "Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Native name-pointer record +4 resolves the reviewed full effect description; +8 resolves the short description."
     },
     {
       "jp": "子供達",
@@ -10474,11 +10474,11 @@
     },
     {
       "jp": "怒りの炎(バトル)",
-      "en": "Flames of Rage (Battle)",
+      "en": "Raging Blaze (Battle)",
       "definition": "A battle enhancement that raises Attack when physical damage is taken.",
       "provenance": "in-game",
       "source": "registry:0x476910",
-      "usage_note": "Actual displayed context retained; no inferred condition trigger or duration."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Actual displayed context retained; no inferred condition trigger or duration."
     },
     {
       "jp": "武器",
@@ -12170,27 +12170,27 @@
     },
     {
       "jp": "ワナデロン",
-      "en": "Trap Outbreak",
+      "en": "Trap Conjure",
       "definition": "A Dark Art that sets three traps across the continent.",
       "provenance": "in-game",
       "source": "registry:0x5390d0; established effect:0x4ec700",
-      "usage_note": "Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
     },
     {
       "jp": "ミナタブー",
-      "en": "Mass Taboo",
+      "en": "Mass Seal",
       "definition": "A Dark Art that prevents everyone from using items and magic.",
       "provenance": "in-game",
       "source": "registry:0x5390e0; established effect:0x4ec730",
-      "usage_note": "Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
     },
     {
       "jp": "ミナメッセヨ",
-      "en": "Mass Ruin",
+      "en": "Mass Purse Cut",
       "definition": "A Dark Art that destroys one item or magic spell from each adventurer.",
       "provenance": "in-game",
       "source": "registry:0x5390f0; established effect:0x4ec770",
-      "usage_note": "Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
     },
     {
       "jp": "ミナジャンプ",
@@ -12242,19 +12242,19 @@
     },
     {
       "jp": "ミナデロン",
-      "en": "Mass Outbreak",
+      "en": "Area Conjure",
       "definition": "A Dark Art that summons a village boss in every village of the current Area.",
       "provenance": "in-game",
       "source": "registry:0x539160; established effect:0x4ec9d0",
-      "usage_note": "Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
     },
     {
       "jp": "ドミナデロン",
-      "en": "World Outbreak",
+      "en": "World Conjure",
       "definition": "A Dark Art that summons village bosses in every accessible Area.",
       "provenance": "in-game",
       "source": "registry:0x539180; established effect:0x4eca60",
-      "usage_note": "Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
     },
     {
       "jp": "ミナクロズ",
@@ -12266,11 +12266,11 @@
     },
     {
       "jp": "ドネムネム",
-      "en": "Mass Sleep",
+      "en": "Mass Sleepy Time",
       "definition": "A Dark Art that puts everyone to Sleep.",
       "provenance": "in-game",
       "source": "registry:0x5391a0; established effect:0x4ecb00",
-      "usage_note": "Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
+      "usage_note": "Shipped name in v1.0.1-pre-3. Complete current name and linked effect reviewed. Dark Art remains distinct from a same-named scroll; Vault Panic uses the user-approved bank-halving wording."
     },
     {
       "jp": "シロパニク",
@@ -12442,8 +12442,8 @@
     },
     {
       "jp": "デビラーマス",
-      "en": "Devilar Panel",
-      "definition": "A transformed terrain panel that forces a battle with Devilman.",
+      "en": "Deviler Panel",
+      "definition": "A transformed terrain panel that forces a battle with Deviler Man.",
       "provenance": "in-game",
       "source": "registry:0x479f60",
       "usage_note": "human-reviewed complete native menu/event context; exact aliases and occurrence evidence remain in the shared corpus."
@@ -12594,8 +12594,8 @@
     },
     {
       "jp": "戦士系の職業",
-      "en": "Warrior-Line Jobs",
-      "definition": "The Warrior family of jobs used for weapon-proficiency bonuses.",
+      "en": "Fighter-Line Jobs",
+      "definition": "The Fighter family of jobs used for weapon-proficiency bonuses.",
       "provenance": "in-game",
       "source": "registry:0x47f500",
       "usage_note": "Explicit native choice or job-family grouping, not a new invented job."
@@ -13110,7 +13110,7 @@
     {
       "jp": "image:Devil Roulette",
       "en": "Devil Roulette",
-      "definition": "The Devilman roulette that awards Dark Aura Points each turn.",
+      "definition": "The Deviler Man roulette that awards Dark Aura Points each turn.",
       "provenance": "project",
       "source": "Current decoded image wording in glossary-corpus.json, reviewed 2026-11-13. Keys prefixed image: are source-qualified concept IDs, not attested Japanese spellings."
     },

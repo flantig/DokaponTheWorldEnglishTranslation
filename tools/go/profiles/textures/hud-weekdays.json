@@ -7,7 +7,7 @@
     "font": "../../fonts/hud-labels.json",
     "font_sha256": "7d817618be1ddcb8ed03b07d69d1696ea63d56476370cbfb8592e7939f7215ce",
     "registry": {
-      "path": "../../../../registry/string-registry.json",
+      "path": "../../../../registry/archive/20261202-public-fa03ec23/string-registry.json",
       "size": 6341941,
       "sha256": "fa03ec23f2fdda039bdd69cb420bd7071806f61396cdbb7dfbea6584757f8bf6"
     },
