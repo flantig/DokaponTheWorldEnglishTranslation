@@ -20,7 +20,7 @@ import (
 // DOKAPON_ZONE_BATTERY_ELF names the dfb9ffa2 ELF) the verdicts recorded by
 // the Python battery in the .03 landing-zone research of 2026-12-04, the
 // D2 hook golden (DOKAPON_ZONE_BATTERY_HOOK_ELF) on the recipe's frozen
-// 020fa11a ELF, and (when DOKAPON_ZONE_BATTERY_CONTROL_ELF names
+// 88a1faeb ELF, and (when DOKAPON_ZONE_BATTERY_CONTROL_ELF names
 // the 886237d6 ELF) the battery's own historical controls.
 func TestZoneBattery(t *testing.T) {
 	type expect struct {
@@ -1098,8 +1098,9 @@ func TestZoneBattery(t *testing.T) {
 		}
 	})
 
-	// The hook recipe pins the frozen fixed-menus build 3 image 020f, rebound
-	// on 2026-12-09 from 3f79 (the hook zone is byte-equal; -probe-rebind).
+	// The hook recipe pins the v1.0.1-pre-3 image 88a1 (step15), rebound on
+	// 2026-12-18 from 020f, itself rebound on 2026-12-09 from 3f79 (the hook
+	// zone is byte-equal on all three; -probe-rebind).
 	// The research verdicts recorded on dfb9 run there only, and the hook
 	// golden runs on the frozen ELF only: reviewed allowlist records bind
 	// the frozen image's function hashes and would read as stale on dfb9.
@@ -1108,7 +1109,7 @@ func TestZoneBattery(t *testing.T) {
 		research          bool
 	}{
 		{"dfb9ffa2 research verdicts", "DOKAPON_ZONE_BATTERY_ELF", "6fd1074668ee66cfd2834b0dec9d7044d6bd952ca9c3f6ac156811099026a582", true},
-		{"020fa11a D2 hook (the recipe's image)", "DOKAPON_ZONE_BATTERY_HOOK_ELF", "460f237d44613b59bd1cd929752348455e633dbb5000a6fb1e61be3dd0df729b", false},
+		{"88a1faeb D2 hook (the recipe's image)", "DOKAPON_ZONE_BATTERY_HOOK_ELF", "5fa806f5e3cad748ac26c72563735a4aa11970dcca451be6aef8685f43f7c38b", false},
 	} {
 		t.Run(pinned.name, func(t *testing.T) {
 			path := os.Getenv(pinned.env)

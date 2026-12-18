@@ -1,8 +1,8 @@
 {
   "operation": "guarded_words",
-  "source_sha256": "020fa11a41187bb528e9667d65653e10d998e6a40029a9071482ba2fad5ed2c2",
+  "source_sha256": "88a1faeb885027f249c8bbb841e748666663035576e8deea71e0113607cb6abd",
   "source_size": 4243259392,
-  "output_sha256": "a1bcdb45028b070c19247fc31b8b5a43bfc5d08643d4861fbdb1a1b830c5851b",
+  "output_sha256": "ecb2825980adadc4343e3bf74ad95ac304f4e4f5a0cbb553a265ffd9c031c8af",
   "iso_elf_offset": "0x9f800",
   "elf_vma_delta": "0xfff80",
   "glyphmap_sha256": "a662eb2f1e76182daf9a02080fecea85da8bcfd76e1621e1112be5caf2442b7d",

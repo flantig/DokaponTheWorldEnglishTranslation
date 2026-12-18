@@ -31,7 +31,7 @@ func probeCampaignFinale(t *testing.T) ProbeWatchFinale {
 }
 
 // probeTestZoneGuards and probeTestZoneWords are the zone tripwire's facts
-// for the frozen build3 image 020f (equal to 3f79 in the hook zone) and its
+// for the v1.0.1-pre-3 image 88a1 (equal to 020f and 3f79 in the hook zone) and its
 // D2 hook image, the one copy of them in the tests
 // (zone credit plan 3c): both guards, then the watched words in policy
 // order, each with its release and hook image word. The counter is the
