@@ -428,6 +428,7 @@ type ProbeLifecycleStep struct {
 	LaunchVerifyAttempts    int                   `json:"launch_verify_attempts,omitempty"`
 	LaunchVerifyStatus      *uint32               `json:"launch_verify_status,omitempty"`
 	LaunchVerifyElapsedMS   int64                 `json:"launch_verify_elapsed_ms,omitempty"`
+	PINERetries             int                   `json:"pine_retries,omitempty"` // bounded PINE retries of a watch, status or verify read
 	Memory                  *ProbeMemoryReport    `json:"memory,omitempty"`
 	Zone                    *ProbeZoneStep        `json:"zone,omitempty"`
 	Samples                 int                   `json:"samples,omitempty"`

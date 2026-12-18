@@ -347,11 +347,9 @@ transaction:
 		before, err := readProbeMemory(profile.Memory, memoryRaw)
 		if err != nil {
 			receipt.Status, receipt.Reason = "REFUSED", "capture pre-read: "+err.Error()
-			// A reply cut off by the read deadline is a slow emulator, not a
-			// corrupt stream: each read has its own connection, so nothing is
-			// left half-read. A short reply without a timeout stays fatal.
-			var network net.Error
-			if errors.Is(err, errProbeIncompletePacket) && (errors.Is(err, os.ErrDeadlineExceeded) || errors.As(err, &network) && network.Timeout()) {
+			// A reply cut off by the read deadline is transient; a short
+			// reply without a timeout stays fatal.
+			if errors.Is(err, errProbeIncompletePacket) && probePINETimedOut(err) {
 				receipt.Reason = probeCapturePreReadTimeout + ": " + err.Error()
 			}
 			break

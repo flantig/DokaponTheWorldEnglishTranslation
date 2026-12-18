@@ -21,6 +21,19 @@ var probeWatchPINEWindow = 40 * time.Second // A variable only so tests can shor
 
 const probePINEUnreachable = "owned PINE unreachable through the bounded watch retry window"
 
+// probeObservationPINEWindow bounds the retry of a status or verify read whose
+// PINE exchange timed out. It shares the watch's backoff (2 s, 4 s, 6 s, ...),
+// so the window is one capped backoff step: a failure 10 s after the first
+// refuses, which allows 3 retries and about 12 s of waits. The 10 ms polls
+// measured PINE stalls of 0.3 to 3.9 s under load, which the second retry
+// already outlasts; a quarter of the watch's window keeps a dead peer quick
+// to refuse. The step deadline still bounds it: no backoff starts that would
+// end past it, so a 60 s native ready deadline admits all 3 retries and the
+// 10 s non-native one 2.
+var probeObservationPINEWindow = 10 * time.Second // A variable only so tests can shorten it.
+
+const probeObservationPINEUnreachable = "owned observation failed through the bounded PINE retry window"
+
 // probeCapturePreReadTimeout is the reason prefix of a capture pre-read
 // whose reply missed the read deadline (owner decision 2026-12-05, after
 // gate 2 ended on one such read under load).

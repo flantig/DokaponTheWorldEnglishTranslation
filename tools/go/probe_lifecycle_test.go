@@ -199,6 +199,16 @@ func TestProbeLifecycleChild(t *testing.T) {
 	verifyStatusStuck := slices.Contains(os.Args, "verify-status-stuck")
 	verifyStatusExit := slices.Contains(os.Args, "verify-status-exit")
 	verifyStatusReads := 0
+	// status-stall=N holds the first N VM status replies past the controller's
+	// 100 ms PINE deadline and then closes the connection, as a loaded host did.
+	statusStalls := 0
+	// dupe:allow the PINE status opcode (MsgStatus), named once for the fixture child
+	statusRequest := []byte{15}
+	for _, argument := range os.Args {
+		if count, found := strings.CutPrefix(argument, "status-stall="); found {
+			statusStalls, _ = strconv.Atoi(count)
+		}
+	}
 	if verifyStatusDelay || verifyStatusStuck || verifyStatusExit {
 		vmStatus = 1
 	}
@@ -625,6 +635,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 			}
 			if watchCampaign == "silent" && watchSample >= 2 {
 				break // A live emulator whose PINE stops answering.
+			}
+			if statusStalls > 0 && bytes.Equal(payload, statusRequest) {
+				statusStalls--
+				time.Sleep(300 * time.Millisecond)
+				break
 			}
 			if (preReadTimeout || preReadShort) && frameIndex == 0 && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}) {
 				if preReadShort {
@@ -2205,7 +2220,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						reply[4] = 1
 						_ = os.WriteFile(probeFixtureSidePath(root, "zone-read-refused"), nil, 0600)
 					}
-				case zoneVariant == "vm-stopped" && zonePolls >= 2 && bytes.Equal(payload, []byte{15}):
+				case zoneVariant == "vm-stopped" && zonePolls >= 2 && bytes.Equal(payload, statusRequest):
 					reply = []byte{9, 0, 0, 0, 0, 1, 0, 0, 0} // the VM stops after two zone polls
 				// A campaign poll ends with the player 3 control read, so the
 				// script advances there; capture tag reads never move it.
@@ -2249,7 +2264,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 					campaignControls[campaignPlayer] = 1
 					reply = []byte{5, 0, 0, 0, 0}
-				case bytes.Equal(payload, []byte{15}):
+				case bytes.Equal(payload, statusRequest):
 					verifyStatusReads++
 					if verifyStatusDelay && verifyStatusReads >= 3 {
 						vmStatus = 0
@@ -3649,6 +3664,36 @@ func TestProbeLifecycle(t *testing.T) {
 			rederived, err := reportProbeEvidence(data)
 			if err != nil || !reflect.DeepEqual(rederived, *report) {
 				t.Fatal("saved storage report rederivation", err)
+			}
+			// The cohort check judges this real storage step by its row: a PASS
+			// row passes though its report, which has no checkpoints, stays
+			// UNKNOWN; a FAIL, UNKNOWN, missing or extra row refuses.
+			cohort := func(rows []ProbeEvidenceResult) ProbeSegmentVerdict {
+				judged := outcome
+				judged.Steps = slices.Clone(outcome.Steps)
+				changed := *report
+				changed.Rows = rows
+				judged.Steps[1].Checkpoint = &changed
+				// The fixture child marks its card at stop; a real cohort stop leaves it.
+				judged.Steps[2].CardAfter = selected.Inputs["card"].SHA256
+				verdict := ProbeSegmentVerdict{Status: "PASS"}
+				checkProbeCohort(ProbeSegmentRun{Profile: &selected}, judged, &verdict)
+				return verdict
+			}
+			const refused = "the storage read did not pass its single row"
+			verdict := cohort(report.Rows)
+			passed := verdict.Status == "PASS" && len(verdict.Reasons) == 0
+			if expected.RowStatus == "PASS" && !passed || expected.RowStatus != "PASS" && !slices.Contains(verdict.Reasons, refused) {
+				t.Fatalf("%s cohort verdict on a %s row in a %s report: %+v", expected.Name, expected.RowStatus, report.Status, verdict)
+			}
+			if expected.RowStatus == "PASS" {
+				unknown := slices.Clone(report.Rows)
+				unknown[0].Status = "UNKNOWN"
+				for name, rows := range map[string][]ProbeEvidenceResult{"UNKNOWN": unknown, "missing": nil, "extra": slices.Concat(report.Rows, report.Rows)} {
+					if verdict := cohort(rows); verdict.Status != "FAIL" || !slices.Contains(verdict.Reasons, refused) {
+						t.Fatalf("%s cohort verdict on a %s row: %+v", expected.Name, name, verdict)
+					}
+				}
 			}
 		}
 		capacityRaw, err := os.ReadFile("testdata/probe-capacity.json")
@@ -5279,14 +5324,31 @@ func TestProbeLifecycle(t *testing.T) {
 			name      string
 			timeoutMS int
 			args      []string
-		}{{"delay", 1000, []string{"verify-status-delay"}}, {"stuck", 250, []string{"verify-status-stuck"}}, {"exit", 1000, []string{"verify-status-exit"}}, {"pine-disappear", 1000, []string{"verify-status-stuck", "remove-peer"}}} {
+		}{
+			{"delay", 1000, []string{"verify-status-delay"}},
+			{"stuck", 250, []string{"verify-status-stuck"}},
+			{"exit", 1000, []string{"verify-status-exit"}},
+			{"pine-disappear", 1000, []string{"verify-status-stuck", "remove-peer"}},
+			// Status reads that time out, on the 10 s non-native ready deadline:
+			// 2 retries (after 2 and 4 s) outlast 2 timeouts; a window shortened
+			// to 1 s refuses the second timeout, and a 1.5 s deadline the first,
+			// before its 2 s backoff would pass the deadline.
+			{"stall-within-window", 10000, []string{"status-stall=2"}},
+			{"stall-past-window", 10000, []string{"status-stall=4"}},
+			{"stall-past-deadline", 1500, []string{"status-stall=4"}},
+		} {
 			candidate := profile
 			candidate.Root = privateProbeTestRoot(t)
 			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), row.args...)
 			candidate.Requests = []ProbeLifecycleRequest{fixture.Requests[0], fixture.Requests[len(fixture.Requests)-1]}
 			candidate.ReadyTimeoutMS = row.timeoutMS
 			input, _ := json.Marshal(candidate)
+			original := probeObservationPINEWindow
+			if row.name == "stall-past-window" {
+				probeObservationPINEWindow = time.Second
+			}
 			result, runErr := runProbeLifecycle(input, time.Now())
+			probeObservationPINEWindow = original
 			if runErr != nil || len(result.Steps) != 2 {
 				t.Fatalf("launch verify %s lifecycle: %+v %v", row.name, result, runErr)
 			}
@@ -5310,6 +5372,20 @@ func TestProbeLifecycle(t *testing.T) {
 			case "pine-disappear":
 				if initial.Status != "UNKNOWN" || initial.Reason != "owned PINE endpoint identity unavailable after launch status" || initial.LaunchVerifyAttempts != 1 || initial.LaunchVerifyStatus == nil || *initial.LaunchVerifyStatus != 1 || initial.LaunchVerifyElapsedMS >= int64(row.timeoutMS) {
 					t.Fatalf("launch verify PINE disappearance was not immediate: %+v", initial)
+				}
+			case "stall-within-window":
+				// dupe:allow the lifecycle step status every row of this table spells
+				if initial.Status != "COMPLETED" || initial.PINERetries != 2 || initial.LaunchVerifyAttempts != 1 {
+					t.Fatalf("launch verify did not outlast 2 timed-out status reads: %+v", initial)
+				}
+			case "stall-past-window", "stall-past-deadline":
+				retries := 1
+				if row.name == "stall-past-deadline" {
+					retries = 0
+				}
+				timedOut := strings.HasPrefix(initial.Reason, probeObservationPINEUnreachable+": incomplete probe packet: ") && strings.HasSuffix(initial.Reason, "i/o timeout")
+				if initial.Status != "UNKNOWN" || !timedOut || initial.PINERetries != retries || initial.LaunchVerifyAttempts != 0 {
+					t.Fatalf("launch verify %s refusal differs: %+v", row.name, initial)
 				}
 			}
 		}

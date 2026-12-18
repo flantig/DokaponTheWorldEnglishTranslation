@@ -6,12 +6,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"os"
 )
 
 // errProbeIncompletePacket marks a reply that ended before its full length;
 // the read error stays wrapped, so a caller can tell a deadline from a short
 // stream.
 var errProbeIncompletePacket = errors.New("incomplete probe packet")
+
+// probePINETimedOut reports whether err is a PINE request or reply that ran
+// out of its deadline: a slow emulator, not a corrupt stream. Each exchange
+// has its own connection, so nothing is left half-read. A refused reply, a
+// wrong length or a short stream closed without a timeout is not one.
+func probePINETimedOut(err error) bool {
+	var network net.Error
+	return errors.Is(err, os.ErrDeadlineExceeded) || errors.As(err, &network) && network.Timeout()
+}
 
 // exchangeProbeFrame is the existing bounded PINE framing shared by typed reads
 // and lifecycle status. Public typed reads keep their separate opcode0..3 gate.

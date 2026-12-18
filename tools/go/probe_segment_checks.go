@@ -834,10 +834,13 @@ func checkProbeSmoke(platform string, run ProbeSegmentRun, report ProbeLifecycle
 }
 
 // checkProbeCohort is the .06 packet 5.2 rule (owner D6): the run names its
-// storage row, the storage step's checkpoint passes with its single row, the
-// saved bundle is bound to the session and ISO and replays to the same
-// report, the image row (with a PNG) also takes a session-linked frame, and
-// the card is unchanged.
+// storage row, the storage step's report holds exactly that single row and it
+// passes, the saved bundle is bound to the session and ISO and replays to the
+// same report, the image row (with a PNG) also takes a session-linked frame,
+// and the card is unchanged.
+// Gotcha: the row is judged, not the report status. A storage report has no
+// checkpoints, so reportProbeEvidence leaves it UNKNOWN even when its row
+// passes (owner decision 2026-12-18); a FAIL, UNKNOWN or missing row refuses.
 func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	if profile.Storage == nil {
@@ -848,7 +851,7 @@ func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict 
 	for _, step := range report.Steps {
 		switch step.Request.Operation {
 		case "observe-storage":
-			if step.Checkpoint == nil || step.Checkpoint.Status != "PASS" || len(step.Checkpoint.Rows) != 1 || step.Checkpoint.Rows[0].Status != "PASS" {
+			if step.Checkpoint == nil || len(step.Checkpoint.Rows) != 1 || step.Checkpoint.Rows[0].Status != "PASS" {
 				verdict.add("FAIL", "the storage read did not pass its single row")
 				continue
 			}
