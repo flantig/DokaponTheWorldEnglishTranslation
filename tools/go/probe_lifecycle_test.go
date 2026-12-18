@@ -206,12 +206,26 @@ func TestProbeLifecycleChild(t *testing.T) {
 	acquisitionReceiptBound := slices.Contains(os.Args, "acquisition-receipt-bound")
 	acquisitionUnexplained := slices.Contains(os.Args, "acquisition-unexplained")
 	acquisitionUnsupported := slices.Contains(os.Args, "acquisition-unsupported")
-	// acquire-com-turn-first shows COM player 3 current, with its board task
-	// ready, from prepare-scenario's first wait-board until the wait resumes for
-	// a second visit; comTurnPassed latches that end.
-	comTurnFirst, comTurnPassed := slices.Contains(os.Args, "acquire-com-turn-first"), false
+	// The board-turn fixtures keep a game clock from prepare-scenario's first
+	// wait-board until its takeover: one tick per running UI header batch (a
+	// wait poll) and per running VM status reply, so a paused game stands still
+	// and every pause and resume costs ticks, as it costs a real game time.
+	// acquire-com-turn-first shows COM player 3 (tutorial bit set, board task
+	// ready) for ticks 1 and 2, then the uninitialized human, ready.
+	// acquire-human-brief then shows the human with no AI producer for ticks 3
+	// to 5, ready for ticks 6 and 7, and the cursor off Move (the AI chose) after.
+	comTurnFirst := slices.Contains(os.Args, "acquire-com-turn-first")
+	humanBrief := slices.Contains(os.Args, "acquire-human-brief")
+	turnTicks := 0
+	tickTurn := func() {
+		waits, _ := filepath.Glob(probeTestReceiptPath(root, "*-prepare-scenario-00-wait-board*.pending.json"))
+		takeovers, _ := filepath.Glob(probeTestReceiptPath(root, "*-prepare-scenario-*-takeover-control*.pending.json"))
+		if len(waits) != 0 && len(takeovers) == 0 {
+			turnTicks++
+		}
+	}
 	var uiHeaderRequest []byte
-	if acquisitionRetry {
+	if acquisitionRetry || comTurnFirst {
 		var source struct{ Headers map[string][]uint32 }
 		if json.Unmarshal(probeUISource, &source) != nil || len(source.Headers) == 0 {
 			t.Fatal("controlled UI header layout")
@@ -384,17 +398,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 		priorWrites, _ := os.ReadFile(probeFixtureSidePath(root, "scenario-write-count.txt"))
 		scenarioWrites, _ = strconv.Atoi(string(priorWrites))
 	}
-	seenReset, renderedGuides := 0, 0
+	// The bare game boots to the Multitap notice (608) and stays there until a
+	// Cross press, which starts the intro movie (588); a reset shows the notice
+	// again. Presses before this launch belong to an earlier epoch.
+	seenReset, seenCross := probeTestPadPresses(padBytes, 318), probeTestPadPresses(padBytes, 304)
+	renderedGuides := probeTestPadPresses(padBytes, 316)
 	var latePNG []byte
 	var latePNGAfter time.Time
-	for offset := 0; offset+24 <= len(padBytes); offset += 24 {
-		if binary.LittleEndian.Uint16(padBytes[offset+16:]) == 1 && binary.LittleEndian.Uint16(padBytes[offset+18:]) == 316 && binary.LittleEndian.Uint32(padBytes[offset+20:]) == 1 {
-			renderedGuides++
-		}
-		if binary.LittleEndian.Uint16(padBytes[offset+16:]) == 1 && binary.LittleEndian.Uint16(padBytes[offset+18:]) == 318 && binary.LittleEndian.Uint32(padBytes[offset+20:]) == 1 {
-			seenReset++
-		}
-	}
 	for {
 		currentParent := os.Getppid()
 		expired := time.Now().After(expires)
@@ -651,6 +661,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 			}
 			if frameIndex == 0 {
 				firstFrame = bytes.Clone(payload)
+				if comTurnFirst && vmStatus == 0 && bytes.Equal(payload, uiHeaderRequest) {
+					tickTurn()
+				}
 				if acquisitionRetry && !acquisitionReceiptBound && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 0 && acquisitionPauses == 0 && lastOrdinaryAttempt > 0 && bytes.Equal(payload, uiHeaderRequest) {
 					if anchorAttempt != lastOrdinaryAttempt {
 						// This genuine compact batch follows a completed ordinary tick:
@@ -1244,15 +1257,19 @@ func TestProbeLifecycleChild(t *testing.T) {
 					// Stable headers and valid controls, but no eligible native task yet.
 					queueFlags = 0
 				}
-				boardCurrent := activeActor
-				if comTurnFirst && !comTurnPassed {
-					waits, _ := filepath.Glob(probeTestReceiptPath(root, "*-prepare-scenario-00-wait-board*.pending.json"))
-					comTurnPassed = slices.ContainsFunc(waits, func(name string) bool { return strings.HasSuffix(name, "-repeat1.pending.json") })
-					if len(waits) != 0 && !comTurnPassed {
+				boardCurrent, menuCursor := activeActor, uint32(boardCursor)
+				if comTurnFirst && turnTicks > 0 {
+					switch {
+					case turnTicks <= 2:
 						boardCurrent = 3
+					case !humanBrief:
+					case turnTicks <= 5:
+						queueFlags = 0
+					case turnTicks > 7:
+						menuCursor = 1
 					}
 				}
-				for address, value := range map[uint32]uint32{0x56581c: innerWidth, 0x56b598: 1, 0x56b190: uint32(boardCurrent), 0x579ba6: yesNoCursor, 0x56a804: 5, 0x56a800: 1, 0x56a808: uint32(boardCursor), 0x56a8e0: queueFlags, 0x56a8e4: 1, 0x56a8e8: 0x200 + uint32(boardCurrent)} {
+				for address, value := range map[uint32]uint32{0x56581c: innerWidth, 0x56b598: 1, 0x56b190: uint32(boardCurrent), 0x579ba6: yesNoCursor, 0x56a804: 5, 0x56a800: 1, 0x56a808: menuCursor, 0x56a8e0: queueFlags, 0x56a8e4: 1, 0x56a8e8: 0x200 + uint32(boardCurrent)} {
 					for b := 0; b < 4; b++ {
 						memory[address+uint32(b)] = byte(value >> (8 * b))
 					}
@@ -2223,12 +2240,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						time.AfterFunc(5*time.Millisecond, func() { os.Exit(23) })
 					}
 					events, _ := os.ReadFile(filepath.Join(root, "pad-events.bin"))
-					pauses := 0
-					for offset := 0; offset+24 <= len(events); offset += 24 {
-						if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 317 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
-							pauses++
-						}
-					}
+					pauses := probeTestPadPresses(events, 317)
 					if pauses > seenPause && !toggleTimeout {
 						if acquisitionRetry && vmStatus == 1 {
 							delayedResume = 3
@@ -2253,6 +2265,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 							pausedHealth += bytes.Count(journal, []byte(`"event":"go-frame-health"`)) - heldHealthBefore
 							vmStatus = 0
 						}
+					}
+					if comTurnFirst && vmStatus == 0 {
+						tickTurn()
 					}
 					reply = []byte{9, 0, 0, 0, 0, 0, 0, 0, 0}
 					binary.LittleEndian.PutUint32(reply[5:], vmStatus)
@@ -2286,21 +2301,15 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 					}
 					events, _ := os.ReadFile(filepath.Join(root, "pad-events.bin"))
-					resets := 0
-					for offset := 0; offset+24 <= len(events); offset += 24 {
-						if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == 318 && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
-							resets++
-						}
-					}
-					if resets > seenReset {
-						mode = 608
-						seenReset = resets
+					resets, crosses := probeTestPadPresses(events, 318), probeTestPadPresses(events, 304)
+					switch {
+					case resets > seenReset:
+						mode, seenReset, seenCross = 608, resets, crosses
+					case crosses > seenCross && mode == 608:
+						mode, seenCross = 588, crosses
 					}
 					reply = []byte{7, 0, 0, 0, 0, 0, 0}
 					binary.LittleEndian.PutUint16(reply[5:], mode)
-					if !failedReady {
-						mode = 736
-					}
 				case len(payload) == 5 && payload[0] == 2 && capacityVariant != "":
 					address := binary.LittleEndian.Uint32(payload[1:])
 					words := map[uint32]uint32{0x399b30: 0x3c05000a, 0x399b34: 0x34a50000, 0x399b94: 0x240e0140, 0x399c0c: 0x240e0140, 0x4db4a0: 0x3c090010, 0x4db4e0: 0x3c090010, 0x2f39d8: 0x00084d02, 0x537418: 0x00084d02, 0x4ad078: 0x00011d02, 0x4ad0a0: 0x00011d02, 0x4ad0c8: 0x00011d02, 0x4ad0f0: 0x00011d02, 0x4ad118: 0x00011d02}
@@ -2918,43 +2927,48 @@ func TestProbeLifecycle(t *testing.T) {
 			t.Logf("startup-%s one CIRCLE/release after ready, warning retained, supported transition", variant)
 		}
 	})
-	// A first-create preparation may take control only on the human's turn. The
-	// child shows a COM player (initialized tutorial, board ready) current
-	// until a missed acquisition resumes its wait, then the uninitialized human.
+	// A first-create preparation pauses only on the human's turn with the AI
+	// menu producer installed (the child's game clock is at its arguments).
+	// com-turn-skipped shows a ready COM turn first, which must cost no pause.
+	// brief-human-window shows the human's ready board for two ticks only, after
+	// three unready ones: a pause on each unready tick spends the window.
 	t.Run("acquire-human-turn", func(t *testing.T) {
 		cardPin := RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
 		glyphs := RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}
-		candidate := probeTestFirstCreate(t, profile, cardPin, glyphs, []string{"initial", "newgame", "prepare-scenario", "stop"}, "acquire-com-turn-first")
-		input, _ := json.Marshal(candidate)
-		result, runErr := runProbeLifecycle(input, time.Now())
-		for _, step := range result.Steps {
-			t.Log(step.Request.Nonce, step.Status, step.Reason)
+		for _, row := range []struct {
+			name string
+			args []string
+		}{
+			{name: "com-turn-skipped", args: []string{"acquire-com-turn-first"}},
+			{name: "brief-human-window", args: []string{"acquire-com-turn-first", "acquire-human-brief"}},
+		} {
+			t.Run(row.name, func(t *testing.T) {
+				candidate := probeTestFirstCreate(t, profile, cardPin, glyphs, []string{"initial", "newgame", "prepare-scenario", "stop"}, row.args...)
+				// dupe:allow a one-minute wait bound, so the main-branch failure ends early
+				candidate.Scenario.WaitTimeoutMS = 60000
+				input, _ := json.Marshal(candidate)
+				result, runErr := runProbeLifecycle(input, time.Now())
+				for _, step := range result.Steps {
+					t.Log(step.Request.Nonce, step.Status, step.Reason, step.Skips)
+				}
+				// The step ran past the preparation start with no miss.
+				if runErr != nil || len(result.Steps) != 4 || result.Steps[2].Reason != "" || !slices.Contains(result.Steps[2].Effects, probeEffectPreparationStart) || len(result.Steps[2].Skips) != 0 {
+					t.Fatal("preparation did not start on the human's turn", result.Status, runErr)
+				}
+				pauses, _ := filepath.Glob(probeTestReceiptPath(candidate.Root, "3-prepare-scenario-02-toggle-pause*.pending.json"))
+				receipts, _ := filepath.Glob(probeTestReceiptPath(candidate.Root, "3-prepare-scenario-*"))
+				t.Logf("prepare-scenario wrote %d receipt files and %d acquisition pauses", len(receipts), len(pauses))
+				if len(pauses) != 1 {
+					t.Fatal("a pause landed on a COM or unready turn", pauses)
+				}
+				raw, err := os.ReadFile(probeTestReceiptPath(candidate.Root, "3-prepare-scenario-05-takeover-control.complete.json"))
+				var effect ProbeLifecycleEffect
+				var step ProbeLifecycleStep
+				if err != nil || json.Unmarshal(raw, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil || step.UI.Headers["current"] != 2 {
+					t.Fatal("the human's turn must be taken over", err)
+				}
+			})
 		}
-		// current reads the current player and skips of one acquisition receipt.
-		current := func(t *testing.T, name string) (uint64, []string) {
-			raw, err := os.ReadFile(probeTestReceiptPath(candidate.Root, name))
-			var effect ProbeLifecycleEffect
-			var step ProbeLifecycleStep
-			if err != nil || json.Unmarshal(raw, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil {
-				t.Fatal("acquisition receipt lacks its UI", name, err)
-			}
-			return step.UI.Headers["current"], step.Skips
-		}
-		t.Run("com-turn-refused", func(t *testing.T) {
-			comCurrent, skips := current(t, "3-prepare-scenario-04-acquire-board.complete.json")
-			if comCurrent != 3 || !slices.Contains(skips, probeAcquisitionTurnMiss) {
-				t.Fatal("a COM turn with its board ready must not be acquired", comCurrent, skips)
-			}
-		})
-		t.Run("human-turn-acquired", func(t *testing.T) {
-			// The step ran past the preparation start without a refusal.
-			if runErr != nil || len(result.Steps) != 4 || result.Steps[2].Reason != "" || !slices.Contains(result.Steps[2].Effects, probeEffectPreparationStart) {
-				t.Fatal("preparation did not start on the human's turn", result.Status, runErr)
-			}
-			if humanCurrent, _ := current(t, "3-prepare-scenario-05-takeover-control.complete.json"); humanCurrent != 2 {
-				t.Fatal("the human's turn must be taken over", humanCurrent)
-			}
-		})
 	})
 	// Keep the slow, real polling/resource regression separately selectable.
 	// The child rejects takeover until four held misses have resumed successfully.
@@ -3200,7 +3214,7 @@ func TestProbeLifecycle(t *testing.T) {
 						data, _ := os.ReadFile(filepath.Join(candidate.Root, "receipts", entry.Name()))
 						var effect ProbeLifecycleEffect
 						var step ProbeLifecycleStep
-						if json.Unmarshal(data, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil || step.UI.Projection != "headers-only" || len(step.UI.PlayerRecords) != 0 || len(step.UI.Widgets) != 0 || len(step.UI.Saved.Players) != 0 || step.UI.BoardAIReady {
+						if json.Unmarshal(data, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || !probeTestBoardTurnUI(step.UI) || !step.UI.BoardAIReady {
 							t.Fatal("compact candidacy mislabeled as full held UI", entry.Name())
 						}
 						for _, key := range []string{"mode", "story", "week", "day", "current", "area", "board_handle", "board_options", "board_cursor"} {
@@ -5561,6 +5575,29 @@ func TestProbeLifecycle(t *testing.T) {
 		if failedReport.Steps[0].Status != failedExpected.InitialStatus || failedReport.Steps[0].Reason != failedExpected.InitialReason || failedReport.Steps[1].Status != failedExpected.StopStatus || !reflect.DeepEqual(failedReport.Steps[1].Effects, []string{"terminate", "flush"}) || failedReport.Steps[1].CardAfter != fmt.Sprintf("%x", sha256.Sum256([]byte(failedExpected.PostStopCard))) {
 			t.Errorf("safe stop after failed-ready: %+v", failedReport)
 		}
+		// A warm at the boot notice without the notice tap: the bare session
+		// resets but never sees the mode leave 608, so the reset is unproved;
+		// a session with a scenario keeps its saved-card UI rule.
+		for _, row := range []struct {
+			name, reason string
+			scenario     *ProbeScenarioSpec
+		}{
+			{name: "unwitnessed reset", reason: "owned boot/quiescence observation timed out"},
+			{name: "scenario at the notice", reason: "warm reset requires the saved-card UI", scenario: &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 1000, MaxUIReads: 64}},
+		} {
+			bare := profile
+			bare.Root, bare.Scenario = privateProbeTestRoot(t), row.scenario
+			bare.Requests = probeTestRequests(profile.Session, "initial", "warm", "stop")
+			bareRaw, _ := json.Marshal(bare)
+			bareReport, bareErr := runProbeLifecycle(bareRaw, time.Now())
+			// dupe:allow the lifecycle step status, as every report check names it
+			if bareErr != nil || len(bareReport.Steps) != 3 || bareReport.Steps[1].Status == "COMPLETED" || bareReport.Steps[1].Reason != row.reason || bareReport.Steps[2].Status != "COMPLETED" {
+				t.Errorf("%s: %+v %v", row.name, bareReport, bareErr)
+			}
+			if row.scenario == nil && (bareReport.Steps[1].WidthBefore == nil || *bareReport.Steps[1].WidthBefore != 608 || !slices.Contains(bareReport.Steps[1].Effects, "reset")) {
+				t.Errorf("%s: the reset did not run from the notice: %+v", row.name, bareReport.Steps[1])
+			}
+		}
 		if len(report.Steps) != len(fixture.ExpectedStatus) {
 			t.Fatalf("steps: %+v", report)
 		}
@@ -5572,14 +5609,14 @@ func TestProbeLifecycle(t *testing.T) {
 		if report.Status != "INCOMPLETE" || !report.Steps[1].Replayed {
 			t.Errorf("explicit refusals/replay lost: %+v", report)
 		}
-		first, warm, cold, stop := report.Steps[0], report.Steps[2], report.Steps[3], report.Steps[6]
+		first, notice, warm, cold, stop := report.Steps[0], report.Steps[2], report.Steps[3], report.Steps[4], report.Steps[7]
 		if first.Owned == nil || warm.Owned == nil || cold.Owned == nil {
 			t.Fatalf("missing actual ownership: %+v", report)
 		}
 		if first.Owned.PID != warm.Owned.PID || first.Owned.Starttime != warm.Owned.Starttime || first.Owned.PID == cold.Owned.PID {
 			t.Error("warm/cold process distinction")
 		}
-		if first.WidthAfter == nil || *first.WidthAfter != 608 || warm.WidthBefore == nil || *warm.WidthBefore != 736 || warm.WidthAfter == nil || *warm.WidthAfter != 608 {
+		if first.WidthAfter == nil || *first.WidthAfter != 608 || notice.WidthAfter == nil || *notice.WidthAfter != 588 || warm.WidthBefore == nil || *warm.WidthBefore != 588 || warm.WidthAfter == nil || *warm.WidthAfter != 608 {
 			t.Error("boot/saved/reset width observations")
 		}
 		if cold.CardBefore != fmt.Sprintf("%x", sha256.Sum256([]byte(fixture.SourceCard))) || cold.CardAfter != fmt.Sprintf("%x", sha256.Sum256([]byte(fixture.PostColdCard))) || stop.CardBefore != cold.CardAfter || stop.CardAfter != fmt.Sprintf("%x", sha256.Sum256([]byte(fixture.PostStopCard))) {
@@ -5600,7 +5637,7 @@ func TestProbeLifecycle(t *testing.T) {
 				PID           int
 				Argv, Pending []string
 			}
-			if json.Unmarshal(data, &child) != nil || child.PID != owned.PID || !reflect.DeepEqual(child.Argv, owned.Cmdline) || !slices.Contains(child.Pending, map[bool]string{false: "1-initial-02-launch.pending.json", true: "3-cold-03-launch.pending.json"}[owned.PID == cold.Owned.PID]) {
+			if json.Unmarshal(data, &child) != nil || child.PID != owned.PID || !reflect.DeepEqual(child.Argv, owned.Cmdline) || !slices.Contains(child.Pending, map[bool]string{false: "1-initial-02-launch.pending.json", true: "4-cold-03-launch.pending.json"}[owned.PID == cold.Owned.PID]) {
 				t.Errorf("pre-effect child witness: %s", data)
 			}
 		}
@@ -5608,8 +5645,8 @@ func TestProbeLifecycle(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(entries) != 33 {
-			t.Errorf("durable receipt count%d want33", len(entries))
+		if len(entries) != 38 {
+			t.Errorf("durable receipt count%d want38", len(entries))
 		}
 		var completeCount, pendingCount int
 		for _, entry := range entries {
@@ -5624,7 +5661,8 @@ func TestProbeLifecycle(t *testing.T) {
 				completeCount++
 			}
 		}
-		if pendingCount != 14 || completeCount != 18 {
+		// dupe:allow the fixture's durable effect counts
+		if pendingCount != 16 || completeCount != 21 {
 			t.Errorf("durable effects%d/%d", pendingCount, completeCount)
 		}
 		beforeEntries := len(entries)
@@ -5645,20 +5683,23 @@ func TestProbeLifecycle(t *testing.T) {
 		// warm whose effect crashed follows the whole replayed list, and a
 		// bounded slice still ends with a stop. The stop after the ambiguous
 		// warm must neither complete nor run an effect.
-		pendingRequest := ProbeLifecycleRequest{Session: profile.Session, Operation: "warm", Phase: "requested", Nonce: "5-warm"}
+		// dupe:allow the request phase every literal lifecycle request carries
+		pendingRequest := ProbeLifecycleRequest{Session: profile.Session, Operation: "warm", Phase: "requested", Nonce: "6-warm"}
 		pendingRequestRaw, _ := json.Marshal(pendingRequest)
-		pendingEffect, _ := json.Marshal(ProbeLifecycleEffect{Version: 1, Session: profile.Session, Segment: profile.Segment, Nonce: "5-warm", RequestSHA256: fmt.Sprintf("%x", sha256.Sum256(pendingRequestRaw)), Action: "quiescent", Phase: "pending"})
-		if err := os.WriteFile(filepath.Join(root, "receipts", "5-warm-00-quiescent.pending.json"), pendingEffect, 0600); err != nil {
+		pendingEffect, _ := json.Marshal(ProbeLifecycleEffect{Version: 1, Session: profile.Session, Segment: profile.Segment, Nonce: "6-warm", RequestSHA256: fmt.Sprintf("%x", sha256.Sum256(pendingRequestRaw)), Action: "quiescent", Phase: "pending"})
+		// dupe:allow the private file mode every receipt uses
+		if err := os.WriteFile(probeTestReceiptPath(root, "6-warm-00-quiescent.pending.json"), pendingEffect, 0600); err != nil {
 			t.Fatal(err)
 		}
-		profile.Requests = append(slices.Clone(fixture.Requests), pendingRequest, ProbeLifecycleRequest{Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "6-stop"})
+		// dupe:allow the request phase every literal lifecycle request carries
+		profile.Requests = append(slices.Clone(fixture.Requests), pendingRequest, ProbeLifecycleRequest{Session: profile.Session, Operation: "stop", Phase: "requested", Nonce: "7-stop"})
 		pendingRaw, _ := json.Marshal(profile)
 		pendingReport, err := runProbeLifecycle(pendingRaw, time.Now())
 		pendingIndex := len(fixture.Requests)
 		if err != nil || len(pendingReport.Steps) != pendingIndex+2 || pendingReport.Steps[pendingIndex].Status != "UNKNOWN" || pendingReport.Steps[pendingIndex].Reason != "durable pending effect prevents replay" || !pendingReport.Steps[1].Replayed {
 			t.Fatalf("pending cannot retry: %+v %v", pendingReport, err)
 		}
-		stopEffects, _ := filepath.Glob(filepath.Join(root, "receipts", "6-stop*"))
+		stopEffects, _ := filepath.Glob(probeTestReceiptPath(root, "7-stop*"))
 		if stop := pendingReport.Steps[pendingIndex+1]; stop.Status == "COMPLETED" || len(stopEffects) != 0 {
 			t.Errorf("stop after an ambiguous warm ran: %s %q effects=%v", stop.Status, stop.Reason, stopEffects)
 		}
@@ -5864,7 +5905,8 @@ func TestProbeLifecycle(t *testing.T) {
 			Polls  int    `json:"status_polls"`
 			PollMS int    `json:"status_poll_ms"`
 		}
-		if json.Unmarshal(probeLifecycleActions, &actionFacts) != nil || actionFacts.Source.PollMS != 1000 || actionFacts.Source.Warn != 200 || actionFacts.Source.Terminal != 1200 || actionFacts.Pause != "tap L3 0.1" || actionFacts.Settle != 50 || actionFacts.Polls != 20 || actionFacts.PollMS != 50 {
+		// dupe:allow the action table's pinned watch and pause values
+		if json.Unmarshal(probeLifecycleActions, &actionFacts) != nil || actionFacts.Source.PollMS != 1000 || actionFacts.Source.Warn != 200 || actionFacts.Source.Terminal != 1200 || actionFacts.Pause != "tap L3 0.05" || actionFacts.Settle != 50 || actionFacts.Polls != 20 || actionFacts.PollMS != 50 {
 			t.Fatal("canonical source policy changed")
 		}
 		for _, sample := range policyFixture.Cases {
@@ -7726,7 +7768,7 @@ func TestProbeLifecycleRecoveryBudget(t *testing.T) {
 						Inputs []ProbeInputAcknowledgement `json:"acknowledged_unsettled_inputs"`
 					}
 					data, readErr := os.ReadFile(path + ".acknowledged.json")
-					if len(pause.UnsettledInputs) != 1 || pause.UnsettledInputs[0].EffectID != filepath.Base(path) || pause.UnsettledInputs[0].Command != "tap L3 0.1" || pause.UnsettledInputs[0].At.IsZero() {
+					if len(pause.UnsettledInputs) != 1 || pause.UnsettledInputs[0].EffectID != filepath.Base(path) || pause.UnsettledInputs[0].Command != "tap L3 0.05" || pause.UnsettledInputs[0].At.IsZero() {
 						t.Fatal("returned report lost the acknowledged command", pause.UnsettledInputs)
 					}
 					if exhausted {
@@ -8250,4 +8292,32 @@ func probeFixtureSidePath(root, name string) string {
 // for an empty name; name may be a filepath.Glob pattern.
 func probeTestReceiptPath(root, name string) string {
 	return filepath.Join(root, "receipts", name)
+}
+
+// probeTestBoardTurnUI reports whether ui is the board-turn candidate
+// projection a held acquisition wait records: headers, the AI queue verdict and
+// each player's tutorial flags only, with no records, other player fields or
+// widgets.
+func probeTestBoardTurnUI(ui *ProbeUIState) bool {
+	if ui == nil || ui.Projection != probeUIBoardTurn || len(ui.PlayerRecords) != 0 || len(ui.Widgets) != 0 || len(ui.Saved.Players) != 4 {
+		return false
+	}
+	return !slices.ContainsFunc(ui.Saved.Players, func(player ProbeSavedPlayer) bool {
+		return player.TutorialFlags == nil || player.Control != nil || player.Square != nil || player.Money != nil || player.RecordSHA256 != ""
+	})
+}
+
+// probeTestPadPresses counts the presses of code (EV_KEY 1 with value 1) in
+// events, the 24-byte input_event records the owned pad appends to
+// pad-events.bin (type at offset 16, code at 18, value at 20).
+func probeTestPadPresses(events []byte, code uint16) int {
+	presses := 0
+	// dupe:allow the Linux input_event record size every pad-event scan steps by
+	for offset := 0; offset+24 <= len(events); offset += 24 {
+		// dupe:allow the input_event type, code and value offsets
+		if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == code && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+			presses++
+		}
+	}
+	return presses
 }

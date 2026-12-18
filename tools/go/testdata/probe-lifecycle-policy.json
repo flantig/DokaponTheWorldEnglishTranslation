@@ -3,7 +3,7 @@
     "poll_ms": 1000,
     "warn_repeats": 200,
     "terminal_repeats": 1200,
-    "pause_payload": "tap L3 0.1",
+    "pause_payload": "tap L3 0.05",
     "pause_settle_ms": 50,
     "status_polls": 20,
     "status_poll_ms": 50

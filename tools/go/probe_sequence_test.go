@@ -282,10 +282,10 @@ func TestProbeCampaignChecks(t *testing.T) {
 					steps[index].Capture = &ProbeCaptureReceipt{Session: "campaign", Epoch: steps[index].Epoch}
 				}
 			}
-			relaunched(4)
-			for index := range steps[4:] {
-				if steps[4+index].Capture != nil {
-					steps[4+index].Capture.Epoch = 2
+			relaunched(5)
+			for index := range steps[5:] {
+				if steps[5+index].Capture != nil {
+					steps[5+index].Capture.Epoch = 2
 				}
 			}
 		}
@@ -387,13 +387,15 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "C's clean watch on an exit not proven to be the fault is UNKNOWN", kind: "lifecycle-c", status: "FAIL", reason: "the fault did not kill the exact startup identity", coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Fault.Signal = "SIGTERM"
 		}},
-		{name: "a story watch clean until a crash is UNKNOWN for the leg", kind: "story", status: "FAIL", reason: `step 8 watch is UNKNOWN "owned emulator exited"`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "8-watch"}
+		{name: "a story watch clean until a crash is UNKNOWN for the leg", kind: "story", status: "FAIL", reason: `step 9 watch is UNKNOWN "owned emulator exited"`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			// dupe:allow the request phase every literal lifecycle request carries
+			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "9-watch"}
 			run.Profile.Requests = append(run.Profile.Requests, watch)
 			run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: watch, Status: "UNKNOWN", Reason: "owned emulator exited", Zone: &ProbeZoneStep{Result: "clean", Compared: 3}})
 		}},
-		{name: "a soak watch clean until a timeout is UNKNOWN for the leg", kind: "soak", status: "FAIL", reason: `step 8 watch is UNKNOWN "controller work deadline reached`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "8-watch"}
+		{name: "a soak watch clean until a timeout is UNKNOWN for the leg", kind: "soak", status: "FAIL", reason: `step 9 watch is UNKNOWN "controller work deadline reached`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			// dupe:allow the request phase every literal lifecycle request carries
+			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "9-watch"}
 			run.Profile.Requests = append(run.Profile.Requests, watch)
 			run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: watch, Status: "UNKNOWN", Reason: probeControllerCutoff, Zone: &ProbeZoneStep{Result: "clean", Compared: 3}})
 		}},
@@ -510,7 +512,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Error = "lifecycle receipt budget exceeded"
 		}},
 		{name: "a smoke that changes the card is FAIL", kind: "smoke", status: "FAIL", reason: "the smoke changed the card", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.Report.Steps[6].CardAfter = "d"
+			run.Report.Steps[7].CardAfter = "d"
 		}},
 		{name: "a segment without a report is UNKNOWN", kind: "smoke", status: "UNKNOWN", reason: "no lifecycle report", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report = nil
@@ -956,8 +958,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 		}},
 		{name: "a kind without an encoded check is UNKNOWN", kind: "lifecycle-z", status: "UNKNOWN", reason: "no segment check for kind lifecycle-z"},
 		{name: "the Windows smoke passes with a graceful STOP", kind: "smoke", platform: "windows", status: "PASS"},
-		{name: "a Windows smoke after a forced end is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "step 7-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.Report.Steps[6].ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
+		{name: "a Windows smoke after a forced end is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "step 8-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[7].ForcedEndUnknown = []string{"PCSX2.ini", probePlaytimeFile}
 		}},
 		{name: "a Windows smoke whose cleanup ended by force is FAIL", kind: "smoke", platform: "windows", status: "FAIL", reason: "the run ended the emulator by force, cleanup included", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.ForcedEndUnknown = []string{probePlaytimeFile}
@@ -987,8 +989,8 @@ func TestProbeCampaignChecks(t *testing.T) {
 		{name: "a COMPLETED D report is FAIL", kind: "lifecycle-d", status: "FAIL", reason: `the report status is "COMPLETED", expected "INCOMPLETE"`, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Status = "COMPLETED"
 		}},
-		{name: "a Linux smoke step after a forced end is FAIL (synthetic)", kind: "smoke", status: "FAIL", reason: "step 7-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			run.Report.Steps[6].ForcedEndUnknown = []string{probePlaytimeFile}
+		{name: "a Linux smoke step after a forced end is FAIL (synthetic)", kind: "smoke", status: "FAIL", reason: "step 8-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			run.Report.Steps[7].ForcedEndUnknown = []string{probePlaytimeFile}
 		}},
 		{name: "a Linux cohort step after a forced end is FAIL (synthetic)", kind: "cohort", status: "FAIL", reason: "step 3-stop ended the emulator by force", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[2].ForcedEndUnknown = []string{probePlaytimeFile}

@@ -12,6 +12,8 @@ import (
 // readProbeUI follows only the pinned source's bounded player/widget layouts.
 // Every phase uses the existing guarded read owner and pure decoders. Unsupported
 // pointers/glyphs stay explicit on their widget, never a truncated trusted match.
+// plan.Projection may end the walk early (probeUIHeadersOnly, probeUIBoardTurn);
+// only the full walk needs and checks the glyph map.
 func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, error) {
 	var state ProbeUIState
 	admission, err := admitProbeRecords(plan.Admission, probeRecordsCurrent)
@@ -24,7 +26,10 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 	if plan.RemainingReads != nil && (*plan.RemainingReads < 0 || *plan.RemainingReads > plan.MaxReads) {
 		return state, fmt.Errorf("UI acquisition requires bounded owned Go context")
 	}
-	if !plan.HeadersOnly {
+	if plan.Projection != "" && plan.Projection != probeUIHeadersOnly && plan.Projection != probeUIBoardTurn {
+		return state, fmt.Errorf("unsupported UI acquisition projection")
+	}
+	if plan.Projection == "" {
 		if _, _, err := glyphMaps(plan.Glyphmap, true); err != nil {
 			return state, err
 		}
@@ -52,10 +57,14 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 	state = ProbeUIState{AdmissionSHA256: fmt.Sprintf("%x", sha256.Sum256(plan.Admission)), Session: admission.Session, Epoch: admission.Epoch, PID: admission.PID, Headers: map[string]uint64{}, Saved: ProbeSavedState{Players: make([]ProbeSavedPlayer, 4)}, PlayerRecords: make([][]byte, 4), Widgets: []ProbeUIWidget{}, Unsupported: []string{}}
 	deadline := runtime.timing.bound(time.Now().Add(time.Duration(plan.TimeoutMS) * time.Millisecond))
 	phases := []probeUIPhase{{Kind: "header"}, {Kind: "queue"}}
-	for index := 0; index < 4; index++ {
-		phases = append(phases, probeUIPhase{Kind: "player", Index: index, Base: source.PlayerBase + uint32(index)*source.PlayerStride})
+	if plan.Projection == probeUIBoardTurn {
+		phases = append(phases, probeUIPhase{Kind: "tutorial"})
+	} else {
+		for index := 0; index < 4; index++ {
+			phases = append(phases, probeUIPhase{Kind: "player", Index: index, Base: source.PlayerBase + uint32(index)*source.PlayerStride})
+		}
+		phases = append(phases, probeUIPhase{Kind: "widgets"})
 	}
-	phases = append(phases, probeUIPhase{Kind: "widgets"})
 	for phaseIndex := 0; phaseIndex < len(phases); phaseIndex++ {
 		phase := phases[phaseIndex]
 		reads := []ProbeMemoryRequest{}
@@ -87,6 +96,15 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 					Opcode  uint32
 					Address uint32
 				}{fmt.Sprintf("q%d", index), 2, source.QueueBase + uint32(index)*4})
+			}
+		case "tutorial":
+			// The flags byte opens each player record (the player decoder's data[0]).
+			for index := uint32(0); index < 4; index++ {
+				specifications = append(specifications, struct {
+					ID      string
+					Opcode  uint32
+					Address uint32
+				}{fmt.Sprintf("t%d", index), 0, source.PlayerBase + index*source.PlayerStride})
 			}
 		case "player":
 			ids := []string{}
@@ -248,10 +266,13 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 		switch phase.Kind {
 		case "header":
 			state.Headers = values
-			if plan.HeadersOnly {
-				state.Projection = "headers-only"
+			state.Projection = plan.Projection
+			switch plan.Projection {
+			case probeUIHeadersOnly:
 				state.Saved, state.PlayerRecords, state.Widgets = ProbeSavedState{}, nil, nil
 				return state, nil
+			case probeUIBoardTurn:
+				state.PlayerRecords, state.Widgets = nil, nil
 			}
 			fields := []*(*uint32){&state.Saved.Story, &state.Saved.Week, &state.Saved.Day, &state.Saved.Current, &state.Saved.Area}
 			for index, key := range []string{"story", "week", "day", "current", "area"} {
@@ -264,6 +285,11 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 				if flags&5 == 5 && task&0xffff != 0xffff && actorKind&0xff == state.Headers["current"] && actorKind>>8&0xff == 2 {
 					state.BoardAIReady = true
 				}
+			}
+		case "tutorial":
+			for index := range state.Saved.Players {
+				flags := uint32(values[fmt.Sprintf("t%d", index)])
+				state.Saved.Players[index].TutorialFlags = &flags
 			}
 		case "player":
 			state.Saved.Players[phase.Index] = *acquired.Decoded[0].Player

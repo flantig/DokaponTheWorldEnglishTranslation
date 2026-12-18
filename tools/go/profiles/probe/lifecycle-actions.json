@@ -25,6 +25,16 @@
       ],
       "to": "ready"
     },
+    "dismiss-notice": {
+      "from": [
+        "ready"
+      ],
+      "effects": [
+        "tap-notice",
+        "verify-notice"
+      ],
+      "to": "ready"
+    },
     "cold": {
       "from": [
         "ready"
@@ -379,10 +389,12 @@
     608,
     588
   ],
+  "notice_command": "tap CROSS 0.1",
+  "notice_cleared_width": 588,
   "status_opcode": 15,
   "stop_timeout_ms": 10000,
   "flush_stable_ms": 250,
-  "pause_command": "tap L3 0.1",
+  "pause_command": "tap L3 0.05",
   "pause_settle_ms": 50,
   "status_polls": 20,
   "status_poll_ms": 50,

@@ -61,7 +61,7 @@ func planProbeLaunch(profile ProbeLifecycleProfile) (launchProgram RegistryInput
 		}
 		for index, request := range profile.Requests {
 			switch request.Operation {
-			case "initial", "newgame", "scenario", "observe-frame", "observe-diagnostic", "refuse-read-image", "refuse-read-stale", "watch", "stop", "warm", "cold", "pause", "unpause":
+			case "initial", "newgame", "scenario", "observe-frame", "observe-diagnostic", "refuse-read-image", "refuse-read-stale", "watch", "stop", "dismiss-notice", "warm", "cold", "pause", "unpause":
 			case "load-saved", "select-saved-file", "restore-saved":
 				if profile.Resume == nil || profile.Scenario == nil || profile.Seed == nil {
 					return launchProgram, nil, nil, fmt.Errorf("saved lifecycle actions require qualified resume inputs and a source scenario")
@@ -326,6 +326,8 @@ type probeLifecycleTable struct {
 	WarmKeyboardBinding string               `json:"warm_keyboard_binding"`
 	WarmSettleMS        int                  `json:"warm_settle_ms"`
 	WarmWidths          []uint64             `json:"warm_widths"`
+	NoticeCommand       string               `json:"notice_command"`
+	NoticeClearedWidth  uint64               `json:"notice_cleared_width"`
 	PauseCommand        string               `json:"pause_command"`
 	PauseSettleMS       int                  `json:"pause_settle_ms"`
 	StatusPolls         int                  `json:"status_polls"`
@@ -1976,8 +1978,18 @@ requests:
 						acquisitionDeadline = time.Now().Add(time.Duration(profile.Scenario.WaitTimeoutMS) * time.Millisecond)
 					}
 					candidateReady := false
+					// The wait that opens a held acquisition also reads the board AI
+					// queue and the tutorial flags (probeUIBoardTurn), so its pause
+					// lands only on a board the paused check below can take.
+					wait, _ := probeAcquisitionWindow(action.Effects)
+					held := index == wait
+					projection := probeUIHeadersOnly
+					if held {
+						projection = probeUIBoardTurn
+					}
 					for time.Now().Before(acquisitionDeadline) {
-						compact, err := readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads, HeadersOnly: true}, scenarioRuntime)
+						// dupe:allow the 10 s UI read bound every scenario readProbeUI call uses
+						compact, err := readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads, Projection: projection}, scenarioRuntime)
 						if err != nil {
 							step.Reason = err.Error()
 							break actions
@@ -1996,6 +2008,14 @@ requests:
 						}
 						step.ScheduledIntervals = slices.Clone(scheduledIntervals)
 						eligible := gameplay && !time.Now().Before(checkpointDue) && compact.Headers["mode"] == 0x1b0 && compact.Headers["current"] < 4 && compact.Headers["board_options"] == 5 && compact.Headers["board_handle"] == 1 && compact.Headers["board_cursor"] == 0
+						if held {
+							// The AI menu producer is installed (cursor 0 is checked
+							// above) and, for a preparation, the turn is the human's
+							// (tutorial bit clear): CPU turns and the movement phase
+							// cost no pause, and Move stays the paused check's.
+							preparation := slices.Contains(action.Effects, probeEffectPreparationStart)
+							eligible = eligible && compact.BoardAIReady && (!preparation || compact.Saved.uninitializedActor(int(compact.Headers["current"])))
+						}
 						if eligible && time.Now().Before(acquisitionDeadline) {
 							if frameRun != nil {
 								// Do not insert ordinary F8 between candidacy and its owned pause.
@@ -4377,7 +4397,7 @@ requests:
 					step.Launcher = processes.Launcher
 				}
 
-			case "verify", "verify-warm", "quiescent", "status-running", "status-paused", "watch-progress":
+			case "verify", "verify-warm", "verify-notice", "quiescent", "status-running", "status-paused", "watch-progress":
 				if processes.Native == nil {
 					step.Reason = "no owned child for observation"
 					break actions
@@ -4448,6 +4468,14 @@ requests:
 				verified := false
 				verifyStarted := time.Now()
 				launchStatusReady := false
+				// A warm reset from a boot screen (the smoke) is proved only once
+				// the mode leaves the width read before the reset: the boot widths
+				// answer both before and after it (588, the intro movie, then 608,
+				// the Multitap notice, or a re-init read off 608 from the title).
+				resetFrom, resetSeen := uint64(0), true
+				if effect == "verify-warm" && step.WidthBefore != nil && slices.Contains(table.WarmWidths, *step.WidthBefore) {
+					resetFrom, resetSeen = *step.WidthBefore, false
+				}
 				for polls := 0; polls < pollLimit && time.Now().Before(deadline); polls++ {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_child", Root: profile.Root}, processes.Native.PID, processes.Native, profile.Program.SHA256); err != nil {
 						var exited *probeExitedError
@@ -4883,11 +4911,16 @@ requests:
 					}
 					width := values["mode"]
 					if effect == "quiescent" {
-						wantedWidth := uint64(0x2e0)
+						wantedWidths := []uint64{0x2e0}
 						if request.Operation == "cold-load" {
-							wantedWidth = 0x1b0
+							wantedWidths = []uint64{0x1b0}
 						}
-						if width != wantedWidth {
+						// A session without a scenario (the smoke) never reaches
+						// the saved-card UI, so it resets from a boot screen.
+						if profile.Scenario == nil {
+							wantedWidths = append(wantedWidths, table.WarmWidths...)
+						}
+						if !slices.Contains(wantedWidths, width) {
 							step.Reason = "warm reset requires the saved-card UI"
 							break actions
 						}
@@ -4936,14 +4969,21 @@ requests:
 							verified = true
 							break
 						}
-					} else if slices.Contains(table.WarmWidths, width) {
-						value := width
-						step.WidthAfter = &value
-						if effect == "verify-warm" && frameRun != nil {
-							frameRun.OrdinaryCaptureInhibited = false
+					} else {
+						resetSeen = resetSeen || width != resetFrom
+						accepted := resetSeen && slices.Contains(table.WarmWidths, width)
+						if effect == "verify-notice" {
+							accepted = width == table.NoticeClearedWidth
 						}
-						verified = true
-						break
+						if accepted {
+							value := width
+							step.WidthAfter = &value
+							if effect != "verify" && frameRun != nil {
+								frameRun.OrdinaryCaptureInhibited = false
+							}
+							verified = true
+							break
+						}
 					}
 					if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {
 						step.Reason = err.Error()
@@ -4959,7 +4999,7 @@ requests:
 					}
 					break actions
 				}
-			case "reset", "toggle-pause":
+			case "reset", "toggle-pause", "tap-notice":
 				if processes.Native == nil {
 					step.Reason = "warm reset has no owned child"
 					break actions
@@ -5001,8 +5041,13 @@ requests:
 					// Renderer transitions must not race the ordinary F8 sampler.
 					frameRun.OrdinaryCaptureInhibited = true
 				}
-				if effect == "toggle-pause" {
+				switch effect {
+				// dupe:allow the built-in effect name, as in the action table
+				case "toggle-pause":
 					command, settle = table.PauseCommand, table.PauseSettleMS
+				case "tap-notice":
+					// verify-notice polls for the cleared notice itself.
+					command, settle = table.NoticeCommand, 0
 				}
 				submitStarted := time.Now()
 				if workTiming.expired(submitStarted) {
@@ -6133,7 +6178,7 @@ func probeLifecycleFactsSHA(profile ProbeLifecycleProfile) string {
 
 // probeLifecycleOperations lists every request operation; a nonce is its
 // decimal ordinal, a hyphen and its operation.
-const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|resave|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-diagnostic|refuse-read-image|refuse-read-stale|observe-frame|refuse-capture`
+const probeLifecycleOperations = `initial|newgame|prepare-scenario|prepare-load|resave|dismiss-notice|warm|warm-load|cold|cold-load|load|load-saved|select-saved-file|restore-saved|stop|pause|unpause|watch|recover|resume|scenario|restore|finish|observe-storage|observe-diagnostic|refuse-read-image|refuse-read-stale|observe-frame|refuse-capture`
 
 var (
 	probeLifecycleNonce        = regexp.MustCompile(`^([1-9][0-9]*)-(` + probeLifecycleOperations + `)$`)

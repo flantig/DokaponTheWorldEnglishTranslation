@@ -24,36 +24,43 @@
     },
     {
       "session": "offline-lifecycle",
+      "operation": "dismiss-notice",
+      "phase": "requested",
+      "nonce": "2-dismiss-notice"
+    },
+    {
+      "session": "offline-lifecycle",
       "operation": "warm",
       "phase": "requested",
-      "nonce": "2-warm"
+      "nonce": "3-warm"
     },
     {
       "session": "offline-lifecycle",
       "operation": "cold",
       "phase": "requested",
-      "nonce": "3-cold"
+      "nonce": "4-cold"
     },
     {
       "session": "wrong-session",
       "operation": "stop",
       "phase": "requested",
-      "nonce": "4-stop"
+      "nonce": "5-stop"
     },
     {
       "session": "offline-lifecycle",
       "operation": "stop",
       "phase": "acknowledged",
-      "nonce": "4-stop"
+      "nonce": "5-stop"
     },
     {
       "session": "offline-lifecycle",
       "operation": "stop",
       "phase": "requested",
-      "nonce": "4-stop"
+      "nonce": "5-stop"
     }
   ],
   "expected_status": [
+    "COMPLETED",
     "COMPLETED",
     "COMPLETED",
     "COMPLETED",
@@ -66,12 +73,14 @@
     0,
     0,
     0,
+    0,
     1,
     1,
     1,
     1
   ],
   "expected_reasons": [
+    "",
     "",
     "",
     "",
@@ -92,6 +101,10 @@
       "pad",
       "launch",
       "verify"
+    ],
+    [
+      "tap-notice",
+      "verify-notice"
     ],
     [
       "quiescent",
@@ -115,7 +128,7 @@
   "warm": {
     "payload": "tap R3 0.1",
     "settle_ms": 1000,
-    "saved_width": 736,
+    "movie_width": 588,
     "boot_width": 608,
     "same_pid_starttime": true
   },

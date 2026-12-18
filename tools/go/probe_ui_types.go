@@ -8,6 +8,12 @@ import (
 //go:embed profiles/probe/ui-source.json
 var probeUISource []byte
 
+// The early-stop projections of readProbeUI (ProbeUIPlan.Projection).
+const (
+	probeUIHeadersOnly = "headers-only"
+	probeUIBoardTurn   = "board-turn"
+)
+
 // ProbeUIPlan bounds the fixed source UI walk. It is not a general pointer graph.
 type ProbeUIPlan struct {
 	Admission   json.RawMessage `json:"admission"`
@@ -15,7 +21,11 @@ type ProbeUIPlan struct {
 	Glyphmap    json.RawMessage `json:"glyphmap"`
 	TimeoutMS   int             `json:"timeout_ms"`
 	MaxReads    int             `json:"max_reads"`
-	HeadersOnly bool            `json:"-"`
+	// Projection stops the walk early, and the state records it: "" reads
+	// everything, probeUIHeadersOnly only the headers, and probeUIBoardTurn
+	// the headers, the board AI queue (BoardAIReady) and each player's
+	// tutorial flags, with no other player fields and no widgets.
+	Projection string `json:"-"`
 	// RemainingReads is a caller-owned cumulative cap across serialized UI reads.
 	RemainingReads *int `json:"-"`
 }

@@ -112,12 +112,13 @@ func confirmProbeStopExit(root string, stop ProbeLifecycleStep) string {
 
 // probeSegmentOperations pins the request order of the segment kinds whose
 // recipe is fixed: the .05 packet Part 4 scenarios, the Part 2 S0 recipe and
-// the .06 packet 5.1 smoke. A cohort run is the text form or, for the image
-// row, the form with one frame (5.2). A refused capture restricts exactly one
-// capture (plan 1.7a). The .03 diagnostic runs its single zone tripwire watch
-// from a new game (zone credit plan 3b), then the typed oracle read of the
-// zone, a read bound to another image, a cold relaunch and a read with the
-// old session.
+// the .06 packet 5.1 smoke, which taps Cross on the boot Multitap notice
+// before its warm reset so the reset shows as the notice again. A cohort run
+// is the text form or, for the image row, the form with one frame (5.2). A
+// refused capture restricts exactly one capture (plan 1.7a). The .03
+// diagnostic runs its single zone tripwire watch from a new game (zone
+// credit plan 3b), then the typed oracle read of the zone, a read bound to
+// another image, a cold relaunch and a read with the old session.
 var probeSegmentOperations = map[string][][]string{
 	"diagnostic-03":   {{"initial", "newgame", "watch", "observe-diagnostic", "refuse-read-image", "cold", "refuse-read-stale", "stop"}},
 	"lifecycle-a":     {{"resume", "pause", "unpause", "load-saved", "select-saved-file", "warm", "load-saved", "cold", "load-saved", "restore-saved", "stop"}},
@@ -125,7 +126,7 @@ var probeSegmentOperations = map[string][][]string{
 	"lifecycle-b":     {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},
 	"lifecycle-c":     {{"resume", "watch", "stop", "recover", "stop"}},
 	"bundle-s0":       {{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"}},
-	"smoke":           {{"initial", "observe-frame", "warm", "observe-frame", "cold", "observe-frame", "stop"}},
+	"smoke":           {{"initial", "observe-frame", "dismiss-notice", "warm", "observe-frame", "cold", "observe-frame", "stop"}},
 	"cohort":          {{"initial", "observe-storage", "stop"}, {"initial", "observe-storage", "observe-frame", "stop"}},
 	"refused-capture": {{"initial", "refuse-capture", "stop"}},
 }
