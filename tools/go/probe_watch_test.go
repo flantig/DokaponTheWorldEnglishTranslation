@@ -604,6 +604,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		captureFailure  bool          // the first screenshot never lands in time
 		frameCap        uint64        // max_retained_frames; reaching it ends sampling cleanly
 		pineWindow      time.Duration
+		maxPolls        int // a watch poll limit other than 50, which also sets the watch deadline
 		extra           string
 		captureErrors   uint64
 		preReadTimeouts uint64           // transient pre-read timeouts the frame summary counts
@@ -638,6 +639,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		{name: "a timed-out capture pre-read is a counted transient", child: "watch-campaign-target", extra: "capture-pre-read-timeout", until: 3, frames: true, outcome: "TARGET", samples: 4, reflips: 1, preReadTimeouts: 1, endReason: "story_target_reached"},
 		{name: "a short capture pre-read without a timeout ends the run", child: "watch-campaign-target", extra: "capture-pre-read-short", until: 3, frames: true, failure: "capture pre-read: incomplete probe packet: unexpected EOF", endReason: "runner_error"},
 		{name: "PINE silence ends the watch after its window", child: "watch-campaign-silent", until: 50, samples: 2, pineWindow: 3 * time.Second, endReason: "pine_unreachable"},
+		// 5 polls of 1 s plus the 2 s ready time: the backoff that would pass this
+		// deadline is not started, and the watch ends PINE unreachable at once.
+		{name: "PINE silence near the watch deadline ends PINE unreachable", child: "watch-campaign-silent", until: 50, samples: 2, maxPolls: 5, endReason: "pine_unreachable"},
 		{name: "a missed snapshot deadline ends the run with its causes journaled", child: "watch-campaign-target", extra: "frame-late-on-stop", until: 3, frames: true, captureFailure: true, endReason: "runner_error"},
 		{name: "SIGTERM stops work and still disposes", child: "watch-campaign-target", until: 99, frames: true, interruptAfter: 3 * time.Second, endReason: "runner_error"},
 		{name: "SIGTERM inside a capture is the orderly cutoff, not a capture failure", child: "watch-campaign-target", extra: "capture-pre-read-held", until: 99, frames: true, endReason: "runner_error"},
@@ -659,6 +663,9 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			profile.Root = privateProbeTestRoot(t)
 			policy := *profile.Policy
 			policy.PollMS, policy.MaxPolls, policy.UntilStory = 1000, 50, row.until
+			if row.maxPolls > 0 {
+				policy.MaxPolls = row.maxPolls
+			}
 			policy.WarnRepeats, policy.TerminalRepeats = 10, 60
 			if row.holdMS > 0 {
 				// A controlled hold stands in for the 60s post-clear hold.
@@ -1346,6 +1353,7 @@ func TestProbeEndReason(t *testing.T) {
 		{"stall", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("STALLED", "progress stalled", false)}}, nil, "watchdog_stall"},
 		{"target", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TARGET", "", false)}}, nil, "story_target_reached"},
 		{"PINE", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probePINEUnreachable+": EOF", false)}}, nil, "pine_unreachable"},
+		{"PINE on a status or verify read", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probeObservationPINEUnreachable+": incomplete probe packet: i/o timeout", false)}}, nil, "pine_unreachable"},
 		{"anything else", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", "fresh intro handoff owner changed", false)}}, nil, "autoplay_failure"},
 	} {
 		if got := probeEndReason(row.report, row.timing); got != row.want {

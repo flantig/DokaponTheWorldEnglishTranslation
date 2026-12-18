@@ -4480,24 +4480,26 @@ requests:
 						zoneSet = append(zoneSet, ProbeMemoryRequest{ID: fmt.Sprintf("zone 0x%08x", address), Opcode: &opcode, Address: &address})
 					}
 				}
-				// retryPINE waits out one backoff step of the bounded PINE window
-				// (2s, 4s, ... capped at 10s), counted in the step's pine_retries, and
-				// returns the refusal reason once the window is spent or the next
-				// wait would pass the step deadline. A watch retries any PINE
-				// failure in its 40 s window; a status or verify read only a timeout,
-				// in probeObservationPINEWindow. A successful read resets the window.
+				// retryPINE waits out one backoff step (counted in pine_retries) and
+				// returns the refusal once the window is spent or the wait would pass
+				// the step deadline, which also stops a watch. A watch retries any PINE
+				// failure, a status or verify read only a timeout; a good exchange
+				// resets the window (resetPINE).
 				pineWindow, pineRefusal := probeWatchPINEWindow, probePINEUnreachable
 				if !watch {
 					pineWindow, pineRefusal = probeObservationPINEWindow, probeObservationPINEUnreachable
 				}
 				var pineFailedSince time.Time
 				pineRetries := 0
+				resetPINE := func() { pineFailedSince, pineRetries = time.Time{}, 0 }
 				retryPINE := func(cause error) string {
 					if pineFailedSince.IsZero() {
 						pineFailedSince = time.Now()
 					}
-					backoff := min(time.Duration(2*(pineRetries+1))*time.Second, 10*time.Second)
-					if time.Since(pineFailedSince) >= pineWindow || time.Now().Add(backoff).After(deadline) {
+					backoff := min(time.Duration(2*(pineRetries+1))*time.Second, probePINEBackoffCap)
+					windowSpent := time.Since(pineFailedSince) >= pineWindow
+					pastDeadline := time.Now().Add(backoff).After(deadline)
+					if windowSpent || pastDeadline {
 						return pineRefusal + ": " + cause.Error()
 					}
 					pineRetries++
@@ -4660,6 +4662,7 @@ requests:
 						step.LaunchVerifyElapsedMS = time.Since(verifyStarted).Milliseconds()
 						launchStatusReady = vmStatus == 0
 						if vmStatus != 0 {
+							resetPINE() // The whole exchange of this poll, its status, answered.
 							_ = connection.Close()
 							wait := min(time.Duration(table.StatusPollMS)*time.Millisecond, time.Until(deadline))
 							if wait > 0 {
@@ -4730,7 +4733,9 @@ requests:
 					_ = connection.Close()
 					// A status or verify read retries only a timeout: a refused or
 					// malformed reply, or a wrong answer, still ends the step.
-					if err != nil && (watch || (statusOnly || effect == "verify") && probePINETimedOut(err)) {
+					observationRead := statusOnly || effect == "verify"
+					retryable := watch || observationRead && probePINETimedOut(err)
+					if err != nil && retryable {
 						if reason := retryPINE(err); reason != "" {
 							step.Reason = reason
 							break actions
@@ -4738,9 +4743,9 @@ requests:
 						polls-- // A retry is not a poll.
 						continue
 					}
-					pineFailedSince, pineRetries = time.Time{}, 0
+					resetPINE()
 					if err != nil {
-						if statusOnly || effect == "verify" {
+						if observationRead {
 							step.Reason = "owned observation failed: " + err.Error()
 							break actions
 						}
@@ -6143,7 +6148,7 @@ func probeEndReason(report ProbeLifecycleReport, timing *ProbeLifecycleTiming) s
 		stalled = stalled || step.WatchOutcome == "STALLED"
 		reached = reached || step.WatchOutcome == "TARGET" || step.WatchOutcome == "FINALE"
 		exited = exited || step.ExitedBeforeStop || strings.Contains(step.Reason, os.ErrProcessDone.Error())
-		pine = pine || strings.HasPrefix(step.Reason, probePINEUnreachable)
+		pine = pine || strings.HasPrefix(step.Reason, probePINEUnreachable) || strings.HasPrefix(step.Reason, probeObservationPINEUnreachable)
 		samplerEnded = samplerEnded || failure != "" && strings.Contains(step.Reason, failure)
 	}
 	// A sampler failure that follows an emulator exit is a consequence of it.

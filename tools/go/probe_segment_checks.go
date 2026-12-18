@@ -833,14 +833,11 @@ func checkProbeSmoke(platform string, run ProbeSegmentRun, report ProbeLifecycle
 	}
 }
 
-// checkProbeCohort is the .06 packet 5.2 rule (owner D6): the run names its
-// storage row, the storage step's report holds exactly that single row and it
-// passes, the saved bundle is bound to the session and ISO and replays to the
-// same report, the image row (with a PNG) also takes a session-linked frame,
-// and the card is unchanged.
-// Gotcha: the row is judged, not the report status. A storage report has no
-// checkpoints, so reportProbeEvidence leaves it UNKNOWN even when its row
-// passes (owner decision 2026-12-18); a FAIL, UNKNOWN or missing row refuses.
+// checkProbeCohort is the .06 packet 5.2 rule (owner D6): the storage step's
+// single row passes in a clean report that replays from its session-bound
+// bundle, only the image row takes a session frame, and the card is unchanged.
+// Gotcha: a storage report has no checkpoints, so it stays UNKNOWN when its row
+// passes (owner decision 2026-12-18); only that UNKNOWN is accepted.
 func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict *ProbeSegmentVerdict) {
 	profile := *run.Profile
 	if profile.Storage == nil {
@@ -851,8 +848,23 @@ func checkProbeCohort(run ProbeSegmentRun, report ProbeLifecycleReport, verdict 
 	for _, step := range report.Steps {
 		switch step.Request.Operation {
 		case "observe-storage":
-			if step.Checkpoint == nil || len(step.Checkpoint.Rows) != 1 || step.Checkpoint.Rows[0].Status != "PASS" {
+			storage := step.Checkpoint
+			if storage == nil || len(storage.Rows) != 1 || storage.Rows[0].Status != "PASS" {
 				verdict.add("FAIL", "the storage read did not pass its single row")
+				continue
+			}
+			// Only an unavailable capture can make a report UNKNOWN beyond its
+			// missing checkpoints; a frame comparison without its frame is unclean too.
+			// dupe:allow "ACCEPTED", the capture link status reportProbeEvidence sets
+			unavailableCapture := slices.ContainsFunc(storage.Captures, func(link ProbeCaptureLink) bool { return link.Status != "ACCEPTED" })
+			// dupe:allow "AVAILABLE", the frame comparison status reportProbeEvidence sets
+			unavailableFrame := slices.ContainsFunc(storage.FrameComparisons, func(frame ProbeFrameComparisonResult) bool { return frame.Status != "AVAILABLE" })
+			switch {
+			case storage.Status == "FAIL":
+				verdict.add("FAIL", "the storage report failed")
+				continue
+			case unavailableCapture || unavailableFrame:
+				verdict.add("FAIL", "the storage report has an unavailable capture or frame comparison")
 				continue
 			}
 			raw, err := readInput(filepath.Join(run.localPath(profile.Root), "storage-"+step.Request.Nonce+".evidence.json"), 4<<20)
