@@ -465,6 +465,56 @@ func admitProbeLifecycleStart(raw []byte) (start probeLifecycleStart, err error)
 	return start, nil
 }
 
+// probeLifecycleReceiptCap bounds the files in one run's receipts folder: the
+// per-request budget and the board-acquisition reserve both check against it.
+// 512 could not hold a live S0 fresh new game with the tutorial unseen; its
+// receipt figures are probeTestNewGameReceipts, the receipt-newgame fixture row.
+//
+// Bound at 2048 (fixture runs: pending receipts about 0.5 KiB, completed effect
+// receipts up to about 41 KiB since they embed the step, 3.2 KiB on average):
+//   - Disk: about 6.5 MiB typical, about 82 MiB if every file were the largest.
+//     With Frames == nil the count is the only bound; the step has no byte cap.
+//     With Frames, MaxManagedFiles and MaxManagedBytes count every owned file,
+//     receipts included, so they bind first whenever they are smaller.
+//   - Memory and CPU: rebuildProbeLifecycleRoot reads one file at a time; only
+//     pending receipts (fixed small fields) and at most 32 request reports (1 MiB
+//     read limit each) are read, so at most about 33 MiB, not 2048 x 1 MiB.
+//     Each request and each acquisition miss lists the folder once (os.ReadDir).
+const probeLifecycleReceiptCap = 2048
+
+// probeAcquisitionWindow locates the held board acquisition in effects: wait is
+// the wait-board that opens the fixed wait-board..acquire-board sequence, or -1
+// when effects hold no such sequence; takeover is takeover-control's index, or -1.
+func probeAcquisitionWindow(effects []string) (wait, takeover int) {
+	acquire := slices.Index(effects, "acquire-board")
+	wait = acquire - 4
+	if wait < 0 || !slices.Equal(effects[wait:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
+		wait = -1
+	}
+	return wait, slices.Index(effects, "takeover-control")
+}
+
+// probeAcquisitionReceiptReserve is the board-acquisition reserve checked at the
+// toggle-pause at index: receipt files for one maximal miss/resume cycle, a
+// single-pass completion of the action and each later stop request. held is
+// false unless index pauses a wait-board..acquire-board window before takeover.
+// Gotcha: the count holds the pausing effect's pending file once, since the
+// caller's census already includes it.
+func probeAcquisitionReceiptReserve(effects, stopEffects []string, index int, later []ProbeLifecycleRequest) (needed int, held bool) {
+	wait, takeover := probeAcquisitionWindow(effects)
+	if wait < 0 || takeover <= index {
+		return 0, false
+	}
+	missEffects := takeover - index + 1 + 3 + index - wait
+	needed = 2*missEffects - 1 + 2*(len(effects)-index) + 1
+	for _, future := range later {
+		if future.Operation == "stop" {
+			needed += 2*len(stopEffects) + 1
+		}
+	}
+	return needed, true
+}
+
 // runProbeLifecycle owns one bounded direct-child session. Immutable pending
 // receipts are directory-synced before effects; incomplete effects never replay.
 // Native pad selection validates a fixed settings contract, without qualifying hardware.
@@ -1276,7 +1326,7 @@ requests:
 			runErr = err
 			break requests
 		}
-		if len(existing) > 512 {
+		if len(existing) > probeLifecycleReceiptCap {
 			runErr = fmt.Errorf("lifecycle receipt budget exceeded")
 			break requests
 		}
@@ -4315,11 +4365,7 @@ requests:
 				}
 				statusOnly := effect == "status-running" || effect == "status-paused"
 				afterToggle := index > 0 && action.Effects[index-1] == "toggle-pause"
-				acquire, takeover := slices.Index(action.Effects, "acquire-board"), slices.Index(action.Effects, "takeover-control")
-				wait := acquire - 4
-				if wait < 0 || !slices.Equal(action.Effects[wait:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
-					wait = -1
-				}
+				wait, takeover := probeAcquisitionWindow(action.Effects)
 				acquisitionObservation := statusOnly && !retryAcquisition && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover
 				watch := effect == "watch-progress"
 				pollLimit := int(^uint(0) >> 1)
@@ -4894,30 +4940,15 @@ requests:
 					break actions
 				}
 				if effect == "toggle-pause" && !retryAcquisition && index+1 < len(action.Effects) && action.Effects[index+1] == "status-paused" {
-					acquire := slices.Index(action.Effects, "acquire-board")
-					wait := acquire - 4
-					if wait < 0 || !slices.Equal(action.Effects[wait:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
-						wait = -1
-					}
-					takeover := slices.Index(action.Effects, "takeover-control")
-					if wait >= 0 && takeover > index {
-						// A real candidate can consume durable receipts; idle polls
-						// cannot. Leave room for one maximal miss/resume cycle,
-						// a single-pass completion and the requested exact stops.
+					needed, held := probeAcquisitionReceiptReserve(action.Effects, table.Actions["stop"].Effects, index, profile.Requests[requestIndex+1:])
+					if held {
+						// A real candidate can consume durable receipts; idle polls cannot.
 						existing, err := os.ReadDir(receiptDir)
 						if err != nil {
 							step.Reason = "board acquisition receipt census failed"
 							break actions
 						}
-						missEffects := takeover - index + 1 + 3 + index - wait
-						// The census already includes this effect's pending file.
-						needed := 2*missEffects - 1 + 2*(len(action.Effects)-index) + 1
-						for _, future := range profile.Requests[requestIndex+1:] {
-							if future.Operation == "stop" {
-								needed += 2*len(table.Actions["stop"].Effects) + 1
-							}
-						}
-						if len(existing)+needed > 512 {
+						if len(existing)+needed > probeLifecycleReceiptCap {
 							step.Reason = "board acquisition receipt reserve exhausted"
 							break actions
 						}
@@ -4964,11 +4995,7 @@ requests:
 				if workTiming != nil {
 					acknowledged = append(acknowledged, ProbeInputAcknowledgement{EffectID: effectBase, Command: command, At: ackEnded.UTC()})
 				}
-				acquire, takeover := slices.Index(action.Effects, "acquire-board"), slices.Index(action.Effects, "takeover-control")
-				wait := acquire - 4
-				if wait < 0 || !slices.Equal(action.Effects[wait:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
-					wait = -1
-				}
+				wait, takeover := probeAcquisitionWindow(action.Effects)
 				if effect == "toggle-pause" && !retryAcquisition && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover {
 					origin := acquisitionDeadline.Add(-time.Duration(profile.Scenario.WaitTimeoutMS) * time.Millisecond)
 					pendingRow.Details, _ = json.Marshal(map[string]any{"acquisition_handoff": map[string]any{
@@ -5231,9 +5258,8 @@ requests:
 						next = -1
 					}
 				case "status-running":
-					acquire := slices.Index(action.Effects, "acquire-board")
-					next = acquire - 4
-					if next >= 0 && slices.Equal(action.Effects[next:acquire+1], []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board"}) {
+					next, _ = probeAcquisitionWindow(action.Effects)
+					if next >= 0 {
 						step.Effects = step.Effects[:next]
 						retryAcquisition = false
 					} else {
