@@ -2783,7 +2783,7 @@ func TestProbeLifecycle(t *testing.T) {
 			candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-newgame", "startup-card-"+variant)
 			candidate.Inputs = maps.Clone(profile.Inputs)
 			candidate.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
-			candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 30000, NoTutorial: true, MaxUIReads: 4096}
+			candidate.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 30000, NoTutorial: true, MaxUIReads: 4096}
 			if variant == "ready" || variant == "unready" || variant == "empty" {
 				// The aggregate front-end includes wait-board after the acknowledged boot handoff.
 				candidate.Scenario.FrontEndTimeoutMS = 120000
@@ -2931,7 +2931,7 @@ func TestProbeLifecycle(t *testing.T) {
 			candidate.ReadyTimeoutMS = 10000
 			candidate.Inputs = maps.Clone(profile.Inputs)
 			candidate.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
-			candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 180000, MaxUIReads: 4096}
+			candidate.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 180000, MaxUIReads: 4096}
 			candidate.Frames = &ProbeFramePolicy{MaxRunSeconds: 300, MaxRetainedFrames: 64, MaxManagedFiles: 2 * probeLifecycleReceiptCap, MaxManagedBytes: 1 << 30, MaxJournalBytes: 8 << 20}
 			refusal, refused := refusals[variant]
 			if refused {
@@ -3215,7 +3215,7 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-first-save", "save-dialog-"+variant)
 				candidate.CheckingTapMS = row.TapMS
-				candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
+				candidate.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
 				operations := []string{"initial", "scenario", "stop"}
 				countFile := "file-selection-attempts.txt"
 				if row.Load {
@@ -4155,7 +4155,7 @@ func TestProbeLifecycle(t *testing.T) {
 				}
 				candidate.ReadyTimeoutMS = 10000
 				candidate.QuietMS = 20
-				candidate.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
+				candidate.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
 				if strings.HasPrefix(variant, "direct-human") {
 					candidate.Scenario.Route = "direct-human-save"
 					candidate.CheckingTapMS = 500
@@ -4857,7 +4857,7 @@ func TestProbeLifecycle(t *testing.T) {
 			producer.Inputs[role] = input
 		}
 		producer.Inputs["card"] = pins["go-resume-card-H0.bin"]
-		producer.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: pins["go-resume-glyphmap.json"], TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096, Recipe: "first-create", Calibration: true, NoTutorial: true, FrontEndTimeoutMS: 120000}
+		producer.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: pins["go-resume-glyphmap.json"], TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096, Recipe: "first-create", Calibration: true, NoTutorial: true, FrontEndTimeoutMS: 120000}
 		producer.Requests = nil
 		for ordinal, operation := range []string{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"} {
 			producer.Requests = append(producer.Requests, ProbeLifecycleRequest{Session: producer.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
@@ -5951,7 +5951,7 @@ func TestProbeLifecycle(t *testing.T) {
 		if err := os.WriteFile(glyphPath, glyphRaw, 0400); err != nil {
 			t.Fatal(err)
 		}
-		scenarioProfile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
+		scenarioProfile.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 60000, WaitTimeoutMS: 60000, MaxUIReads: 4096}
 		scenarioInput, _ := json.Marshal(scenarioProfile)
 		scenarioResult, scenarioErr := runProbeLifecycle(scenarioInput, time.Now())
 		for _, step := range scenarioResult.Steps {
@@ -6748,7 +6748,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if err := os.WriteFile(pairedGlyphPath, pairedGlyphRaw, 0400); err != nil {
 				t.Fatal(err)
 			}
-			pairedProfile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: pairedGlyphPath, Size: int64(len(pairedGlyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(pairedGlyphRaw))}, TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096}
+			pairedProfile.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: pairedGlyphPath, Size: int64(len(pairedGlyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(pairedGlyphRaw))}, TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096}
 			pairedProfile.Requests = nil
 			operations := []string{"initial", "scenario", "warm-load", "load", "cold-load", "load", "restore", "stop"}
 			warmIndex, coldIndex, coldLoadIndex, finalIndex := 3, 4, 5, 6
@@ -7307,7 +7307,7 @@ func probeLifecycleTestProfile(t *testing.T, session string, childArgs ...string
 	}
 	profile.ProgramArgs = append(profile.ProgramArgs, "startup-card-ready")
 	profile.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
-	profile.Scenario = &ProbeScenarioSpec{ID: "first-save-nondefault", Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 120000, NoTutorial: true, MaxUIReads: 4096}
+	profile.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 120000, NoTutorial: true, MaxUIReads: 4096}
 	return profile, string(card)
 }
 
@@ -7946,15 +7946,7 @@ func TestProbeRendererTransitionGatesOrdinaryCapture(t *testing.T) {
 }
 
 func TestProbeRestoreSettleWait(t *testing.T) {
-	var data struct {
-		Rows map[string]struct {
-			IdlePollMS int `json:"idle_poll_ms"`
-		} `json:"rows"`
-	}
-	if err := json.Unmarshal(probeScenarioData, &data); err != nil {
-		t.Fatal(err)
-	}
-	dwell := data.Rows["first-save-nondefault"].IdlePollMS
+	dwell := probeTestScenarioRow(t).IdlePollMS
 	now := time.Now()
 	frames := ProbeFrameRun{Policy: ProbeFramePolicy{MaxRunSeconds: 90}, Ready: true, OrdinaryCaptureInhibited: true, Started: now, EpochStarted: now, NextAttempt: now.Add(-time.Second), NextHealth: now.Add(time.Second), NextStorage: now.Add(time.Second)}
 	profile := ProbeLifecycleProfile{Frames: &frames.Policy}
@@ -8026,10 +8018,39 @@ func TestProbeRestoreContextTransition(t *testing.T) {
 	}
 }
 
+// probeTestScenarioID is the built-in save scenario row every scenario fixture uses.
+const probeTestScenarioID = "first-save-nondefault"
+
 // probeTestNewGameReceipts is the receipts a live S0 fresh new game (tutorial
 // unseen) holds before its held acquisition: about 130 front-end inputs at 2
 // files each and about 10 acquisition misses at about 20 files each.
 const probeTestNewGameReceipts = 130*2 + 10*20
+
+// TestProbeAcquisitionReceiptReserve pins the reserve's worst case, counted by
+// hand from the scenario row: a poll that checks success before "repeats >=
+// bound" gets bound+1 full visits; card-save completes only below its bound, but
+// a witness visit can land on it before a pending-only refusal.
+func TestProbeAcquisitionReceiptReserve(t *testing.T) {
+	row := probeTestScenarioRow(t)
+	for effect, want := range map[string]int{
+		"select-data":  2 * (row.DataAttempts + 1), // repeats 0..DataAttempts
+		"select-save":  2 * (row.SaveAttempts + 2), // repeats 0..SaveAttempts+1
+		"card-save":    2*row.CardAttempts + 2 + 1, // repeats 0..CardAttempts-1, a witness, a refusal
+		"verify-human": 2,                          // a single visit
+	} {
+		if got := row.heldEffectReceipts(effect); got != want {
+			t.Errorf("%s may write %d receipt files in one pass, counted %d", effect, want, got)
+		}
+	}
+	// After the scenario pause (index 9 of 21) with one stop: the pause's complete
+	// file, 8 single effects, the three polls, the request report,
+	// controller-timing.json, then the stop's two effects and its report.
+	polls := 2*(row.DataAttempts+1) + 2*(row.SaveAttempts+2) + 2*(row.CardAttempts+1) + 1
+	want := 1 + 8*2 + polls + 1 + 1 + 2*2 + 1
+	if got := probeTestAcquisitionReserve(t); got != want || want != 783 {
+		t.Fatal("held acquisition reserve", got, "want", want, "(783 for the built-in row)")
+	}
+}
 
 // probeTestAcquisitionPause is the built-in scenario and stop effects and the
 // index of the scenario's pausing toggle-pause, the effect that checks the reserve.
@@ -8044,70 +8065,87 @@ func probeTestAcquisitionPause(t *testing.T) (effects, stopEffects []string, pau
 	return effects, table.Actions["stop"].Effects, slices.Index(effects, "acquire-board") - 2
 }
 
+// probeTestScenarioRow is the built-in scenario row every scenario fixture uses.
+func probeTestScenarioRow(t *testing.T) probeScenarioRow {
+	t.Helper()
+	var scenarios struct {
+		Rows map[string]probeScenarioRow `json:"rows"`
+	}
+	if err := json.Unmarshal(probeScenarioData, &scenarios); err != nil {
+		t.Fatal(err)
+	}
+	return scenarios.Rows[probeTestScenarioID]
+}
+
 // probeTestAcquisitionReserve is the board-acquisition reserve that the
 // scenario's pausing toggle-pause checks with one later stop, computed from the
 // built-in action and scenario tables by the production formula.
 func probeTestAcquisitionReserve(t *testing.T) int {
 	t.Helper()
 	effects, stopEffects, pause := probeTestAcquisitionPause(t)
-	var scenarios struct{ Rows map[string]probeScenarioRow }
-	if err := json.Unmarshal(probeScenarioData, &scenarios); err != nil {
-		t.Fatal(err)
-	}
 	later := []ProbeLifecycleRequest{{Operation: "stop"}}
-	row := scenarios.Rows["first-save-nondefault"]
-	needed, held := probeAcquisitionReceiptReserve(effects, stopEffects, pause, later, row)
+	needed, held := probeAcquisitionReceiptReserve(effects, stopEffects, pause, later, probeTestScenarioRow(t))
 	if !held {
 		t.Fatal("the scenario action has no held board acquisition")
 	}
 	return needed
 }
 
-// probeTestReceiptsAfterReserveCheck counts root's receipt files written after
-// the last reserve census, which runs just after the latest pending file of the
-// pausing toggle-pause of requests[scenario]. Effect receipts are placed by their
-// pending stamp (that pending is before, its complete after); request reports by
-// request order; controller-timing.json is after and fixture files are before.
-func probeTestReceiptsAfterReserveCheck(t *testing.T, root string, requests []ProbeLifecycleRequest, scenario int) int {
+// probeTestReceiptStamps maps each file in root's receipts folder to its pending
+// stamp ("at"); fixtures, request reports and controller-timing.json have none
+// and map to the zero time.
+func probeTestReceiptStamps(t *testing.T, root string) map[string]time.Time {
 	t.Helper()
-	_, _, pause := probeTestAcquisitionPause(t)
-	check := fmt.Sprintf("%s-%02d-toggle-pause", requests[scenario].Nonce, pause)
 	receipts := filepath.Join(root, "receipts")
 	entries, err := os.ReadDir(receipts)
 	if err != nil {
 		t.Fatal(err)
 	}
-	after, stamps := 0, map[string]time.Time{}
-	var census time.Time
+	stamps := map[string]time.Time{}
 	for _, entry := range entries {
-		name := entry.Name()
-		report := slices.IndexFunc(requests, func(request ProbeLifecycleRequest) bool { return name == request.Nonce+".complete.json" })
-		switch {
-		case name == "controller-timing.json":
-			after++
-		case strings.HasPrefix(name, "fixture-"):
-		case report >= 0:
-			if report >= scenario {
-				after++
-			}
-		default:
-			var receipt ProbeLifecycleEffect
-			data, readErr := os.ReadFile(filepath.Join(receipts, name))
-			if readErr != nil || json.Unmarshal(data, &receipt) != nil || receipt.At == nil {
-				t.Fatal("unstamped effect receipt", name, readErr)
-			}
-			stamps[name] = *receipt.At
-			if strings.HasPrefix(name, check) && strings.HasSuffix(name, ".pending.json") && receipt.At.After(census) {
-				census = *receipt.At
-			}
+		var receipt struct {
+			At time.Time `json:"at"`
+		}
+		data, readErr := os.ReadFile(filepath.Join(receipts, entry.Name()))
+		if readErr != nil || json.Unmarshal(data, &receipt) != nil {
+			t.Fatal("unreadable receipt", entry.Name(), readErr)
+		}
+		stamps[entry.Name()] = receipt.At
+	}
+	return stamps
+}
+
+// probeTestReceiptsAfterReserveCheck counts root's receipt files written after
+// the last reserve census, which runs just after the latest pending file of the
+// pausing toggle-pause of requests[scenario]. Effect receipts are placed by their
+// stamp (that pending is before, its complete after); request reports by request
+// order; controller-timing.json is after and fixture files are before.
+func probeTestReceiptsAfterReserveCheck(t *testing.T, root string, requests []ProbeLifecycleRequest, scenario int) int {
+	t.Helper()
+	_, _, pause := probeTestAcquisitionPause(t)
+	check := fmt.Sprintf("%s-%02d-toggle-pause", requests[scenario].Nonce, pause)
+	stamps := probeTestReceiptStamps(t, root)
+	var census time.Time
+	for name, stamp := range stamps {
+		if strings.HasPrefix(name, check) && strings.HasSuffix(name, ".pending.json") && stamp.After(census) {
+			census = stamp
 		}
 	}
 	if census.IsZero() {
 		t.Fatal("no reserve check pending receipt", check)
 	}
+	after := 0
 	for name, stamp := range stamps {
-		if stamp.After(census) || stamp.Equal(census) && strings.HasSuffix(name, ".complete.json") {
+		report := slices.IndexFunc(requests, func(request ProbeLifecycleRequest) bool { return name == request.Nonce+".complete.json" })
+		switch {
+		case !stamp.IsZero():
+			if stamp.After(census) || stamp.Equal(census) && strings.HasSuffix(name, ".complete.json") {
+				after++
+			}
+		case name == "controller-timing.json" || report >= scenario:
 			after++
+		case report < 0 && !strings.HasPrefix(name, "fixture-"):
+			t.Fatal("unplaced receipt", name)
 		}
 	}
 	return after

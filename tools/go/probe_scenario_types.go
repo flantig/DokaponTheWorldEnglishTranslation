@@ -24,23 +24,28 @@ type probeScenarioRow struct {
 	SettleMS       int    `json:"settle_ms"`
 }
 
-// heldCompletionVisits is the most visits a completing pass of a held-acquisition
-// action (scenario, prepare-scenario) makes to effect. Each UI poll repeats at one
-// index and refuses once its repeat count reaches the row's attempts (select-save
-// allows one more for its final CIRCLE); every other effect there runs once.
-// Gotcha: card-save's bound holds only off the direct-human-save route, which uses
-// an action with no held acquisition; other actions' repeating effects are not covered.
-func (row probeScenarioRow) heldCompletionVisits(effect string) int {
+// heldEffectReceipts is the most receipt files one pass of a held-acquisition
+// action (scenario, prepare-scenario) writes at effect's index, whether it
+// completes or refuses there. Each visit writes a pending and a complete file,
+// except a refusing last visit, which writes only its pending file.
+// Gotcha: direct-human-save and select-saved-file hold no acquisition, so they
+// have no reserve at all; card-save's count is for the held scenario route only.
+func (row probeScenarioRow) heldEffectReceipts(effect string) int {
 	switch effect {
 	case "select-data":
-		return row.DataAttempts
+		// Success is checked before the bound, so the visit at repeats ==
+		// DataAttempts may still complete: DataAttempts + 1 full visits.
+		return 2 * (row.DataAttempts + 1)
 	case "select-save":
-		return row.SaveAttempts + 1
+		// As select-data, with the bound at repeats == SaveAttempts + 1.
+		return 2 * (row.SaveAttempts + 2)
 	// dupe:allow the built-in effect name, as in the action table
 	case "card-save":
-		return row.CardAttempts
+		// Completes only below the bound. A card witness visit skips the check, so
+		// one can land at repeats == CardAttempts; the next visit refuses pending-only.
+		return 2*(row.CardAttempts+1) + 1
 	}
-	return 1
+	return 2
 }
 
 // ProbeStoryRecipe is shared source data for execution, final reporting and carry.

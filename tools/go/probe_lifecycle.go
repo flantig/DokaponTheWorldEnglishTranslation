@@ -494,26 +494,28 @@ func probeAcquisitionWindow(effects []string) (wait, takeover int) {
 	return wait, slices.Index(effects, "takeover-control")
 }
 
-// probeAcquisitionReceiptReserve is the board-acquisition reserve checked at the
-// toggle-pause at index: receipt files for one maximal miss/resume cycle, a
-// completion of the action from index with every UI poll at row's repeat bound,
-// the action's request report, each later stop request and controller-timing.json.
-// Every effect visit writes a pending and a complete file. held is false unless
-// index pauses a wait-board..acquire-board window before takeover.
-// Gotcha: the count holds the pausing effect's pending file once, since the
-// caller's census already includes it.
+// probeAcquisitionReceiptReserve is the receipt files the toggle-pause at index
+// holds back: the worse of a takeover miss and one pass to completion or refusal
+// (a miss ends at the next pause's census, which reserves again), plus each later
+// stop and controller-timing.json. held is false unless index pauses a
+// wait-board..acquire-board window before takeover.
 func probeAcquisitionReceiptReserve(effects, stopEffects []string, index int, later []ProbeLifecycleRequest, row probeScenarioRow) (needed int, held bool) {
 	wait, takeover := probeAcquisitionWindow(effects)
 	if wait < 0 || takeover <= index {
 		return 0, false
 	}
-	missEffects := takeover - index + 1 + 3 + index - wait
-	needed = 2*missEffects - 1
-	for _, effect := range effects[index:] {
-		needed += 2 * row.heldCompletionVisits(effect)
+	// The census holds this pause's pending file, so both paths start with its
+	// complete file. A miss at takeover-control visits index+1..takeover, then
+	// status-paused, toggle-pause and status-running, then wait..index-1, and ends
+	// with the next pause's pending file.
+	miss := 1 + 2*(takeover-index) + 2*3 + 2*(index-wait) + 1
+	// A pass writes each later effect's worst count and, completed, its request report.
+	pass := 1 + 1
+	for _, effect := range effects[index+1:] {
+		pass += row.heldEffectReceipts(effect)
 	}
-	// The action's request report and the run's one controller-timing.json.
-	needed += 2
+	// The run's one controller-timing.json.
+	needed = max(miss, pass) + 1
 	for _, future := range later {
 		if future.Operation == "stop" {
 			needed += 2*len(stopEffects) + 1
@@ -657,10 +659,10 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	}
 	table, allowWarmReset := start.Table, start.AllowWarmReset
 	var scenarioData struct {
-		Rows        map[string]probeScenarioRow
-		MoveSource  uint64 `json:"move_source"`
-		ControlBase uint32 `json:"control_base"`
-		Stride      uint32 `json:"player_stride"`
+		Rows        map[string]probeScenarioRow `json:"rows"`
+		MoveSource  uint64                      `json:"move_source"`
+		ControlBase uint32                      `json:"control_base"`
+		Stride      uint32                      `json:"player_stride"`
 		Handoff     struct {
 			Mode, Story, Week, Day, Current, Area uint64
 			MoveIndex                             int    `json:"move_index"`
