@@ -89,6 +89,9 @@ func runProbeSequence(raw []byte, stopAfter string) (ProbeSequenceReport, error)
 		if err != nil {
 			return report, err
 		}
+		if err := checkProbeSocketPaths(runtime.GOOS, profile.Root); err != nil {
+			return report, err
+		}
 		distinct := profile.Session != "" && !sessions[profile.Session] && !roots[profile.Root]
 		if campaign {
 			// A campaign mixes pad backends per segment; checkProbeCampaignSpec
@@ -1380,13 +1383,38 @@ func observeProbeCampaignResidue(profile *ProbeLifecycleProfile) ([]string, erro
 		return residue, err
 	}
 	if profile != nil {
-		for _, name := range []string{"pad.sock", "peer.sock"} {
+		for _, name := range probeRootSockets {
 			if _, err := os.Lstat(filepath.Join(profile.Root, name)); !os.IsNotExist(err) {
 				residue = append(residue, "socket "+filepath.Join(profile.Root, name))
 			}
 		}
 	}
 	return residue, nil
+}
+
+// probeRootSockets are the Unix sockets a Linux run binds in its profile root:
+// the pad controller service and the PINE peer.
+var probeRootSockets = []string{"pad.sock", "peer.sock"}
+
+// checkProbeSocketPaths refuses a run root whose root sockets would not fit
+// goos's sun_path (108 bytes on Linux, 104 elsewhere, each less its NUL), so a
+// long root fails at validation, before any launch, instead of at bind with a
+// bare "invalid argument". Gotcha: Windows binds no root socket (ViGEm uses
+// pipes and PINE uses TCP), so no limit applies there.
+func checkProbeSocketPaths(goos, root string) error {
+	if goos == "windows" {
+		return nil
+	}
+	limit := 104 - 1
+	if goos == "linux" {
+		limit = 108 - 1
+	}
+	for _, name := range probeRootSockets {
+		if path := filepath.Join(root, name); len(path) > limit {
+			return fmt.Errorf("run root socket %s is %d bytes, over the %d-byte %s Unix socket path limit: use a shorter root", path, len(path), limit, goos)
+		}
+	}
+	return nil
 }
 
 // probeSpecSeparator and probeSpecAbsolute read a spec's paths by the

@@ -1176,7 +1176,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		}{
 			{"L-SOAK1", []string{"rig"}, true},
 			{"L-SOAK2", []string{"rig"}, false},
-			{"L-SOAK2-after", []string{"L-SOAK2"}, true},
+			// Short ids keep each root socket path within the Linux sun_path bound.
+			{"L-SOAK2B", []string{"L-SOAK2"}, true},
 			{"L-SOAK3", []string{"rig"}, true},
 			{"L-SOAK4", []string{"rig"}, true},
 		} {
@@ -1220,7 +1221,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 		for _, outcome := range report.Segments {
 			statuses[outcome.Segment.ID], reasons[outcome.Segment.ID] = outcome.Status, outcome.Reasons
 		}
-		want := map[string]string{"rig": "PASS", "L-SOAK1": "UNKNOWN", "L-SOAK2": "FAIL", "L-SOAK2-after": "UNKNOWN", "L-SOAK3": "FAIL"}
+		want := map[string]string{"rig": "PASS", "L-SOAK1": "UNKNOWN", "L-SOAK2": "FAIL", "L-SOAK2B": "UNKNOWN", "L-SOAK3": "FAIL"}
 		if err != nil || report.Status != "HALTED" || !strings.Contains(report.Reason, "L-SOAK3") || len(statuses) != len(want) || fmt.Sprint(statuses) != fmt.Sprint(want) {
 			t.Fatalf("campaign outcome %s %q: %v %v %v", report.Status, report.Reason, statuses, reasons, err)
 		}
@@ -1231,7 +1232,7 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 				t.Fatalf("full soak reason %q", reason)
 			}
 		}
-		if entries, _ := os.ReadDir(filepath.Join(root, "L-SOAK2-after")); len(entries) != 0 {
+		if entries, _ := os.ReadDir(filepath.Join(root, "L-SOAK2B")); len(entries) != 0 {
 			t.Fatal("a skipped dependent ran")
 		}
 		if entries, _ := os.ReadDir(filepath.Join(root, "L-SOAK4")); len(entries) != 0 {
@@ -1309,8 +1310,8 @@ func TestProbeLifecycleCampaign(t *testing.T) {
 			blocked.Segments = append(blocked.Segments, kept)
 		}
 		blockedRaw, _ := json.Marshal(blocked)
-		report, err = runProbeSequence(blockedRaw, "L-SOAK2-after")
-		if err != nil || report.Status != "STOPPED" || report.Reason != "stopped after L-SOAK2-after as -stop-after asked; not run: L-SOAK4" || len(report.Segments) != 3 || report.Segments[2].Status != "UNKNOWN" {
+		report, err = runProbeSequence(blockedRaw, "L-SOAK2B")
+		if err != nil || report.Status != "STOPPED" || report.Reason != "stopped after L-SOAK2B as -stop-after asked; not run: L-SOAK4" || len(report.Segments) != 3 || report.Segments[2].Status != "UNKNOWN" {
 			t.Fatalf("stop on a blocked segment: %+v %v", report, err)
 		}
 		if entries, _ := os.ReadDir(filepath.Join(blocked.Root, "L-SOAK4")); len(entries) != 0 {

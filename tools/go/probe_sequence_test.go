@@ -46,6 +46,14 @@ func TestSequenceWithoutPad(t *testing.T) {
 		if report, err := runProbeSequence(raw, ""); err == nil || err.Error() != "the vigem-x360 pad backend requires Windows" || len(report.Runs) != 0 {
 			t.Fatal("ViGEm pad off Windows started a sequence", err)
 		}
+		// A root too long for its pad socket is refused before any run starts.
+		long := spec
+		long.Profiles = slices.Clone(spec.Profiles)
+		long.Profiles[1].Root = filepath.Join(spec.Root, strings.Repeat("r", 108))
+		raw, _ = json.Marshal(long)
+		if report, err := runProbeSequence(raw, ""); err == nil || !strings.HasPrefix(err.Error(), "run root socket "+filepath.Join(long.Profiles[1].Root, probeRootSockets[0])) || len(report.Runs) != 0 {
+			t.Fatal("a root too long for its pad socket started a sequence", err)
+		}
 	}
 	if probePadUnavailable == "" {
 		t.Skip("requires an unavailable live pad provider")
@@ -2806,4 +2814,30 @@ func TestProbeCampaignChecks(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestProbeSocketPathLimit pins each host's root socket bound at its last
+// byte: sun_path less its NUL, and no bound for Windows, which binds none.
+func TestProbeSocketPathLimit(t *testing.T) {
+	for _, row := range []struct {
+		goos   string
+		length int
+		fits   bool
+	}{
+		{"linux", 107, true},
+		{"linux", 108, false},
+		{"darwin", 103, true},
+		{"darwin", 104, false},
+		{"windows", 4096, true},
+	} {
+		// The root is sized so peer.sock, the longer root socket, has the row's length.
+		peer := probeRootSockets[1]
+		root := "/" + strings.Repeat("r", row.length-len(peer)-2)
+		err := checkProbeSocketPaths(row.goos, root)
+		path := filepath.Join(root, peer)
+		want := fmt.Sprintf("run root socket %s is %d bytes, over the %d-byte %s Unix socket path limit: use a shorter root", path, row.length, row.length-1, row.goos)
+		if len(path) != row.length || row.fits != (err == nil) || err != nil && err.Error() != want {
+			t.Errorf("%s %d-byte socket path: %v", row.goos, row.length, err)
+		}
+	}
 }

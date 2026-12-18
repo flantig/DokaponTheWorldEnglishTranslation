@@ -206,6 +206,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 	acquisitionReceiptBound := slices.Contains(os.Args, "acquisition-receipt-bound")
 	acquisitionUnexplained := slices.Contains(os.Args, "acquisition-unexplained")
 	acquisitionUnsupported := slices.Contains(os.Args, "acquisition-unsupported")
+	// acquire-com-turn-first shows COM player 3 current, with its board task
+	// ready, from prepare-scenario's first wait-board until the wait resumes for
+	// a second visit; comTurnPassed latches that end.
+	comTurnFirst, comTurnPassed := slices.Contains(os.Args, "acquire-com-turn-first"), false
 	var uiHeaderRequest []byte
 	if acquisitionRetry {
 		var source struct{ Headers map[string][]uint32 }
@@ -1240,7 +1244,16 @@ func TestProbeLifecycleChild(t *testing.T) {
 					// Stable headers and valid controls, but no eligible native task yet.
 					queueFlags = 0
 				}
-				for address, value := range map[uint32]uint32{0x56581c: innerWidth, 0x56b598: 1, 0x56b190: uint32(activeActor), 0x579ba6: yesNoCursor, 0x56a804: 5, 0x56a800: 1, 0x56a808: uint32(boardCursor), 0x56a8e0: queueFlags, 0x56a8e4: 1, 0x56a8e8: 0x200 + uint32(activeActor)} {
+				boardCurrent := activeActor
+				if comTurnFirst && !comTurnPassed {
+					// dupe:allow the receipt folder name every lifecycle fixture reads
+					waits, _ := filepath.Glob(filepath.Join(root, "receipts", "*-prepare-scenario-00-wait-board*.pending.json"))
+					comTurnPassed = slices.ContainsFunc(waits, func(name string) bool { return strings.HasSuffix(name, "-repeat1.pending.json") })
+					if len(waits) != 0 && !comTurnPassed {
+						boardCurrent = 3
+					}
+				}
+				for address, value := range map[uint32]uint32{0x56581c: innerWidth, 0x56b598: 1, 0x56b190: uint32(boardCurrent), 0x579ba6: yesNoCursor, 0x56a804: 5, 0x56a800: 1, 0x56a808: uint32(boardCursor), 0x56a8e0: queueFlags, 0x56a8e4: 1, 0x56a8e8: 0x200 + uint32(boardCurrent)} {
 					for b := 0; b < 4; b++ {
 						memory[address+uint32(b)] = byte(value >> (8 * b))
 					}
@@ -2423,6 +2436,28 @@ func TestProbeLifecycleChild(t *testing.T) {
 	}
 }
 
+// probeTestFirstCreate is base as the seeded (17) first-create story on the
+// controlled new-game child (sequence-run1, plus any args), on a fresh private
+// root with card and glyphs pinned, requesting operations in order.
+// Gotcha: requests carry base.Session, so set it before calling.
+func probeTestFirstCreate(t *testing.T, base ProbeLifecycleProfile, card, glyphs RegistryInput, operations []string, args ...string) ProbeLifecycleProfile {
+	t.Helper()
+	seed := uint64(17)
+	run := base
+	run.Root = privateProbeTestRoot(t)
+	run.ReadyTimeoutMS = 10000
+	run.Seed = &seed
+	run.ProgramArgs = slices.Concat(base.ProgramArgs, []string{"scenario-newgame", "sequence-run1"}, args)
+	run.Inputs = maps.Clone(base.Inputs)
+	run.Inputs["card"] = card
+	run.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: glyphs, TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096, Recipe: "first-create", Calibration: true, NoTutorial: true, FrontEndTimeoutMS: 120000}
+	run.Requests = nil
+	for ordinal, operation := range operations {
+		run.Requests = append(run.Requests, ProbeLifecycleRequest{Session: base.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
+	}
+	return run
+}
+
 // privateProbeTestRoot creates the root with the production private-directory
 // creator (protected DACL and owner on Windows, 0700 on Linux) instead of
 // t.TempDir, whose privacy depends on the TEMP setup and elevation.
@@ -2876,6 +2911,54 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			t.Logf("startup-%s one CIRCLE/release after ready, warning retained, supported transition", variant)
 		}
+	})
+	// A first-create preparation may take control only on the human's turn. The
+	// child shows a COM player (initialized tutorial, board ready) current
+	// until a missed acquisition resumes its wait, then the uninitialized human.
+	t.Run("acquire-human-turn", func(t *testing.T) {
+		sequenceCard, err := os.ReadFile("testdata/probe-sequence-card-H0.bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sequenceCardPath := filepath.Join(sources, "acquire-human-turn-card.bin")
+		// dupe:allow the read-only mode of every pinned fixture input
+		if err := os.WriteFile(sequenceCardPath, sequenceCard, 0400); err != nil {
+			t.Fatal(err)
+		}
+		card := RegistryInput{Path: sequenceCardPath, Size: int64(len(sequenceCard)), SHA256: fmt.Sprintf("%x", sha256.Sum256(sequenceCard))}
+		glyphs := RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}
+		candidate := probeTestFirstCreate(t, profile, card, glyphs, []string{"initial", "newgame", "prepare-scenario", "stop"}, "acquire-com-turn-first")
+		input, _ := json.Marshal(candidate)
+		result, runErr := runProbeLifecycle(input, time.Now())
+		for _, step := range result.Steps {
+			t.Log(step.Request.Nonce, step.Status, step.Reason)
+		}
+		// current reads the current player and skips of one acquisition receipt.
+		current := func(t *testing.T, name string) (uint64, []string) {
+			// dupe:allow the receipt folder name every lifecycle fixture reads
+			raw, err := os.ReadFile(filepath.Join(candidate.Root, "receipts", name))
+			var effect ProbeLifecycleEffect
+			var step ProbeLifecycleStep
+			if err != nil || json.Unmarshal(raw, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil {
+				t.Fatal("acquisition receipt lacks its UI", name, err)
+			}
+			return step.UI.Headers["current"], step.Skips
+		}
+		t.Run("com-turn-refused", func(t *testing.T) {
+			comCurrent, skips := current(t, "3-prepare-scenario-04-acquire-board.complete.json")
+			if comCurrent != 3 || !slices.Contains(skips, "paused board current player is not the source uninitialized owned actor") {
+				t.Fatal("a COM turn with its board ready must not be acquired", comCurrent, skips)
+			}
+		})
+		t.Run("human-turn-acquired", func(t *testing.T) {
+			// dupe:allow the step status every lifecycle fixture asserts
+			if runErr != nil || len(result.Steps) != 4 || result.Steps[2].Status != "COMPLETED" {
+				t.Fatal("preparation did not complete on the human's turn", result.Status, runErr)
+			}
+			if humanCurrent, _ := current(t, "3-prepare-scenario-05-takeover-control.complete.json"); humanCurrent != 2 {
+				t.Fatal("the human's turn must be taken over", humanCurrent)
+			}
+		})
 	})
 	// Keep the slow, real polling/resource regression separately selectable.
 	// The child rejects takeover until four held misses have resumed successfully.
@@ -4845,23 +4928,10 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			pins[name] = RegistryInput{Path: path, Size: int64(len(data)), SHA256: fmt.Sprintf("%x", sha256.Sum256(data))}
 		}
-		seed := uint64(17)
-		producer := profile
-		producer.Root = privateProbeTestRoot(t)
-		producer.Session = "go-resume-source"
-		producer.ReadyTimeoutMS = 10000
-		producer.Seed = &seed
-		producer.ProgramArgs = append(slices.Clone(profile.ProgramArgs), "scenario-newgame", "sequence-run1")
-		producer.Inputs = map[string]RegistryInput{}
-		for role, input := range profile.Inputs {
-			producer.Inputs[role] = input
-		}
-		producer.Inputs["card"] = pins["go-resume-card-H0.bin"]
-		producer.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: pins["go-resume-glyphmap.json"], TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096, Recipe: "first-create", Calibration: true, NoTutorial: true, FrontEndTimeoutMS: 120000}
-		producer.Requests = nil
-		for ordinal, operation := range []string{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"} {
-			producer.Requests = append(producer.Requests, ProbeLifecycleRequest{Session: producer.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
-		}
+		sourceProfile := profile
+		sourceProfile.Session = "go-resume-source"
+		producer := probeTestFirstCreate(t, sourceProfile, pins["go-resume-card-H0.bin"], pins["go-resume-glyphmap.json"], []string{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"})
+		seed := *producer.Seed
 		stopOwned := func(steps []ProbeLifecycleStep) {
 			for _, step := range steps {
 				if step.Owned != nil {

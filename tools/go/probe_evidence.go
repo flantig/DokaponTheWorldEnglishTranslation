@@ -231,7 +231,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 				break
 			}
 			actor := *event.State.Current
-			if *event.State.Players[actor].TutorialFlags&1 != 0 {
+			if !event.State.uninitializedActor(int(actor)) {
 				problem = "tutorial preparation requires the uninitialized current actor"
 				break
 			}

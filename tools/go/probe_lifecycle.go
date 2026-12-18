@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -1516,7 +1517,8 @@ requests:
 		var stopPublicationErr error
 		var transitionReleaseErr error
 		var acquisitionDeadline time.Time
-		retryAcquisition := false
+		// retrySkip names a miss that is not the generic candidate or Move one.
+		retryAcquisition, retrySkip := false, ""
 		effectVisits := map[int]int{}
 		var pendingRow ProbeLifecycleEffect
 		var effectBase string
@@ -2092,6 +2094,15 @@ requests:
 				if scenarioUI.Headers["mode"] != 0x1b0 || scenarioUI.Headers["board_options"] != 5 || scenarioUI.Headers["board_handle"] != 1 || scenarioUI.Headers["board_cursor"] != 0 || !move {
 					// No control write has occurred. Reuse the checked unpause
 					// effects before returning to the same bounded candidate wait.
+					retryAcquisition = true
+					step.UI = &scenarioUI
+					break
+				}
+				// A COM turn is not the owned human the preparation needs. No
+				// control write has occurred: resume and wait for that turn.
+				// dupe:allow the built-in effect name, as in the action table
+				if slices.Contains(action.Effects, "emit-preparation-start") && !scenarioUI.Saved.uninitializedActor(scenarioActor) {
+					retrySkip = "paused board current player is not the source uninitialized owned actor"
 					retryAcquisition = true
 					step.UI = &scenarioUI
 					break
@@ -3573,7 +3584,7 @@ requests:
 					}
 				} else {
 					if effect == "emit-preparation-start" {
-						if step.UI == nil || scenarioActor < 0 || *step.UI.Saved.Players[scenarioActor].TutorialFlags&1 != 0 {
+						if step.UI == nil || !step.UI.Saved.uninitializedActor(scenarioActor) {
 							step.Reason = "preparation requires source uninitialized owned actor"
 							break actions
 						}
@@ -5176,8 +5187,12 @@ requests:
 				step.Reason = "unsupported lifecycle action"
 				break actions
 			}
-			if retryAcquisition && (effect == "acquire-board" || effect == "takeover-control") && !slices.Contains(step.Skips, "paused board candidate changed or Move/task not ready") {
-				step.Skips = append(step.Skips, "paused board candidate changed or Move/task not ready")
+			if retryAcquisition && (effect == "acquire-board" || effect == "takeover-control") {
+				skip := cmp.Or(retrySkip, "paused board candidate changed or Move/task not ready")
+				if !slices.Contains(step.Skips, skip) {
+					step.Skips = append(step.Skips, skip)
+				}
+				retrySkip = ""
 			}
 			if index == len(action.Effects)-1 && !repeatEffect && slices.Contains([]string{"load-saved", "select-saved-file", "restore-saved"}, request.Operation) {
 				card, err := readInput(cardPath, 64<<20)

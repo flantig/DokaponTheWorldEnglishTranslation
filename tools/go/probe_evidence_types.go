@@ -113,6 +113,17 @@ type ProbeSavedPlayer struct {
 	TutorialInitializedSHA256 string   `json:"tutorial_initialized_sha256"`
 }
 
+// uninitializedActor reports whether actor names a player whose tutorial bit
+// (TutorialFlags&1) is clear: the source-uninitialized owned actor that a
+// tutorial preparation, and so the board acquisition feeding it, requires.
+// Gotcha: an out-of-range actor or a player without decoded flags is never one.
+func (state ProbeSavedState) uninitializedActor(actor int) bool {
+	if actor < 0 || actor >= len(state.Players) || state.Players[actor].TutorialFlags == nil {
+		return false
+	}
+	return *state.Players[actor].TutorialFlags&1 == 0
+}
+
 type ProbeEvidenceResult struct {
 	ID                string                 `json:"id"`
 	Kind              string                 `json:"kind,omitempty"`
