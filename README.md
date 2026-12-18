@@ -11,8 +11,9 @@ and the game remain with their respective owners.
 - [Translation registry](registry/string-registry.json): 5,544 source/translation
   records, with implementation notes and verification status.
 - [Terminology glossary](registry/glossary.json): shared names and terminology.
-- [Reviewed glossary](registry/glossary-occurences.json): 1,612 meanings and
-  7,194 source occurrences, reviewed November 13, 2026.
+- [Reviewed glossary](registry/glossary-occurences.json): 1,606 meanings and
+  their 7,231 occurrences in the current build (v1.0.1-pre-3), reviewed
+  November 13, 2026.
 - [Translated images](images/): 224 PNGs organized by their role in the game.
 - [Image manifest](images/manifest.json): source locations, dimensions and hashes.
 

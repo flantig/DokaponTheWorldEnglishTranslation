@@ -14,7 +14,7 @@ explicit TODOs, not silently chosen replacements.
 | --- | --- |
 | `string-registry.json` | Per-line JP, EN and provenance |
 | `glossary.json` | Shared terms and naming decisions |
-| `glossary-occurences.json` | One row per term meaning: `term`, `definition`, `OCCURENCES`, then `forms` (the text drawn at each place) and `VMA` (`table`: the text's address, `site`: the word that reaches it); `OCCURENCES` equals the length of both |
+| `glossary-occurences.json` | One row per term meaning: `term`, `definition`, `OCCURENCES`, then `forms` (the text drawn at each place) and `VMA` (`table`: the text's address, `site`: the word that reaches it); `OCCURENCES` equals the length of both. Lists only occurrences reachable in the current build (v1.0.1-pre-3, `step15.iso`): text the build orphaned or rewrote is left out, and copies for older builds are in `archive/` |
 | `short-forms.json` | Shortened names the game draws instead of a full name, each linked to its full-name entry |
 | `archive/` | Frozen older snapshots, each with `SHA256SUMS`; probe profiles for older discs pin these by hash |
 
