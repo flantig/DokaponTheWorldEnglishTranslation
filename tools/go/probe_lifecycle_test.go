@@ -295,7 +295,10 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 	}
 	startupReads, startupAcknowledged := 0, false
-	startupReady := startupVariant != "unready" && startupVariant != "empty" && startupVariant != "busy"
+	// A drawing-* boot Checking message is still being drawn (Ready 0) until the
+	// third UI read, as on Linux step15; drawing-stuck never finishes drawing.
+	startupDrawing, startupGlyphReads := strings.HasPrefix(startupVariant, "drawing-"), 0
+	startupReady := startupVariant != "unready" && startupVariant != "empty" && startupVariant != "busy" && !startupDrawing
 	newGame := slices.Contains(os.Args, "scenario-newgame")
 	sequenceRun := 0
 	for index := 1; index <= 3; index++ {
@@ -1130,7 +1133,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 				if startupVariant != "" && !startupAcknowledged && len(payload) == 5 && payload[0] <= 3 && binary.LittleEndian.Uint32(payload[1:]) == 0x56b192 {
 					startupReads++
-					if startupVariant == "unready" || startupVariant == "empty" {
+					if startupVariant == "unready" || startupVariant == "empty" || startupDrawing && startupVariant != "drawing-stuck" {
 						startupReady = startupReads >= 3
 					}
 				}
@@ -1537,10 +1540,20 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if startupReady {
 						ready[0] = 1
 					}
+					if startupDrawing {
+						// As the Linux step15 boot reads: no board words yet.
+						for b := uint32(0); b < 8; b++ {
+							memory[0x56a800+b] = 0
+						}
+					}
 					switch startupVariant {
 					case "empty":
 						if !startupReady {
 							texts[0] = ""
+						}
+					case "drawing-format":
+						if startupReady {
+							texts[0] = "Formatthememorycard?"
 						}
 					case "source":
 						sources[0] += 4
@@ -1975,6 +1988,16 @@ func TestProbeLifecycleChild(t *testing.T) {
 						if startupVariant == "warnings" {
 							count++
 						}
+						if startupDrawing && !startupReady {
+							// No skipped pointer mid-draw; a span read sees a count before its glyph array.
+							count = len(text)
+							if startupVariant == "drawing-span" || startupVariant == "drawing-stuck" {
+								count = 1
+								for b := uint32(0); b < 4; b++ {
+									memory[base+0x94+b] = 0
+								}
+							}
+						}
 						memory[base+0x58], memory[base+0x59] = byte(count), byte(count>>8)
 						switch startupVariant {
 						case "flags":
@@ -2166,6 +2189,20 @@ func TestProbeLifecycleChild(t *testing.T) {
 						if frameCurrentReads >= 2 {
 							// Selection saw actor0; both complete capture batches see actor1.
 							memory[address] = 1
+						}
+					}
+					raceGlyph := uint32(0)
+					if startupVariant == "drawing-tail" {
+						raceGlyph = uint32(len("Checkingthememorycard(PS2)inslot1.Donotremovethememorycard(PS2).")) - 1
+					}
+					// The label pass rereads a glyph pointer the game is still writing.
+					// dupe:allow the native 96-byte glyph record stride, as every fake glyph write
+					if startupDrawing && !startupReady && startupVariant != "drawing-span" && startupVariant != "drawing-stuck" && address == 0x300000+raceGlyph*96+0x18 {
+						startupGlyphReads++
+						if startupGlyphReads%2 == 0 {
+							for b := uint32(0); b < 4; b++ {
+								memory[address+b] = 0
+							}
 						}
 					}
 					reply = make([]byte, 5+width)
@@ -2875,7 +2912,16 @@ func TestProbeLifecycle(t *testing.T) {
 	}
 	// The startup variants, a named subtest so a chunked run can skip them.
 	t.Run("startup", func(t *testing.T) {
-		for index, variant := range []string{"ready", "unready", "empty", "busy", "text", "source", "mode", "kind", "flags", "page", "reason", "warnings", "extra", "index", "state", "format", "delete", "no-data"} {
+		// A completing drawing-* variant first shows this mid-draw read: its sole
+		// warning and the text decoded so far, as in the Linux step15 newgames.
+		checking := "Checkingthememorycard(PS2)inslot1.Donotremovethememorycard(PS2)."
+		drawnReads := map[string]struct{ warning, text string }{
+			"drawing-span": {"widget0 glyph span unsupported", ""},
+			"drawing-head": {"native glyph node outside source bounds", checking[1:]},
+			"drawing-tail": {"native glyph node outside source bounds", checking[:len(checking)-1]},
+		}
+		for index, variant := range []string{"ready", "unready", "empty", "drawing-span", "drawing-head", "drawing-tail", "drawing-stuck", "drawing-format", "busy", "text", "source", "mode", "kind", "flags", "page", "reason", "warnings", "extra", "index", "state", "format", "delete", "no-data"} {
+			drawn, drawing := drawnReads[variant]
 			candidate := profile
 			candidate.Root = filepath.Join(root, fmt.Sprintf("startup-%d", index))
 			if err := os.Mkdir(candidate.Root, 0700); err != nil {
@@ -2886,11 +2932,11 @@ func TestProbeLifecycle(t *testing.T) {
 			candidate.Inputs = maps.Clone(profile.Inputs)
 			candidate.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
 			candidate.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: 30000, NoTutorial: true, MaxUIReads: 4096}
-			if variant == "ready" || variant == "unready" || variant == "empty" {
+			if variant == "ready" || variant == "unready" || variant == "empty" || drawing {
 				// The aggregate front-end includes wait-board after the acknowledged boot handoff.
 				candidate.Scenario.FrontEndTimeoutMS = 120000
 			}
-			if variant == "busy" {
+			if variant == "busy" || variant == "drawing-stuck" {
 				candidate.Scenario.FrontEndTimeoutMS = 1000
 			}
 			candidate.Requests = nil
@@ -2902,17 +2948,17 @@ func TestProbeLifecycle(t *testing.T) {
 			if err != nil || len(result.Steps) != 3 || result.Steps[0].Status != "COMPLETED" || result.Steps[2].Status != "COMPLETED" {
 				t.Fatal("startup fixture lifecycle", variant, result, err)
 			}
-			positive := variant == "ready" || variant == "unready" || variant == "empty"
+			positive := variant == "ready" || variant == "unready" || variant == "empty" || drawing
 			events, err := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !positive {
 				want := "unrecognized startup card prompt"
-				if variant == "busy" {
+				if variant == "busy" || variant == "drawing-stuck" {
 					want = "source scenario deadline expired"
 				}
-				if result.Steps[1].Status != "UNKNOWN" || result.Steps[1].Reason != want {
+				if result.Steps[1].Status != "UNKNOWN" || result.Steps[1].Reason != want || variant == "drawing-format" && (result.Steps[1].UI == nil || len(result.Steps[1].UI.Widgets) != 1 || result.Steps[1].UI.Widgets[0].Text != "Formatthememorycard?") {
 					t.Fatal("startup refusal", variant, result.Steps[1])
 				}
 				for offset := 0; offset+24 <= len(events); offset += 24 {
@@ -2928,7 +2974,7 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			ackRaw, err := os.ReadFile(probeFixtureSidePath(candidate.Root, "startup-card-ack.json"))
 			var ack map[string]int
-			if err != nil || json.Unmarshal(ackRaw, &ack) != nil || ack["ui_reads"] < 2 || (variant == "unready" || variant == "empty") && ack["ui_reads"] < 3 {
+			if err != nil || json.Unmarshal(ackRaw, &ack) != nil || ack["ui_reads"] < 2 || (variant == "unready" || variant == "empty" || drawing) && ack["ui_reads"] < 3 {
 				t.Fatal("startup acknowledgement preceded ready reread", variant, string(ackRaw), err)
 			}
 			presses, released := 0, false
@@ -2956,7 +3002,7 @@ func TestProbeLifecycle(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			warningKept, laterSupported, waited := false, false, false
+			warningKept, laterSupported, waited, drawnSeen := false, false, false, false
 			for _, entry := range entries {
 				if !strings.Contains(entry.Name(), "-select-newgame") || !strings.HasSuffix(entry.Name(), ".complete.json") {
 					continue
@@ -2972,9 +3018,10 @@ func TestProbeLifecycle(t *testing.T) {
 					laterSupported = laterSupported || !widget.Unsupported && strings.HasPrefix(widget.Text, "NewGameFreeBattleContinue")
 					waited = waited || widget.Ready == 0
 				}
+				drawnSeen = drawnSeen || len(step.UI.Widgets) == 1 && step.UI.Widgets[0].Ready == 0 && step.UI.Widgets[0].Text == drawn.text && slices.Equal(step.UI.Unsupported, []string{drawn.warning})
 			}
-			if !warningKept || !laterSupported || (variant == "unready" || variant == "empty") && !waited {
-				t.Fatal("startup warning/wait/later state evidence lost", variant, warningKept, waited, laterSupported)
+			if !warningKept || !laterSupported || (variant == "unready" || variant == "empty") && !waited || drawing && !drawnSeen {
+				t.Fatal("startup warning/wait/later state evidence lost", variant, warningKept, waited, laterSupported, drawnSeen)
 			}
 			t.Logf("startup-%s one CIRCLE/release after ready, warning retained, supported transition", variant)
 		}
