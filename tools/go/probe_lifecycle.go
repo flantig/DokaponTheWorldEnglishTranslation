@@ -327,6 +327,7 @@ type probeLifecycleTable struct {
 	WarmSettleMS        int                  `json:"warm_settle_ms"`
 	WarmWidths          []uint64             `json:"warm_widths"`
 	NoticeCommand       string               `json:"notice_command"`
+	NoticeWidth         uint64               `json:"notice_width"`
 	NoticeClearedWidth  uint64               `json:"notice_cleared_width"`
 	PauseCommand        string               `json:"pause_command"`
 	PauseSettleMS       int                  `json:"pause_settle_ms"`
@@ -484,6 +485,10 @@ func admitProbeLifecycleStart(raw []byte) (start probeLifecycleStart, err error)
 //     Each request and each acquisition miss lists the folder once (os.ReadDir).
 const probeLifecycleReceiptCap = 2048
 
+// probeScenarioUITimeoutMS bounds each scenario UI walk (scenarioUIPlan), the
+// readProbeUI maximum.
+const probeScenarioUITimeoutMS = 10000
+
 // probeEffectPreparationStart is the effect that starts a tutorial preparation;
 // an action holding it acquires the board only for the source uninitialized
 // owned actor.
@@ -495,6 +500,9 @@ const probeEffectPreparationStart = "emit-preparation-start"
 const (
 	probeAcquisitionCandidateMiss = "paused board candidate changed or Move/task not ready"
 	probeAcquisitionTurnMiss      = "paused board current player is not the source uninitialized owned actor"
+	// probeAcquisitionNoHumanTurn ends a preparation's wait that saw producer-ready
+	// boards only on turns whose tutorial bit is set.
+	probeAcquisitionNoHumanTurn = "board acquisition wait saw no uninitialized human turn"
 )
 
 // probeAcquisitionWindow locates the held board acquisition in effects: wait is
@@ -1070,8 +1078,18 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	resumeVerified, gameplayStarted := false, false
 	scheduledIntervals := []int{}
 	var lastOwnedStep ProbeLifecycleStep
+	// smoke is the .06 packet 5.1 smoke segment, whose warm resets from a boot
+	// screen and must read the reboot itself (the quiescent and verify-warm rules).
+	smoke := profile.Segment != nil && profile.Segment.Kind == "smoke"
 	var scenarioAdmission json.RawMessage
 	var scenarioRuntime ProbeMemoryRuntime
+	// scenarioUIPlan is the bounded UI walk on the current scenario admission: the
+	// scenario's read cap and the 10 s UI deadline, ended early by projection ("" is
+	// the full walk). It reads scenarioAdmission when called, so a later admission
+	// counts; only a session with a scenario may call it.
+	scenarioUIPlan := func(projection string) ProbeUIPlan {
+		return ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: probeScenarioUITimeoutMS, MaxReads: profile.Scenario.MaxUIReads, Projection: projection}
+	}
 	var scenarioSaved *ProbeSavedState
 	// scenarioEvent is the last event as journaled, segment tags included, so a
 	// report bundle carries the exact bytes its capture receipt read.
@@ -1983,13 +2001,16 @@ requests:
 					// lands only on a board the paused check below can take.
 					wait, _ := probeAcquisitionWindow(action.Effects)
 					held := index == wait
+					preparation := slices.Contains(action.Effects, probeEffectPreparationStart)
+					// lastCPUTurn names the last producer-ready board skipped for its
+					// turn, for the refusal when no human turn ever comes.
+					lastCPUTurn := ""
 					projection := probeUIHeadersOnly
 					if held {
 						projection = probeUIBoardTurn
 					}
 					for time.Now().Before(acquisitionDeadline) {
-						// dupe:allow the 10 s UI read bound every scenario readProbeUI call uses
-						compact, err := readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads, Projection: projection}, scenarioRuntime)
+						compact, err := readProbeUI(scenarioUIPlan(projection), scenarioRuntime)
 						if err != nil {
 							step.Reason = err.Error()
 							break actions
@@ -2013,8 +2034,16 @@ requests:
 							// above) and, for a preparation, the turn is the human's
 							// (tutorial bit clear): CPU turns and the movement phase
 							// cost no pause, and Move stays the paused check's.
-							preparation := slices.Contains(action.Effects, probeEffectPreparationStart)
-							eligible = eligible && compact.BoardAIReady && (!preparation || compact.Saved.uninitializedActor(int(compact.Headers["current"])))
+							current := int(compact.Headers["current"])
+							humanTurn := !preparation || compact.Saved.uninitializedActor(current)
+							if eligible && compact.BoardAIReady && !humanTurn {
+								flags := []uint32{}
+								for _, player := range compact.Saved.Players {
+									flags = append(flags, *player.TutorialFlags)
+								}
+								lastCPUTurn = fmt.Sprintf("current %d, tutorial flags %v", current, flags)
+							}
+							eligible = eligible && compact.BoardAIReady && humanTurn
 						}
 						if eligible && time.Now().Before(acquisitionDeadline) {
 							if frameRun != nil {
@@ -2031,6 +2060,9 @@ requests:
 					}
 					if !candidateReady {
 						step.Reason = "board acquisition wait deadline expired"
+						if lastCPUTurn != "" {
+							step.Reason = probeAcquisitionNoHumanTurn + ": last ready board " + lastCPUTurn
+						}
 						break actions
 					}
 					break
@@ -2069,7 +2101,7 @@ requests:
 					}
 					step.CardBefore = heldCardSHA
 				}
-				scenarioUI, err = readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads}, scenarioRuntime)
+				scenarioUI, err = readProbeUI(scenarioUIPlan(""), scenarioRuntime)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
@@ -2160,7 +2192,7 @@ requests:
 					step.Reason = "named control transaction has no qualified owner"
 					break actions
 				}
-				fresh, err := readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads}, scenarioRuntime)
+				fresh, err := readProbeUI(scenarioUIPlan(""), scenarioRuntime)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
@@ -2409,8 +2441,9 @@ requests:
 						step.Reason = "source scenario deadline expired"
 						break actions
 					}
-					timeoutMS := min(10000, int((remaining+time.Millisecond-1)/time.Millisecond))
-					plan := ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: timeoutMS, MaxReads: profile.Scenario.MaxUIReads}
+					timeoutMS := min(probeScenarioUITimeoutMS, int((remaining+time.Millisecond-1)/time.Millisecond))
+					plan := scenarioUIPlan("")
+					plan.TimeoutMS = timeoutMS
 					if effect == "restore-control" {
 						plan.RemainingReads = &remainingReads
 					}
@@ -2510,7 +2543,7 @@ requests:
 					}
 				}
 				uiReadStartedAt := time.Now()
-				ui, err := readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads}, scenarioRuntime)
+				ui, err := readProbeUI(scenarioUIPlan(""), scenarioRuntime)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
@@ -4397,7 +4430,7 @@ requests:
 					step.Launcher = processes.Launcher
 				}
 
-			case "verify", "verify-warm", "verify-notice", "quiescent", "status-running", "status-paused", "watch-progress":
+			case "verify", "verify-warm", "await-notice", "verify-notice", "quiescent", "status-running", "status-paused", "watch-progress":
 				if processes.Native == nil {
 					step.Reason = "no owned child for observation"
 					break actions
@@ -4468,14 +4501,12 @@ requests:
 				verified := false
 				verifyStarted := time.Now()
 				launchStatusReady := false
-				// A warm reset from a boot screen (the smoke) is proved only once
-				// the mode leaves the width read before the reset: the boot widths
-				// answer both before and after it (588, the intro movie, then 608,
-				// the Multitap notice, or a re-init read off 608 from the title).
-				resetFrom, resetSeen := uint64(0), true
-				if effect == "verify-warm" && step.WidthBefore != nil && slices.Contains(table.WarmWidths, *step.WidthBefore) {
-					resetFrom, resetSeen = *step.WidthBefore, false
-				}
+				// The smoke's warm reset starts and ends on a boot screen (608 or
+				// 588), so a boot width alone proves nothing: the reset counts only
+				// after the reboot's cleared mode word (0) is read. Every measured
+				// reset read 0 for 5.9 to 8.7 s from 0.1 to 0.5 s after the tap, and
+				// no screen change without a reset did (measurements.md, 2026-12-18).
+				resetSeen := effect != "verify-warm" || !smoke
 				for polls := 0; polls < pollLimit && time.Now().Before(deadline); polls++ {
 					if _, err := observeProbeProcess(ProbeMemoryRuntime{Provenance: "owned_child", Root: profile.Root}, processes.Native.PID, processes.Native, profile.Program.SHA256); err != nil {
 						var exited *probeExitedError
@@ -4752,6 +4783,15 @@ requests:
 						}
 						continue
 					}
+					if vmStatus != 0 && smoke && effect == "verify-warm" {
+						// The reset reports status 2 for up to 0.9 s after the tap
+						// (measurements.md); the reboot is still to be read.
+						if err := waitProbeFrame(profile, &journal, frameRun, 10*time.Millisecond); err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						continue
+					}
 					if vmStatus != 0 {
 						step.Reason = "owned VM is not running"
 						break actions
@@ -4915,9 +4955,9 @@ requests:
 						if request.Operation == "cold-load" {
 							wantedWidths = []uint64{0x1b0}
 						}
-						// A session without a scenario (the smoke) never reaches
-						// the saved-card UI, so it resets from a boot screen.
-						if profile.Scenario == nil {
+						// The smoke never reaches the saved-card UI, so its warm
+						// resets from a boot screen; cold-load never does.
+						if smoke && request.Operation == "warm" {
 							wantedWidths = append(wantedWidths, table.WarmWidths...)
 						}
 						if !slices.Contains(wantedWidths, width) {
@@ -4925,7 +4965,7 @@ requests:
 							break actions
 						}
 						if scenarioSaved != nil {
-							ui, err := readProbeUI(ProbeUIPlan{Admission: scenarioAdmission, BuildSHA256: profile.Program.SHA256, Glyphmap: scenarioGlyphs, TimeoutMS: 10000, MaxReads: profile.Scenario.MaxUIReads}, scenarioRuntime)
+							ui, err := readProbeUI(scenarioUIPlan(""), scenarioRuntime)
 							if err != nil || ui.Headers["mc_dialog"] != 0 || !reflect.DeepEqual(ui.Saved, *scenarioSaved) {
 								step.Reason = "source held card-quiescence owner changed"
 								break actions
@@ -4970,9 +5010,12 @@ requests:
 							break
 						}
 					} else {
-						resetSeen = resetSeen || width != resetFrom
+						resetSeen = resetSeen || width == 0
 						accepted := resetSeen && slices.Contains(table.WarmWidths, width)
-						if effect == "verify-notice" {
+						switch effect {
+						case "await-notice":
+							accepted = width == table.NoticeWidth
+						case "verify-notice":
 							accepted = width == table.NoticeClearedWidth
 						}
 						if accepted {
@@ -5042,8 +5085,7 @@ requests:
 					frameRun.OrdinaryCaptureInhibited = true
 				}
 				switch effect {
-				// dupe:allow the built-in effect name, as in the action table
-				case "toggle-pause":
+				case "toggle-pause": // dupe:allow the built-in effect name, as in the action table
 					command, settle = table.PauseCommand, table.PauseSettleMS
 				case "tap-notice":
 					// verify-notice polls for the cleared notice itself.

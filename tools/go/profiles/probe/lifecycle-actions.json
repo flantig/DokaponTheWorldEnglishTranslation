@@ -30,6 +30,7 @@
         "ready"
       ],
       "effects": [
+        "await-notice",
         "tap-notice",
         "verify-notice"
       ],
@@ -390,6 +391,7 @@
     588
   ],
   "notice_command": "tap CROSS 0.1",
+  "notice_width": 608,
   "notice_cleared_width": 588,
   "status_opcode": 15,
   "stop_timeout_ms": 10000,

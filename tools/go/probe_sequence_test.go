@@ -388,14 +388,12 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Fault.Signal = "SIGTERM"
 		}},
 		{name: "a story watch clean until a crash is UNKNOWN for the leg", kind: "story", status: "FAIL", reason: `step 9 watch is UNKNOWN "owned emulator exited"`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			// dupe:allow the request phase every literal lifecycle request carries
-			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "9-watch"}
+			watch := probeTestRequest("campaign", 9, "watch")
 			run.Profile.Requests = append(run.Profile.Requests, watch)
 			run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: watch, Status: "UNKNOWN", Reason: "owned emulator exited", Zone: &ProbeZoneStep{Result: "clean", Compared: 3}})
 		}},
 		{name: "a soak watch clean until a timeout is UNKNOWN for the leg", kind: "soak", status: "FAIL", reason: `step 9 watch is UNKNOWN "controller work deadline reached`, coverage: []string{"UNKNOWN"}, change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
-			// dupe:allow the request phase every literal lifecycle request carries
-			watch := ProbeLifecycleRequest{Session: "campaign", Operation: "watch", Phase: "requested", Nonce: "9-watch"}
+			watch := probeTestRequest("campaign", 9, "watch")
 			run.Profile.Requests = append(run.Profile.Requests, watch)
 			run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: watch, Status: "UNKNOWN", Reason: probeControllerCutoff, Zone: &ProbeZoneStep{Result: "clean", Compared: 3}})
 		}},

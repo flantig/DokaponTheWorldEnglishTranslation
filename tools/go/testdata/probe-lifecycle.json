@@ -103,6 +103,7 @@
       "verify"
     ],
     [
+      "await-notice",
       "tap-notice",
       "verify-notice"
     ],
