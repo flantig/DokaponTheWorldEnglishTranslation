@@ -46,11 +46,13 @@ func TestSequenceWithoutPad(t *testing.T) {
 		if report, err := runProbeSequence(raw, ""); err == nil || err.Error() != "the vigem-x360 pad backend requires Windows" || len(report.Runs) != 0 {
 			t.Fatal("ViGEm pad off Windows started a sequence", err)
 		}
-		// A root too long for its pad socket is refused before any run starts.
+	}
+	// On Linux a root too long for its pad socket is refused before any run starts.
+	if runtime.GOOS == "linux" {
 		long := spec
 		long.Profiles = slices.Clone(spec.Profiles)
 		long.Profiles[1].Root = filepath.Join(spec.Root, strings.Repeat("r", 108))
-		raw, _ = json.Marshal(long)
+		raw, _ := json.Marshal(long)
 		if report, err := runProbeSequence(raw, ""); err == nil || !strings.HasPrefix(err.Error(), "run root socket "+filepath.Join(long.Profiles[1].Root, probeRootSockets[0])) || len(report.Runs) != 0 {
 			t.Fatal("a root too long for its pad socket started a sequence", err)
 		}
@@ -2816,8 +2818,9 @@ func TestProbeCampaignChecks(t *testing.T) {
 	})
 }
 
-// TestProbeSocketPathLimit pins each host's root socket bound at its last
-// byte: sun_path less its NUL, and no bound for Windows, which binds none.
+// TestProbeSocketPathLimit pins the Linux root socket bound at its last byte
+// (sun_path less its NUL) and no bound on other hosts, which bind no root
+// socket; on Linux a direct lifecycle run refuses a long root at its pad effect.
 func TestProbeSocketPathLimit(t *testing.T) {
 	for _, row := range []struct {
 		goos   string
@@ -2826,8 +2829,7 @@ func TestProbeSocketPathLimit(t *testing.T) {
 	}{
 		{"linux", 107, true},
 		{"linux", 108, false},
-		{"darwin", 103, true},
-		{"darwin", 104, false},
+		{"darwin", 4096, true},
 		{"windows", 4096, true},
 	} {
 		// The root is sized so peer.sock, the longer root socket, has the row's length.
@@ -2835,9 +2837,28 @@ func TestProbeSocketPathLimit(t *testing.T) {
 		root := "/" + strings.Repeat("r", row.length-len(peer)-2)
 		err := checkProbeSocketPaths(row.goos, root)
 		path := filepath.Join(root, peer)
-		want := fmt.Sprintf("run root socket %s is %d bytes, over the %d-byte %s Unix socket path limit: use a shorter root", path, row.length, row.length-1, row.goos)
+		want := fmt.Sprintf("run root socket %s is %d bytes, over the 107-byte Linux Unix socket path limit: use a shorter root", path, row.length)
 		if len(path) != row.length || row.fits != (err == nil) || err != nil && err.Error() != want {
 			t.Errorf("%s %d-byte socket path: %v", row.goos, row.length, err)
 		}
+	}
+	if runtime.GOOS != "linux" {
+		return
+	}
+	profile, _ := probeLifecycleTestProfile(t, "long-root")
+	profile.Root = filepath.Join(privateProbeTestRoot(t), strings.Repeat("r", 108))
+	// dupe:allow the private folder mode every fixture folder uses
+	if err := os.Mkdir(profile.Root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	profile.Requests = probeTestRequests(profile.Session, "initial", "stop")
+	raw, _ := json.Marshal(profile)
+	report, err := runProbeLifecycle(raw, time.Now())
+	want := "pad service failed: run root socket " + filepath.Join(profile.Root, probeRootSockets[0])
+	if err != nil || len(report.Steps) == 0 || !strings.HasPrefix(report.Steps[0].Reason, want) || slices.Contains(report.Steps[0].Effects, "launch") {
+		t.Fatal("a direct lifecycle run took a root too long for its pad socket", report.Steps, err)
+	}
+	if _, err := os.Lstat(filepath.Join(profile.Root, probeRootSockets[0])); !os.IsNotExist(err) {
+		t.Fatal("a refused long root bound its pad socket", err)
 	}
 }

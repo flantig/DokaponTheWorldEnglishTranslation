@@ -1396,22 +1396,22 @@ func observeProbeCampaignResidue(profile *ProbeLifecycleProfile) ([]string, erro
 // the pad controller service and the PINE peer.
 var probeRootSockets = []string{"pad.sock", "peer.sock"}
 
+// probeLinuxSocketPathMax is the longest path a Linux Unix socket can bind:
+// sun_path is 108 bytes, less its terminating NUL.
+const probeLinuxSocketPathMax = 108 - 1
+
 // checkProbeSocketPaths refuses a run root whose root sockets would not fit
-// goos's sun_path (108 bytes on Linux, 104 elsewhere, each less its NUL), so a
-// long root fails at validation, before any launch, instead of at bind with a
-// bare "invalid argument". Gotcha: Windows binds no root socket (ViGEm uses
-// pipes and PINE uses TCP), so no limit applies there.
+// Linux's sun_path, so a long root fails at validation, before any launch,
+// instead of at bind with a bare "invalid argument". Gotcha: only Linux binds
+// root sockets (every Linux pad backend serves pad.sock; on Windows ViGEm uses
+// pipes and PINE uses TCP), so every other goos passes unchecked.
 func checkProbeSocketPaths(goos, root string) error {
-	if goos == "windows" {
+	if goos != "linux" {
 		return nil
 	}
-	limit := 104 - 1
-	if goos == "linux" {
-		limit = 108 - 1
-	}
 	for _, name := range probeRootSockets {
-		if path := filepath.Join(root, name); len(path) > limit {
-			return fmt.Errorf("run root socket %s is %d bytes, over the %d-byte %s Unix socket path limit: use a shorter root", path, len(path), limit, goos)
+		if path := filepath.Join(root, name); len(path) > probeLinuxSocketPathMax {
+			return fmt.Errorf("run root socket %s is %d bytes, over the %d-byte Linux Unix socket path limit: use a shorter root", path, len(path), probeLinuxSocketPathMax)
 		}
 	}
 	return nil

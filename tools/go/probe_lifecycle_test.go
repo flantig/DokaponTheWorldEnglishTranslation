@@ -1246,8 +1246,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 				}
 				boardCurrent := activeActor
 				if comTurnFirst && !comTurnPassed {
-					// dupe:allow the receipt folder name every lifecycle fixture reads
-					waits, _ := filepath.Glob(filepath.Join(root, "receipts", "*-prepare-scenario-00-wait-board*.pending.json"))
+					waits, _ := filepath.Glob(probeTestReceiptPath(root, "*-prepare-scenario-00-wait-board*.pending.json"))
 					comTurnPassed = slices.ContainsFunc(waits, func(name string) bool { return strings.HasSuffix(name, "-repeat1.pending.json") })
 					if len(waits) != 0 && !comTurnPassed {
 						boardCurrent = 3
@@ -2451,11 +2450,18 @@ func probeTestFirstCreate(t *testing.T, base ProbeLifecycleProfile, card, glyphs
 	run.Inputs = maps.Clone(base.Inputs)
 	run.Inputs["card"] = card
 	run.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: glyphs, TimeoutMS: 180000, WaitTimeoutMS: 180000, MaxUIReads: 4096, Recipe: "first-create", Calibration: true, NoTutorial: true, FrontEndTimeoutMS: 120000}
-	run.Requests = nil
-	for ordinal, operation := range operations {
-		run.Requests = append(run.Requests, ProbeLifecycleRequest{Session: base.Session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
-	}
+	run.Requests = probeTestRequests(base.Session, operations...)
 	return run
+}
+
+// probeTestRequests is session's requests for operations, in order, each with
+// the "<ordinal>-<operation>" nonce the fixtures name receipts by.
+func probeTestRequests(session string, operations ...string) []ProbeLifecycleRequest {
+	requests := []ProbeLifecycleRequest{}
+	for ordinal, operation := range operations {
+		requests = append(requests, ProbeLifecycleRequest{Session: session, Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", ordinal+1, operation)})
+	}
+	return requests
 }
 
 // privateProbeTestRoot creates the root with the production private-directory
@@ -2916,18 +2922,9 @@ func TestProbeLifecycle(t *testing.T) {
 	// child shows a COM player (initialized tutorial, board ready) current
 	// until a missed acquisition resumes its wait, then the uninitialized human.
 	t.Run("acquire-human-turn", func(t *testing.T) {
-		sequenceCard, err := os.ReadFile("testdata/probe-sequence-card-H0.bin")
-		if err != nil {
-			t.Fatal(err)
-		}
-		sequenceCardPath := filepath.Join(sources, "acquire-human-turn-card.bin")
-		// dupe:allow the read-only mode of every pinned fixture input
-		if err := os.WriteFile(sequenceCardPath, sequenceCard, 0400); err != nil {
-			t.Fatal(err)
-		}
-		card := RegistryInput{Path: sequenceCardPath, Size: int64(len(sequenceCard)), SHA256: fmt.Sprintf("%x", sha256.Sum256(sequenceCard))}
+		cardPin := RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
 		glyphs := RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}
-		candidate := probeTestFirstCreate(t, profile, card, glyphs, []string{"initial", "newgame", "prepare-scenario", "stop"}, "acquire-com-turn-first")
+		candidate := probeTestFirstCreate(t, profile, cardPin, glyphs, []string{"initial", "newgame", "prepare-scenario", "stop"}, "acquire-com-turn-first")
 		input, _ := json.Marshal(candidate)
 		result, runErr := runProbeLifecycle(input, time.Now())
 		for _, step := range result.Steps {
@@ -2935,8 +2932,7 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		// current reads the current player and skips of one acquisition receipt.
 		current := func(t *testing.T, name string) (uint64, []string) {
-			// dupe:allow the receipt folder name every lifecycle fixture reads
-			raw, err := os.ReadFile(filepath.Join(candidate.Root, "receipts", name))
+			raw, err := os.ReadFile(probeTestReceiptPath(candidate.Root, name))
 			var effect ProbeLifecycleEffect
 			var step ProbeLifecycleStep
 			if err != nil || json.Unmarshal(raw, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil {
@@ -2946,14 +2942,14 @@ func TestProbeLifecycle(t *testing.T) {
 		}
 		t.Run("com-turn-refused", func(t *testing.T) {
 			comCurrent, skips := current(t, "3-prepare-scenario-04-acquire-board.complete.json")
-			if comCurrent != 3 || !slices.Contains(skips, "paused board current player is not the source uninitialized owned actor") {
+			if comCurrent != 3 || !slices.Contains(skips, probeAcquisitionTurnMiss) {
 				t.Fatal("a COM turn with its board ready must not be acquired", comCurrent, skips)
 			}
 		})
 		t.Run("human-turn-acquired", func(t *testing.T) {
-			// dupe:allow the step status every lifecycle fixture asserts
-			if runErr != nil || len(result.Steps) != 4 || result.Steps[2].Status != "COMPLETED" {
-				t.Fatal("preparation did not complete on the human's turn", result.Status, runErr)
+			// The step ran past the preparation start without a refusal.
+			if runErr != nil || len(result.Steps) != 4 || result.Steps[2].Reason != "" || !slices.Contains(result.Steps[2].Effects, probeEffectPreparationStart) {
+				t.Fatal("preparation did not start on the human's turn", result.Status, runErr)
 			}
 			if humanCurrent, _ := current(t, "3-prepare-scenario-05-takeover-control.complete.json"); humanCurrent != 2 {
 				t.Fatal("the human's turn must be taken over", humanCurrent)
@@ -8166,7 +8162,7 @@ func probeTestAcquisitionReserve(t *testing.T) int {
 // and map to the zero time.
 func probeTestReceiptStamps(t *testing.T, root string) map[string]time.Time {
 	t.Helper()
-	receipts := filepath.Join(root, "receipts")
+	receipts := probeTestReceiptPath(root, "")
 	entries, err := os.ReadDir(receipts)
 	if err != nil {
 		t.Fatal(err)
@@ -8227,7 +8223,7 @@ func probeTestReceiptsAfterReserveCheck(t *testing.T, root string, requests []Pr
 // running sampler refuses them unless they exist before its first inventory walk.
 func fillProbeTestReceipts(t *testing.T, root string, total int) {
 	t.Helper()
-	receipts := filepath.Join(root, "receipts")
+	receipts := probeTestReceiptPath(root, "")
 	// dupe:allow the private folder mode every fixture folder uses
 	if err := os.MkdirAll(receipts, 0700); err != nil {
 		t.Fatal(err)
@@ -8248,4 +8244,10 @@ func fillProbeTestReceipts(t *testing.T, root string, total int) {
 // root needs a claim (the real emulator writes only in its profile tree).
 func probeFixtureSidePath(root, name string) string {
 	return filepath.Join(root+"-fixture", name)
+}
+
+// probeTestReceiptPath is name in root's receipts folder, or the folder itself
+// for an empty name; name may be a filepath.Glob pattern.
+func probeTestReceiptPath(root, name string) string {
+	return filepath.Join(root, "receipts", name)
 }

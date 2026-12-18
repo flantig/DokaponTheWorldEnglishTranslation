@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -482,6 +481,19 @@ func admitProbeLifecycleStart(raw []byte) (start probeLifecycleStart, err error)
 //     read limit each) are read, so at most about 33 MiB, not 2048 x 1 MiB.
 //     Each request and each acquisition miss lists the folder once (os.ReadDir).
 const probeLifecycleReceiptCap = 2048
+
+// probeEffectPreparationStart is the effect that starts a tutorial preparation;
+// an action holding it acquires the board only for the source uninitialized
+// owned actor.
+const probeEffectPreparationStart = "emit-preparation-start"
+
+// The skips a board acquisition retry reports: a changed or unready candidate,
+// and a current player whose tutorial bit is set when a preparation needs a
+// clear one.
+const (
+	probeAcquisitionCandidateMiss = "paused board candidate changed or Move/task not ready"
+	probeAcquisitionTurnMiss      = "paused board current player is not the source uninitialized owned actor"
+)
 
 // probeAcquisitionWindow locates the held board acquisition in effects: wait is
 // the wait-board that opens the fixed wait-board..acquire-board sequence, or -1
@@ -1517,8 +1529,9 @@ requests:
 		var stopPublicationErr error
 		var transitionReleaseErr error
 		var acquisitionDeadline time.Time
-		// retrySkip names a miss that is not the generic candidate or Move one.
-		retryAcquisition, retrySkip := false, ""
+		// acquisitionMiss is a pending board acquisition retry: the skip it
+		// reports, or empty when no retry is pending.
+		acquisitionMiss := ""
 		effectVisits := map[int]int{}
 		var pendingRow ProbeLifecycleEffect
 		var effectBase string
@@ -2079,7 +2092,7 @@ requests:
 				}
 				if !candidateMatches || !scenarioUI.BoardAIReady {
 					// A changed candidate or unready board task must resume before Move matters.
-					retryAcquisition = true
+					acquisitionMiss = probeAcquisitionCandidateMiss
 					step.UI = &scenarioUI
 					break
 				}
@@ -2094,16 +2107,18 @@ requests:
 				if scenarioUI.Headers["mode"] != 0x1b0 || scenarioUI.Headers["board_options"] != 5 || scenarioUI.Headers["board_handle"] != 1 || scenarioUI.Headers["board_cursor"] != 0 || !move {
 					// No control write has occurred. Reuse the checked unpause
 					// effects before returning to the same bounded candidate wait.
-					retryAcquisition = true
+					acquisitionMiss = probeAcquisitionCandidateMiss
 					step.UI = &scenarioUI
 					break
 				}
-				// A COM turn is not the owned human the preparation needs. No
-				// control write has occurred: resume and wait for that turn.
-				// dupe:allow the built-in effect name, as in the action table
-				if slices.Contains(action.Effects, "emit-preparation-start") && !scenarioUI.Saved.uninitializedActor(scenarioActor) {
-					retrySkip = "paused board current player is not the source uninitialized owned actor"
-					retryAcquisition = true
+				// A preparation needs the owned human, which this gate infers from
+				// the tutorial bit alone: a current player with the bit set is not
+				// taken. No control write has occurred: resume and wait for a turn
+				// whose bit is clear. The plain scenario route gets no such wait,
+				// though its paired reload refuses an actor whose bit is clear, so
+				// it can still take the wrong turn and fail late at that reload.
+				if slices.Contains(action.Effects, probeEffectPreparationStart) && !scenarioUI.Saved.uninitializedActor(scenarioActor) {
+					acquisitionMiss = probeAcquisitionTurnMiss
 					step.UI = &scenarioUI
 					break
 				}
@@ -2258,7 +2273,7 @@ requests:
 						}
 					}
 					if ownerChanged && knownMove && knownControls && reflect.DeepEqual(knownSaved, fresh.Saved) && reflect.DeepEqual(knownRecords, fresh.PlayerRecords) && reflect.DeepEqual(knownWidgets, fresh.Widgets) {
-						retryAcquisition = true
+						acquisitionMiss = probeAcquisitionCandidateMiss
 						step.UI = &fresh
 						break
 					}
@@ -3568,7 +3583,7 @@ requests:
 					previewSamples++
 				}
 				step.PreviewSamples = previewSamples
-			case "capture-save", "capture-preparation-save", "capture-preparation-image", "emit-preparation-start", "emit-preparation-ack", "emit-preparation-complete", "capture-preview", "capture-reload", "capture-handoff", "capture-advance", "emit-resumed", "emit-reload-start", "capture-terminal", "emit-card-witness", "capture-frame":
+			case "capture-save", "capture-preparation-save", "capture-preparation-image", probeEffectPreparationStart, "emit-preparation-ack", "emit-preparation-complete", "capture-preview", "capture-reload", "capture-handoff", "capture-advance", "emit-resumed", "emit-reload-start", "capture-terminal", "emit-card-witness", "capture-frame":
 				ordinary := effect == "capture-frame"
 				captureID := "save-" + request.Nonce
 				if ordinary {
@@ -3583,7 +3598,7 @@ requests:
 						break actions
 					}
 				} else {
-					if effect == "emit-preparation-start" {
+					if effect == probeEffectPreparationStart {
 						if step.UI == nil || !step.UI.Saved.uninitializedActor(scenarioActor) {
 							step.Reason = "preparation requires source uninitialized owned actor"
 							break actions
@@ -3599,13 +3614,13 @@ requests:
 						preparationAcknowledged = false
 					}
 					isPrompt := effect == "emit-card-witness"
-					if !isPrompt && (effect != "emit-preparation-start" && !saveCompleted || scenarioSaved == nil) || scenarioActor < 0 || originalControl == 0 {
+					if !isPrompt && (effect != probeEffectPreparationStart && !saveCompleted || scenarioSaved == nil) || scenarioActor < 0 || originalControl == 0 {
 						step.Reason = "capture requires source-confirmed nondefault save"
 						break actions
 					}
 					row := scenarioData.Rows[profile.Scenario.ID]
 					row.FileIndex, row.DisplayFile = checkpointFileIndex, checkpointFileIndex+1
-					eventKind := map[string]string{"capture-save": "save-complete", "capture-preparation-save": "save-complete", "emit-preparation-start": "tutorial-preparation-start", "capture-preparation-image": "tutorial-preparation-image", "emit-preparation-ack": "tutorial-preparation-ack", "emit-preparation-complete": "tutorial-preparation-complete", "capture-preview": "continue-preview", "capture-reload": "reload-verified", "capture-handoff": "com-handoff-data-main", "capture-advance": "story-advanced-after-reload", "emit-resumed": "resumed", "emit-reload-start": "reload-start"}[effect]
+					eventKind := map[string]string{"capture-save": "save-complete", "capture-preparation-save": "save-complete", probeEffectPreparationStart: "tutorial-preparation-start", "capture-preparation-image": "tutorial-preparation-image", "emit-preparation-ack": "tutorial-preparation-ack", "emit-preparation-complete": "tutorial-preparation-complete", "capture-preview": "continue-preview", "capture-reload": "reload-verified", "capture-handoff": "com-handoff-data-main", "capture-advance": "story-advanced-after-reload", "emit-resumed": "resumed", "emit-reload-start": "reload-start"}[effect]
 					if effect != "capture-save" && step.UI == nil {
 						step.Reason = "checkpoint event lacks current acquired UI"
 						break actions
@@ -3678,7 +3693,7 @@ requests:
 					saved := step.UI.Saved
 					scenarioSaved = &saved
 				}
-				if effect == "emit-reload-start" || effect == "emit-preparation-start" || effect == "emit-preparation-ack" || effect == "emit-preparation-complete" {
+				if effect == "emit-reload-start" || effect == probeEffectPreparationStart || effect == "emit-preparation-ack" || effect == "emit-preparation-complete" {
 					break
 				}
 				if effect == "emit-resumed" {
@@ -3997,6 +4012,13 @@ requests:
 					}
 				}
 			case "pad":
+				// A root too long for its sockets is refused by name before the pad
+				// service, so before any device, launcher or emulator, rather than
+				// left to a bare bind error.
+				if err := checkProbeSocketPaths(runtime.GOOS, profile.Root); err != nil {
+					step.Reason = "pad service failed: " + err.Error()
+					break actions
+				}
 				if artifactBudget != nil {
 					// The ViGEm pad has no socket and no event file; it publishes only
 					// pad-device.json.
@@ -4373,7 +4395,7 @@ requests:
 				statusOnly := effect == "status-running" || effect == "status-paused"
 				afterToggle := index > 0 && action.Effects[index-1] == "toggle-pause"
 				wait, takeover := probeAcquisitionWindow(action.Effects)
-				acquisitionObservation := statusOnly && !retryAcquisition && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover
+				acquisitionObservation := statusOnly && acquisitionMiss == "" && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover
 				watch := effect == "watch-progress"
 				pollLimit := int(^uint(0) >> 1)
 				if statusOnly {
@@ -4946,7 +4968,7 @@ requests:
 					step.Reason = err.Error()
 					break actions
 				}
-				if effect == "toggle-pause" && !retryAcquisition && profile.Scenario != nil && index+1 < len(action.Effects) && action.Effects[index+1] == "status-paused" {
+				if effect == "toggle-pause" && acquisitionMiss == "" && profile.Scenario != nil && index+1 < len(action.Effects) && action.Effects[index+1] == "status-paused" {
 					needed, held := probeAcquisitionReceiptReserve(action.Effects, table.Actions["stop"].Effects, index, profile.Requests[requestIndex+1:], scenarioData.Rows[profile.Scenario.ID])
 					if held {
 						// A real candidate can consume durable receipts; idle polls cannot.
@@ -5003,7 +5025,7 @@ requests:
 					acknowledged = append(acknowledged, ProbeInputAcknowledgement{EffectID: effectBase, Command: command, At: ackEnded.UTC()})
 				}
 				wait, takeover := probeAcquisitionWindow(action.Effects)
-				if effect == "toggle-pause" && !retryAcquisition && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover {
+				if effect == "toggle-pause" && acquisitionMiss == "" && !acquisitionDeadline.IsZero() && wait >= 0 && index > wait && index < takeover {
 					origin := acquisitionDeadline.Add(-time.Duration(profile.Scenario.WaitTimeoutMS) * time.Millisecond)
 					pendingRow.Details, _ = json.Marshal(map[string]any{"acquisition_handoff": map[string]any{
 						"candidate_attempt": effectVisits[wait], "epoch": epoch,
@@ -5187,12 +5209,10 @@ requests:
 				step.Reason = "unsupported lifecycle action"
 				break actions
 			}
-			if retryAcquisition && (effect == "acquire-board" || effect == "takeover-control") {
-				skip := cmp.Or(retrySkip, "paused board candidate changed or Move/task not ready")
-				if !slices.Contains(step.Skips, skip) {
-					step.Skips = append(step.Skips, skip)
+			if acquisitionMiss != "" && (effect == "acquire-board" || effect == "takeover-control") {
+				if !slices.Contains(step.Skips, acquisitionMiss) {
+					step.Skips = append(step.Skips, acquisitionMiss)
 				}
-				retrySkip = ""
 			}
 			if index == len(action.Effects)-1 && !repeatEffect && slices.Contains([]string{"load-saved", "select-saved-file", "restore-saved"}, request.Operation) {
 				card, err := readInput(cardPath, 64<<20)
@@ -5211,7 +5231,7 @@ requests:
 				step.Evidence = &RegistryInput{Path: path, Size: int64(len(facts)), SHA256: digest}
 			}
 			effect = plannedEffect
-			if !repeatEffect && !retryAcquisition {
+			if !repeatEffect && acquisitionMiss == "" {
 				step.Effects = append(step.Effects, effect)
 			}
 			pendingRow.Phase = "complete"
@@ -5248,7 +5268,7 @@ requests:
 				}
 				stopPublicationErr = errors.Join(stopPublicationErr, err)
 			}
-			if retryAcquisition {
+			if acquisitionMiss != "" {
 				next := -1
 				switch effect {
 				case "acquire-board", "takeover-control":
@@ -5272,7 +5292,7 @@ requests:
 					next, _ = probeAcquisitionWindow(action.Effects)
 					if next >= 0 {
 						step.Effects = step.Effects[:next]
-						retryAcquisition = false
+						acquisitionMiss = ""
 					} else {
 						next = -1
 					}
