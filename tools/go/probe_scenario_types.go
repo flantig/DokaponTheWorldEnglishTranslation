@@ -8,6 +8,41 @@ import (
 //go:embed profiles/probe/scenarios.json
 var probeScenarioData []byte
 
+// probeScenarioRow is one save scenario's source facts and UI repeat bounds.
+type probeScenarioRow struct {
+	FileIndex      int    `json:"file_index"`
+	DisplayFile    int    `json:"display_file"`
+	SaveFileSource uint64 `json:"save_file_source"`
+	CardSlot       int    `json:"hardware_card_slot"`
+	DataCursor     uint64 `json:"data_cursor"`
+	DataAttempts   int    `json:"data_attempts"`
+	SaveTab        uint64 `json:"save_tab"`
+	SaveAttempts   int    `json:"save_attempts"`
+	CardAttempts   int    `json:"card_attempts"`
+	PollMS         int    `json:"poll_ms"`
+	IdlePollMS     int    `json:"idle_poll_ms"`
+	SettleMS       int    `json:"settle_ms"`
+}
+
+// heldCompletionVisits is the most visits a completing pass of a held-acquisition
+// action (scenario, prepare-scenario) makes to effect. Each UI poll repeats at one
+// index and refuses once its repeat count reaches the row's attempts (select-save
+// allows one more for its final CIRCLE); every other effect there runs once.
+// Gotcha: card-save's bound holds only off the direct-human-save route, which uses
+// an action with no held acquisition; other actions' repeating effects are not covered.
+func (row probeScenarioRow) heldCompletionVisits(effect string) int {
+	switch effect {
+	case "select-data":
+		return row.DataAttempts
+	case "select-save":
+		return row.SaveAttempts + 1
+	// dupe:allow the built-in effect name, as in the action table
+	case "card-save":
+		return row.CardAttempts
+	}
+	return 1
+}
+
 // ProbeStoryRecipe is shared source data for execution, final reporting and carry.
 type ProbeStoryRecipe struct {
 	StartFile int    `json:"start_file"`

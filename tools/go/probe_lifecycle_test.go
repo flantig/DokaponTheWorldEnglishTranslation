@@ -3010,6 +3010,12 @@ func TestProbeLifecycle(t *testing.T) {
 			if err != nil || len(entries) >= probeLifecycleReceiptCap {
 				t.Fatal("receipt reserve exceeded", len(entries), err)
 			}
+			// The last check must have held back every file this completion wrote after it.
+			written := probeTestReceiptsAfterReserveCheck(t, candidate.Root, candidate.Requests, 1)
+			if reserve := probeTestAcquisitionReserve(t); written > reserve {
+				t.Fatal(variant, "wrote more receipts after the last reserve check than it reserved", written, reserve)
+			}
+			t.Logf("%s wrote %d receipts after the last reserve check", variant, written)
 			handoffBounds := map[int]map[string]map[string]int64{}
 			for _, entry := range entries {
 				if !strings.HasSuffix(entry.Name(), ".complete.json") {
@@ -8025,24 +8031,86 @@ func TestProbeRestoreContextTransition(t *testing.T) {
 // files each and about 10 acquisition misses at about 20 files each.
 const probeTestNewGameReceipts = 130*2 + 10*20
 
-// probeTestAcquisitionReserve is the board-acquisition reserve that the
-// scenario's pausing toggle-pause checks with one later stop, computed from the
-// built-in action table by the production formula.
-func probeTestAcquisitionReserve(t *testing.T) int {
+// probeTestAcquisitionPause is the built-in scenario and stop effects and the
+// index of the scenario's pausing toggle-pause, the effect that checks the reserve.
+func probeTestAcquisitionPause(t *testing.T) (effects, stopEffects []string, pause int) {
 	t.Helper()
 	var table probeLifecycleTable
 	if err := json.Unmarshal(probeLifecycleActions, &table); err != nil {
 		t.Fatal(err)
 	}
 	// dupe:allow the built-in action name, as in every scenario request
-	effects := table.Actions["scenario"].Effects
-	pause := slices.Index(effects, "acquire-board") - 2
+	effects = table.Actions["scenario"].Effects
+	return effects, table.Actions["stop"].Effects, slices.Index(effects, "acquire-board") - 2
+}
+
+// probeTestAcquisitionReserve is the board-acquisition reserve that the
+// scenario's pausing toggle-pause checks with one later stop, computed from the
+// built-in action and scenario tables by the production formula.
+func probeTestAcquisitionReserve(t *testing.T) int {
+	t.Helper()
+	effects, stopEffects, pause := probeTestAcquisitionPause(t)
+	var scenarios struct{ Rows map[string]probeScenarioRow }
+	if err := json.Unmarshal(probeScenarioData, &scenarios); err != nil {
+		t.Fatal(err)
+	}
 	later := []ProbeLifecycleRequest{{Operation: "stop"}}
-	needed, held := probeAcquisitionReceiptReserve(effects, table.Actions["stop"].Effects, pause, later)
+	row := scenarios.Rows["first-save-nondefault"]
+	needed, held := probeAcquisitionReceiptReserve(effects, stopEffects, pause, later, row)
 	if !held {
 		t.Fatal("the scenario action has no held board acquisition")
 	}
 	return needed
+}
+
+// probeTestReceiptsAfterReserveCheck counts root's receipt files written after
+// the last reserve census, which runs just after the latest pending file of the
+// pausing toggle-pause of requests[scenario]. Effect receipts are placed by their
+// pending stamp (that pending is before, its complete after); request reports by
+// request order; controller-timing.json is after and fixture files are before.
+func probeTestReceiptsAfterReserveCheck(t *testing.T, root string, requests []ProbeLifecycleRequest, scenario int) int {
+	t.Helper()
+	_, _, pause := probeTestAcquisitionPause(t)
+	check := fmt.Sprintf("%s-%02d-toggle-pause", requests[scenario].Nonce, pause)
+	receipts := filepath.Join(root, "receipts")
+	entries, err := os.ReadDir(receipts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, stamps := 0, map[string]time.Time{}
+	var census time.Time
+	for _, entry := range entries {
+		name := entry.Name()
+		report := slices.IndexFunc(requests, func(request ProbeLifecycleRequest) bool { return name == request.Nonce+".complete.json" })
+		switch {
+		case name == "controller-timing.json":
+			after++
+		case strings.HasPrefix(name, "fixture-"):
+		case report >= 0:
+			if report >= scenario {
+				after++
+			}
+		default:
+			var receipt ProbeLifecycleEffect
+			data, readErr := os.ReadFile(filepath.Join(receipts, name))
+			if readErr != nil || json.Unmarshal(data, &receipt) != nil || receipt.At == nil {
+				t.Fatal("unstamped effect receipt", name, readErr)
+			}
+			stamps[name] = *receipt.At
+			if strings.HasPrefix(name, check) && strings.HasSuffix(name, ".pending.json") && receipt.At.After(census) {
+				census = *receipt.At
+			}
+		}
+	}
+	if census.IsZero() {
+		t.Fatal("no reserve check pending receipt", check)
+	}
+	for name, stamp := range stamps {
+		if stamp.After(census) || stamp.Equal(census) && strings.HasSuffix(name, ".complete.json") {
+			after++
+		}
+	}
+	return after
 }
 
 // fillProbeTestReceipts tops root's receipts folder (created if missing) up to

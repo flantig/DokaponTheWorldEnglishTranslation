@@ -496,17 +496,24 @@ func probeAcquisitionWindow(effects []string) (wait, takeover int) {
 
 // probeAcquisitionReceiptReserve is the board-acquisition reserve checked at the
 // toggle-pause at index: receipt files for one maximal miss/resume cycle, a
-// single-pass completion of the action and each later stop request. held is
-// false unless index pauses a wait-board..acquire-board window before takeover.
+// completion of the action from index with every UI poll at row's repeat bound,
+// the action's request report, each later stop request and controller-timing.json.
+// Every effect visit writes a pending and a complete file. held is false unless
+// index pauses a wait-board..acquire-board window before takeover.
 // Gotcha: the count holds the pausing effect's pending file once, since the
 // caller's census already includes it.
-func probeAcquisitionReceiptReserve(effects, stopEffects []string, index int, later []ProbeLifecycleRequest) (needed int, held bool) {
+func probeAcquisitionReceiptReserve(effects, stopEffects []string, index int, later []ProbeLifecycleRequest, row probeScenarioRow) (needed int, held bool) {
 	wait, takeover := probeAcquisitionWindow(effects)
 	if wait < 0 || takeover <= index {
 		return 0, false
 	}
 	missEffects := takeover - index + 1 + 3 + index - wait
-	needed = 2*missEffects - 1 + 2*(len(effects)-index) + 1
+	needed = 2*missEffects - 1
+	for _, effect := range effects[index:] {
+		needed += 2 * row.heldCompletionVisits(effect)
+	}
+	// The action's request report and the run's one controller-timing.json.
+	needed += 2
 	for _, future := range later {
 		if future.Operation == "stop" {
 			needed += 2*len(stopEffects) + 1
@@ -650,20 +657,7 @@ func runProbeLifecycle(raw []byte, started time.Time) (report ProbeLifecycleRepo
 	}
 	table, allowWarmReset := start.Table, start.AllowWarmReset
 	var scenarioData struct {
-		Rows map[string]struct {
-			FileIndex      int    `json:"file_index"`
-			DisplayFile    int    `json:"display_file"`
-			SaveFileSource uint64 `json:"save_file_source"`
-			CardSlot       int    `json:"hardware_card_slot"`
-			DataCursor     uint64 `json:"data_cursor"`
-			DataAttempts   int    `json:"data_attempts"`
-			SaveTab        uint64 `json:"save_tab"`
-			SaveAttempts   int    `json:"save_attempts"`
-			CardAttempts   int    `json:"card_attempts"`
-			PollMS         int    `json:"poll_ms"`
-			IdlePollMS     int    `json:"idle_poll_ms"`
-			SettleMS       int    `json:"settle_ms"`
-		}
+		Rows        map[string]probeScenarioRow
 		MoveSource  uint64 `json:"move_source"`
 		ControlBase uint32 `json:"control_base"`
 		Stride      uint32 `json:"player_stride"`
@@ -4939,8 +4933,8 @@ requests:
 					step.Reason = err.Error()
 					break actions
 				}
-				if effect == "toggle-pause" && !retryAcquisition && index+1 < len(action.Effects) && action.Effects[index+1] == "status-paused" {
-					needed, held := probeAcquisitionReceiptReserve(action.Effects, table.Actions["stop"].Effects, index, profile.Requests[requestIndex+1:])
+				if effect == "toggle-pause" && !retryAcquisition && profile.Scenario != nil && index+1 < len(action.Effects) && action.Effects[index+1] == "status-paused" {
+					needed, held := probeAcquisitionReceiptReserve(action.Effects, table.Actions["stop"].Effects, index, profile.Requests[requestIndex+1:], scenarioData.Rows[profile.Scenario.ID])
 					if held {
 						// A real candidate can consume durable receipts; idle polls cannot.
 						existing, err := os.ReadDir(receiptDir)
