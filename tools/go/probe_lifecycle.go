@@ -487,7 +487,8 @@ const probeLifecycleReceiptCap = 2048
 
 // probeScenarioUITimeoutMS bounds each scenario UI walk (scenarioUIPlan), the
 // readProbeUI maximum.
-const probeScenarioUITimeoutMS = 10000
+// dupe:allow 10000, the existing readProbeUI maximum timeout in milliseconds
+var probeScenarioUITimeoutMS = 10000 // A variable only so tests can shorten it.
 
 // probeEffectPreparationStart is the effect that starts a tutorial preparation;
 // an action holding it acquires the board only for the source uninitialized
@@ -1556,6 +1557,47 @@ requests:
 		var pendingRow ProbeLifecycleEffect
 		var effectBase string
 		var acknowledged []ProbeInputAcknowledgement
+		// readScenarioUI performs one bounded UI walk with at most one PINE
+		// timeout retry after probeUIRetryBackoff, counted in step.PINERetries.
+		// Non-timeout errors, controller cutoffs and decoded screens are never
+		// retried; attempt 0 stays unclamped, while attempt 1 is clamped to stepDeadline.
+		readScenarioUI := func(projection string, stepDeadline time.Time) (ProbeUIState, error) {
+			refuse := func(err error) (ProbeUIState, error) {
+				return ProbeUIState{}, fmt.Errorf("%s: %w", probeObservationPINEUnreachable, err)
+			}
+			plan := scenarioUIPlan(projection)
+			minRetry := max(time.Millisecond, min(time.Second, time.Duration(plan.TimeoutMS)*time.Millisecond))
+			for attempt := 0; ; attempt++ {
+				ui, err := readProbeUI(plan, scenarioRuntime)
+				if err == nil {
+					return ui, nil
+				}
+				if workTiming.expired(time.Now()) {
+					return ProbeUIState{}, errors.New(probeControllerCutoff)
+				}
+				if !probePINETimedOut(err) {
+					return ProbeUIState{}, err
+				}
+				if attempt >= 1 {
+					return refuse(err)
+				}
+				if !stepDeadline.IsZero() && !time.Now().Add(probeUIRetryBackoff+minRetry).Before(stepDeadline) {
+					return refuse(err)
+				}
+				if waitErr := waitProbeFrame(profile, &journal, frameRun, probeUIRetryBackoff); waitErr != nil {
+					return ProbeUIState{}, waitErr
+				}
+				plan = scenarioUIPlan(projection)
+				if !stepDeadline.IsZero() {
+					remaining := time.Until(stepDeadline)
+					if remaining < minRetry {
+						return refuse(err)
+					}
+					plan.TimeoutMS = max(1, min(plan.TimeoutMS, int((remaining+time.Millisecond-1)/time.Millisecond)))
+				}
+				step.PINERetries++
+			}
+		}
 	actions:
 		for index, repeats := 0, 0; index < len(action.Effects); {
 			acknowledged = acknowledged[:0]
@@ -2090,7 +2132,9 @@ requests:
 				}
 				candidateHeaders := scenarioUI.Headers
 				heldCardSHA := ""
+				uiDeadline := scenarioDeadline
 				if effect == "acquire-board" {
+					uiDeadline = acquisitionDeadline
 					var admissionFacts ProbeRecordBundle
 					_ = json.Unmarshal(scenarioAdmission, &admissionFacts)
 					card, cardErr := readInput(cardPath, 64<<20)
@@ -2101,7 +2145,7 @@ requests:
 					}
 					step.CardBefore = heldCardSHA
 				}
-				scenarioUI, err = readProbeUI(scenarioUIPlan(""), scenarioRuntime)
+				scenarioUI, err = readScenarioUI("", uiDeadline)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
@@ -2192,7 +2236,12 @@ requests:
 					step.Reason = "named control transaction has no qualified owner"
 					break actions
 				}
-				fresh, err := readProbeUI(scenarioUIPlan(""), scenarioRuntime)
+				uiDeadline := scenarioDeadline
+				// dupe:allow effect names matching the enclosing case arm above
+				if effect == "takeover-control" || effect == "handoff-human" || effect == "admit-human" {
+					uiDeadline = acquisitionDeadline
+				}
+				fresh, err := readScenarioUI("", uiDeadline)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions
@@ -2448,6 +2497,7 @@ requests:
 						plan.RemainingReads = &remainingReads
 					}
 					beforeReads := remainingReads
+					// Keeps its own 2-attempt loop for glyph-node readback and the step.UIAttempts contract.
 					fresh, err = readProbeUI(plan, scenarioRuntime)
 					if effect == "restore-control" {
 						attemptEvidence := ProbeUIAttempt{Reads: beforeReads - remainingReads, RemainingReads: remainingReads, TimeoutMS: timeoutMS, ScenarioRemainingMS: int((remaining + time.Millisecond - 1) / time.Millisecond)}
@@ -2543,7 +2593,7 @@ requests:
 					}
 				}
 				uiReadStartedAt := time.Now()
-				ui, err := readProbeUI(scenarioUIPlan(""), scenarioRuntime)
+				ui, err := readScenarioUI("", scenarioDeadline)
 				if err != nil {
 					step.Reason = err.Error()
 					break actions

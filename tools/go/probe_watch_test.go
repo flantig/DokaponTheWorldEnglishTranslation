@@ -1354,6 +1354,7 @@ func TestProbeEndReason(t *testing.T) {
 		{"target", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("TARGET", "", false)}}, nil, "story_target_reached"},
 		{"PINE", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probePINEUnreachable+": EOF", false)}}, nil, "pine_unreachable"},
 		{"PINE on a status or verify read", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probeObservationPINEUnreachable+": incomplete probe packet: i/o timeout", false)}}, nil, "pine_unreachable"},
+		{"PINE on a scenario UI read", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", probeObservationPINEUnreachable+": UI acquisition deadline exhausted: i/o timeout", false)}}, nil, "pine_unreachable"},
 		{"anything else", ProbeLifecycleReport{Steps: []ProbeLifecycleStep{step("", "fresh intro handoff owner changed", false)}}, nil, "autoplay_failure"},
 	} {
 		if got := probeEndReason(row.report, row.timing); got != row.want {

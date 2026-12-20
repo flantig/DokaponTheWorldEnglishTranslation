@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"time"
 )
@@ -228,8 +229,12 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 		if len(specifications) == 0 {
 			continue
 		}
-		if len(specifications) > 512 || state.Reads+len(specifications) > plan.MaxReads || plan.RemainingReads != nil && *plan.RemainingReads < len(specifications) || !time.Now().Before(deadline) {
+		// dupe:allow 512, the existing per-phase read cap from readProbeMemory
+		if len(specifications) > 512 || state.Reads+len(specifications) > plan.MaxReads || plan.RemainingReads != nil && *plan.RemainingReads < len(specifications) {
 			return ProbeUIState{}, fmt.Errorf("UI acquisition read/deadline budget exhausted")
+		}
+		if !time.Now().Before(deadline) {
+			return ProbeUIState{}, fmt.Errorf("UI acquisition deadline exhausted: %w", os.ErrDeadlineExceeded)
 		}
 		for _, specification := range specifications {
 			opcode, address := uint8(specification.Opcode), specification.Address
@@ -242,7 +247,7 @@ func readProbeUI(plan ProbeUIPlan, runtime ProbeMemoryRuntime) (ProbeUIState, er
 		}
 		remaining := int(time.Until(deadline) / time.Millisecond)
 		if remaining < 1 {
-			return ProbeUIState{}, fmt.Errorf("UI acquisition deadline exhausted")
+			return ProbeUIState{}, fmt.Errorf("UI acquisition deadline exhausted: %w", os.ErrDeadlineExceeded)
 		}
 		if remaining > 1000 {
 			remaining = 1000

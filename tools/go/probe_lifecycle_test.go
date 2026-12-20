@@ -30,6 +30,10 @@ import (
 	"time"
 )
 
+// probeTestSlowUITimeoutMS is the shortened whole-walk UI timeout shared by
+// TestProbeLifecycleChild's ui-slow injector and the pine-retry subtests.
+const probeTestSlowUITimeoutMS = 500
+
 // TestProbeLifecycleChild is a gated test executable, never a production mode.
 // One synchronous deadline-bound server owns its socket and flushes its private
 // fixture card on SIGTERM, so cold/stop can prove changed post-exit bytes.
@@ -201,18 +205,26 @@ func TestProbeLifecycleChild(t *testing.T) {
 	verifyStatusReads := 0
 	// status-stall=1,4 holds the listed VM status requests (counted from 1)
 	// past the controller's 100 ms PINE deadline and then closes the
-	// connection, as a loaded host did.
-	stalledStatus, statusRequests := []int{}, 0
-	// dupe:allow 15, the PINE MsgStatus opcode, named once for the child's three status matches
-	statusRequest := []byte{15}
-	for _, argument := range os.Args {
-		if ordinals, found := strings.CutPrefix(argument, "status-stall="); found {
-			for _, ordinal := range strings.Split(ordinals, ",") {
-				number, _ := strconv.Atoi(ordinal)
-				stalledStatus = append(stalledStatus, number)
+	// connection, as a loaded host did. ui-stall=, ui-slow= and ui-eof= inject
+	// per-phase timeout, whole-walk deadline expiry and immediate EOF on the
+	// listed UI walks (counted from 1 at the first header request).
+	parseOrdinals := func(prefix string) []int {
+		var result []int
+		for _, argument := range os.Args {
+			if ordinals, found := strings.CutPrefix(argument, prefix); found {
+				for _, ordinal := range strings.Split(ordinals, ",") {
+					number, _ := strconv.Atoi(ordinal)
+					result = append(result, number)
+				}
 			}
 		}
+		return result
 	}
+	stalledStatus, statusRequests := parseOrdinals("status-stall="), 0
+	stalledUI, slowUI, eofUI, uiWalks := parseOrdinals("ui-stall="), parseOrdinals("ui-slow="), parseOrdinals("ui-eof="), 0
+	slowWalkActive, slowWalkPhase := false, 0
+	// dupe:allow 15, the PINE MsgStatus opcode, named once for the child's three status matches
+	statusRequest := []byte{15}
 	if verifyStatusDelay || verifyStatusStuck || verifyStatusExit {
 		vmStatus = 1
 	}
@@ -244,7 +256,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 	}
 	var uiHeaderRequest []byte
-	if acquisitionRetry || comTurnFirst {
+	if acquisitionRetry || comTurnFirst || len(stalledUI) > 0 || len(slowUI) > 0 || len(eofUI) > 0 {
 		var source struct{ Headers map[string][]uint32 }
 		if json.Unmarshal(probeUISource, &source) != nil || len(source.Headers) == 0 {
 			t.Fatal("controlled UI header layout")
@@ -648,6 +660,35 @@ func TestProbeLifecycleChild(t *testing.T) {
 				if slices.Contains(stalledStatus, statusRequests) {
 					time.Sleep(300 * time.Millisecond)
 					break
+				}
+			}
+			if frameIndex == 0 && len(uiHeaderRequest) > 0 && bytes.Equal(payload, uiHeaderRequest) {
+				uiWalks++
+				slowWalkActive, slowWalkPhase = false, 0
+				if slices.Contains(eofUI, uiWalks) {
+					break
+				}
+				if slices.Contains(stalledUI, uiWalks) {
+					// Hold without replying until the controller's per-phase deadline closes the socket.
+					_ = connection.SetReadDeadline(time.Now().Add(1500 * time.Millisecond))
+					_, _ = connection.Read(make([]byte, 1))
+					break
+				}
+				if slices.Contains(slowUI, uiWalks) {
+					slowWalkActive = true
+				}
+			}
+			if slowWalkActive && frameIndex == 0 && length == 9 {
+				// Spread >probeTestSlowUITimeoutMS of cumulative delay across the first four phases
+				// (1/2 + 1/3 + 1/5 + 1/10 = 1.13x) so early phases finish cleanly and the walk
+				// always expires even on an idle host, while the retry walk runs unthrottled.
+				budget := time.Duration(probeTestSlowUITimeoutMS) * time.Millisecond
+				delays := []time.Duration{budget / 2, budget / 3, budget / 5, budget / 10}
+				if slowWalkPhase < len(delays) {
+					time.Sleep(delays[slowWalkPhase])
+					slowWalkPhase++
+				} else {
+					slowWalkActive = false
 				}
 			}
 			if (preReadTimeout || preReadShort) && frameIndex == 0 && bytes.Equal(payload, []byte{1, 0x1c, 0x58, 0x56, 0}) {
@@ -2958,7 +2999,7 @@ func TestProbeLifecycle(t *testing.T) {
 				if variant == "busy" || variant == "drawing-stuck" {
 					want = "source scenario deadline expired"
 				}
-				if result.Steps[1].Status != "UNKNOWN" || result.Steps[1].Reason != want || variant == "drawing-format" && (result.Steps[1].UI == nil || len(result.Steps[1].UI.Widgets) != 1 || result.Steps[1].UI.Widgets[0].Text != "Formatthememorycard?") {
+				if result.Steps[1].Status != "UNKNOWN" || result.Steps[1].Reason != want || result.Steps[1].PINERetries != 0 || variant == "drawing-format" && (result.Steps[1].UI == nil || len(result.Steps[1].UI.Widgets) != 1 || result.Steps[1].UI.Widgets[0].Text != "Formatthememorycard?") {
 					t.Fatal("startup refusal", variant, result.Steps[1])
 				}
 				for offset := 0; offset+24 <= len(events); offset += 24 {
@@ -3025,6 +3066,152 @@ func TestProbeLifecycle(t *testing.T) {
 			}
 			t.Logf("startup-%s one CIRCLE/release after ready, warning retained, supported transition", variant)
 		}
+		t.Run("pine-retry", func(t *testing.T) {
+			// dupe:allow shortened test backoff and default read cap for pine-retry subtests
+			const shortBackoff, longBackoff, defaultMaxReads = 50 * time.Millisecond, 500 * time.Millisecond, 4096
+			for _, row := range []struct {
+				name             string
+				args             []string
+				uiTimeoutMS      int
+				backoff          time.Duration
+				frontEndMS       int
+				maxUIReads       int
+				wantPass         bool
+				wantRetries      int
+				wantEndReason    string
+				wantReasonPrefix string
+				wantNoInput      bool
+			}{
+				{
+					name:        "per-phase-timeout-recovers",
+					args:        []string{"ui-stall=1"},
+					backoff:     shortBackoff,
+					frontEndMS:  120000,
+					wantPass:    true,
+					wantRetries: 1,
+				},
+				{
+					name:        "whole-walk-deadline-recovers",
+					args:        []string{"ui-slow=1"},
+					uiTimeoutMS: probeTestSlowUITimeoutMS,
+					backoff:     shortBackoff,
+					frontEndMS:  120000,
+					wantPass:    true,
+					wantRetries: 1,
+				},
+				{
+					name:             "whole-walk-double-timeout",
+					uiTimeoutMS:      1,
+					backoff:          shortBackoff,
+					frontEndMS:       30000,
+					wantRetries:      1,
+					wantEndReason:    "pine_unreachable",
+					wantReasonPrefix: probeObservationPINEUnreachable + ": UI acquisition deadline exhausted: ",
+					wantNoInput:      true,
+				},
+				{
+					name:             "double-timeout",
+					args:             []string{"ui-stall=1,2"},
+					backoff:          shortBackoff,
+					frontEndMS:       30000,
+					wantRetries:      1,
+					wantEndReason:    "pine_unreachable",
+					wantReasonPrefix: probeObservationPINEUnreachable + ": incomplete probe packet: ",
+					wantNoInput:      true,
+				},
+				{
+					name:             "timeout-past-step-deadline",
+					args:             []string{"ui-stall=1,2"},
+					backoff:          longBackoff,
+					frontEndMS:       1400,
+					wantRetries:      0,
+					wantEndReason:    "pine_unreachable",
+					wantReasonPrefix: probeObservationPINEUnreachable + ": incomplete probe packet: ",
+					wantNoInput:      true,
+				},
+				{
+					name:             "eof-no-retry",
+					args:             []string{"ui-eof=1"},
+					backoff:          shortBackoff,
+					frontEndMS:       30000,
+					wantRetries:      0,
+					wantEndReason:    "autoplay_failure",
+					wantReasonPrefix: "incomplete probe packet: EOF",
+					wantNoInput:      true,
+				},
+				{
+					name:             "read-budget-no-retry",
+					backoff:          shortBackoff,
+					frontEndMS:       30000,
+					maxUIReads:       1,
+					wantRetries:      0,
+					wantEndReason:    "autoplay_failure",
+					wantReasonPrefix: "UI acquisition read/deadline budget exhausted",
+					wantNoInput:      true,
+				},
+			} {
+				t.Run(row.name, func(t *testing.T) {
+					origBackoff := probeUIRetryBackoff
+					origUITimeout := probeScenarioUITimeoutMS
+					defer func() {
+						probeUIRetryBackoff = origBackoff
+						probeScenarioUITimeoutMS = origUITimeout
+					}()
+					if row.backoff > 0 {
+						probeUIRetryBackoff = row.backoff
+					}
+					if row.uiTimeoutMS > 0 {
+						probeScenarioUITimeoutMS = row.uiTimeoutMS
+					}
+					maxReads := defaultMaxReads
+					if row.maxUIReads > 0 {
+						maxReads = row.maxUIReads
+					}
+					candidate := profile
+					candidate.Root = privateProbeTestRoot(t)
+					// dupe:allow 10000, the ready timeout used by startup fixtures
+					candidate.ReadyTimeoutMS = 10000
+					candidate.ProgramArgs = slices.Concat(profile.ProgramArgs, []string{"scenario-newgame", "startup-card-ready"}, row.args)
+					candidate.Inputs = maps.Clone(profile.Inputs)
+					candidate.Inputs["card"] = RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
+					// dupe:allow 30000, the scenario timeout used by startup fixtures
+					candidate.Scenario = &ProbeScenarioSpec{ID: probeTestScenarioID, Glyphmap: RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}, TimeoutMS: 30000, FrontEndTimeoutMS: row.frontEndMS, NoTutorial: true, MaxUIReads: maxReads}
+					// dupe:allow standard campaign policy parameters for end-reason classification
+					candidate.Policy = &ProbeLifecyclePolicy{PollMS: 1000, MaxPolls: 50, WarnRepeats: 10, TerminalRepeats: 60, MaxDistinctSkips: 4, UntilStory: 50}
+					candidate.Requests = probeTestRequests(profile.Session, "initial", "newgame", "stop")
+					input, _ := json.Marshal(candidate)
+					result, runErr := runProbeLifecycle(input, time.Now())
+					// dupe:allow "COMPLETED", step status checked across every subtest
+					if runErr != nil || len(result.Steps) != 3 || result.Steps[0].Status != "COMPLETED" || result.Steps[2].Status != "COMPLETED" {
+						t.Fatalf("%s lifecycle: %+v %v", row.name, result, runErr)
+					}
+					step := result.Steps[1]
+					wantStatus := "UNKNOWN"
+					if row.wantPass {
+						// dupe:allow "COMPLETED", passing step status
+						wantStatus = "COMPLETED"
+					}
+					if step.Status != wantStatus || step.PINERetries != row.wantRetries {
+						t.Fatalf("%s step status/retries: status=%s retries=%d reason=%q", row.name, step.Status, step.PINERetries, step.Reason)
+					}
+					if row.wantReasonPrefix != "" && !strings.HasPrefix(step.Reason, row.wantReasonPrefix) {
+						t.Fatalf("%s step reason=%q, want prefix %q", row.name, step.Reason, row.wantReasonPrefix)
+					}
+					if row.wantEndReason != "" && result.EndReason != row.wantEndReason {
+						t.Fatalf("%s end_reason=%q, want %q (reason=%q)", row.name, result.EndReason, row.wantEndReason, step.Reason)
+					}
+					if row.wantNoInput {
+						events, readErr := os.ReadFile(filepath.Join(candidate.Root, "pad-events.bin"))
+						if readErr != nil {
+							t.Fatal(readErr)
+						}
+						if probeTestPadPresses(events, 0) != 0 {
+							t.Fatalf("%s emitted pad input on refused UI read", row.name)
+						}
+					}
+				})
+			}
+		})
 	})
 	// A first-create preparation pauses only on the human's turn with the AI
 	// menu producer installed (the child's game clock is at its arguments).
@@ -6937,6 +7124,9 @@ func TestProbeLifecycle(t *testing.T) {
 			if runErr != nil || len(outcome.Steps) != 3 || !continued && (outcome.Status != "INCOMPLETE" || outcome.Steps[1].Status != "UNKNOWN" || !strings.HasPrefix(outcome.Steps[1].Reason, refusal.Reason)) || outcome.Steps[2].Status != "COMPLETED" {
 				t.Fatalf("%s bounded source refusal: %+v %v", refusal.ID, outcome, runErr)
 			}
+			if refusal.ID == "read-budget" && (outcome.Steps[1].PINERetries != 0 || outcome.Steps[1].Reason != "UI acquisition read/deadline budget exhausted") {
+				t.Fatalf("read-budget retried or changed reason: %+v", outcome.Steps[1])
+			}
 			if !continued && (outcome.Steps[1].Capture != nil || outcome.Steps[1].Checkpoint != nil) {
 				t.Error(refusal.ID, "unsafe source became checkpoint")
 			}
@@ -8484,13 +8674,14 @@ func probeTestBoardTurnUI(ui *ProbeUIState) bool {
 
 // probeTestPadPresses counts the presses of code (EV_KEY 1 with value 1) in
 // events, the 24-byte input_event records the owned pad appends to
-// pad-events.bin (type at offset 16, code at 18, value at 20).
+// pad-events.bin (type at offset 16, code at 18, value at 20). Passing code 0
+// counts presses of any key code.
 func probeTestPadPresses(events []byte, code uint16) int {
 	presses := 0
 	// dupe:allow the Linux input_event record size every pad-event scan steps by
 	for offset := 0; offset+24 <= len(events); offset += 24 {
 		// dupe:allow the input_event type, code and value offsets
-		if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && binary.LittleEndian.Uint16(events[offset+18:]) == code && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
+		if binary.LittleEndian.Uint16(events[offset+16:]) == 1 && (code == 0 || binary.LittleEndian.Uint16(events[offset+18:]) == code) && binary.LittleEndian.Uint32(events[offset+20:]) == 1 {
 			presses++
 		}
 	}
