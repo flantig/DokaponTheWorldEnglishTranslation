@@ -2189,6 +2189,16 @@ func TestProbeCampaignChecks(t *testing.T) {
 				profile.Frames = &ProbeFramePolicy{MaxJournalBytes: probeVerdictReadBytes + 1}
 			})
 		}},
+		{"diagnostic-03 and must not enable frame_sampling", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
+			// dupe:allow segment kind literal matching the surrounding refusal rows
+			spec = withProfile(spec, 1, "diagnostic-03", func(profile *ProbeLifecycleProfile) {
+				profile.Inputs["iso"] = RegistryInput{SHA256: hook}
+				profile.Scenario = &ProbeScenarioSpec{Glyphmap: RegistryInput{SHA256: hookGlyphmap}}
+				profile.Frames = &ProbeFramePolicy{MaxRunSeconds: 60}
+			})
+			spec.ZoneBattery = &RegistryInput{Path: filepath.Join(spec.Root, "zone-battery.json"), SHA256: strings.Repeat("4", 64)}
+			return spec
+		}},
 		// The recovery rule: only B and C recover, and a nil policy or a zero
 		// budget does not admit a recover request.
 		{"takes no recovery: the campaign allows only the recoveries of the .05 scenarios", func(spec ProbeSequenceSpec) ProbeSequenceSpec {
@@ -2860,5 +2870,104 @@ func TestProbeSocketPathLimit(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(profile.Root, probeRootSockets[0])); !os.IsNotExist(err) {
 		t.Fatal("a refused long root bound its pad socket", err)
+	}
+}
+
+// TestProbeZoneBatteryLoader verifies the shared zone battery loader and
+// scheduler gate used by both runProbeCampaign and loadProbeSegmentRun.
+func TestProbeZoneBatteryLoader(t *testing.T) {
+	root := t.TempDir()
+	release := strings.Repeat("a", 64)
+	const revision = "0123abcd"
+	valid := ZoneBatteryReport{
+		SourceSHA256:    release,
+		RecipeSHA256:    fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)),
+		AllowlistSHA256: fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)),
+		BatteryRevision: revision,
+		Checks:          []ZoneBatteryCheck{{Name: "counter", Status: "PASS"}, {Name: "caller-saved census", Status: "PASS"}, {Name: "stub zone", Status: "UNKNOWN"}, {Name: "counter zone", Status: "UNKNOWN"}},
+		Zones:           []ZoneBatteryZone{{Name: "stub", Clean: true, Status: "UNKNOWN"}, {Name: "counter", Clean: true, Status: "UNKNOWN"}},
+	}
+	pinFile := func(name string, raw []byte) *RegistryInput {
+		path := filepath.Join(root, name)
+		// dupe:allow private file mode used by every fixture file
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return &RegistryInput{Path: path, Size: int64(len(raw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(raw))}
+	}
+	validRaw, _ := json.Marshal(valid)
+	validPin := pinFile("zone-battery.json", validRaw)
+	got, err := loadProbeZoneBattery(validPin, release, revision)
+	if err != nil || got.BatteryRevision != revision || got.SourceSHA256 != release {
+		t.Fatalf("valid zone battery refused: %+v %v", got, err)
+	}
+	for _, row := range []struct {
+		name, refusal string
+		input         func() *RegistryInput
+		revision      string
+	}{
+		{"nil input", "spec pins no zone battery report", func() *RegistryInput { return nil }, revision},
+		{"missing file", "differs from its hash", func() *RegistryInput {
+			return &RegistryInput{Path: filepath.Join(root, "missing.json"), Size: int64(len(validRaw)), SHA256: validPin.SHA256}
+		}, revision},
+		{"wrong sha256", "differs from its hash", func() *RegistryInput {
+			return &RegistryInput{Path: validPin.Path, Size: validPin.Size, SHA256: strings.Repeat("0", 64)}
+		}, revision},
+		{"wrong revision", `not the campaign's "deadbeef"`, func() *RegistryInput { return validPin }, "deadbeef"},
+		{"empty battery revision", `was built from revision ""`, func() *RegistryInput {
+			b := valid
+			b.BatteryRevision = ""
+			raw, _ := json.Marshal(b)
+			return pinFile("no-rev.json", raw)
+		}, revision},
+		{"empty expected revision", `was built from revision ""`, func() *RegistryInput {
+			b := valid
+			b.BatteryRevision = ""
+			raw, _ := json.Marshal(b)
+			return pinFile("both-no-rev.json", raw)
+		}, ""},
+		{"unpinnable report", "marked unpinnable", func() *RegistryInput {
+			b := valid
+			b.UnpinnableReason = "modified tree"
+			raw, _ := json.Marshal(b)
+			return pinFile("unpinnable.json", raw)
+		}, revision},
+		{"unknown field", `unknown field "extra"`, func() *RegistryInput {
+			raw := append([]byte(`{"extra":1,`), validRaw[1:]...)
+			return pinFile("extra.json", raw)
+		}, revision},
+	} {
+		if _, err := loadProbeZoneBattery(row.input(), release, row.revision); err == nil || !strings.Contains(err.Error(), row.refusal) {
+			t.Fatalf("%s: expected refusal containing %q, got %v", row.name, row.refusal, err)
+		}
+	}
+	// Only scheduled diagnostic-03 segments (at or before stopAfter) trigger
+	// zone battery loading; non-diagnostic specs are unaffected.
+	// dupe:allow segment kind literal shared across the schedule checks below
+	const diagnosticKind = "diagnostic-03"
+	segments := []ProbeSegmentSpec{
+		{ID: "L-00", Kind: "rig"},
+		{ID: "L-06s", Kind: "smoke"},
+		{ID: "L-03", Kind: diagnosticKind},
+	}
+	if probeCampaignSchedulesKind(segments[:2], "", diagnosticKind) {
+		t.Fatal("non-diagnostic spec reported a scheduled diagnostic-03 segment")
+	}
+	if probeCampaignSchedulesKind(segments, "L-06s", diagnosticKind) {
+		t.Fatal("diagnostic-03 after stopAfter reported as scheduled")
+	}
+	if !probeCampaignSchedulesKind(segments, "L-03", diagnosticKind) || !probeCampaignSchedulesKind(segments, "", diagnosticKind) {
+		t.Fatal("scheduled diagnostic-03 segment not detected")
+	}
+	// Attaching the loaded battery clears the "no pinned zone battery report"
+	// finding in checkProbeSegment.
+	var without, with ProbeSegmentVerdict
+	judgeProbeZoneBattery(nil, &without)
+	judgeProbeZoneBattery(&got, &with)
+	if !strings.Contains(strings.Join(without.Reasons, "; "), "no pinned zone battery report") {
+		t.Fatalf("expected missing battery reason without attachment, got %v", without.Reasons)
+	}
+	if strings.Contains(strings.Join(with.Reasons, "; "), "no pinned zone battery report") || with.Status != "" {
+		t.Fatalf("attached battery did not satisfy judgeProbeZoneBattery: %+v", with)
 	}
 }

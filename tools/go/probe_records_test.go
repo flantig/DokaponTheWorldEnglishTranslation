@@ -2447,7 +2447,7 @@ func TestProbeRecords(t *testing.T) {
 		{Name: "managed selected PNG mutation preserved", Fault: "capture_changed_image", Status: "REFUSED", Reason: "captured PNG changed before publication", Failure: probeCaptureAuthority},
 		{Name: "managed cross-session capture refused", Fault: "capture_cross_session", Status: "REFUSED", Reason: "capture post-read: probe runtime admitted session evidence changed", Failure: probeCaptureAuthority},
 		{Name: "managed native hardlink preserved", Fault: "managed_hardlink", Status: "REFUSED", Reason: "managed snapshot deletion authority is unavailable", Failure: probeCaptureAuthority},
-		{Name: "managed frame tag drift preserved", Fault: "managed_tag_drift", Status: "UNKNOWN", Reason: "frame tags changed across sequential capture", Failure: probeCaptureObservation},
+		{Name: "managed frame tag drift unlinked", Fault: "managed_tag_drift", Status: "UNKNOWN", Reason: probeCaptureTagDrift, Failure: probeCaptureObservation},
 		{Name: "managed authority takes precedence over tag drift", Fault: "managed_tag_log_drift", Status: "REFUSED", Reason: "capture source log changed", Failure: probeCaptureAuthority},
 		{Name: "managed output directory loses private mode", Fault: "managed_output_mode", Status: "REFUSED", Reason: "managed capture root privacy changed", Failure: probeCaptureAuthority},
 		{Name: "managed snapshot parent loses private mode", Fault: "managed_snapshot_parent_mode", Status: "REFUSED", Reason: "managed capture root privacy changed", Failure: probeCaptureAuthority},
@@ -2545,18 +2545,7 @@ func TestProbeRecords(t *testing.T) {
 		if err := json.Unmarshal(raw, &plan); err != nil {
 			t.Fatal(err)
 		}
-		var records ProbeRecordBundle
-		if err := json.Unmarshal(plan.Admission, &records); err != nil {
-			t.Fatal(err)
-		}
-		var owned ProbeProcessRecord
-		for _, record := range records.Records {
-			if record.Role == "owned" {
-				if err := json.Unmarshal(record.Data, &owned); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
+		owned, processRoot, statText := writeSyntheticPeerFiles(t, root, plan.Admission, test.Fault == "managed_stopped", test.Fault == "stale_before")
 		var otherAdmission []byte
 		if test.Fault == "capture_cross_session" {
 			const otherSession = "112233445566778899aabbccddeeff00"
@@ -2564,22 +2553,6 @@ func TestProbeRecords(t *testing.T) {
 			admitted, err := admitProbeRecords(otherAdmission, probeRecordsCurrent)
 			if err != nil || admitted.Status != "recorded-cold-ready" || admitted.Session != otherSession || admitted.Session == owned.Session {
 				t.Fatal(test.Name, "second session failed independent admission", err)
-			}
-		}
-		processRoot := filepath.Join(root, "proc", strconv.Itoa(owned.PID))
-		if err := os.MkdirAll(processRoot, 0700); err != nil {
-			t.Fatal(err)
-		}
-		statText := fmt.Sprintf("%d (probe peer) S %s%d 0\n", owned.PID, strings.Repeat("0 ", 18), owned.Starttime)
-		if test.Fault == "managed_stopped" {
-			statText = strings.Replace(statText, ") S ", ") T ", 1)
-		}
-		if test.Fault == "stale_before" {
-			statText = strings.Replace(statText, fmt.Sprintf("%d 0\n", owned.Starttime), fmt.Sprintf("%d 0\n", owned.Starttime+1), 1)
-		}
-		for path, data := range map[string][]byte{filepath.Join(root, "records.json"): plan.Admission, filepath.Join(processRoot, "stat"): []byte(statText), filepath.Join(processRoot, "cmdline"): []byte(strings.Join(owned.Cmdline, "\x00") + "\x00"), filepath.Join(processRoot, "exe"): []byte("synthetic-executable-v1")} {
-			if err := os.WriteFile(path, data, 0600); err != nil {
-				t.Fatal(err)
 			}
 		}
 		listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(root, "peer.sock"), Net: "unix"})
@@ -3137,14 +3110,15 @@ func TestProbeRecords(t *testing.T) {
 					t.Fatal(test.Name, "managed transaction did not repeat fresh before/after reads")
 				}
 			} else {
-				if !captured.SnapshotPreserved || !reflect.DeepEqual(managed, ProbeFrameSample{}) {
-					t.Fatal(test.Name, "failed transient transaction claims deletion or exposes a sample")
+				wantPreserved := test.Fault != "managed_tag_drift"
+				if captured.SnapshotPreserved != wantPreserved || !reflect.DeepEqual(managed, ProbeFrameSample{}) {
+					t.Fatal(test.Name, "failed transient transaction preservation or sample contract differs")
 				}
 				source, err := os.ReadFile(filepath.Join(snapshots, "new.png"))
 				switch test.Fault {
-				case "capture_no_image", "capture_bad_ack", "managed_wrong_peer":
+				case "capture_no_image", "capture_bad_ack", "managed_wrong_peer", "managed_tag_drift":
 					if !os.IsNotExist(err) {
-						t.Fatal(test.Name, "fixture unexpectedly created an untriggered PNG", err)
+						t.Fatal(test.Name, "fixture unexpectedly kept a PNG", err)
 					}
 				case "capture_partial_timeout":
 					if err != nil || !bytes.Equal(source, capturePNG[:8]) {
@@ -4308,5 +4282,254 @@ func TestProbeRecords(t *testing.T) {
 	oldZeroReport, err := reportProbeEvidence(oldZeroRaw)
 	if err != nil || oldZeroReport.Status != "UNKNOWN" || len(oldZeroReport.Checkpoints) != 0 {
 		t.Fatal("ordinary scope changed preexisting zero-checkpoint outcome", err)
+	}
+}
+
+// writeSyntheticPeerFiles parses the owned process record from admission and
+// writes the matching synthetic records.json and proc/<pid> files under root.
+func writeSyntheticPeerFiles(t *testing.T, root string, admission []byte, stopped, staleBefore bool) (ProbeProcessRecord, string, string) {
+	t.Helper()
+	var records ProbeRecordBundle
+	if err := json.Unmarshal(admission, &records); err != nil {
+		t.Fatal(err)
+	}
+	var owned ProbeProcessRecord
+	for _, record := range records.Records {
+		if record.Role == "owned" {
+			if err := json.Unmarshal(record.Data, &owned); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	processRoot := filepath.Join(root, "proc", strconv.Itoa(owned.PID))
+	// dupe:allow private directory mode used by every fixture root
+	if err := os.MkdirAll(processRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// dupe:allow 18 placeholder fields in synthetic Linux /proc/<pid>/stat
+	statText := fmt.Sprintf("%d (probe peer) S %s%d 0\n", owned.PID, strings.Repeat("0 ", 18), owned.Starttime)
+	if stopped {
+		statText = strings.Replace(statText, ") S ", ") T ", 1)
+	}
+	if staleBefore {
+		statText = strings.Replace(statText, fmt.Sprintf("%d 0\n", owned.Starttime), fmt.Sprintf("%d 0\n", owned.Starttime+1), 1)
+	}
+	for path, data := range map[string][]byte{
+		filepath.Join(root, "records.json"):   admission,
+		filepath.Join(processRoot, "stat"):    []byte(statText),
+		filepath.Join(processRoot, "cmdline"): []byte(strings.Join(owned.Cmdline, "\x00") + "\x00"),
+		filepath.Join(processRoot, "exe"):     []byte("synthetic-executable-v1"),
+	} {
+		// dupe:allow private file mode used by every fixture file
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return owned, processRoot, statText
+}
+
+// TestProbeSamplerTagDriftCleanup exercises sampleProbeFrame with a real
+// ProbeFrameRun and ProbeArtifactBudget across consecutive managed tag-drift
+// captures, verifying snaps/ stays empty, capture_errors increments on every
+// attempt, state.NativeSlot returns to nil, and neither MaxSnapshotFiles (256)
+// nor the artifact budget is exhausted.
+func TestProbeSamplerTagDriftCleanup(t *testing.T) {
+	memoryData, err := os.ReadFile("testdata/probe-memory.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var memoryFixture struct{ Bundle json.RawMessage }
+	if err := json.Unmarshal(memoryData, &memoryFixture); err != nil {
+		t.Fatal(err)
+	}
+	captureData, err := os.ReadFile("testdata/probe-capture.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var captureFixture struct {
+		ImageHex string `json:"image_hex"`
+	}
+	if err := json.Unmarshal(captureData, &captureFixture); err != nil {
+		t.Fatal(err)
+	}
+	capturePNG, err := hex.DecodeString(captureFixture.ImageHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	projectRoot := t.TempDir()
+	// dupe:allow matches synthetic legacy admission data root
+	root := filepath.Join(projectRoot, "generated", "run")
+	snapshots := filepath.Join(root, "profile", "PCSX2", "snaps")
+	output := filepath.Join(root, "captures")
+	for _, dir := range []string{root, filepath.Dir(snapshots), snapshots, output} {
+		// dupe:allow private directory mode used by every fixture root
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		// dupe:allow private directory mode used by every fixture root
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var plan ProbeMemoryBundle
+	if err := json.Unmarshal(memoryFixture.Bundle, &plan); err != nil {
+		t.Fatal(err)
+	}
+	var compactAdmission bytes.Buffer
+	if err := json.Compact(&compactAdmission, []byte(strings.ReplaceAll(string(plan.Admission), "/probe-project", projectRoot))); err != nil {
+		t.Fatal(err)
+	}
+	admissionRaw := compactAdmission.Bytes()
+	replies := slices.Clone(plan.Replies[:3])
+	_, processRoot, _ := writeSyntheticPeerFiles(t, root, admissionRaw, false, false)
+
+	padSocket := filepath.Join(root, probeRootSockets[0])
+	peerSocket := filepath.Join(root, probeRootSockets[1])
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: peerSocket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	padListener, err := net.ListenUnix("unix", &net.UnixAddr{Name: padSocket, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer padListener.Close()
+
+	const drifts = 260
+	peerErr := make(chan error, 1)
+	go func() {
+		defer close(peerErr)
+		for round := 0; round < 2*drifts; round++ {
+			conn, err := listener.AcceptUnix()
+			if err != nil {
+				peerErr <- err
+				return
+			}
+			_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+			for index := 0; index < 3; index++ {
+				packet := make([]byte, 9)
+				if _, err := io.ReadFull(conn, packet); err != nil {
+					_ = conn.Close()
+					peerErr <- err
+					return
+				}
+				reply, err := hex.DecodeString(replies[index])
+				if err != nil {
+					_ = conn.Close()
+					peerErr <- err
+					return
+				}
+				if round%2 == 1 && index == 0 {
+					binary.LittleEndian.PutUint16(reply[5:], binary.LittleEndian.Uint16(reply[5:])+1)
+				}
+				if _, err := conn.Write(reply); err != nil {
+					_ = conn.Close()
+					peerErr <- err
+					return
+				}
+			}
+			_ = conn.Close()
+			if round%2 == 0 {
+				pad, err := padListener.AcceptUnix()
+				if err != nil {
+					peerErr <- err
+					return
+				}
+				command := make([]byte, len("tap GUIDE 0.05"))
+				_, err = io.ReadFull(pad, command)
+				if err == nil {
+					_, err = io.WriteString(pad, "ok")
+				}
+				_ = pad.Close()
+				if err != nil {
+					peerErr <- err
+					return
+				}
+				// dupe:allow private file mode used by every fixture file
+				if err := os.WriteFile(filepath.Join(snapshots, fmt.Sprintf("drift-%d.png", round/2)), capturePNG, 0600); err != nil {
+					peerErr <- err
+					return
+				}
+			}
+		}
+		peerErr <- nil
+	}()
+
+	rootInfo, err := os.Lstat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapInfo, err := os.Lstat(snapshots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	padInfo, err := os.Lstat(padSocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peerInfo, err := os.Lstat(peerSocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mibShift = 20 // dupe:allow 20, MiB bit shift matching ProbeArtifactBudget caps
+	budget := &ProbeArtifactBudget{
+		MaxFiles: 16,
+		MaxBytes: 64 << mibShift,
+		Roots:    map[string]os.FileInfo{root: rootInfo},
+		NativeFiles: map[string]os.FileInfo{
+			padSocket:  padInfo,
+			peerSocket: peerInfo,
+		},
+		SnapshotRoots: map[string]os.FileInfo{snapshots: snapInfo},
+		RunRoot:       root,
+		ProfileTree:   filepath.Join(root, "profile"),
+		AuditPeriod:   time.Hour,
+		Baseline: map[string]bool{
+			filepath.Join(root, "records.json"):   true,
+			filepath.Join(root, "capture.lock"):   true,
+			filepath.Join(processRoot, "stat"):    true,
+			filepath.Join(processRoot, "cmdline"): true,
+			filepath.Join(processRoot, "exe"):     true,
+		},
+	}
+	journal := &ProbeEventJournal{MaxBytes: 16 << mibShift, Budget: budget}
+	defer journal.log.close()
+	now := time.Now()
+	state := &ProbeFrameRun{
+		// dupe:allow one-hour synthetic run limit so the drift loop never hits cutoff
+		Policy:       ProbeFramePolicy{MaxRunSeconds: 3600, MaxRetainedFrames: 16, MaxManagedFiles: 16, MaxManagedBytes: 64 << mibShift, MaxJournalBytes: 16 << mibShift},
+		Runtime:      ProbeCaptureRuntime{Memory: ProbeMemoryRuntime{Provenance: "synthetic_peer", Root: root, TimeoutMS: 1000}, Snapshots: snapshots, Output: output, BackendPID: os.Getpid()}, // dupe:allow synthetic peer provenance matching probe_capture.go
+		Admission:    admissionRaw,
+		Budget:       budget,
+		Ready:        true,
+		Started:      now,
+		EpochStarted: now,
+		NextAttempt:  now.Add(-time.Second),
+		NextHealth:   now.Add(time.Hour),
+		NextStorage:  now.Add(time.Hour),
+	}
+	profile := ProbeLifecycleProfile{Root: root, Program: RegistryInput{SHA256: plan.BuildSHA256}, Frames: &state.Policy}
+	for i := 1; i <= drifts; i++ {
+		tick := time.Now()
+		state.NextAttempt = tick.Add(-time.Second)
+		if err := sampleProbeFrame(profile, journal, state, tick); err != nil {
+			t.Fatalf("drift %d failed: %v", i, err)
+		}
+		if state.NativeSlot != nil {
+			t.Fatalf("drift %d leaked native slot: %+v", i, state.NativeSlot)
+		}
+		if state.Summary.CaptureErrors != uint64(i) || state.Summary.SampleSuccesses != 0 || state.Summary.SelectedCommits != 0 {
+			t.Fatalf("drift %d summary mismatch: %+v", i, state.Summary)
+		}
+		entries, err := os.ReadDir(snapshots)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("drift %d left %d snapshot files (err=%v)", i, len(entries), err)
+		}
+	}
+	if err := <-peerErr; err != nil {
+		t.Fatalf("mock peer error: %v", err)
 	}
 }

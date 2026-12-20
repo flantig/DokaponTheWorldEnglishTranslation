@@ -19,6 +19,10 @@ import (
 	"time"
 )
 
+// probeCaptureTagDrift is the managed observation reason recorded when the
+// frame tags change across a sequential capture.
+const probeCaptureTagDrift = "frame tags changed across sequential capture"
+
 // captureProbeEvidence performs one serialized screenshot transaction. Lock wait
 // and capture have separate source budgets; uncertain attempts are not retried.
 // A nil managed output preserves original PNGs/partials and the raw contract.
@@ -567,7 +571,7 @@ transaction:
 				break
 			}
 			if managedIssue == "" {
-				managedIssue, managedIssueKind = "frame tags changed across sequential capture", probeCaptureObservation
+				managedIssue, managedIssueKind = probeCaptureTagDrift, probeCaptureObservation
 			}
 		}
 		for index, path := range dirs {
@@ -637,7 +641,8 @@ transaction:
 				receipt.Status, receipt.Reason = "REFUSED", "managed snapshot deletion authority is unavailable"
 				break
 			}
-			if managedIssue != "" {
+			tagDrift := managedIssue == probeCaptureTagDrift && managedIssueKind == probeCaptureObservation
+			if managedIssue != "" && !tagDrift {
 				receipt.Reason, receipt.ManagedFailure = managedIssue, managedIssueKind
 				break
 			}
@@ -659,6 +664,10 @@ transaction:
 			closeErr := directory.Close()
 			if syncErr != nil || closeErr != nil {
 				receipt.Status, receipt.Reason = "REFUSED", "managed snapshot deletion durability unknown"
+				break
+			}
+			if tagDrift {
+				receipt.Reason, receipt.ManagedFailure = managedIssue, managedIssueKind
 				break
 			}
 			pending.Facts.CaptureID = profile.CaptureID

@@ -671,6 +671,68 @@ func missingProbeEvidence(required []ProbeCriterionRequirement, passed []probeCr
 	return ""
 }
 
+// loadPinnedProbeFile reads path within probeVerdictReadBytes and checks that
+// its exact byte count and SHA-256 match input.
+func loadPinnedProbeFile(path string, input *RegistryInput) ([]byte, error) {
+	raw, err := readInput(path, probeVerdictReadBytes)
+	if err != nil || int64(len(raw)) != input.Size || fmt.Sprintf("%x", sha256.Sum256(raw)) != input.SHA256 {
+		return nil, fmt.Errorf("campaign index output differs from its hash: %s", path)
+	}
+	return raw, nil
+}
+
+// parseProbeZoneBattery strictly decodes a pinned zone battery report and
+// verifies it ran the embedded hook recipe and allowlist on releaseImageSHA256
+// at expectedRevision with no unpinnable reason.
+func parseProbeZoneBattery(raw []byte, path, releaseImageSHA256, expectedRevision string) (ZoneBatteryReport, error) {
+	var battery ZoneBatteryReport
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&battery); err != nil {
+		return ZoneBatteryReport{}, fmt.Errorf("zone battery report %s: %w", path, err)
+	}
+	switch {
+	case battery.UnpinnableReason != "":
+		return ZoneBatteryReport{}, fmt.Errorf("zone battery report %s is marked unpinnable: %s", path, battery.UnpinnableReason)
+	case battery.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)):
+		return ZoneBatteryReport{}, fmt.Errorf("zone battery report %s ran another hook recipe", path)
+	case battery.AllowlistSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)):
+		return ZoneBatteryReport{}, fmt.Errorf("zone battery report %s ran another allowlist", path)
+	case battery.SourceSHA256 != releaseImageSHA256:
+		return ZoneBatteryReport{}, fmt.Errorf("zone battery report %s ran on %s, not the release image", path, battery.SourceSHA256)
+	case battery.BatteryRevision == "" || battery.BatteryRevision != expectedRevision:
+		return ZoneBatteryReport{}, fmt.Errorf("zone battery report %s was built from revision %q, not the campaign's %q", path, battery.BatteryRevision, expectedRevision)
+	}
+	return battery, nil
+}
+
+// loadProbeZoneBattery reads a pinned zone battery report from disk and
+// validates it against releaseImageSHA256 and expectedRevision.
+func loadProbeZoneBattery(input *RegistryInput, releaseImageSHA256, expectedRevision string) (ZoneBatteryReport, error) {
+	if input == nil || input.Path == "" || input.SHA256 == "" {
+		return ZoneBatteryReport{}, fmt.Errorf("spec pins no zone battery report")
+	}
+	raw, err := loadPinnedProbeFile(input.Path, input)
+	if err != nil {
+		return ZoneBatteryReport{}, err
+	}
+	return parseProbeZoneBattery(raw, input.Path, releaseImageSHA256, expectedRevision)
+}
+
+// probeCampaignSchedulesKind reports whether any segment scheduled to run
+// before or including stopAfter matches kind.
+func probeCampaignSchedulesKind(segments []ProbeSegmentSpec, stopAfter, kind string) bool {
+	for _, segment := range segments {
+		if segment.Kind == kind {
+			return true
+		}
+		if stopAfter != "" && segment.ID == stopAfter {
+			break
+		}
+	}
+	return false
+}
+
 // loadProbeSegmentRun reloads one index entry where its root now is: every
 // pinned output must still match its hash (outputs read whole are bounded
 // by probeVerdictReadBytes; evidence is verified by a streaming hash and
@@ -685,12 +747,7 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 	tag := entry.Segment
 	want, _, _ := criteria.union(tag, "")
 	pinned := func(input *RegistryInput) ([]byte, error) {
-		path := run.localPath(input.Path)
-		raw, err := readInput(path, probeVerdictReadBytes)
-		if err != nil || int64(len(raw)) != input.Size || fmt.Sprintf("%x", sha256.Sum256(raw)) != input.SHA256 {
-			return nil, fmt.Errorf("campaign index output differs from its hash: %s", path)
-		}
-		return raw, nil
+		return loadPinnedProbeFile(run.localPath(input.Path), input)
 	}
 	for _, output := range []struct {
 		input  *RegistryInput
@@ -719,23 +776,9 @@ func loadProbeSegmentRun(criteria ProbeCriteriaMap, spec ProbeSequenceSpec, segm
 		if err != nil {
 			return run, err
 		}
-		var battery ZoneBatteryReport
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&battery); err != nil {
-			return run, fmt.Errorf("zone battery report %s: %w", spec.ZoneBattery.Path, err)
-		}
-		switch {
-		case battery.UnpinnableReason != "":
-			return run, fmt.Errorf("zone battery report %s is marked unpinnable: %s", spec.ZoneBattery.Path, battery.UnpinnableReason)
-		case battery.RecipeSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookRecipeData)):
-			return run, fmt.Errorf("zone battery report %s ran another hook recipe", spec.ZoneBattery.Path)
-		case battery.AllowlistSHA256 != fmt.Sprintf("%x", sha256.Sum256(probeHookAllowlistData)):
-			return run, fmt.Errorf("zone battery report %s ran another allowlist", spec.ZoneBattery.Path)
-		case battery.SourceSHA256 != spec.ReleaseImageSHA256:
-			return run, fmt.Errorf("zone battery report %s ran on %s, not the release image", spec.ZoneBattery.Path, battery.SourceSHA256)
-		case battery.BatteryRevision == "" || battery.BatteryRevision != entry.Controller.Revision:
-			return run, fmt.Errorf("zone battery report %s was built from revision %q, not the campaign's %q", spec.ZoneBattery.Path, battery.BatteryRevision, entry.Controller.Revision)
+		battery, err := parseProbeZoneBattery(raw, spec.ZoneBattery.Path, spec.ReleaseImageSHA256, entry.Controller.Revision)
+		if err != nil {
+			return run, err
 		}
 		run.ZoneBattery = &battery
 	}

@@ -243,6 +243,14 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 			break
 		}
 		state.NativeSlot = &claim
+		releaseNativeSlot := func() error {
+			claim.ExpectedInfo = state.Budget.SnapshotRoots[state.Runtime.Snapshots]
+			if err := accountProbeArtifacts(state.Budget, probeArtifactRelease, []ProbeArtifactClaim{claim}); err != nil {
+				return err
+			}
+			state.NativeSlot = nil
+			return nil
+		}
 		event, _ := json.Marshal(map[string]any{"event": probeOrdinaryFrameEventKind, "event_id": len(journal.Events) + 1, "checkpoint": 0, "capture_id": captureID, "time": time.Now().UTC().Format("2006-01-02T15:04:05-0700")})
 		published, err := publishProbeEvent(profile.Root, journal, event)
 		if err != nil {
@@ -298,12 +306,10 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 				}
 				// The native slot is released only if no snapshot was born, so
 				// a PNG written into the slot still ends the run as before.
-				claim.ExpectedInfo = state.Budget.SnapshotRoots[state.Runtime.Snapshots]
-				if err := accountProbeArtifacts(state.Budget, probeArtifactRelease, []ProbeArtifactClaim{claim}); err != nil {
+				if err := releaseNativeSlot(); err != nil {
 					failure = fmt.Errorf("frame sampler capture %s: native slot release: %w", receipt.Reason, err)
 					break
 				}
-				state.NativeSlot = nil
 				break
 			}
 			if receipt.ManagedFailure != probeCaptureObservation {
@@ -315,9 +321,17 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 				}
 				break
 			}
-			// Only a fully verified observation may adopt its preserved native PNG.
+			// Only a fully verified observation may release an unlinked input
+			// or adopt its preserved native PNG.
 			if receipt.Snapshot == "" || receipt.ImageSHA256 == "" {
 				failure = fmt.Errorf("frame sampler observation has no verified native input")
+				break
+			}
+			if !receipt.SnapshotPreserved {
+				if err := releaseNativeSlot(); err != nil {
+					failure = fmt.Errorf("frame sampler observation %s: native slot release: %w", receipt.Reason, err)
+					break
+				}
 				break
 			}
 			path := filepath.Join(state.Runtime.Snapshots, receipt.Snapshot)
@@ -343,12 +357,10 @@ func sampleProbeFrame(profile ProbeLifecycleProfile, journal *ProbeEventJournal,
 		state.Summary.EpochCaptures++
 		elapsed := completed.Sub(state.Started).Seconds()
 		state.Summary.LastSampleSeconds = &elapsed
-		claim.ExpectedInfo = state.Budget.SnapshotRoots[state.Runtime.Snapshots]
-		if err := accountProbeArtifacts(state.Budget, probeArtifactRelease, []ProbeArtifactClaim{claim}); err != nil {
+		if err := releaseNativeSlot(); err != nil {
 			failure = err
 			break
 		}
-		state.NativeSlot = nil
 		mean := float64(999)
 		if len(state.Previous) != 0 {
 			_, mean, err = compareProbeFrames(sample.Sample, state.Previous)

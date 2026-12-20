@@ -410,6 +410,9 @@ func checkProbeCampaignSpec(spec ProbeSequenceSpec) error {
 			return fmt.Errorf("campaign segment %s is diagnostic-03 and the spec pins no zone battery report", segment.ID)
 		case segment.Kind == "diagnostic-03" && (profile.Scenario == nil || profile.Scenario.Glyphmap.SHA256 != hook.GlyphmapSHA256):
 			return fmt.Errorf("campaign segment %s is diagnostic-03 and its scenario glyph map is not the hook recipe's pinned glyph map", segment.ID)
+		// dupe:allow segment kind literal matching the enclosing switch arms
+		case segment.Kind == "diagnostic-03" && profile.Frames != nil:
+			return fmt.Errorf("campaign segment %s is diagnostic-03 and must not enable frame_sampling", segment.ID)
 		case segment.Kind != "diagnostic-03" && iso == spec.HookImageSHA256 && iso != "":
 			return fmt.Errorf("campaign segment %s pins the hook image, which only diagnostic-03 may use", segment.ID)
 		case segment.Kind != "diagnostic-03" && iso != spec.ReleaseImageSHA256:
@@ -612,6 +615,15 @@ func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequen
 	if err != nil {
 		return report, err
 	}
+	var zoneBattery *ZoneBatteryReport
+	// dupe:allow segment kind literal matching the campaign spec checks above
+	if probeCampaignSchedulesKind(spec.Segments, stopAfter, "diagnostic-03") {
+		battery, err := loadProbeZoneBattery(spec.ZoneBattery, spec.ReleaseImageSHA256, controller.Revision)
+		if err != nil {
+			return report, err
+		}
+		zoneBattery = &battery
+	}
 	verdicts := map[string]string{}
 	runs := map[string]ProbeSegmentRun{}
 	reports := map[string][]byte{}
@@ -700,6 +712,10 @@ func runProbeCampaign(spec ProbeSequenceSpec, specSHA string, report ProbeSequen
 			}
 		}
 		run.Halt = halt
+		// dupe:allow segment kind literal matching the campaign spec checks above
+		if segment.Kind == "diagnostic-03" {
+			run.ZoneBattery = zoneBattery
+		}
 		entry.Verdict = checkProbeSegment(spec.Platform, segment, *run)
 		// The display lives while consecutive segments declare it and pass;
 		// the spec check guarantees they declare it identically. A segment
