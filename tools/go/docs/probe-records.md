@@ -275,24 +275,44 @@ Current `newgame` completes after verified COM boot handoff, not board acquisiti
 `scenario.wait_timeout_ms` watch. The wait that opens a held acquisition reads the internal `board-turn`
 projection of `readProbeUI`: the headers, the 20 board AI queue words
 (`board_ai_ready`) and the 4 tutorial-flag bytes, with no player records or Move
-widget. A candidate needs the eligible headers with cursor 0, the AI menu producer
-installed and, for a preparation, a current player whose tutorial bit is clear, so
-CPU turns and the movement phase cost no pause. A preparation wait that sees only
-CPU-owned ready boards ends with "board acquisition wait saw no uninitialized human
-turn" and the last tutorial flags. The pause tap is 50 ms (60 of 60 registered on
-step15 under load, as many as 100 ms). Other waits keep the `headers-only`
-projection. A candidate authorizes the
-existing owned pause, then full UI acquisition compares all nine identity headers,
-Move/task readiness and COM controls before takeover. A known prewrite candidate
-miss uses checked resume before retrying within the same deadline; ambiguous
-pause, ownership or write outcomes stop. The separate Save transaction clock
-starts after held acquisition; frontend and whole-run sampler bounds do not reset.
+widget. For `prepare-scenario` (preparation-only), a candidate needs the eligible
+headers with cursor 0, the AI menu producer installed and a current player whose
+tutorial bit is clear, so CPU turns and the movement phase cost no pause. A
+preparation wait that sees only CPU-owned ready boards ends with "board acquisition
+wait saw no uninitialized human turn" and the last tutorial flags unless earlier
+paused-candidate skips were already recorded, in which case the deadline reason
+preserves those skips.
+
+For `scenario`, acquisition uses pre-emptive turn-boundary takeover when the action
+includes `wait-human-board`: any `mode == 0x1b0` board with an initialized player
+other than `current` (chosen clockwise from `(current+1)%4` with tutorial bit 0
+set) is eligible to pause without requiring `board_handle == 1`, `board_options == 5`,
+`board_cursor == 0`, `board_ai_ready`, or a `Move` widget on the current COM player's
+board. After `takeover-control` flips that target player from `1..3` to `0` and
+`toggle-pause`/`status-running` resumes the VM (with ordinary frame capture
+re-enabled), `wait-human-board` polls under its own `scenario.wait_timeout_ms`
+deadline until the target player's turn opens the 5-option `Move` menu as human
+(`control == 0`, other 3 controls unchanged). Two consecutive reads showing a
+non-5-option board menu (`board_handle == 1` and `board_options != 5`) or deadline
+expiry fail closed as `UNKNOWN` with no blind COM restore. A `scenario` following a
+completed `newgame` with `boot-handoff` strips the 7-effect `handoff-human` prefix
+even without a story recipe, enabling the 9-step direct `bundle-s0` recipe
+(`initial`, `newgame`, `scenario`, `warm-load`, `load`, `cold-load`, `load`,
+`restore`, `stop`) alongside the 12-step preparation recipe. The pause tap is 50 ms
+(60 of 60 registered on step15 under load, as many as 100 ms). Other waits keep the
+`headers-only` projection. A candidate authorizes the existing owned pause, then
+full UI acquisition validates the paused board before takeover. A known prewrite
+candidate miss uses checked resume before retrying within the same deadline;
+ambiguous pause, ownership or write outcomes stop. The separate Save transaction
+clock starts after held acquisition (and resets after `wait-human-board` validates
+the human `Move` board); frontend and whole-run sampler bounds do not reset.
 
 Saved reports retain the exact historical action vectors in
-`lifecycle-actions.json#saved_effect_vectors`. Only the internal saved consumer
-accepts those complete vectors; live consumers require the exact current vector.
-Partial or superset matches never qualify producer completion. This purpose is
-not a CLI option or record-schema field, and header candidates earn no held-UI
+`lifecycle-actions.json#saved_effect_vectors` (`pre-held-acquisition-v1`,
+`held-acquisition-v2`, and `held-acquisition-v2-stripped`). Only the internal saved
+consumer accepts those complete vectors; live consumers require the exact current
+vector. Partial or superset matches never qualify producer completion. This purpose
+is not a CLI option or record-schema field, and header candidates earn no held-UI
 or native criterion credit.
 
 Startup selection retains the frozen Python ready-to-CIRCLE contract for the

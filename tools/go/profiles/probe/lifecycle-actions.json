@@ -135,6 +135,7 @@
         "takeover-control",
         "toggle-pause",
         "status-running",
+        "wait-human-board",
         "verify-human",
         "select-data",
         "select-save",
@@ -559,6 +560,49 @@
         "select-save",
         "card-save",
         "capture-preparation-save"
+      ]
+    },
+    "held-acquisition-v2": {
+      "scenario": [
+        "wait-board",
+        "status-running",
+        "toggle-pause",
+        "status-paused",
+        "handoff-human",
+        "toggle-pause",
+        "status-running",
+        "wait-board",
+        "status-running",
+        "toggle-pause",
+        "status-paused",
+        "acquire-board",
+        "takeover-control",
+        "toggle-pause",
+        "status-running",
+        "verify-human",
+        "select-data",
+        "select-save",
+        "card-save",
+        "capture-save",
+        "report-save"
+      ]
+    },
+    "held-acquisition-v2-stripped": {
+      "scenario": [
+        "wait-board",
+        "status-running",
+        "toggle-pause",
+        "status-paused",
+        "acquire-board",
+        "takeover-control",
+        "toggle-pause",
+        "status-running",
+        "verify-human",
+        "select-data",
+        "select-save",
+        "card-save",
+        "capture-save",
+        "report-save"
       ]
     }
   }

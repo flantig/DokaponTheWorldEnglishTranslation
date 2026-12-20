@@ -518,6 +518,53 @@ func probeAcquisitionWindow(effects []string) (wait, takeover int) {
 	return wait, slices.Index(effects, "takeover-control")
 }
 
+// preemptTarget returns the next clockwise player after current whose tutorial
+// flag bit 0 is set (eligible for pre-emptive COM-to-human takeover), or -1
+// when current is out of range, fewer than 4 players are present, or no other
+// player has decoded tutorial flags with bit 0 set.
+func preemptTarget(state ProbeSavedState, current uint64) int {
+	if current >= 4 || len(state.Players) < 4 {
+		return -1
+	}
+	for offset := 1; offset < 4; offset++ {
+		candidate := (int(current) + offset) % 4
+		if state.Players[candidate].TutorialFlags != nil && !state.uninitializedActor(candidate) {
+			return candidate
+		}
+	}
+	return -1
+}
+
+// probeBoardPollInterval bounds compact polling loops in board acquisition waits.
+const probeBoardPollInterval = 250 * time.Millisecond
+
+// probeBoardHeadersReady reports whether headers show an active board-mode
+// 5-option menu with handle 1 and cursor 0 for current (or any player < 4 when
+// current is 4).
+func probeBoardHeadersReady(headers map[string]uint64, current uint64) bool {
+	actorOK := headers["current"] == current
+	if current == 4 {
+		actorOK = headers["current"] < 4
+	}
+	return headers["mode"] == 0x1b0 && actorOK && headers["board_options"] == 5 && headers["board_handle"] == 1 && headers["board_cursor"] == 0
+}
+
+// probeBoardMoveReady scans decoded widgets for an active eligible Move entry
+// from moveSource and reports whether any widget from moveSource is unsupported.
+func probeBoardMoveReady(widgets []ProbeUIWidget, moveSource uint64) (move, unsupported bool) {
+	for _, widget := range widgets {
+		if widget.Source != moveSource {
+			continue
+		}
+		if widget.Unsupported {
+			unsupported = true
+			continue
+		}
+		move = move || widget.Text == "Move" && widget.Ready == 0 && widget.Flags&3 == 1
+	}
+	return move, unsupported
+}
+
 // probeAcquisitionReceiptReserve is the receipt files the toggle-pause at index
 // holds back: the worse of a takeover miss and one pass to completion or refusal
 // (a miss ends at the next pause's census, which reserves again), plus each later
@@ -1399,17 +1446,21 @@ requests:
 			report.Steps = append(report.Steps, step)
 			continue
 		}
-		if request.Operation == "scenario" && profile.Scenario != nil && profile.Scenario.Recipe != "" && len(report.Steps) > 0 {
+		// dupe:allow the built-in action name, as in every scenario request
+		if request.Operation == "scenario" && profile.Scenario != nil && len(report.Steps) > 0 {
 			prior := report.Steps[len(report.Steps)-1]
 			provedEntry := false
 			switch prior.Request.Operation {
 			case "newgame":
 				provedEntry = slices.Contains(prior.Effects, "boot-handoff")
 			case "restore":
-				provedEntry = prior.ControlReadback && slices.Contains(prior.Effects, "restore-control") && slices.Contains(prior.Effects, "report-checkpoint")
+				// dupe:allow the built-in effect name, as in the action table
+				provedEntry = profile.Scenario.Recipe != "" && prior.ControlReadback && slices.Contains(prior.Effects, "restore-control") && slices.Contains(prior.Effects, "report-checkpoint")
 			}
 			if prior.Status == "COMPLETED" && provedEntry && prior.Owned != nil && processes.Native != nil && prior.Epoch == epoch && prior.Owned.PID == processes.Native.PID && prior.Owned.Starttime == processes.Native.Starttime {
-				// A proved boot or restore handoff has a COM owner; reacquire that exact board.
+				// A proved newgame boot-handoff already handed the board to COM, so strip the
+				// handoff-human prefix even when profile.Scenario.Recipe is empty; restore
+				// stays gated on Recipe != "" above.
 				prefix := []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running"}
 				if len(action.Effects) < len(prefix) || !slices.Equal(action.Effects[:len(prefix)], prefix) {
 					step.Reason = "recipe scenario handoff action changed"
@@ -1598,6 +1649,8 @@ requests:
 				step.PINERetries++
 			}
 		}
+		// An unstripped scenario still runs handoff-human on the non-held first wait-board and preempts on the held window.
+		preempt := slices.Contains(action.Effects, "wait-human-board")
 	actions:
 		for index, repeats := 0, 0; index < len(action.Effects); {
 			acknowledged = acknowledged[:0]
@@ -1661,7 +1714,7 @@ requests:
 				effect = "emit-card-witness"
 			}
 			switch effect {
-			case "wait-board", "acquire-board", "qualify-load", "qualify-saved", "qualify-handoff", "qualify-newgame", "qualify-resave", "qualify-terminal", "observe-storage", "observe-diagnostic", "admit-frame":
+			case "wait-board", "wait-human-board", "acquire-board", "qualify-load", "qualify-saved", "qualify-handoff", "qualify-newgame", "qualify-resave", "qualify-terminal", "observe-storage", "observe-diagnostic", "admit-frame":
 				if processes.Native == nil || lastOwnedStep.Status != "COMPLETED" {
 					step.Reason = "scenario requires completed current ownership"
 					break actions
@@ -2070,8 +2123,13 @@ requests:
 							checkpointDue = time.Now().Add(time.Duration(intervals[0]) * time.Second)
 						}
 						step.ScheduledIntervals = slices.Clone(scheduledIntervals)
-						eligible := gameplay && !time.Now().Before(checkpointDue) && compact.Headers["mode"] == 0x1b0 && compact.Headers["current"] < 4 && compact.Headers["board_options"] == 5 && compact.Headers["board_handle"] == 1 && compact.Headers["board_cursor"] == 0
-						if held {
+						eligible := gameplay && !time.Now().Before(checkpointDue) && probeBoardHeadersReady(compact.Headers, 4)
+						if held && preempt {
+							// Pre-emptive takeover may pause any board-mode turn as long as
+							// another clockwise player is already initialized; do not wait
+							// on the current COM player's menu or AI queue.
+							eligible = gameplay && !time.Now().Before(checkpointDue) && compact.Headers["mode"] == 0x1b0 && compact.Headers["current"] < 4 && preemptTarget(compact.Saved, compact.Headers["current"]) >= 0
+						} else if held {
 							// The AI menu producer is installed (cursor 0 is checked
 							// above) and, for a preparation, the turn is the human's
 							// (tutorial bit clear): CPU turns and the movement phase
@@ -2095,15 +2153,114 @@ requests:
 							candidateReady = true
 							break
 						}
-						if err := waitProbeFrame(profile, &journal, frameRun, min(250*time.Millisecond, max(time.Duration(0), time.Until(acquisitionDeadline)))); err != nil {
+						if err := waitProbeFrame(profile, &journal, frameRun, min(probeBoardPollInterval, max(time.Duration(0), time.Until(acquisitionDeadline)))); err != nil {
 							step.Reason = err.Error()
 							break actions
 						}
 					}
 					if !candidateReady {
 						step.Reason = "board acquisition wait deadline expired"
-						if lastCPUTurn != "" {
+						if len(step.Skips) > 0 {
+							step.Reason += " (prior skips: " + strings.Join(step.Skips, "; ") + ")"
+						} else if lastCPUTurn != "" {
 							step.Reason = probeAcquisitionNoHumanTurn + ": last ready board " + lastCPUTurn
+						}
+						break actions
+					}
+					break
+				}
+				if effect == "wait-human-board" {
+					if scenarioActor < 0 || scenarioActor >= 4 || len(scenarioUI.Saved.Players) != 4 {
+						step.Reason = "human board wait lacks a qualified preempted actor"
+						break actions
+					}
+					// Runs after post-takeover resume with ordinary capture enabled,
+					// under a fresh bounded deadline independent of acquisitionDeadline.
+					humanBoardDeadline := workTiming.bound(time.Now().Add(time.Duration(profile.Scenario.WaitTimeoutMS) * time.Millisecond))
+					badMenuStreak := 0
+					observed := false
+					var lastMode, lastCurrent, lastHandle, lastOptions uint64
+					humanReady := false
+					for time.Now().Before(humanBoardDeadline) {
+						compact, err := readScenarioUI(probeUIHeadersOnly, humanBoardDeadline)
+						if err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+						observed = true
+						lastMode = compact.Headers["mode"]
+						lastCurrent = compact.Headers["current"]
+						// dupe:allow built-in UI header keys from ui-source.json
+						lastHandle = compact.Headers["board_handle"]
+						// dupe:allow built-in UI header keys from ui-source.json
+						lastOptions = compact.Headers["board_options"]
+						if lastMode == 0x1b0 && lastCurrent == uint64(scenarioActor) && lastHandle == 1 && lastOptions != 5 {
+							badMenuStreak++
+							if badMenuStreak >= 2 {
+								step.Reason = "preempted human turn opened non-5-option board menu"
+								break actions
+							}
+						} else {
+							badMenuStreak = 0
+						}
+						if probeBoardHeadersReady(compact.Headers, uint64(scenarioActor)) && time.Now().Before(humanBoardDeadline) {
+							ui, err := readScenarioUI("", humanBoardDeadline)
+							if err != nil {
+								step.Reason = err.Error()
+								break actions
+							}
+							lastMode = ui.Headers["mode"]
+							lastCurrent = ui.Headers["current"]
+							// dupe:allow built-in UI header keys from ui-source.json
+							lastHandle = ui.Headers["board_handle"]
+							// dupe:allow built-in UI header keys from ui-source.json
+							lastOptions = ui.Headers["board_options"]
+							if len(ui.Saved.Players) != 4 {
+								step.Reason = "preempted player controls unavailable while waiting for human board"
+								break actions
+							}
+							for player, record := range ui.Saved.Players {
+								expected := scenarioUI.Saved.Players[player].Control
+								if record.Control == nil || expected == nil {
+									step.Reason = "preempted player controls unavailable while waiting for human board"
+									break actions
+								}
+								if player == scenarioActor {
+									if *record.Control != 0 {
+										step.Reason = "preempted target player control is no longer human"
+										break actions
+									}
+								} else if *record.Control != *expected || *record.Control < 1 || *record.Control > 3 {
+									step.Reason = "preempted non-target player control changed while waiting for human board"
+									break actions
+								}
+							}
+							move, unsupportedMove := probeBoardMoveReady(ui.Widgets, scenarioData.MoveSource)
+							if probeBoardHeadersReady(ui.Headers, uint64(scenarioActor)) && move && !unsupportedMove {
+								scenarioUI = ui
+								step.UI = &scenarioUI
+								scenarioDeadline = workTiming.bound(time.Now().Add(time.Duration(profile.Scenario.TimeoutMS) * time.Millisecond))
+								humanReady = true
+								break
+							}
+							if lastMode == 0x1b0 && lastCurrent == uint64(scenarioActor) && lastHandle == 1 && lastOptions != 5 {
+								badMenuStreak++
+								if badMenuStreak >= 2 {
+									step.Reason = "preempted human turn opened non-5-option board menu"
+									break actions
+								}
+							}
+						}
+						if err := waitProbeFrame(profile, &journal, frameRun, min(probeBoardPollInterval, max(time.Duration(0), time.Until(humanBoardDeadline)))); err != nil {
+							step.Reason = err.Error()
+							break actions
+						}
+					}
+					if !humanReady {
+						if !observed {
+							step.Reason = fmt.Sprintf("human board wait deadline expired for player %d before any poll", scenarioActor)
+						} else {
+							step.Reason = fmt.Sprintf("human board wait deadline expired for player %d (last mode=0x%x current=%d board_handle=%d board_options=%d)", scenarioActor, lastMode, lastCurrent, lastHandle, lastOptions)
 						}
 						break actions
 					}
@@ -2171,52 +2328,68 @@ requests:
 					step.UI = &scenarioUI
 					break
 				}
-				scenarioActor = int(scenarioUI.Headers["current"])
-				if scenarioActor < 0 || scenarioActor >= 4 {
-					step.Reason = "source board current player is invalid"
-					break actions
-				}
-				for _, player := range scenarioUI.Saved.Players {
-					if player.Control == nil || *player.Control < 1 || *player.Control > 3 {
-						step.Reason = "source board has unowned human or invalid control"
+				if preempt {
+					if scenarioUI.Headers["mode"] != 0x1b0 || scenarioUI.Headers["current"] >= 4 {
+						acquisitionMiss = "paused board left mode 0x1b0 or lacked initialized preempt target"
+						step.UI = &scenarioUI
+						break
+					}
+					for _, player := range scenarioUI.Saved.Players {
+						if player.Control == nil || *player.Control < 1 || *player.Control > 3 {
+							step.Reason = "source board has unowned human or invalid control"
+							break actions
+						}
+					}
+					target := preemptTarget(scenarioUI.Saved, scenarioUI.Headers["current"])
+					if target < 0 {
+						acquisitionMiss = "paused board left mode 0x1b0 or lacked initialized preempt target"
+						step.UI = &scenarioUI
+						break
+					}
+					scenarioActor = target
+				} else {
+					scenarioActor = int(scenarioUI.Headers["current"])
+					if scenarioActor < 0 || scenarioActor >= 4 {
+						step.Reason = "source board current player is invalid"
 						break actions
 					}
-				}
-				candidateMatches := true
-				for _, key := range boardIdentityFields {
-					candidateMatches = candidateMatches && candidateHeaders[key] == scenarioUI.Headers[key]
-				}
-				if !candidateMatches || !scenarioUI.BoardAIReady {
-					// A changed candidate or unready board task must resume before Move matters.
-					acquisitionMiss = probeAcquisitionCandidateMiss
-					step.UI = &scenarioUI
-					break
-				}
-				move := false
-				for _, widget := range scenarioUI.Widgets {
-					if widget.Source == scenarioData.MoveSource && widget.Unsupported {
+					for _, player := range scenarioUI.Saved.Players {
+						if player.Control == nil || *player.Control < 1 || *player.Control > 3 {
+							step.Reason = "source board has unowned human or invalid control"
+							break actions
+						}
+					}
+					candidateMatches := true
+					for _, key := range boardIdentityFields {
+						candidateMatches = candidateMatches && candidateHeaders[key] == scenarioUI.Headers[key]
+					}
+					if !candidateMatches || !scenarioUI.BoardAIReady {
+						// A changed candidate or unready board task must resume before Move matters.
+						acquisitionMiss = probeAcquisitionCandidateMiss
+						step.UI = &scenarioUI
+						break
+					}
+					move, unsupportedMove := probeBoardMoveReady(scenarioUI.Widgets, scenarioData.MoveSource)
+					if unsupportedMove {
 						step.Reason = "source board/Move/task context is not eligible"
 						break actions
 					}
-					move = move || !widget.Unsupported && widget.Source == scenarioData.MoveSource && widget.Text == "Move" && widget.Ready == 0 && widget.Flags&3 == 1
-				}
-				if scenarioUI.Headers["mode"] != 0x1b0 || scenarioUI.Headers["board_options"] != 5 || scenarioUI.Headers["board_handle"] != 1 || scenarioUI.Headers["board_cursor"] != 0 || !move {
-					// No control write has occurred. Reuse the checked unpause
-					// effects before returning to the same bounded candidate wait.
-					acquisitionMiss = probeAcquisitionCandidateMiss
-					step.UI = &scenarioUI
-					break
-				}
-				// A preparation needs the owned human, which this gate infers from
-				// the tutorial bit alone: a current player with the bit set is not
-				// taken. No control write has occurred: resume and wait for a turn
-				// whose bit is clear. The plain scenario route gets no such wait,
-				// though its paired reload refuses an actor whose bit is clear, so
-				// it can still take the wrong turn and fail late at that reload.
-				if slices.Contains(action.Effects, probeEffectPreparationStart) && !scenarioUI.Saved.uninitializedActor(scenarioActor) {
-					acquisitionMiss = probeAcquisitionTurnMiss
-					step.UI = &scenarioUI
-					break
+					if !probeBoardHeadersReady(scenarioUI.Headers, uint64(scenarioActor)) || !move {
+						// No control write has occurred. Reuse the checked unpause
+						// effects before returning to the same bounded candidate wait.
+						acquisitionMiss = probeAcquisitionCandidateMiss
+						step.UI = &scenarioUI
+						break
+					}
+					// A preparation needs the owned human, which this gate infers from
+					// the tutorial bit alone: a current player with the bit set is not
+					// taken. No control write has occurred: resume and wait for a turn
+					// whose bit is clear.
+					if slices.Contains(action.Effects, probeEffectPreparationStart) && !scenarioUI.Saved.uninitializedActor(scenarioActor) {
+						acquisitionMiss = probeAcquisitionTurnMiss
+						step.UI = &scenarioUI
+						break
+					}
 				}
 				originalControl = *scenarioUI.Saved.Players[scenarioActor].Control
 				if profile.Seed != nil && !gameplayStarted {
@@ -2340,43 +2513,52 @@ requests:
 						step.Reason = "source board has unowned human or invalid control"
 						break actions
 					}
-					knownSaved := scenarioUI.Saved
-					knownSaved.Story, knownSaved.Week, knownSaved.Day, knownSaved.Current, knownSaved.Area = fresh.Saved.Story, fresh.Saved.Week, fresh.Saved.Day, fresh.Saved.Current, fresh.Saved.Area
-					knownSaved.Players = slices.Clone(scenarioUI.Saved.Players)
-					knownRecords := make([][]byte, len(scenarioUI.PlayerRecords))
-					knownControls := len(knownRecords) == 4 && len(fresh.PlayerRecords) == 4 && len(knownSaved.Players) == 4
-					if knownControls {
-						for player, previous := range scenarioUI.PlayerRecords {
-							if len(previous) != int(playerLayout.Stride) || len(fresh.PlayerRecords[player]) != len(previous) || knownSaved.Players[player].Control == nil || *knownSaved.Players[player].Control < 1 || *knownSaved.Players[player].Control > 3 {
-								knownControls = false
-								break
-							}
-							knownRecords[player] = bytes.Clone(previous)
-							control := fresh.PlayerRecords[player][controlOffset]
-							ownerChanged = ownerChanged || control != previous[controlOffset]
-							knownRecords[player][controlOffset] = control
-							knownSaved.Players[player].Control = fresh.Saved.Players[player].Control
-							knownSaved.Players[player].RecordSHA256 = fresh.Saved.Players[player].RecordSHA256
-							knownSaved.Players[player].TutorialInitializedSHA256 = fresh.Saved.Players[player].TutorialInitializedSHA256
+					if preempt {
+						targetInitialized := scenarioActor >= 0 && scenarioActor < len(fresh.Saved.Players) && fresh.Saved.Players[scenarioActor].TutorialFlags != nil && !fresh.Saved.uninitializedActor(scenarioActor)
+						if fresh.Headers["mode"] != 0x1b0 || fresh.Headers["current"] == uint64(scenarioActor) || !targetInitialized {
+							acquisitionMiss = probeAcquisitionCandidateMiss
+							step.UI = &fresh
+							break
 						}
-					}
-					knownWidgets := slices.Clone(scenarioUI.Widgets)
-					knownMove := false
-					if len(knownWidgets) == len(fresh.Widgets) {
-						for index, widget := range knownWidgets {
-							if widget.Source != scenarioData.MoveSource || widget.Text != "Move" || widget.Unsupported || fresh.Widgets[index].Index != widget.Index || fresh.Widgets[index].Unsupported {
-								continue
+					} else {
+						knownSaved := scenarioUI.Saved
+						knownSaved.Story, knownSaved.Week, knownSaved.Day, knownSaved.Current, knownSaved.Area = fresh.Saved.Story, fresh.Saved.Week, fresh.Saved.Day, fresh.Saved.Current, fresh.Saved.Area
+						knownSaved.Players = slices.Clone(scenarioUI.Saved.Players)
+						knownRecords := make([][]byte, len(scenarioUI.PlayerRecords))
+						knownControls := len(knownRecords) == 4 && len(fresh.PlayerRecords) == 4 && len(knownSaved.Players) == 4
+						if knownControls {
+							for player, previous := range scenarioUI.PlayerRecords {
+								if len(previous) != int(playerLayout.Stride) || len(fresh.PlayerRecords[player]) != len(previous) || knownSaved.Players[player].Control == nil || *knownSaved.Players[player].Control < 1 || *knownSaved.Players[player].Control > 3 {
+									knownControls = false
+									break
+								}
+								knownRecords[player] = bytes.Clone(previous)
+								control := fresh.PlayerRecords[player][controlOffset]
+								ownerChanged = ownerChanged || control != previous[controlOffset]
+								knownRecords[player][controlOffset] = control
+								knownSaved.Players[player].Control = fresh.Saved.Players[player].Control
+								knownSaved.Players[player].RecordSHA256 = fresh.Saved.Players[player].RecordSHA256
+								knownSaved.Players[player].TutorialInitializedSHA256 = fresh.Saved.Players[player].TutorialInitializedSHA256
 							}
-							next := fresh.Widgets[index]
-							knownMove = true
-							ownerChanged = ownerChanged || next.Source != widget.Source || next.Text != widget.Text || next.Ready != widget.Ready || next.Flags != widget.Flags
-							knownWidgets[index].Source, knownWidgets[index].Text, knownWidgets[index].Ready, knownWidgets[index].Flags = next.Source, next.Text, next.Ready, next.Flags
 						}
-					}
-					if ownerChanged && knownMove && knownControls && reflect.DeepEqual(knownSaved, fresh.Saved) && reflect.DeepEqual(knownRecords, fresh.PlayerRecords) && reflect.DeepEqual(knownWidgets, fresh.Widgets) {
-						acquisitionMiss = probeAcquisitionCandidateMiss
-						step.UI = &fresh
-						break
+						knownWidgets := slices.Clone(scenarioUI.Widgets)
+						knownMove := false
+						if len(knownWidgets) == len(fresh.Widgets) {
+							for index, widget := range knownWidgets {
+								if widget.Source != scenarioData.MoveSource || widget.Text != "Move" || widget.Unsupported || fresh.Widgets[index].Index != widget.Index || fresh.Widgets[index].Unsupported {
+									continue
+								}
+								next := fresh.Widgets[index]
+								knownMove = true
+								ownerChanged = ownerChanged || next.Source != widget.Source || next.Text != widget.Text || next.Ready != widget.Ready || next.Flags != widget.Flags
+								knownWidgets[index].Source, knownWidgets[index].Text, knownWidgets[index].Ready, knownWidgets[index].Flags = next.Source, next.Text, next.Ready, next.Flags
+							}
+						}
+						if ownerChanged && knownMove && knownControls && reflect.DeepEqual(knownSaved, fresh.Saved) && reflect.DeepEqual(knownRecords, fresh.PlayerRecords) && reflect.DeepEqual(knownWidgets, fresh.Widgets) {
+							acquisitionMiss = probeAcquisitionCandidateMiss
+							step.UI = &fresh
+							break
+						}
 					}
 				}
 				if ownerChanged {

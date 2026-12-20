@@ -3626,16 +3626,23 @@ func TestProbeRecords(t *testing.T) {
 	// These are the exact previously published vectors, independent of the new
 	// recipe's saved-reader table. Identical receipt bytes must never authorize
 	// live acquisition through the saved-only compatibility boundary.
-	for operation, effects := range map[string][]string{
-		"newgame":          {"qualify-newgame", "select-newgame", "front-end", "boot-handoff", "wait-board"},
-		"scenario":         {"acquire-board", "status-running", "toggle-pause", "status-paused", "takeover-control", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"},
-		"prepare-scenario": {"acquire-board", "status-running", "toggle-pause", "status-paused", "takeover-control", "toggle-pause", "status-running", "verify-human", "emit-preparation-start", "select-data", "select-save", "card-save", "capture-preparation-save"},
+	for _, row := range []struct {
+		name, operation string
+		effects         []string
+	}{
+		{"pre-held-acquisition-v1/newgame", "newgame", []string{"qualify-newgame", "select-newgame", "front-end", "boot-handoff", "wait-board"}},
+		{"pre-held-acquisition-v1/scenario", "scenario", []string{"acquire-board", "status-running", "toggle-pause", "status-paused", "takeover-control", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"}},
+		{"pre-held-acquisition-v1/prepare-scenario", "prepare-scenario", []string{"acquire-board", "status-running", "toggle-pause", "status-paused", "takeover-control", "toggle-pause", "status-running", "verify-human", "emit-preparation-start", "select-data", "select-save", "card-save", "capture-preparation-save"}},
+		{"held-acquisition-v2/scenario", "scenario", []string{"wait-board", "status-running", "toggle-pause", "status-paused", "handoff-human", "toggle-pause", "status-running", "wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board", "takeover-control", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"}},
+		{"held-acquisition-v2-stripped/scenario", "scenario", []string{"wait-board", "status-running", "toggle-pause", "status-paused", "acquire-board", "takeover-control", "toggle-pause", "status-running", "verify-human", "select-data", "select-save", "card-save", "capture-save", "report-save"}},
 	} {
+		operation, effects := row.name, row.effects
 		var historical ProbeRecordBundle
 		if json.Unmarshal(frameGoAdmission, &historical) != nil {
 			t.Fatal("historical admission scaffold")
 		}
-		request := ProbeLifecycleRequest{Session: historical.GoOwner.Profile.Session, Phase: "requested", Nonce: "2-" + operation, Operation: operation}
+		// dupe:allow lifecycle request phase literal
+		request := ProbeLifecycleRequest{Session: historical.GoOwner.Profile.Session, Phase: "requested", Nonce: "2-" + row.operation, Operation: row.operation}
 		historical.GoOwner.Profile.Requests = []ProbeLifecycleRequest{request}
 		historical.GoOwner.Step.Request, historical.GoOwner.Step.Effects = request, effects
 		raw, _ := json.Marshal(historical)
@@ -3718,6 +3725,52 @@ func TestProbeRecords(t *testing.T) {
 	crossBaseline, err := reportProbeEvidence(crossRaw)
 	if err != nil || len(crossBaseline.Captures) != 2 || crossBaseline.Captures[0].Status != "ACCEPTED" || crossBaseline.Captures[1].Status != "ACCEPTED" {
 		t.Fatal("valid raw cross-epoch baseline", err)
+	}
+	// Direct S0 bundles (initial -> newgame -> scenario) emit save-complete with
+	// no tutorial-preparation-start; accept both "initial" and "newgame" owners,
+	// while still rejecting unrelated operations.
+	for _, tc := range []struct {
+		operation string
+		wantErr   bool
+	}{
+		{"initial", false},
+		{"newgame", false},
+		{"warm-load", true},
+	} {
+		var direct ProbeEvidenceBundle
+		_ = json.Unmarshal(crossRaw, &direct)
+		saveCapture := direct.Captures[0]
+		var records ProbeRecordBundle
+		if json.Unmarshal(saveCapture.Admission, &records) != nil {
+			t.Fatal("direct save-complete admission scaffold")
+		}
+		// dupe:allow lifecycle request phase literal
+		request := ProbeLifecycleRequest{Session: records.GoOwner.Profile.Session, Phase: "requested", Nonce: "1-" + tc.operation, Operation: tc.operation}
+		records.GoOwner.Profile.Requests = []ProbeLifecycleRequest{request}
+		records.GoOwner.Step.Request, records.GoOwner.Step.Effects = request, actionFacts.Actions[tc.operation].Effects
+		facts := records.GoOwner.Profile
+		facts.Requests = nil
+		factsRaw, _ := json.Marshal(facts)
+		records.GoOwner.Step.ProfileSHA256 = fmt.Sprintf("%x", sha256.Sum256(factsRaw))
+		saveCapture.Admission, _ = json.Marshal(records)
+		saveCapture.Receipt.CaptureID, saveCapture.Receipt.EventID = "direct-save-"+tc.operation, 1
+		saveCapture.Receipt.ImagePath = saveCapture.Receipt.CaptureID + ".png"
+		selected := direct.Events[0]
+		saveCapture.Receipt.LogHex, saveCapture.Receipt.LogSHA256, saveCapture.Receipt.LogOffset = hex.EncodeToString(selected.Data), fmt.Sprintf("%x", sha256.Sum256(selected.Data)), selected.Offset
+		before, after := *saveCapture.Receipt.MemoryBefore, *saveCapture.Receipt.MemoryAfter
+		saveCapture.Receipt.MemoryBefore, saveCapture.Receipt.MemoryAfter = &before, &after
+		for _, memory := range []*ProbeMemoryReport{saveCapture.Receipt.MemoryBefore, saveCapture.Receipt.MemoryAfter} {
+			memory.SessionEvidenceSHA256 = fmt.Sprintf("%x", sha256.Sum256(saveCapture.Admission))
+		}
+		direct.Captures = append([]ProbeCaptureObservation{saveCapture}, direct.Captures...)
+		directRaw, _ := json.Marshal(direct)
+		_, gotErr := reportProbeEvidence(directRaw)
+		if tc.wantErr && (gotErr == nil || !strings.Contains(gotErr.Error(), "checkpoint capture lacks its completed source owner operation")) {
+			t.Fatalf("save-complete owner %s: got %v, want owner error", tc.operation, gotErr)
+		}
+		if !tc.wantErr && gotErr != nil {
+			t.Fatalf("save-complete owner %s without preparation rejected: %v", tc.operation, gotErr)
+		}
 	}
 	// Saved consumer scaffold only: retain the independent paired events and
 	// image facts, then bind a synthetic overwrite/terminal to their Go lineage.

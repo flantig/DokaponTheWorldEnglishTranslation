@@ -125,7 +125,7 @@ var probeSegmentOperations = map[string][][]string{
 	"lifecycle-d":     {{"resume", "cold", "pause", "unpause", "unpause", "stop"}},
 	"lifecycle-b":     {{"resume", "load-saved", "watch", "stop", "recover", "load-saved", "watch", "stop", "recover"}},
 	"lifecycle-c":     {{"resume", "watch", "stop", "recover", "stop"}},
-	"bundle-s0":       {{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"}},
+	"bundle-s0":       {{"initial", "newgame", "prepare-scenario", "warm-load", "prepare-load", "resave", "warm-load", "load", "cold-load", "load", "restore", "stop"}, {"initial", "newgame", "scenario", "warm-load", "load", "cold-load", "load", "restore", "stop"}},
 	"smoke":           {{"initial", "observe-frame", "dismiss-notice", "warm", "observe-frame", "cold", "observe-frame", "stop"}},
 	"cohort":          {{"initial", "observe-storage", "stop"}, {"initial", "observe-storage", "observe-frame", "stop"}},
 	"refused-capture": {{"initial", "refuse-capture", "stop"}},

@@ -217,11 +217,7 @@ func TestProbeCampaignChecks(t *testing.T) {
 		if recipes := probeSegmentOperations[kind]; recipes != nil {
 			operations = recipes[0]
 		}
-		for index, operation := range operations {
-			request := ProbeLifecycleRequest{Session: "campaign", Operation: operation, Phase: "requested", Nonce: fmt.Sprintf("%d-%s", index+1, operation)}
-			profile.Requests = append(profile.Requests, request)
-			report.Steps = append(report.Steps, ProbeLifecycleStep{Request: request, Status: "COMPLETED", Epoch: 1, Owned: process(100), CardAfter: "c"})
-		}
+		setProbeTestRunOperations(&ProbeSegmentRun{Profile: &profile, Report: &report}, operations, process(100))
 		// The lifecycle ends INCOMPLETE when a step does not complete, as the
 		// canonical expect of some kinds plans.
 		if slices.ContainsFunc(probeSegmentExpect[kind], func(want ProbeStepExpect) bool { return want.Status != "COMPLETED" }) {
@@ -398,7 +394,20 @@ func TestProbeCampaignChecks(t *testing.T) {
 			run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: watch, Status: "UNKNOWN", Reason: probeControllerCutoff, Zone: &ProbeZoneStep{Result: "clean", Compared: 3}})
 		}},
 		{name: "C passes with the confirmed fault", kind: "lifecycle-c", status: "PASS"},
+		// dupe:allow the built-in segment kind, as in the table above
 		{name: "S0 bundle passes", kind: "bundle-s0", status: "PASS"},
+		// dupe:allow the built-in segment kind, as in the table above
+		{name: "S0 direct 9-step bundle passes", kind: "bundle-s0", status: "PASS", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			// dupe:allow the built-in segment kind, as in the table above
+			setProbeTestRunOperations(run, probeSegmentOperations["bundle-s0"][1], process(100))
+		}},
+		// dupe:allow the built-in segment kind, as in the table above
+		{name: "S0 direct 9-step recipe out of order is FAIL", kind: "bundle-s0", status: "FAIL", reason: "request order differs", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
+			// dupe:allow the built-in segment kind, as in the table above
+			operations := slices.Clone(probeSegmentOperations["bundle-s0"][1])
+			operations[2], operations[3] = operations[3], operations[2]
+			setProbeTestRunOperations(run, operations, process(100))
+		}},
 		{name: "smoke passes", kind: "smoke", status: "PASS"},
 		{name: "an unexpected UNKNOWN step is UNKNOWN", kind: "lifecycle-a", status: "UNKNOWN", reason: "step 4 load-saved is UNKNOWN", change: func(_ *ProbeSegmentSpec, run *ProbeSegmentRun) {
 			run.Report.Steps[3].Status = "UNKNOWN"
@@ -2969,5 +2978,15 @@ func TestProbeZoneBatteryLoader(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(with.Reasons, "; "), "no pinned zone battery report") || with.Status != "" {
 		t.Fatalf("attached battery did not satisfy judgeProbeZoneBattery: %+v", with)
+	}
+}
+
+func setProbeTestRunOperations(run *ProbeSegmentRun, operations []string, owned *ProbeProcessRecord) {
+	run.Profile.Requests, run.Report.Steps = nil, nil
+	for index, operation := range operations {
+		request := probeTestRequest("campaign", index+1, operation)
+		run.Profile.Requests = append(run.Profile.Requests, request)
+		// dupe:allow lifecycle step status literal in test helper
+		run.Report.Steps = append(run.Report.Steps, ProbeLifecycleStep{Request: request, Status: "COMPLETED", Epoch: 1, Owned: owned, CardAfter: "c"})
 	}
 }

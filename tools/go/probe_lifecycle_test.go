@@ -244,9 +244,24 @@ func TestProbeLifecycleChild(t *testing.T) {
 	// human's tutorial bit set while the game is paused, until the first paused
 	// acquisition check has completed.
 	comOnly := slices.Contains(os.Args, "acquire-com-only")
-	comTurnFirst := comOnly || slices.Contains(os.Args, "acquire-com-turn-first")
+	skipThenCOMOnly := slices.Contains(os.Args, "acquire-skip-then-com-only")
+	comTurnFirst := comOnly || skipThenCOMOnly || slices.Contains(os.Args, "acquire-com-turn-first")
 	humanBrief := slices.Contains(os.Args, "acquire-human-brief")
 	tutorialFlip := slices.Contains(os.Args, "acquire-tutorial-flip")
+	preemptNoHandle := slices.Contains(os.Args, "preempt-no-handle")
+	preemptStuckCombat := slices.Contains(os.Args, "preempt-stuck-combat")
+	preemptDriftMode := slices.Contains(os.Args, "preempt-drift-mode")
+	preemptNoTarget := slices.Contains(os.Args, "preempt-no-target")
+	preemptBadMenu, preemptBadMenuReads, preemptPauses := 0, 0, 0
+	for _, argument := range os.Args {
+		if strings.HasPrefix(argument, "preempt-bad-menu=") {
+			preemptBadMenu, _ = strconv.Atoi(strings.TrimPrefix(argument, "preempt-bad-menu="))
+		}
+	}
+	preemptHandoffPaused := false
+	preemptTakeoverPaused := false
+	preemptTookOver := false
+	preemptMenuTouched := false
 	turnTicks := 0
 	tickTurn := func() {
 		waits, _ := filepath.Glob(probeTestReceiptPath(root, "*-prepare-scenario-00-wait-board*.pending.json"))
@@ -256,7 +271,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 		}
 	}
 	var uiHeaderRequest []byte
-	if acquisitionRetry || comTurnFirst || len(stalledUI) > 0 || len(slowUI) > 0 || len(eofUI) > 0 {
+	if acquisitionRetry || comTurnFirst || preemptBadMenu > 0 || len(stalledUI) > 0 || len(slowUI) > 0 || len(eofUI) > 0 {
 		var source struct{ Headers map[string][]uint32 }
 		if json.Unmarshal(probeUISource, &source) != nil || len(source.Headers) == 0 {
 			t.Fatal("controlled UI header layout")
@@ -1282,6 +1297,9 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if acquisitionUnexplained && scenarioControl != 0 && acquisitionPauses > 0 && player == 0 && vmStatus == 1 && heldHeaderReads >= 2 {
 						memory[base+304]++
 					}
+					if preemptNoTarget && !preemptHandoffPaused && preemptPauses == 1 && vmStatus == 1 {
+						memory[base] = 0
+					}
 				}
 				if paired && len(loadedRecords) == 2032 {
 					// The changed record appears with the loaded board, after the passive
@@ -1341,9 +1359,26 @@ func TestProbeLifecycleChild(t *testing.T) {
 					queueFlags = 0
 				}
 				boardCurrent, menuCursor := activeActor, uint32(boardCursor)
+				// dupe:allow loaded board stage number used across child fixture
+				preemptActive := !directAfterLoad && !slices.Contains(os.Args, "handoff-wrong-current") && (newGame && tutorialFlag == 1 || humanHandoffWrites > 0) && (scenarioStage == 0 || scenarioStage == 12)
+				if preemptActive {
+					waitBoardPending, _ := filepath.Glob(probeTestReceiptPath(root, "*-scenario-*-wait-board*.pending.json"))
+					preparePending, _ := filepath.Glob(probeTestReceiptPath(root, "*-prepare-scenario-*.pending.json"))
+					preemptActive = len(waitBoardPending) > 0 && len(preparePending) == 0
+				}
+				if preemptActive && !preemptHandoffPaused && (scenarioControl != 0 || preemptTakeoverPaused) {
+					boardCurrent = (activeActor + 3) % 4
+					if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 1 && acquisitionPauses == 3 {
+						if takeovers, _ := filepath.Glob(probeTestReceiptPath(root, "2-scenario-12-takeover-control*.pending.json")); len(takeovers) > 0 {
+							// Flip current to the preempt target between acquire-board and takeover-control.
+							boardCurrent = activeActor
+						}
+					}
+				}
 				if comTurnFirst && turnTicks > 0 {
+					skipChecked, _ := filepath.Glob(probeTestReceiptPath(root, "*-prepare-scenario-04-acquire-board*.complete.json"))
 					switch {
-					case turnTicks <= 2 || comOnly:
+					case turnTicks <= 2 || comOnly || skipThenCOMOnly && len(skipChecked) > 0:
 						boardCurrent = 3
 					case !humanBrief:
 					case turnTicks <= 5:
@@ -1352,7 +1387,23 @@ func TestProbeLifecycleChild(t *testing.T) {
 						menuCursor = 1
 					}
 				}
-				for address, value := range map[uint32]uint32{0x56581c: innerWidth, 0x56b598: 1, 0x56b190: uint32(boardCurrent), 0x579ba6: yesNoCursor, 0x56a804: 5, 0x56a800: 1, 0x56a808: menuCursor, 0x56a8e0: queueFlags, 0x56a8e4: 1, 0x56a8e8: 0x200 + uint32(boardCurrent)} {
+				boardHandle, boardOptions := uint32(1), uint32(5)
+				if preemptActive && preemptNoHandle && !preemptHandoffPaused && (scenarioControl != 0 || preemptTakeoverPaused) {
+					boardHandle = 0
+				}
+				if preemptActive && preemptBadMenu > 0 && preemptTookOver && vmStatus == 0 && scenarioControl == 0 && !preemptTakeoverPaused && boardCurrent == activeActor && preemptBadMenuReads < preemptBadMenu {
+					boardOptions = 4
+				}
+				if preemptActive && preemptStuckCombat && preemptTookOver && vmStatus == 0 && scenarioControl == 0 && !preemptTakeoverPaused && scenarioStage == 0 {
+					innerWidth = 0x260
+				}
+				if preemptActive && preemptDriftMode && !preemptHandoffPaused && preemptPauses == 1 && vmStatus == 1 && scenarioControl != 0 {
+					innerWidth = 0x260
+				}
+				if preemptActive && acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && scenarioControl != 0 && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 2 || acquisitionPauses == 4) {
+					innerWidth = 0x260
+				}
+				for address, value := range map[uint32]uint32{0x56581c: innerWidth, 0x56b598: 1, 0x56b190: uint32(boardCurrent), 0x579ba6: yesNoCursor, 0x56a804: boardOptions, 0x56a800: boardHandle, 0x56a808: menuCursor, 0x56a8e0: queueFlags, 0x56a8e4: 1, 0x56a8e8: 0x200 + uint32(boardCurrent)} {
 					for b := 0; b < 4; b++ {
 						memory[address+uint32(b)] = byte(value >> (8 * b))
 					}
@@ -1373,6 +1424,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					memory[0x56a800] = 0
 				}
 				if paired && scenarioStage >= 8 && scenarioStage <= 10 {
+					preemptTookOver = false
 					memory[0x56b598] = 0
 					memory[0x56b190] = 0
 				}
@@ -1384,6 +1436,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 						}
 						for b := 0; b < width; b++ {
 							memory[address+uint32(b)] = loadedHeaders[index*4+b]
+						}
+					}
+					if preemptActive && !preemptHandoffPaused && (scenarioControl != 0 || preemptTakeoverPaused || preemptTookOver && vmStatus == 0) {
+						if finishPending, _ := filepath.Glob(probeTestReceiptPath(root, "*-finish-*.pending.json")); len(finishPending) == 0 {
+							for b := uint32(0); b < 4; b++ {
+								memory[0x56b190+b] = byte(uint32(boardCurrent) >> (8 * b))
+							}
 						}
 					}
 				}
@@ -2069,7 +2128,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						for b, value := range []byte("char" + strconv.Itoa(int(character))) {
 							memory[node+0x10+uint32(b)] = value
 						}
-						if (widget == 0 && !slices.Contains(os.Args, "scenario-first-save") || widget == 5 && slices.Contains(os.Args, "scenario-first-save")) && index == 0 && (slices.Contains(os.Args, "unsupported-ui") && (handoffResumedErr == nil || !slices.Contains(os.Args, "scenario-first-save")) || acquisitionUnsupported && scenarioControl != 0 && acquisitionPauses > 0 || acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 4)) {
+						if (widget == 0 && !slices.Contains(os.Args, "scenario-first-save") || widget == 5 && slices.Contains(os.Args, "scenario-first-save")) && index == 0 && (slices.Contains(os.Args, "unsupported-ui") && (handoffResumedErr == nil || !slices.Contains(os.Args, "scenario-first-save")) || acquisitionUnsupported && handoffResumedErr == nil || acquisitionRetry && scenarioControl != 0 && !acquisitionUnexplained && vmStatus == 1 && (acquisitionPauses == 1 || acquisitionPauses == 4)) {
 							for b, value := range []byte("char2047\x00") {
 								memory[node+0x10+uint32(b)] = value
 							}
@@ -2131,7 +2190,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 					}
 				}
 				if len(payload) == 6 && payload[0] == 4 {
-					if acquisitionRetry && payload[5] == 0 && (acquisitionPauses != 5 || acquisitionPolls < 260 || delayedResume != 0) {
+					if acquisitionRetry && !acquisitionUnsupported && payload[5] == 0 && (acquisitionPauses != 5 || acquisitionPolls < 260 || delayedResume != 0) {
 						t.Fatal("takeover before bounded compact wait and checked resume", acquisitionPolls, acquisitionPauses, delayedResume)
 					}
 					restore := paired && (payload[5] == 1 && !savedResume || payload[5] == 3 && savedResume) && scenarioStage == 1 && vmStatus == 0 && scenarioControl == 0
@@ -2149,7 +2208,11 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if humanHandoff {
 						acquisitionPauses = 0
 						humanHandoffWrites++
+						preemptHandoffPaused = true
 						_ = os.WriteFile(probeFixtureSidePath(root, "human-handoff-write-count.txt"), []byte(strconv.Itoa(humanHandoffWrites)), 0600)
+					} else if payload[5] == 0 && vmStatus == 1 {
+						preemptTakeoverPaused = true
+						preemptTookOver = true
 					}
 					if len(loadedRecords) == 2032 {
 						loadedRecords[activeActor*508+241] = payload[5]
@@ -2159,6 +2222,7 @@ func TestProbeLifecycleChild(t *testing.T) {
 						bootHandedOff = true
 					}
 					if restore {
+						preemptTookOver = false
 						loadedRecords[activeActor*508+241] = payload[5]
 						advanceAtMode = scenarioModeReads + 2
 					}
@@ -2194,12 +2258,13 @@ func TestProbeLifecycleChild(t *testing.T) {
 					if acquisitionRetry && !acquisitionUnexplained && !acquisitionUnsupported && vmStatus == 0 && acquisitionPauses == 0 && len(firstFrame) == 1 && firstFrame[0] == 15 && address == 0x56a800 {
 						memory[address] = 0
 					}
-					if acquisitionRetry && bytes.Equal(firstFrame, uiHeaderRequest) && address == 0x56581c && scenarioControl != 0 && vmStatus == 1 {
+					if (acquisitionRetry || preemptDriftMode || preemptNoTarget) && bytes.Equal(firstFrame, uiHeaderRequest) && address == 0x56581c && scenarioControl != 0 && vmStatus == 1 {
 						heldHeaderReads++
-						if !acquisitionUnexplained && acquisitionPauses == 3 && heldHeaderReads >= 2 {
-							// Only the canonical COM control byte changes between
-							// the first held read and the second pre-write read.
-							scenarioControl = 2
+					}
+					if preemptBadMenu > 0 && preemptTookOver && bytes.Equal(firstFrame, uiHeaderRequest) && address == 0x56581c && vmStatus == 0 && scenarioControl == 0 && !preemptTakeoverPaused && scenarioStage == 0 && !preemptMenuTouched {
+						preemptBadMenuReads++
+						if preemptBadMenuReads >= preemptBadMenu {
+							preemptMenuTouched = true
 						}
 					}
 					if acquisitionRetry && address == 0x56581c && scenarioControl != 0 && vmStatus == 0 {
@@ -2363,6 +2428,14 @@ func TestProbeLifecycleChild(t *testing.T) {
 							delayedResume = 3
 						} else {
 							vmStatus ^= uint32((pauses - seenPause) & 1)
+							if vmStatus == 0 {
+								preemptHandoffPaused = false
+								preemptTakeoverPaused = false
+							}
+							if vmStatus == 1 && (preemptDriftMode || preemptNoTarget) && (humanHandoffWrites > 0 || newGame) {
+								preemptPauses++
+								heldHeaderReads = 0
+							}
 							if acquisitionRetry && vmStatus == 1 {
 								acquisitionPauses++
 								heldHeaderReads = 0
@@ -2381,6 +2454,8 @@ func TestProbeLifecycleChild(t *testing.T) {
 							journal, _ := os.ReadFile(filepath.Join(root, "events.jsonl"))
 							pausedHealth += bytes.Count(journal, []byte(`"event":"go-frame-health"`)) - heldHealthBefore
 							vmStatus = 0
+							preemptHandoffPaused = false
+							preemptTakeoverPaused = false
 						}
 					}
 					if comTurnFirst && vmStatus == 0 {
@@ -3235,6 +3310,8 @@ func TestProbeLifecycle(t *testing.T) {
 			{name: "tutorial-flip", args: []string{"acquire-tutorial-flip"}, skips: []string{probeAcquisitionTurnMiss}, pauses: 2, waitSeconds: 60},
 			// dupe:allow a 15 s wait, long enough for many COM-only polls
 			{name: "com-only", args: []string{"acquire-com-only"}, reason: probeAcquisitionNoHumanTurn + ": last ready board current 3, tutorial flags [1 1 0 1]", waitSeconds: 15},
+			// dupe:allow a 15 s wait, long enough for the skip followed by COM-only polls
+			{name: "skip-then-com-only", args: []string{"acquire-com-turn-first", "acquire-tutorial-flip", "acquire-skip-then-com-only"}, skips: []string{probeAcquisitionTurnMiss}, reason: "board acquisition wait deadline expired (prior skips: " + probeAcquisitionTurnMiss + ")", pauses: 1, waitSeconds: 15},
 		} {
 			t.Run(row.name, func(t *testing.T) {
 				candidate := probeTestFirstCreate(t, profile, cardPin, glyphs, []string{"initial", "newgame", "prepare-scenario", "stop"}, row.args...)
@@ -3262,6 +3339,140 @@ func TestProbeLifecycle(t *testing.T) {
 				var step ProbeLifecycleStep
 				if err != nil || json.Unmarshal(raw, &effect) != nil || json.Unmarshal(effect.Details, &step) != nil || step.UI == nil || step.UI.Headers["current"] != 2 || !slices.Contains(result.Steps[2].Effects, probeEffectPreparationStart) {
 					t.Fatal("the human's turn must be taken over", err)
+				}
+			})
+		}
+	})
+	t.Run("preempt", func(t *testing.T) {
+		const (
+			preemptWaitMS   = 30000
+			preemptShortMS  = 3000
+			preemptTimeout  = 60000        // dupe:allow test scenario timeout matching sibling tests
+			preemptMaxReads = 4096         // dupe:allow standard test UI read cap
+			preemptReadyMS  = 10000        // dupe:allow standard test ready timeout
+			statusDone      = "COMPLETED"  // dupe:allow lifecycle step status literal
+			statusHalf      = "INCOMPLETE" // dupe:allow lifecycle report status literal
+			statusCaptured  = "CAPTURED"   // dupe:allow capture receipt status literal
+		)
+		cardPin := RegistryInput{Path: cardPath, Size: int64(len(card)), SHA256: fmt.Sprintf("%x", sha256.Sum256(card))}
+		glyphs := RegistryInput{Path: glyphPath, Size: int64(len(glyphRaw)), SHA256: fmt.Sprintf("%x", sha256.Sum256(glyphRaw))}
+		for _, tc := range []struct {
+			name        string
+			ops         []string
+			args        []string
+			waitMS      int
+			wantStatus  string
+			wantReason  string
+			wantSkips   []string
+			wantNoWrite bool
+			check       func(t *testing.T, result ProbeLifecycleReport, root string)
+		}{
+			{
+				name:       "happy-no-handle",
+				ops:        []string{"initial", "scenario", "stop"},
+				args:       []string{"scenario-first-save", "preempt-no-handle"},
+				waitMS:     preemptWaitMS,
+				wantStatus: statusDone,
+				check: func(t *testing.T, result ProbeLifecycleReport, _ string) {
+					if result.Steps[1].Capture == nil || result.Steps[1].Capture.Status != statusCaptured || !slices.Contains(result.Steps[1].Effects, "wait-human-board") {
+						t.Fatalf("preempt happy-no-handle missing wait-human-board or capture: %+v", result.Steps[1])
+					}
+				},
+			},
+			{
+				name:       "transient-bad-menu-recovers",
+				ops:        []string{"initial", "scenario", "stop"},
+				args:       []string{"scenario-first-save", "preempt-bad-menu=1"},
+				waitMS:     preemptWaitMS,
+				wantStatus: statusDone,
+			},
+			{
+				name:       "persistent-bad-menu-fails-closed",
+				ops:        []string{"initial", "scenario", "stop"},
+				args:       []string{"scenario-first-save", "preempt-bad-menu=2"},
+				waitMS:     preemptWaitMS,
+				wantStatus: statusHalf,
+				wantReason: "preempted human turn opened non-5-option board menu",
+			},
+			{
+				name:       "wait-human-board-deadline-expires",
+				ops:        []string{"initial", "scenario", "stop"},
+				args:       []string{"scenario-first-save", "preempt-stuck-combat"},
+				waitMS:     preemptShortMS,
+				wantStatus: statusHalf,
+				wantReason: "human board wait deadline expired for player 0 (last mode=0x260",
+			},
+			{
+				name:       "drift-mode-retries",
+				ops:        []string{"initial", "scenario", "stop"},
+				args:       []string{"scenario-first-save", "preempt-drift-mode"},
+				waitMS:     preemptWaitMS,
+				wantStatus: statusDone,
+				wantSkips:  []string{"paused board left mode 0x1b0 or lacked initialized preempt target"},
+			},
+			{
+				name:       "no-target-retries",
+				ops:        []string{"initial", "scenario", "stop"},
+				args:       []string{"scenario-first-save", "preempt-no-target"},
+				waitMS:     preemptWaitMS,
+				wantStatus: statusDone,
+				wantSkips:  []string{"paused board left mode 0x1b0 or lacked initialized preempt target"},
+			},
+			{
+				name:       "non-recipe-newgame-strips-handoff",
+				ops:        []string{"initial", "newgame", "scenario", "stop"},
+				args:       []string{"scenario-newgame", "sequence-run3"},
+				waitMS:     preemptTimeout,
+				wantStatus: statusDone,
+				check: func(t *testing.T, result ProbeLifecycleReport, _ string) {
+					step := result.Steps[2]
+					if step.Request.Operation != "scenario" || step.Status != statusDone || slices.Contains(step.Effects, "handoff-human") || !slices.Contains(step.Effects, "wait-human-board") {
+						t.Fatalf("non-recipe newgame->scenario did not strip handoff-human prefix: %+v", step.Effects)
+					}
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				candidate := profile
+				candidate.Root = privateProbeTestRoot(t)
+				candidate.ReadyTimeoutMS = preemptReadyMS
+				candidate.ProgramArgs = append(slices.Clone(profile.ProgramArgs), tc.args...)
+				candidate.Inputs = maps.Clone(profile.Inputs)
+				candidate.Inputs["card"] = cardPin
+				candidate.Scenario = &ProbeScenarioSpec{
+					ID:                probeTestScenarioID,
+					Glyphmap:          glyphs,
+					TimeoutMS:         preemptTimeout,
+					WaitTimeoutMS:     tc.waitMS,
+					FrontEndTimeoutMS: preemptTimeout,
+					NoTutorial:        true,
+					MaxUIReads:        preemptMaxReads,
+				}
+				candidate.Requests = probeTestRequests(profile.Session, tc.ops...)
+				input, _ := json.Marshal(candidate)
+				result, err := runProbeLifecycle(input, time.Now())
+				if err != nil {
+					t.Fatalf("runProbeLifecycle error: %v", err)
+				}
+				if result.Status != tc.wantStatus {
+					t.Fatalf("status=%s, want %s (steps=%+v)", result.Status, tc.wantStatus, result.Steps)
+				}
+				scenarioStep := result.Steps[len(tc.ops)-2]
+				if tc.wantReason != "" {
+					if scenarioStep.Status != "UNKNOWN" || !strings.HasPrefix(scenarioStep.Reason, tc.wantReason) {
+						t.Fatalf("step status=%s reason=%q, want UNKNOWN starting with %q", scenarioStep.Status, scenarioStep.Reason, tc.wantReason)
+					}
+					if result.Steps[len(result.Steps)-1].Status != statusDone {
+						t.Fatalf("owned stop did not complete: %+v", result.Steps[len(result.Steps)-1])
+					}
+				} else if scenarioStep.Status != statusDone {
+					t.Fatalf("scenario step failed: status=%s reason=%q skips=%v", scenarioStep.Status, scenarioStep.Reason, scenarioStep.Skips)
+				}
+				if tc.wantSkips != nil && !slices.Equal(scenarioStep.Skips, tc.wantSkips) {
+					t.Fatalf("skips=%v, want %v", scenarioStep.Skips, tc.wantSkips)
+				}
+				if tc.check != nil {
+					tc.check(t, result, candidate.Root)
 				}
 			})
 		}
@@ -3308,7 +3519,7 @@ func TestProbeLifecycle(t *testing.T) {
 			"handoff-wrong-peer":    {"handoff-wrong-peer", "held board handoff owner changed", "human-handoff-write.bin"},
 			"handoff-wrong-current": {"handoff-wrong-current", "held board handoff owner changed", "human-handoff-write.bin"},
 			"handoff-wrong-area":    {"handoff-wrong-area", "held board handoff owner changed", "human-handoff-write.bin"},
-			"unsupported-move":      {"acquisition-unsupported", "source board/Move/task context is not eligible", "scenario-write.bin"},
+			"unsupported-move":      {"acquisition-unsupported", "human board wait deadline expired for player 0", "human-handoff-write.bin"},
 			"receipt-bound":         {"acquisition-receipt-bound", "board acquisition receipt reserve exhausted", "scenario-write.bin"},
 			"unexplained-byte":      {"acquisition-unexplained", "source widget/player owner changed before takeover", "scenario-write.bin"},
 		}
@@ -3344,7 +3555,11 @@ func TestProbeLifecycle(t *testing.T) {
 				if err != nil || result.Status != "INCOMPLETE" || len(result.Steps) != 3 || result.Steps[2].Status != "COMPLETED" {
 					t.Fatal(variant, "must end INCOMPLETE with the owned stop completed", result, err)
 				}
-				if result.Steps[1].Reason != refusal.reason || !os.IsNotExist(writeErr) {
+				if variant == "unsupported-move" {
+					if result.Steps[1].Status != "UNKNOWN" || !strings.HasPrefix(result.Steps[1].Reason, refusal.reason) {
+						t.Fatal(variant, "must fail closed with expected reason", result.Steps[1].Status, result.Steps[1].Reason)
+					}
+				} else if result.Steps[1].Reason != refusal.reason || !os.IsNotExist(writeErr) {
 					t.Fatal(variant, "must refuse before its native write", result.Steps[1].Reason, writeErr)
 				}
 				switch variant {
@@ -3469,6 +3684,9 @@ func TestProbeLifecycle(t *testing.T) {
 						request, requestErr := hex.DecodeString(observation.RequestHex)
 						reply, replyErr := hex.DecodeString(observation.ReplyHex)
 						value := uint64(0)
+						if index == 0 {
+							value = 3
+						}
 						if index == 1 && !(attempt == 1 || phase == "status-paused" && attempt == 2) {
 							value = 1
 						}
@@ -3539,10 +3757,13 @@ func TestProbeLifecycle(t *testing.T) {
 								if err != nil || json.Unmarshal(compactRaw, &compactEffect) != nil || json.Unmarshal(compactEffect.Details, &compact) != nil || compact.UI == nil {
 									t.Fatal("task-miss compact/held evidence", err)
 								}
-								for _, key := range []string{"mode", "story", "week", "day", "current", "area", "board_handle", "board_options", "board_cursor"} {
+								for _, key := range []string{"story", "week", "day", "current", "area", "board_handle", "board_options", "board_cursor"} {
 									if compact.UI.Headers[key] != held.UI.Headers[key] {
 										t.Fatal("task miss was hidden by changed header", key)
 									}
+								}
+								if held.UI.Headers["mode"] != 0x260 {
+									t.Fatal("preempt task miss fixture expected mode drift to 0x260", held.UI.Headers["mode"])
 								}
 								taskMissWithUnsupportedMove = true
 							}
@@ -3553,7 +3774,7 @@ func TestProbeLifecycle(t *testing.T) {
 					resumeReceipts++
 				}
 			}
-			if !driftWithUnsupportedMove || !taskMissWithUnsupportedMove || waitReceipts != 10 || heldReceipts != 10 || resumeReceipts != 10 || result.Frames == nil || result.Frames.SampleSuccesses < 2 || len(result.Steps[1].Skips) != 1 {
+			if !driftWithUnsupportedMove || !taskMissWithUnsupportedMove || waitReceipts != 10 || heldReceipts != 10 || resumeReceipts != 10 || result.Frames == nil || result.Frames.SampleSuccesses < 2 || len(result.Steps[1].Skips) != 2 {
 				t.Fatal("polls must share one receipt pair per candidate and service sampler", waitReceipts, heldReceipts, resumeReceipts, result.Frames, result.Steps[1].Skips)
 			}
 			admission, err := os.ReadFile(filepath.Join(candidate.Root, "go-records-2-scenario.json"))
@@ -8515,13 +8736,50 @@ func TestProbeAcquisitionReceiptReserve(t *testing.T) {
 			t.Errorf("%s may write %d receipt files in one pass, counted %d", effect, want, got)
 		}
 	}
-	// After the scenario pause (index 9 of 21) with one stop: the pause's complete
-	// file, 8 single effects, the three polls, the request report,
-	// controller-timing.json, then the stop's two effects and its report.
+	// After the scenario pause (index 9 of 22) with one stop: the pause's complete
+	// file, 9 single effects (including wait-human-board), the three polls, the
+	// request report, controller-timing.json, then the stop's two effects and its report.
 	polls := 2*(row.DataAttempts+1) + 2*(row.SaveAttempts+2) + 2*(row.CardAttempts+1) + 1
-	want := 1 + 8*2 + polls + 1 + 1 + 2*2 + 1
-	if got := probeTestAcquisitionReserve(t); got != want || want != 783 {
-		t.Fatal("held acquisition reserve", got, "want", want, "(783 for the built-in row)")
+	want := 1 + 9*2 + polls + 1 + 1 + 2*2 + 1
+	if got := probeTestAcquisitionReserve(t); got != want || want != 785 {
+		t.Fatal("held acquisition reserve", got, "want", want, "(785 for the built-in row)")
+	}
+}
+
+func TestPreemptTarget(t *testing.T) {
+	flags := func(values ...uint32) ProbeSavedState {
+		players := make([]ProbeSavedPlayer, len(values))
+		for i, v := range values {
+			value := v
+			players[i].TutorialFlags = &value
+		}
+		return ProbeSavedState{Players: players}
+	}
+	for _, tc := range []struct {
+		name    string
+		state   ProbeSavedState
+		current uint64
+		want    int
+	}{
+		{"clockwise next initialized", flags(1, 1, 1, 1), 0, 1},
+		{"wraparound from player 3", flags(1, 1, 1, 1), 3, 0},
+		{"skips uninitialized player", flags(1, 0, 1, 0), 0, 2},
+		{"wraparound skipping uninitialized", flags(0, 1, 0, 1), 3, 1},
+		{"none when only current initialized", flags(1, 0, 0, 0), 0, -1},
+		{"none when all uninitialized", flags(0, 0, 0, 0), 2, -1},
+		{"nil flags skipped", func() ProbeSavedState {
+			state := flags(0, 0, 1, 0)
+			state.Players[1].TutorialFlags = nil
+			return state
+		}(), 0, 2},
+		{"current out of range", flags(1, 1, 1, 1), 4, -1},
+		{"fewer than four players", flags(1, 1, 1), 0, -1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := preemptTarget(tc.state, tc.current); got != tc.want {
+				t.Fatalf("preemptTarget(current=%d) = %d, want %d", tc.current, got, tc.want)
+			}
+		})
 	}
 }
 

@@ -750,6 +750,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 					continue
 				}
 				wanted := ""
+				wantedAlt := ""
 				switch event.Event {
 				case "save-complete":
 					wanted = "initial"
@@ -758,6 +759,10 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 						if event.Checkpoint > 1 {
 							wanted = "restore"
 						}
+					} else {
+						// Direct S0 runs (initial -> newgame -> scenario) emit no
+						// tutorial-preparation-start, so accept either owner until one appears.
+						wantedAlt = "newgame"
 					}
 					for _, earlier := range events {
 						if earlier.EventID >= event.EventID {
@@ -767,10 +772,10 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 							continue
 						}
 						if earlier.Event == "tutorial-preparation-start" && !storyOnly {
-							wanted = "newgame"
+							wanted, wantedAlt = "newgame", ""
 						}
 						if earlier.Event == "tutorial-preparation-complete" {
-							wanted = "prepare-load"
+							wanted, wantedAlt = "prepare-load", ""
 						}
 					}
 				case "continue-preview", "reload-verified":
@@ -784,7 +789,7 @@ func reportProbeEvidence(raw []byte) (ProbeEvidenceReport, error) {
 						wanted = "restore"
 					}
 				}
-				if wanted == "" || transitionOperation != wanted {
+				if wanted == "" || transitionOperation != wanted && (wantedAlt == "" || transitionOperation != wantedAlt) {
 					return report, fmt.Errorf("checkpoint capture lacks its completed source owner operation")
 				}
 			}
